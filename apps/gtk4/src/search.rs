@@ -152,6 +152,7 @@ impl Search {
             .child(&scope_inner)
             .has_frame(false)
             .build();
+        crate::menu::keep_focus(&scope);
         scope.add_css_class("search-scope");
         install_css();
         let field = put_in_field(&entry, &scope);

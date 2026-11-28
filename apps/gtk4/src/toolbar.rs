@@ -534,6 +534,7 @@ pub fn install(side: &gtk::Box, row: &gtk::Box, given: Given) {
         .menu_model(&more)
         .tooltip_text(tr!("Refresh"))
         .build();
+    crate::menu::keep_focus(&arrow);
     crate::menu::tooltips_on_show(&arrow);
     // ▾ は Refresh と一緒に押せなくする（リポジトリのページでは、macOS 版と同じく Refresh ごと押せない）。
     // （アクションがないボタンは、部品の sensitive ではなく状態の印で押せなくなるので、印を見る）。

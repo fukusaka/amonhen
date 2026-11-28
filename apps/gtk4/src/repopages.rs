@@ -1507,6 +1507,7 @@ pub(crate) fn hooks_page(s: &Rc<RepoSettings>) -> gtk::ScrolledWindow {
         gtk::Button::with_label(&tr!("Edit in {app}", app = crate::editor::chosen_name()));
     edit_button.set_action_name(Some("hooks.edit"));
     let more_button = gtk::MenuButton::new();
+    crate::menu::keep_focus(&more_button);
     more_button.set_menu_model(Some(&hook_open_menu()));
     let open_button = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     open_button.add_css_class("linked");

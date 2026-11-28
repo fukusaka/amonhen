@@ -42,6 +42,8 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- In the GTK4 app, closing a menu or popover from the toolbar, the History bar or the search field gives the keyboard
+  back to where it was (History, the diff, a text field), as on macOS.
 - On Windows, longer tooltips wrap instead of being cut to one line (Repository Settings, the git line and others).
 - On macOS 26, a tinted toolbar's buttons take the tint too, instead of showing dark glass on the color.
 - Opening a repository with no commits no longer shows “Couldn’t read the commits to edit” (macOS).

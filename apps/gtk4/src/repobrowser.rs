@@ -2838,6 +2838,7 @@ async fn ssh_connection_sheet(
                 .popover(&popover)
                 .tooltip_text(tr!("Hosts in ~/.ssh/config and ones already in the list"))
                 .build();
+            crate::menu::keep_focus(&more);
             host_line.append(&more);
         }
     }

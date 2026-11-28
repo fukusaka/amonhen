@@ -410,6 +410,7 @@ fn git_row(
     source.set_ellipsize(gtk::pango::EllipsizeMode::End);
     line.append(&source);
     let info = gtk::MenuButton::new();
+    crate::menu::keep_focus(&info);
     info.set_child(Some(&gtk::Label::new(Some("ⓘ"))));
     info.set_has_frame(false);
     info.set_valign(gtk::Align::Center);

@@ -553,6 +553,7 @@ impl Picker {
                     menu.append_item(&item);
                 }
                 let more = gtk::MenuButton::builder().menu_model(&menu).build();
+                crate::menu::keep_focus(&more);
                 row.append(&more);
                 complete_from(&entry, candidates);
             }
@@ -594,6 +595,7 @@ impl Picker {
                 .menu_model(&menu)
                 .tooltip_text(tr!("Go to a folder"))
                 .build();
+            crate::menu::keep_focus(&b);
             path_row.append(&b);
             b
         });

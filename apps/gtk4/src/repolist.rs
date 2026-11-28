@@ -482,6 +482,7 @@ pub fn button(
         .has_frame(false)
         .tooltip_text(tr!("{name} — click to switch repository", name = name))
         .build();
+    crate::menu::keep_focus(&button);
     button.set_always_show_arrow(false);
     button
 }
