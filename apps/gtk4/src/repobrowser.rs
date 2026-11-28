@@ -2819,6 +2819,8 @@ async fn ssh_connection_sheet(
                 item.connect_clicked(move |_| {
                     if let Some(e) = e.upgrade() {
                         e.set_text(&h);
+                        // 閉じた後に欄へ戻るので、続けて打った字は名前の後に入る（SSH ホストの欄と同じ）。
+                        e.set_position(-1);
                     }
                     if let Some(p) = p.upgrade() {
                         p.popdown();

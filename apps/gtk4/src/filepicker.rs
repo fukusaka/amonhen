@@ -790,6 +790,7 @@ impl Picker {
             if let (Some(p), Some(h)) = (w.upgrade(), v.and_then(|v| v.get::<String>())) {
                 if let Some(e) = &p.host_entry {
                     e.set_text(&h);
+                    e.set_position(-1);
                 }
                 p.commit_host(&h);
             }
