@@ -399,6 +399,8 @@ impl Bar {
         side_header.set_title_widget(Some(&side_row));
         header.set_show_title_buttons(false);
         header.set_title_widget(Some(&row));
+        crate::menu::buttons_keep_focus(&side_row);
+        crate::menu::buttons_keep_focus(&row);
         Self {
             lead,
             side,

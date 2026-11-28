@@ -612,6 +612,29 @@ pub fn keep_focus_dropdown(dropdown: &gtk::DropDown) {
     }
 }
 
+/// `container` の中のボタン（MenuButton・DropDown の中のボタンも）を押しても、フォーカスを移さない（macOS 版の
+/// ツールバー・帯のボタンと同じ。GTK は押したボタンへ移すので、History の J・K・矢印が届かなくなる）。後から足した
+/// ボタン（ツールバーのカスタマイズ）にも効くように、押した瞬間に押された所のボタンに付ける。
+pub fn buttons_keep_focus(container: &impl IsA<gtk::Widget>) {
+    let click = gtk::GestureClick::new();
+    click.set_button(0);
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    click.connect_pressed(|g, _, x, y| {
+        let Some(top) = g.widget() else { return };
+        let mut hit = top.pick(x, y, gtk::PickFlags::DEFAULT);
+        while let Some(w) = hit {
+            if let Some(b) = w.downcast_ref::<gtk::Button>() {
+                b.set_focus_on_click(false);
+            }
+            if w == top {
+                break;
+            }
+            hit = w.parent();
+        }
+    });
+    container.add_controller(click);
+}
+
 type FocusBefore = std::rc::Rc<std::cell::RefCell<Option<glib::WeakRef<gtk::Widget>>>>;
 
 /// `owner` を押した瞬間のフォーカスを覚える（`owner` がフォーカスを取る前、子のボタンより先）。

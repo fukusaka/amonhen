@@ -181,6 +181,9 @@ impl Search {
         }
         previous.set_tooltip_text(Some(&tr!("Previous Match (Shift+Enter, Ctrl+Shift+G)")));
         next.set_tooltip_text(Some(&tr!("Next Match (Enter, Ctrl+G)")));
+        // 押してもフォーカスは欄に残す（macOS 版と同じ。ボタンへ移ると、次に打った字で欄の文字が全部置き換わる）。
+        previous.set_focus_on_click(false);
+        next.set_focus_on_click(false);
         let steps = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         steps.add_css_class("linked");
         steps.append(&previous);
@@ -190,6 +193,7 @@ impl Search {
         filter_icon.set(crate::icon::Kind::Filter, false);
         only.set_child(Some(&filter_icon));
         only.set_tooltip_text(Some(&tr!("Show Only Matching Commits")));
+        only.set_focus_on_click(false);
         only.set_sensitive(false);
         steps.append(&only);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);

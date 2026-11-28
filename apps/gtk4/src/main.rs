@@ -929,6 +929,7 @@ fn build_tab(
     let search = Rc::new(search::Search::new(&view));
     let history_column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let (history_bar, display_button) = historydisplay::bar(&tab.group);
+    menu::buttons_keep_focus(&history_bar);
     history_column.append(&history_bar);
     history_column.append(&search.bar);
     history_column.append(&historydisplay::header(&view));
