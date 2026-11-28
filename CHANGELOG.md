@@ -43,7 +43,7 @@ becomes the GitHub Release notes.
 #### Fixed
 
 - In the GTK4 app, closing a menu or popover from the toolbar, the History bar or the search field gives the keyboard
-  back to where it was (History, the diff, a text field), as on macOS.
+  back to where it was (History, the diff, a text field), as on macOS. This includes the main menu opened with F10.
 - In the GTK4 app, clicking a toolbar button, a History bar button or the search field's ∧ ∨ and filter buttons
   leaves the keyboard where it was, as on macOS.
 - On Windows, longer tooltips wrap instead of being cut to one line (Repository Settings, the git line and others).

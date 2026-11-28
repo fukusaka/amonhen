@@ -588,8 +588,15 @@ fn restore_focus(parent: &gtk::Widget, popover: Option<&gtk::Widget>, prev: &gtk
 /// 下の段（Fixup など）へ進んで閉じたときも同じ。
 pub fn keep_focus(button: &gtk::MenuButton) {
     let prev = remember_focus_on_press(button.upcast_ref());
+    let last = track_focus_outside(button.upcast_ref());
     button.connect_active_notify(move |b| {
-        if !b.is_active() {
+        if b.is_active() {
+            // キーで開いたとき（F10 の主メニューなど）は押していない。GTK は開く前にフォーカスをボタンへ移すので、
+            // その前にボタンの外でフォーカスのあった部品を使う。
+            if prev.borrow().is_none() {
+                prev.replace(last.borrow().clone());
+            }
+        } else {
             restore_focus_later(b.upcast_ref(), &prev);
         }
     });
@@ -635,6 +642,10 @@ pub fn buttons_keep_focus(container: &impl IsA<gtk::Widget>) {
     container.add_controller(click);
 }
 
+/// 見ている窓とそのシグナル（[`track_focus_outside`]）。
+type Watching =
+    std::rc::Rc<std::cell::RefCell<Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>>>;
+
 type FocusBefore = std::rc::Rc<std::cell::RefCell<Option<glib::WeakRef<gtk::Widget>>>>;
 
 /// `owner` を押した瞬間のフォーカスを覚える（`owner` がフォーカスを取る前、子のボタンより先）。
@@ -645,14 +656,52 @@ fn remember_focus_on_press(owner: &gtk::Widget) -> FocusBefore {
     let (p, o) = (prev.clone(), owner.downgrade());
     click.connect_pressed(move |_, _, _, _| {
         let Some(o) = o.upgrade() else { return };
-        let focus = o
-            .root()
-            .and_then(|r| r.focus())
-            .filter(|f| f != &o && !f.is_ancestor(&o));
-        p.replace(focus.map(|f| f.downgrade()));
+        p.replace(focus_outside(&o).map(|f| f.downgrade()));
     });
     owner.add_controller(click);
     prev
+}
+
+/// 窓のフォーカスのある部品（`owner` とその中、吹き出しの中は除く）。
+fn focus_outside(owner: &gtk::Widget) -> Option<gtk::Widget> {
+    owner
+        .root()
+        .and_then(|r| r.focus())
+        .filter(|f| f != owner && !f.is_ancestor(owner))
+}
+
+/// `owner`（とその中・吹き出し）の外で、最後にフォーカスのあった部品を追う。
+fn track_focus_outside(owner: &gtk::Widget) -> FocusBefore {
+    let last = FocusBefore::default();
+    let watching: Watching = std::rc::Rc::default();
+    let (l, w) = (last.clone(), watching.clone());
+    owner.connect_realize(move |o| {
+        let Some(window) = o.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        // 見始める前からフォーカスのある部品（起動したときの History など）も覚える。
+        if let Some(f) = focus_outside(o) {
+            l.replace(Some(f.downgrade()));
+        }
+        let (l, o) = (l.clone(), o.downgrade());
+        let id = window.connect_focus_widget_notify(move |window| {
+            if let (Some(o), Some(f)) = (o.upgrade(), gtk::prelude::RootExt::focus(window))
+                && f != o
+                && !f.is_ancestor(&o)
+            {
+                l.replace(Some(f.downgrade()));
+            }
+        });
+        w.replace(Some((window.downgrade(), id)));
+    });
+    owner.connect_unrealize(move |_| {
+        if let Some((window, id)) = watching.take()
+            && let Some(window) = window.upgrade()
+        {
+            window.disconnect(id);
+        }
+    });
+    last
 }
 
 /// 閉じた後に GTK が `owner` へ移すのを待ってから、覚えた部品へ戻す。
