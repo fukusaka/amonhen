@@ -19,6 +19,10 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
     /// 押したリンクを開く前に、そのファイル（Markdown）の場所。
     private let path: String
     private let blocks: [MarkdownBlock]
+    /// 差分のプレビュー（Working Copy）なら、ブロックごとの変わり方（`blocks` と同じ並び）。
+    private let marks: [MarkdownDiffEntry]?
+    /// 差分のプレビューで、変えた図を押した（`marks` の番号。前後の図を比べる）。
+    var onCompareDiagram: ((Int) -> Void)?
     private let image: (String) -> NSImage?
     /// 読んだ画像（組み直すたびに読み直さない。読めなかったものは nil）。
     private var images: [String: NSImage?] = [:]
@@ -38,9 +42,20 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
     private static let findBarHeight: CGFloat = 30
 
     /// `blocks` を組み立てる。`image` はリンクの場所（Markdown のファイルからの相対パス）からそのコミットの画像を読む。
-    init(blocks: [MarkdownBlock], path: String, image: @escaping (String) -> NSImage?) {
+    convenience init(blocks: [MarkdownBlock], path: String, image: @escaping (String) -> NSImage?) {
+        self.init(blocks: blocks, marks: nil, path: path, image: image)
+    }
+
+    /// 差分のプレビュー: 後のブロックに、足した（緑）・変えた（青）の帯を左に付け、消したブロックは消した場所に赤い帯と
+    /// 取り消し線で残す。
+    convenience init(diff: [MarkdownDiffEntry], path: String, image: @escaping (String) -> NSImage?) {
+        self.init(blocks: diff.map(\.block), marks: diff, path: path, image: image)
+    }
+
+    private init(blocks: [MarkdownBlock], marks: [MarkdownDiffEntry]?, path: String, image: @escaping (String) -> NSImage?) {
         self.path = path
         self.blocks = blocks
+        self.marks = marks
         self.image = image
         openDetails = MarkdownBuilder.initiallyOpen(blocks)
         // 表（NSTextTable）は TextKit 1 で描く。`<kbd>` の札は自前の NSLayoutManager が描く。
@@ -83,7 +98,15 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
     private func rebuild() {
         builtDark = dark
         var builder = MarkdownBuilder(image: { [weak self] in self?.cachedImage($0) }, dark: builtDark, openDetails: openDetails)
-        builder.add(blocks, depth: 0)
+        if let marks {
+            for (i, entry) in marks.enumerated() {
+                // 印の枠が続くと 1 つの枠につながるので、間に枠の外の細い行を挟む。
+                if i > 0, entry.change != .same, marks[i - 1].change != .same { builder.addGap() }
+                builder.addMarked(entry, compareLink: Self.compareLink + "\(i)")
+            }
+        } else {
+            builder.add(blocks, depth: 0)
+        }
         let origin = scroll.contentView.bounds.origin
         text.textStorage?.setAttributedString(builder.out)
         fittedWidth = 0
@@ -92,6 +115,15 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         scroll.reflectScrolledClipView(scroll.contentView)
         // `<details>` を開け閉めしたら、見えている文字が変わる。
         if isFindBarVisible { updateMatches(scrollToCurrent: false) }
+    }
+
+    /// スクロールの位置（読み直したときに保つ）。
+    var scrollPosition: NSPoint {
+        get { scroll.contentView.bounds.origin }
+        set {
+            scroll.contentView.scroll(to: newValue)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
     }
 
     private func cachedImage(_ src: String) -> NSImage? {
@@ -287,6 +319,10 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
             rebuild()
             return true
         }
+        if target.hasPrefix(Self.compareLink), let number = Int(target.dropFirst(Self.compareLink.count)) {
+            onCompareDiagram?(number)
+            return true
+        }
         if let url = URL(string: target), let scheme = url.scheme, ["http", "https", "mailto"].contains(scheme) {
             NSWorkspace.shared.open(url)
         } else if !target.hasPrefix("#"), let resolved = Self.resolve(target, from: path) {
@@ -294,6 +330,9 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         }
         return true
     }
+
+    /// 差分のプレビューで、変えた図に付けるリンク（後ろに番号）。
+    static let compareLink = "amonhen-compare:"
 
     /// Markdown のファイル `from` からの相対パス `link` を、リポジトリの根からのパスにする（`../` も解く）。
     static func resolve(_ link: String, from: String) -> String? {
@@ -876,6 +915,53 @@ private struct MarkdownBuilder {
         block.setWidth(2, type: .absoluteValueType, for: .padding, edge: .minY)
         block.setWidth(2, type: .absoluteValueType, for: .padding, edge: .maxY)
         return block
+    }
+
+    /// 枠の外の細い行（続く印の枠を分ける）。
+    func addGap() {
+        let style = NSMutableParagraphStyle()
+        style.paragraphSpacing = 0
+        out.append(NSAttributedString(string: "\n", attributes: [.paragraphStyle: style, .font: NSFont.systemFont(ofSize: 2)]))
+    }
+
+    /// 差分のプレビューのブロック 1 つ。変わったものは左に色の帯を付けた枠に入れ、消したものは薄く取り消し線を引く。
+    /// 変えた図（前も図）は押すと前後を比べる（`compareLink`）。
+    mutating func addMarked(_ entry: MarkdownDiffEntry, compareLink: String) {
+        let color: NSColor
+        switch entry.change {
+        case .same: return add([entry.block], depth: 0)
+        case .added: color = .systemGreen
+        case .changed: color = .systemBlue
+        case .removed: color = .systemRed
+        }
+        let box = NSTextBlock()
+        box.setValue(100, type: .percentageValueType, for: .width)
+        box.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
+        box.setBorderColor(color, for: .minX)
+        box.backgroundColor = color.withAlphaComponent(0.07)
+        box.setWidth(10, type: .absoluteValueType, for: .padding, edge: .minX)
+        box.setWidth(4, type: .absoluteValueType, for: .padding, edge: .minY)
+        box.setWidth(4, type: .absoluteValueType, for: .padding, edge: .maxY)
+        let start = out.length
+        add([entry.block], depth: 0, outer: [box])
+        let range = NSRange(location: start, length: out.length - start)
+        guard range.length > 0 else { return }
+        if entry.change == .removed {
+            out.addAttributes([
+                .strikethroughStyle: NSUnderlineStyle.single.rawValue, .strikethroughColor: NSColor.systemRed,
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ], range: range)
+        }
+        if case .diagram = entry.block, case .diagram = entry.before {
+            // 図の絵（添付の文字）を押せるようにする。
+            let out = self.out
+            (out.string as NSString).enumerateSubstrings(in: range, options: .byComposedCharacterSequences) { char, at, _, _ in
+                guard char == "\u{FFFC}" else { return }
+                out.addAttributes([
+                    .link: compareLink, .toolTip: L("Compare this diagram before and after"),
+                ], range: at)
+            }
+        }
     }
 
     mutating func add(_ blocks: [MarkdownBlock], depth: Int, outer: [NSTextBlock] = [], indent: CGFloat = 0) {

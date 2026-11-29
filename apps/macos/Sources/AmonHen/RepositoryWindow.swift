@@ -358,6 +358,17 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         }
         slot.workingCopy.onBlame = { [weak self, weak slot] path in self?.openBlame(path: path, rev: nil, in: slot?.repository) }
         slot.workingCopy.issueCandidates = { [weak self] in await self?.issueCandidates() ?? [] }
+        // 整形した Markdown の #123・@user のリンク先（History のすべてのファイルと同じく origin の GitHub）。
+        Task { [weak slot] in
+            struct Remotes: Decodable {
+                struct Remote: Decodable { let name: String; let fetchUrl: String }
+                let remotes: [Remote]
+            }
+            guard let repository = slot?.repository else { return }
+            let remotes = try? await Task.detached { try repository.info(["op": "remotes"], as: Remotes.self) }.value
+            let remote = remotes?.remotes.first { $0.name == "origin" } ?? remotes?.remotes.first
+            slot?.workingCopy.gitHub = remote.flatMap { GitHubRepository(remoteURL: $0.fetchUrl) }?.webURL.absoluteString
+        }
         slot.workingCopy.onFileHistory = { [weak self, weak slot] path in self?.openFileHistory(path: path, in: slot?.repository) }
         slot.workingCopy.onShowFolders = { [weak self] in self?.showFetchingSettings() }
         slot.actions.window = window

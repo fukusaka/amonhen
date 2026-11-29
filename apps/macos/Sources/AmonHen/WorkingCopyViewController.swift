@@ -80,8 +80,16 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     private var imageMode: ImageDiffPanel.Mode = .twoUp
     /// 差分の代わりに出している画像の比較。
     private var imagePanel: ImageDiffPanel?
-    /// SVG をテキストの差分で見ているファイル。
-    private var svgAsText: Set<String> = []
+    /// Markdown・SVG・VectorDrawable のプレビュー（帯の切り替えと、差分の代わりに出す絵・整形した文）。
+    private let preview = WorkingPreview()
+    /// 差分の代わりに出しているプレビュー。
+    private var previewView: NSView?
+    /// 開いているファイルを Quick Look の窓で見る。
+    private let quickLookButton = NSButton()
+    /// Markdown の #123・@user・コミットの ID をリンクにする先（`https://github.com/owner/repo`）。
+    var gitHub: String? {
+        didSet { preview.gitHub = gitHub }
+    }
     private let amend = NSButton(checkboxWithTitle: "Amend", target: nil, action: nil)
     private let commitButton = YieldingButton(title: "Commit", target: nil, action: nil)
     private let suggestButton = NSButton(title: "", target: nil, action: nil)
@@ -481,8 +489,19 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         // 見せ方（ファイル全体・空白・折り返し・検索・表示の設定）を先に、ファイルの操作を右端に。
         let viewButtons = NSStackView(views: [lineEndingsLabel, wholeFileButton, whitespacePopUp, wrapButton, findButton, viewOptions])
         viewButtons.spacing = 8
+        quickLookButton.image = AppIcons.image(symbol: "eye", label: L("Quick Look"))
+        quickLookButton.bezelStyle = .accessoryBarAction
+        quickLookButton.controlSize = .small
+        quickLookButton.isBordered = false
+        quickLookButton.toolTip = L("Open this file in Quick Look")
+        quickLookButton.target = self
+        quickLookButton.action = #selector(openInQuickLook)
+        viewButtons.insertArrangedSubview(quickLookButton, at: viewButtons.arrangedSubviews.count - 1)
+        preview.onChange = { [weak self] in self?.reloadShownFile() }
+        preview.onOpenPath = { [weak self] path in self?.openLinkedFile(path) }
+        preview.onModeChange = { [weak self] mode in self?.imageMode = mode }
         let actionButtons = NSStackView(views: [
-            viewButtons, sideControl, conflictButtons, discardButton, linesButton,
+            viewButtons, preview.control, sideControl, conflictButtons, discardButton, linesButton,
         ])
         actionButtons.spacing = 10
         let bar = TitleAndButtonsBar(title: titleLabel, buttons: actionButtons)
@@ -1046,6 +1065,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         selectedKey = nil
         current = nil
         sideControl.isHidden = true
+        preview.configure(WorkingPreview.kind(path), changed: false)
         isConflict = false
         unembed()
         removeImage()
@@ -1059,7 +1079,24 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         guard let head = treeHead, let commit = Data(hex: head) else {
             return diffView.show(nil, message: L("Couldn’t load the diff"))
         }
-        if ImageDiffPanel.isImage(path) {
+        if preview.kind != nil, !preview.wantsText {
+            Task {
+                let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                    let folder = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
+                    guard let entry = (try? repository.treeEntries(commit: head, path: folder))?.first(where: { $0.name == name })
+                    else { return nil }
+                    return repository.blob(oid: entry.oid)
+                }.value
+                guard request == self.request else { return }
+                showPreview(path: path, before: nil, after: data, changed: false, request: request, keepScroll: keepScroll) {
+                    [weak self] in
+                    self?.preview.configure(nil, changed: false)
+                    self?.showTreeText(path: path, commit: commit, request: request, keepScroll: keepScroll)
+                }
+            }
+            return
+        }
+        if ImageDiffPanel.isImage(path), !ImageDiffPanel.isSVG(path) {
             Task {
                 let data = await Task.detached(priority: .userInitiated) { () -> Data? in
                     let folder = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
@@ -1079,6 +1116,12 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             }
             return
         }
+        showTreeText(path: path, commit: commit, request: request, keepScroll: keepScroll)
+    }
+
+    /// すべてのファイルの、変えていないファイルの中身をテキストで出す。
+    private func showTreeText(path: String, commit: Data, request: Int, keepScroll: Bool) {
+        let repository = self.repository
         Task {
             let diff = await Task.detached(priority: .userInitiated) { try? repository.treeFile(commit: commit, path: path) }.value
             guard request == self.request else { return }
@@ -1087,6 +1130,76 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             diffView.fileMode = true
             diffView.show(diff, keepScroll: keepScroll)
             updateButtons()
+        }
+    }
+
+    /// 差分の代わりにプレビュー（`WorkingPreview`）を出す。描けなければ `fallback`（テキスト）。`keepScroll` なら、
+    /// 同じファイルの整形した Markdown のスクロールの位置を保つ。
+    private func showPreview(
+        path: String, before: Data?, after: Data?, changed: Bool, request: Int, keepScroll: Bool, fallback: @escaping () -> Void
+    ) {
+        let repository = self.repository
+        let appearance = view.effectiveAppearance
+        let position = keepScroll && previewPath == path ? (previewView as? MarkdownView)?.scrollPosition : nil
+        Task {
+            let made = await preview.view(
+                path: path, before: before, after: after, changed: changed, repository: repository, appearance: appearance
+            ) { [weak self] in self?.view.window }
+            guard request == self.request else { return }
+            guard let made else { return fallback() }
+            removeImage()
+            previewView = made
+            previewPath = path
+            rightView?.content = made
+            Backdrop.clearBackgrounds(in: made, clear: true)
+            if let position, let markdown = made as? MarkdownView {
+                made.layoutSubtreeIfNeeded()
+                markdown.scrollPosition = position
+            }
+            diffView.show(nil)
+            updateButtons()
+        }
+    }
+
+    private var previewPath: String?
+
+    /// 帯のプレビューの切り替えを変えた: 出しているファイルを出し直す。
+    private func reloadShownFile() {
+        if let path = treeFilePath {
+            openTreeFile(path)
+        } else if let key = selectedKey, let entry = entries.first(where: { $0.item.path == key.path }) ?? allEntries.first(where: {
+            $0.item.path == key.path
+        }) {
+            showDiff(of: entry, staged: key.staged)
+        }
+    }
+
+    /// 整形した Markdown の中のリンクのファイルを開く: 変えたファイルなら選び、そうでなければすべてのファイルで開く。
+    private func openLinkedFile(_ path: String) {
+        if showsAllFiles {
+            treeFiles.select(path: path)
+            openTreeFile(path)
+        } else if let row = (0..<files.numberOfRows).first(where: { (files.item(atRow: $0) as? Entry)?.item.path == path }) {
+            files.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            files.scrollRowToVisible(row)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// 開いているファイルを Quick Look の窓で見る（見ている側の中身。消したファイルなら前の中身）。
+    @objc private func openInQuickLook() {
+        let repository = self.repository
+        let path = treeFilePath ?? selectedKey?.path
+        let shown = current
+        guard let path else { return NSSound.beep() }
+        Task {
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                if let shown, shown.item.path == path { return shown.blob(after: true) ?? shown.blob(after: false) }
+                return repository.worktreeFile(path)
+            }.value
+            guard let data else { return NSSound.beep() }
+            QuickLook.shared.show(data, name: (path as NSString).lastPathComponent)
         }
     }
 
@@ -1198,6 +1311,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         diffView.isConflictView = entry.isConflict
         // 見る側（Unstaged・Staged・All）はファイルを替えても同じ。
         let side = effectiveSide
+        preview.configure(entry.isConflict ? nil : WorkingPreview.kind(entry.item.path), changed: true)
         sideControl.isHidden = entry.isConflict || showsAllFiles
         sideControl.selectedSegment = diffSide.rawValue
         selectedKey = (entry.item.path, side == .staged)
@@ -1297,8 +1411,24 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
                 gapCounts[gapKey(path)] = (diff.hunkCount, diff.foldedGapCount)
                 updateWholeFileButton()
             }
+            if failure == nil, let diff, preview.kind != nil, !preview.wantsText {
+                // Markdown・SVG・VectorDrawable は差分のプレビュー（描けなければテキストの差分）。
+                let item = diff.item
+                let added = item.kind == .untracked || item.indexState == "A" && (diff.isCombined || diff.staged)
+                let deleted = item.worktreeState == "D" && !diff.staged || (diff.staged && item.indexState == "D")
+                return showPreview(
+                    path: path, before: added ? nil : diff.blob(after: false), after: deleted ? nil : diff.blob(after: true),
+                    changed: true, request: request, keepScroll: keepScroll
+                ) { [weak self] in
+                    guard let self else { return }
+                    preview.configure(nil, changed: true)
+                    removeImage()
+                    diffView.show(diff.isBinary ? nil : diff, message: diff.isBinary ? L("Binary file") : nil, keepScroll: keepScroll)
+                    updateButtons()
+                }
+            }
             let svg = ImageDiffPanel.isSVG(path)
-            if failure == nil, let diff, ImageDiffPanel.isImage(path) || svg, diff.isBinary || (svg && !svgAsText.contains(path)) {
+            if failure == nil, let diff, ImageDiffPanel.isImage(path) && !svg, diff.isBinary {
                 // 画像は History と同じく、前後を並べる・スワイプ・重ねる・違いの 4 つで比べる。
                 showImage(diff, path: path, keepMode: keepScroll)
                 diffView.show(nil)
@@ -1468,13 +1598,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         let deleted = item.worktreeState == "D" || (diff.staged && item.indexState == "D")
         let panel = ImageDiffPanel(
             before: added ? nil : diff.blob(after: false), after: deleted ? nil : diff.blob(after: true),
-            svg: ImageDiffPanel.isSVG(path), mode: imageMode, position: 0.5)
+            svg: false, mode: imageMode, position: 0.5)
         panel.onModeChange = { [weak self] mode in self?.imageMode = mode }
-        panel.onShowText = { [weak self] in
-            guard let self, let key = selectedKey, let entry = entries.first(where: { $0.item.path == key.path }) else { return }
-            svgAsText.insert(path)
-            showDiff(of: entry, staged: key.staged)
-        }
         imagePanel = panel
         imagePanelPath = path
         rightView?.content = panel
@@ -1485,9 +1610,11 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
 
     /// 画像の比較をやめ、差分に戻す。
     private func removeImage() {
-        guard imagePanel != nil else { return }
+        guard imagePanel != nil || previewView != nil else { return }
         imagePanel = nil
         imagePanelPath = nil
+        previewView = nil
+        previewPath = nil
         if embeddedEditor == nil { rightView?.content = diffView.view }
     }
 
@@ -1528,7 +1655,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     }
 
     @objc private func findInDiff() {
-        guard imagePanel == nil, embeddedEditor == nil, selectedKey != nil || treeFilePath != nil else { return NSSound.beep() }
+        if let markdown = previewView as? MarkdownView { return markdown.showFindBar() }
+        guard imagePanel == nil, previewView == nil, embeddedEditor == nil, selectedKey != nil || treeFilePath != nil else { return NSSound.beep() }
         diffView.showFindBar()
     }
 
@@ -1649,10 +1777,12 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         linesButton.title = staged || selectedStaged ? "Unstage Lines" : "Stage Lines"
         // 空白を無視した差分の行は中身をそのまま表していないので、行ごとには stage・破棄しない。
         let exact = whitespacePopUp.whitespace == .exact
-        whitespacePopUp.isHidden = isConflict || !shown || imagePanel != nil
+        whitespacePopUp.isHidden = isConflict || !shown || imagePanel != nil || previewView != nil
         wrapButton.isHidden = whitespacePopUp.isHidden
         wholeFileButton.isHidden = whitespacePopUp.isHidden || showsAllFiles
-        findButton.isHidden = isConflict || imagePanel != nil || (selectedKey == nil && treeFilePath == nil)
+        findButton.isHidden = isConflict || imagePanel != nil || (previewView != nil && !(previewView is MarkdownView))
+            || (selectedKey == nil && treeFilePath == nil)
+        quickLookButton.isHidden = isConflict || (selectedKey == nil && treeFilePath == nil)
         viewOptions.isHidden = isConflict
         updateWholeFileButton()
         linesButton.isEnabled = (current != nil || stacked != nil) && !selected.isEmpty && exact
