@@ -116,13 +116,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     /// Workspace の中身: Working Copy・History と、あるときだけ Conflicts・Stashes・Range Diff、Reflog、あるときだけ
     /// Pull Requests、最後に Settings。
     private func workspaceChildren() -> [Node] {
-        [workingCopyNode, historyNode]
-            + (conflictsNode.badge != nil ? [conflictsNode] : [])
-            + (stashesNode.badge != nil ? [stashesNode] : [])
-            + (showsRangeDiff ? [rangeDiffNode] : [])
-            + [reflogNode]
-            + (filterWords.isEmpty && !pullRequestsNode.children.isEmpty ? [pullRequestsNode] : [])
-            + [settingsNode]
+        var nodes = [workingCopyNode, historyNode]
+        if conflictsNode.badge != nil { nodes.append(conflictsNode) }
+        if stashesNode.badge != nil { nodes.append(stashesNode) }
+        if showsRangeDiff { nodes.append(rangeDiffNode) }
+        nodes.append(reflogNode)
+        if filterWords.isEmpty, !pullRequestsNode.children.isEmpty { nodes.append(pullRequestsNode) }
+        nodes.append(settingsNode)
+        return nodes
     }
 
     /// Workspace の子を読み直した後に、開いていた行を開き直す（子を読み直すと畳まれる。畳んであったものは畳んだまま）。
