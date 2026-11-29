@@ -1,0 +1,166 @@
+/* Amon Hen のランディングページ。色はバナーとアプリのアイコンの夜空に合わせる。 */
+:root {
+  --bg: #161b33;
+  --bg-deep: #10142a;
+  --panel: #1f2547;
+  --line: #2e3663;
+  --text: #e9ecf8;
+  --muted: #a3aacb;
+  --blue: #6fb3ff;
+  --green: #56d08a;
+  --star: #ffd98a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 75% -10%, #2a3366 0%, transparent 60%), var(--bg);
+  color: var(--text);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI",
+    Roboto, sans-serif;
+}
+
+a { color: var(--blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+code {
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+/* 上の帯 */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 0;
+  font-size: 14px;
+}
+.top nav { display: flex; gap: 20px; }
+.top nav a { color: var(--muted); }
+.top nav a:hover { color: var(--text); text-decoration: none; }
+
+/* 冒頭 */
+.hero { text-align: center; padding: 48px 0 32px; }
+.hero .icon { width: 112px; height: 112px; filter: drop-shadow(0 8px 24px rgba(0, 0, 0, .45)); }
+.hero h1 { margin: 16px 0 4px; font-size: 48px; line-height: 1.1; letter-spacing: -.02em; }
+.hero .tagline { margin: 0; font-size: 22px; color: var(--text); }
+.hero .sub { margin: 8px auto 0; max-width: 560px; color: var(--muted); }
+
+/* 入手のボタン。OS ごとに 1 つを見せる（main.js が html[data-os] を決める。JS がなければ Mac） */
+.get { margin-top: 32px; }
+.get .choice { display: none; }
+html:not([data-os]) .get .choice[data-os="mac"],
+html[data-os="mac"] .get .choice[data-os="mac"],
+html[data-os="linux"] .get .choice[data-os="linux"],
+html[data-os="windows"] .get .choice[data-os="windows"] { display: block; }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 28px;
+  border-radius: 12px;
+  background: var(--blue);
+  color: #0d1430;
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(111, 179, 255, .3);
+}
+.button:hover { text-decoration: none; background: #8cc3ff; }
+.button svg { width: 20px; height: 20px; }
+.get .meta { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+.get .more { margin: 6px 0 0; font-size: 14px; }
+
+/* 一行で入れる */
+.oneliner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 16px auto 0;
+  width: fit-content;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-deep);
+  text-align: left;
+}
+.oneliner code { overflow-x: auto; white-space: nowrap; color: var(--muted); }
+.copy {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.copy:hover { border-color: var(--blue); }
+
+/* スクリーンショット */
+.shot { margin: 40px auto 0; }
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+}
+
+/* 売り */
+.points {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin: 56px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.points li { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.points h3 { margin: 0 0 6px; font-size: 17px; }
+.points h3::before { content: "◆ "; color: var(--star); font-size: 12px; vertical-align: 2px; }
+.points p { margin: 0; color: var(--muted); font-size: 14px; }
+
+.note { margin: 24px 0 0; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* ほかのダウンロード */
+.downloads { margin: 64px 0 0; }
+.downloads h2 { margin: 0 0 16px; font-size: 24px; }
+.dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.dl section { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.dl h3 { margin: 0; font-size: 17px; }
+.dl .req { margin: 2px 0 10px; color: var(--muted); font-size: 13px; }
+.dl ul { margin: 0; padding: 0; list-style: none; }
+.dl li { padding: 3px 0; font-size: 15px; }
+.dl li a::before { content: "↓ "; }
+.dl .how { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.links { margin: 20px 0 0; font-size: 14px; }
+.links a { margin-right: 20px; }
+
+footer {
+  margin: 72px 0 0;
+  padding: 24px 0 40px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+footer a { color: var(--muted); margin-right: 16px; }
+
+@media (max-width: 860px) {
+  .points { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 600px) {
+  .hero h1 { font-size: 36px; }
+  .hero .tagline { font-size: 18px; }
+  .points, .dl { grid-template-columns: 1fr; }
+  .top nav { gap: 12px; }
+}

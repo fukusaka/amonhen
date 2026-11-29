@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amon Hen — 軽快に応える Git の GUI</title>
+<meta name="description" content="待たせないことを第一に作った、ネイティブの Git クライアント。macOS・Linux・VSCode・コマンドラインで。">
+<meta property="og:title" content="Amon Hen">
+<meta property="og:description" content="軽快に応える Git の GUI。">
+<meta property="og:image" content="https://fukusaka.github.io/amonhen/images/banner.png">
+<link rel="icon" href="../images/icon.png">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="stylesheet" href="../style.css">
+<script src="../main.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a href="./"><strong>Amon Hen</strong></a>
+  <nav>
+    <a href="#download">ダウンロード</a>
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/usage.md">使い方</a>
+    <a href="https://github.com/fukusaka/amonhen">GitHub</a>
+    <a href="../" hreflang="en" lang="en">English</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <img class="icon" src="../images/icon.png" alt="" width="112" height="112">
+  <h1>Amon Hen</h1>
+  <p class="tagline">軽快に応える Git の GUI。</p>
+  <p class="sub">Rust のエンジンに、それぞれの OS のネイティブの画面。何をしても待たされないように作っています。</p>
+
+  <div class="get">
+    <div class="choice" data-os="mac">
+      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
+        Mac 版をダウンロード
+      </a>
+      <p class="meta">バージョン {{VERSION}} · macOS 14.4 以降 · Apple シリコン</p>
+      <div class="oneliner"><code>curl -fsSL https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-app.sh | sh -s -- stable</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
+    </div>
+    <div class="choice" data-os="linux">
+      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
+        Linux 版をダウンロード
+      </a>
+      <p class="meta">バージョン {{VERSION}} · GTK4 のアプリ（初期版） · x86_64 · <a href="#download">arm64</a></p>
+      <div class="oneliner"><code>tar xzf amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz &amp;&amp; amonhen-gtk-linux-x86_64/install.sh</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
+    </div>
+    <div class="choice" data-os="windows">
+      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
+        VSCode 拡張をダウンロード
+      </a>
+      <p class="meta">バージョン {{VSCODE_VERSION}} · VSCode 1.120 以降 · Windows のアプリは準備中</p>
+      <div class="oneliner"><code>code --install-extension amonhen-{{VSCODE_VERSION}}.vsix</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
+    </div>
+    <p class="more"><a href="#download">ほかの OS・ほかのダウンロード</a></p>
+  </div>
+
+  <figure class="shot">
+    <img src="../images/history.png" width="1200" height="772"
+      alt="Amon Hen でリポジトリの History を開いたところ。ブランチのグラフ、コミットの詳細と差分">
+  </figure>
+</section>
+
+<ul class="points">
+  <li><h3>速い</h3><p>画面はそれぞれの OS のネイティブ、中身は共通の Rust のエンジン。大きなリポジトリでも、スクロールやクリックがもたつきません。</p></li>
+  <li><h3>戻せる</h3><p>履歴の書き換えや stash の削除も含め、たいていの操作は元に戻せます。</p></li>
+  <li><h3>行ごとに</h3><p>コミットに入れる行だけを選べます。いらない変更は捨てられます。</p></li>
+  <li><h3>どこでも</h3><p>macOS・Linux・VSCode・コマンドラインで。SSH 先のリポジトリも手元と同じように扱えます。</p></li>
+</ul>
+
+<p class="note">まだ作っている途中です。予告なく変わることがあります。大事なリポジトリはバックアップを取ってください。</p>
+
+<section class="downloads" id="download">
+  <h2>ダウンロード</h2>
+  <div class="dl">
+    <section>
+      <h3>Mac のアプリ</h3>
+      <p class="req">macOS 14.4 以降、Apple シリコン · v{{VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">Amon-Hen-{{VERSION}}.zip</a></li>
+      </ul>
+      <p class="how">展開して Amon Hen.app をアプリケーションフォルダに移します。<code>amonhen</code> コマンドも一緒に入ります。</p>
+    </section>
+    <section>
+      <h3>Linux のアプリ（GTK4、初期版）</h3>
+      <p class="req">GTK 4.14 以降（Ubuntu 24.04、Debian 13 以降） · v{{VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">x86_64</a></li>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
+      </ul>
+      <p class="how">展開して、中の <code>install.sh</code> を動かします。<code>~/.local</code> に入ります。</p>
+    </section>
+    <section>
+      <h3>VSCode 拡張</h3>
+      <p class="req">VSCode 1.120 以降、macOS・Linux・Windows · v{{VSCODE_VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">amonhen-{{VSCODE_VERSION}}.vsix</a></li>
+      </ul>
+      <p class="how"><code>code --install-extension</code> で入れます。エンジンを含み、Remote-SSH でも使えます。</p>
+    </section>
+    <section>
+      <h3>コマンドライン</h3>
+      <p class="req"><code>amonhen</code> コマンドだけ · v{{VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-darwin-aarch64.tar.gz">macOS（Apple シリコン）</a></li>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-aarch64.zip">arm64</a></li>
+      </ul>
+      <p class="how">展開して <code>amonhen install</code> を動かします。</p>
+    </section>
+  </div>
+  <p class="links">
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/install.md">インストールの手引きと、一行で入れるスクリプト</a>
+    <a href="https://github.com/fukusaka/amonhen/releases/tag/snapshot">開発版（snapshot）</a>
+    <a href="https://github.com/fukusaka/amonhen/releases">すべてのリリース</a>
+  </p>
+  <p class="note">どのアプリも <code>git</code> 2.23 以降が要ります。</p>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/fukusaka/amonhen">GitHub</a>
+  <a href="https://github.com/fukusaka/amonhen/blob/main/CHANGELOG.md">変更履歴</a>
+  <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/usage.md">使い方</a>
+  <a href="../" hreflang="en" lang="en">English</a>
+  <span>MIT または Apache-2.0</span>
+</footer>
+
+</div>
+</body>
+</html>

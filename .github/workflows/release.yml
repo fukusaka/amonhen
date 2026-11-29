@@ -93,3 +93,17 @@ jobs:
           scripts/changelog-notes.sh "App and engine" "${GITHUB_REF_NAME#v}" > notes.md
           gh release create "$GITHUB_REF_NAME" "$ZIP" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip \
             --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+
+  # ランディングページのダウンロードのリンクを、出したばかりの版に直す（pages.yml）。
+  site:
+    name: Update the site
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # pages.yml を動かす
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref main

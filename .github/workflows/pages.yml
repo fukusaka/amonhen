@@ -1,0 +1,55 @@
+name: Pages
+
+# ランディングページ（site/）を GitHub Pages に出す（https://fukusaka.github.io/amonhen/）。ページは最新の正式版への
+# リンクを持つので、site/ が変わったときに加えて、正式版を出したときにも作り直す（release.yml と
+# vscode-release.yml が最後にこのワークフローを動かす。GITHUB_TOKEN の Release では release のイベントが
+# 起きないため）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/build-site.sh'
+      - 'docs/images/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+# 出すのは 1 つずつ。途中の出し直しは止めない（最後のものが残る）。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # コミットと Release の一覧を取ってくる
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/build-site.sh _site
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write # Pages に出す
+      id-token: write # Pages に出す元を証す
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
