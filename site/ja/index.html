@@ -73,21 +73,29 @@
 </ul>
 
 <section class="arch" aria-label="アプリの組み立て">
-  <h2>どのアプリも、同じエンジンで</h2>
-  <div class="fronts">
-    <div class="box">Mac のアプリ</div>
-    <div class="box">Linux のアプリ</div>
-    <div class="box">VSCode 拡張</div>
-    <div class="box">コマンドライン</div>
+  <h2>SSH 先も、手元と同じ</h2>
+  <div class="machines">
+    <div class="machine">
+      <p class="name">このマシン</p>
+      <div class="apps">
+        <div class="box app">Mac・Linux のアプリ</div>
+        <div class="box app">VSCode 拡張</div>
+        <div class="box app">コマンドライン</div>
+      </div>
+      <div class="v" aria-hidden="true">↓</div>
+      <div class="box engine">エンジン<span>Rust 製</span></div>
+      <div class="v" aria-hidden="true">↓</div>
+      <div class="box repo">リポジトリ</div>
+    </div>
+    <div class="link"><span aria-hidden="true">⇄</span>SSH</div>
+    <div class="machine">
+      <p class="name">ほかのマシン</p>
+      <div class="box engine">エンジン<span>Rust 製</span></div>
+      <div class="v" aria-hidden="true">↓</div>
+      <div class="box repo">リポジトリ</div>
+    </div>
   </div>
-  <svg class="join" viewBox="0 0 400 36" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0V18H350V0M200 18V36" vector-effect="non-scaling-stroke"/></svg><div class="down" aria-hidden="true">↓</div>
-  <div class="box engine"><strong>Amon Hen のエンジン</strong><span>履歴・差分・操作・Undo を、どのアプリでも同じに</span></div>
-  <svg class="join" viewBox="0 0 400 36" preserveAspectRatio="none" aria-hidden="true"><path d="M200 0V18M100 36V18H300V36" vector-effect="non-scaling-stroke"/></svg><div class="down" aria-hidden="true">↓</div>
-  <div class="repos">
-    <div class="box repo"><strong>手元のリポジトリ</strong><span>直接読み、変更はあなたの git で行います</span></div>
-    <div class="box repo"><strong>ほかのマシンのリポジトリ</strong><span>SSH 先でエンジンが動き、そこの git を使います</span></div>
-  </div>
-  <p class="caption">だから、どのアプリでも同じように動き、SSH 先のリポジトリも手元と同じように扱えます。</p>
+  <p class="caption">SSH 先ではエンジンが向こうで動き、そこの git を使います。だから手元と同じように扱えます。</p>
 </section>
 
 <section class="features">
