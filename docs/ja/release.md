@@ -90,7 +90,8 @@ gh secret set AMONHEN_NOTARY_ISSUER --env release --body "<Issuer ID>"
 ```
 
 Developer ID の証明書は期限（いまは約 1 年）が来る前に作り直し、`AMONHEN_CERT_P12` と `AMONHEN_CERT_PASSWORD` を
-入れ替える。secret がなければ ad-hoc 署名で作る。手元では `AMONHEN_SIGN_IDENTITY` に証明書の名前を渡すと、同じ
+入れ替える。`build.yml` を呼ぶワークフローは `secrets: inherit` で secret を渡し（渡さないと、そこでは空になる）、CI は
+secret が空なら ad-hoc で作らずに止まる。手元で secret なしに作れば ad-hoc 署名になる。手元では `AMONHEN_SIGN_IDENTITY` に証明書の名前を渡すと、同じ
 証明書で署名する。Windows・Linux のエンジンは署名していない（下を参照）。
 
 ## Windows のエンジンは署名しない

@@ -188,8 +188,8 @@ jobs:
     # gtk は拡張の正式版では飛ばすので、飛ばしたときも進める。
     if: ${{ !cancelled() && needs.engines.result == 'success' && needs.compile.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.gtk.result) }}
     name: Package, sign and notarize
-    # 署名と公証の鍵は、環境 release の secret に置く（この仕事だけが読める）。呼ぶ側からは渡さない（環境の secret は
-    # 呼ぶ側では読めず、環境を指定したこのジョブで直に読む）。
+    # 署名と公証の鍵は、環境 release の secret に置く（この仕事だけが読める）。呼ぶ側は secrets: inherit で渡す（渡さないと、
+    # 環境を指定したこのジョブでも空になる）。
     environment: release
     runs-on: macos-latest
     timeout-minutes: 60
@@ -197,6 +197,7 @@ jobs:
       contents: read # コミットを取ってくる
     env:
       MODE: ${{ inputs.mode }}
+      NOTARIZE: ${{ inputs.notarize }}
       AMONHEN_CERT_P12: ${{ secrets.AMONHEN_CERT_P12 }}
       AMONHEN_CERT_PASSWORD: ${{ secrets.AMONHEN_CERT_PASSWORD }}
       AMONHEN_CERT_NAME: ${{ secrets.AMONHEN_CERT_NAME }}
@@ -232,6 +233,19 @@ jobs:
           pattern: gtk-*
           merge-multiple: true
           path: dist
+      # 配るものは Developer ID で署名し、notarize なら公証する。鍵が読めなければ、ad-hoc や公証なしで黙って作らずに止める。
+      - name: 署名と公証の鍵があるか
+        run: |
+          missing=
+          names="AMONHEN_CERT_P12 AMONHEN_CERT_PASSWORD AMONHEN_CERT_NAME"
+          [ "$NOTARIZE" = true ] && names="$names AMONHEN_NOTARY_KEY AMONHEN_NOTARY_KEY_ID AMONHEN_NOTARY_ISSUER"
+          for name in $names; do
+            [ -n "$(printenv "$name" || true)" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::the release environment's secrets are empty here:$missing"
+            exit 1
+          fi
       - run: scripts/import-signing-certificate.sh
       # VSCode 拡張の絵の手伝いの macOS のもの（アプリには入れない）。
       - run: |

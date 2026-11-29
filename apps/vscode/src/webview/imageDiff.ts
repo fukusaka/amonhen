@@ -117,8 +117,6 @@ let lastZoom = 0;
 
 /** 画像の比較の欄の作り方 */
 export interface ImageDiffOptions {
-  /** あれば（SVG）、帯に「文字で見る」を置く */
-  onShowText?: () => void;
   /** 前と後の見出し（なければ Before・After、片方だけなら Added・Deleted） */
   titles?: [string, string];
   /** 絵の下の説明（1 行。SVG のモバイルの確認の、絵の作り方） */
@@ -142,15 +140,9 @@ export function renderImageDiff(before: ImageBlob | undefined, after: ImageBlob 
   const bar = el('div', 'image-modes');
   const modes = el('span', 'segmented');
   const stage = el('div', 'image-stage');
-  // 帯: 置く部品・比べ方（2 枚あるとき）・文字で見る（SVG）・拡大縮小（アプリと同じ）
+  // 帯: 置く部品・比べ方（2 枚あるとき）・拡大縮小（アプリと同じ）
   if (options.accessory) bar.append(options.accessory);
   bar.append(modes);
-  if (options.onShowText) {
-    const text = el('button', 'bar-button', 'Show as Text');
-    text.title = 'Show the SVG’s text and its diff';
-    text.addEventListener('click', () => options.onShowText?.());
-    bar.append(text);
-  }
   const zoomLabel = el('button', 'bar-button zoom-label');
   zoomLabel.title = 'Actual Size (100%) or Zoom to Fit';
   const zoomButton = (text: string, tip: string, run: () => void) => {

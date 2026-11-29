@@ -13,6 +13,11 @@ becomes the GitHub Release notes.
 
 - Verify Signatures Again (View, and Refresh's ▾) checks the visible signatures again, for when a key was added or its
   trust changed outside the app and a signature still shows No key (macOS, GTK4, Windows, TUI).
+- Working Copy previews Markdown, SVG and Android VectorDrawable files: a changed Markdown file is formatted with its
+  added, changed and removed blocks marked, and changed SVG, VectorDrawable and Markdown diagrams are compared before
+  and after. Diff and Preview switch in the diff bar, remembered per kind (macOS, GTK4, Windows).
+- History's diffs show the same previews for commits, stashes, selections, Push's outgoing changes, Reflog and Range
+  Diff, and images are compared there too (macOS, GTK4, Windows).
 
 #### Changed
 
@@ -22,6 +27,8 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- Releases are signed with Developer ID and notarized again, and snapshots are signed with Developer ID again: from
+  0.2.11 to 0.2.17 they were ad-hoc signed and not notarized.
 - Swift `//` comments get the comment color in diffs, file views and blame.
 - Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
   function calls are colored.
@@ -1503,6 +1510,14 @@ First release.
 
 - Verify Signatures Again (the sidebar's ⋯ and the Command Palette) checks the History's and tags' signatures again,
   for when a key was added or its trust changed outside VSCode.
+- With the engine, Working Copy and the main view's diffs (commits, selections, Reflog, Range Diff) preview Markdown,
+  SVG and Android VectorDrawable files, a changed Markdown file with its changed blocks marked and changed pictures
+  compared before and after; Diff and Preview switch per file kind.
+
+#### Changed
+
+- Show Stash opens the stash in the main view (with Apply, Pop, Drop and Branch…); Open Changes on a stash still opens
+  VSCode's multi-file diff.
 
 #### Changed
 
@@ -1511,6 +1526,8 @@ First release.
 
 #### Fixed
 
+- The bundled macOS engine is signed with Developer ID and notarized again; it was ad-hoc signed and not notarized
+  from 0.2.7 to 0.2.12.
 - History colors the syntax of a file when you come back to a commit after looking at many others.
 
 ### [0.2.12] - 2026-11-29

@@ -193,6 +193,8 @@ export interface RepositoryBackend {
   /** branch に切り替える。branch が無ければ oid で detached HEAD にする */
   switchTo(target: HeadState & { oid: string }): Promise<void>;
   isAncestor(ancestor: string, descendant: string): Promise<boolean>;
+  /** 2 つのコミットの分岐点（git merge-base。なければ undefined） */
+  mergeBase(a: string, b: string): Promise<string | undefined>;
   /** 同じ一連のコミットの 2 つの版を比べる（git range-diff。ranges は git と同じ形） */
   rangeDiff(ranges: readonly string[]): Promise<RangePair[]>;
   /** ローカルブランチ branch（完全な名前。省略時は今のブランチ）の、最後に書き換える前の版（reflog から） */
@@ -659,6 +661,15 @@ export class CliBackend implements RepositoryBackend {
     const out = await this.read(['log', '-g', '-n', '500', '--format=%H%x00%gs', ref, '--']);
     const rows = out.split('\n').filter(Boolean).map((l) => l.split('\0'));
     return rows.map(([oid = '', message = ''], i) => ({ new: oid, old: rows[i + 1]?.[0] ?? null, message }));
+  }
+
+  async mergeBase(a: string, b: string): Promise<string | undefined> {
+    try {
+      return (await this.read(['merge-base', a, b])).trim() || undefined;
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return undefined;
+      throw err;
+    }
   }
 
   async isAncestor(ancestor: string, descendant: string): Promise<boolean> {

@@ -1,6 +1,4 @@
 import type { EditRow } from '../history/editPlan.ts';
-import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import { daemonLanguage, type DaemonClient, type Reply } from '../daemon/client.ts';
@@ -23,7 +21,8 @@ import type {
   HistoryHostMessage,
   ImageBlob,
   PictureColors,
-  SvgCheckView,
+  PreviewChoice,
+  PreviewView,
   TreeEntry,
   ViewLine,
   HistoryWebviewMessage,
@@ -61,10 +60,9 @@ import { scopeRefs } from '../history/scope.ts';
 import type { Repository, Section } from '../state/repository.ts';
 import { askBeforeOpen, openCommitChanges, openCommitFile } from './commitChanges.ts';
 import { gitUri } from './uri.ts';
-import { repositorySlug } from '../git/github.ts';
-import { isVectorDrawable } from '../history/vectorDrawable.ts';
-import { drawMarkdownPictures } from '../history/markdownPictures.ts';
-import { pictureSettings, type PictureSettings } from '../history/pictureSettings.ts';
+import type { PictureSettings } from '../history/pictureSettings.ts';
+import { previewKindOf } from '../history/previewKind.ts';
+import { addPictures, changedPreview, imageType, MAX_IMAGE_BYTES, pictureSettings } from './filePreview.ts';
 import { onDidChangeSignatureConfig } from './signatureConfig.ts';
 import { showError } from './stageCommands.ts';
 
@@ -115,6 +113,18 @@ function lowerBound(rows: readonly number[], row: number): number {
   return Math.min(lo, Math.max(0, rows.length - 1));
 }
 
+/** いくつも選んだ行の差分の選び方（コアの `Selection` の JSON） */
+type SelectionInfo =
+  | { kind: 'range'; base: string | null; tip: string; count: number }
+  | { kind: 'pair'; from: string; to: string }
+  | { kind: 'each'; ids: string[] };
+
+/** 差分の片側（コミットと、そこでのパス） */
+interface DiffSide {
+  at: string;
+  path: string;
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -146,39 +156,6 @@ async function confirmContentsSearch(count: number, more: boolean): Promise<bool
  * メインビューの History の拡張ホスト側。
  * log は分割して読み込み、グラフのレーンはこちらで計算して、描画に必要な最小限の配列だけ送る。
  */
-/** `a/./b/../c` を `a/c` に。根より上に出れば undefined */
-function normalizePath(path: string): string | undefined {
-  const out: string[] = [];
-  for (const part of path.split('/')) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') {
-      if (out.length === 0) return undefined;
-      out.pop();
-    } else {
-      try {
-        out.push(decodeURIComponent(part));
-      } catch {
-        out.push(part);
-      }
-    }
-  }
-  return out.join('/');
-}
-
-/** 詳細で比べる画像の、片側の大きさの上限（Working Copy の画像も） */
-export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-
-/** Markdown のブロックに描いた図（描けなかったものも）があるか */
-function hasDiagrams(blocks: readonly unknown[]): boolean {
-  return JSON.stringify(blocks).includes('"kind":"diagram"');
-}
-
-/** 画像の拡張子の MIME の型 */
-export function imageType(path: string): string {
-  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-  const types: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', ico: 'image/x-icon' };
-  return types[ext] ?? `image/${ext}`;
-}
 
 export class HistoryController implements vscode.Disposable {
   private static readonly edits = new vscode.EventEmitter<
@@ -244,7 +221,19 @@ export class HistoryController implements vscode.Disposable {
   /** 今の検索。`rows` は `history`（もとの History）の行 */
   private search: { query: string; history: unknown; rows: number[] } | undefined;
   /** いくつも選んでいる行（昇順）と、その差分。`token`・`pair` は頼まれたときのもの（空白を選び直したら読み直す） */
-  private selection: { key: string; token: number; rows: number[]; pair: PairMode; diffs: Map<string, FileDiff> } | undefined;
+  private selection:
+    | {
+        key: string;
+        token: number;
+        rows: number[];
+        pair: PairMode;
+        diffs: Map<string, FileDiff>;
+        /** 選び方（コアの `Selection`: range は base・tip、pair は from・to、each は ids）。プレビューの前と後 */
+        info?: SelectionInfo;
+        /** 並べたファイル（名前 → 前のパスと変わり方） */
+        files?: Map<string, { oldPath?: string | null; kind?: string | null }>;
+      }
+    | undefined;
   /** 差分で無視する空白（エンジンだけ。覚えない。選び直したら、出している詳細を読み直す） */
   private whitespace: DiffWhitespace = 'exact';
   /** コミット（か選択の key）の差分のファイルの並び（`commitDiff` の contexts はファイルの番号で頼む） */
@@ -436,6 +425,13 @@ export class HistoryController implements vscode.Disposable {
       case 'commitImage':
         await this.sendCommitImage(message.oid, message.path).catch(showError);
         break;
+      case 'commitPreview':
+        await this.sendCommitPreview(message.oid, message.path, message.choice, message.colors, message.timeZone).catch((err: unknown) => {
+          // 読めなければ差分で見せる（帯の切り替えは残す）
+          this.post({ type: 'commitPreview', oid: message.oid, path: message.path, choice: message.choice, view: { kind: 'text' } });
+          showError(err);
+        });
+        break;
       case 'fileContext':
         await this.sendFileContext(message.oid, message.path, message.context).catch(showError);
         break;
@@ -561,6 +557,9 @@ export class HistoryController implements vscode.Disposable {
       if (request !== this.selectionRequest) return;
       const index = new Map<number, DiffLine>();
       current.diffs = splitCommitDiff(diff, index);
+      current.info = diff.json['selection'] as SelectionInfo | undefined;
+      const listedFiles = (diff.json['files'] as { path: string; oldPath?: string | null; kind?: string | null }[] | undefined) ?? [];
+      current.files = new Map(listedFiles.map((f) => [f.path, { oldPath: f.oldPath, kind: f.kind }]));
       this.rememberOrder(current.key, diff.json['files']);
       this.rememberMissing(current.key, diff);
       void this.loadSyntax(daemon.client, diff.json['view'], index, current.key, current.diffs);
@@ -1020,22 +1019,144 @@ export class HistoryController implements vscode.Disposable {
       return;
     }
     const repo = this.repo;
-    const details = this.details.get(oid);
-    const file = details?.files.find((f) => f.path === path);
-    if (!repo || !details || !file) return;
-    const parent = details.parents[0];
-    const read = async (rev: string): Promise<ImageBlob | undefined> => {
-      const data = (await repo.backend.object(rev))?.data;
+    const sides = repo && (await this.diffSides(oid, path));
+    if (!repo || !sides) return;
+    const read = async (side: DiffSide | undefined): Promise<ImageBlob | undefined> => {
+      const data = side && (await repo.backend.object(`${side.at}:${side.path}`))?.data;
       if (!data) return undefined;
       if (data.length > MAX_IMAGE_BYTES) throw new Error(`The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB`);
-      return { url: `data:${imageType(path)};base64,${data.toString('base64')}`, bytes: data.length };
+      return { url: `data:${imageType(sides.path)};base64,${data.toString('base64')}`, bytes: data.length };
     };
     try {
-      const before = file.status === 'A' || !parent ? undefined : await read(`${parent}:${file.origPath ?? file.path}`);
-      const after = file.status === 'D' ? undefined : await read(`${oid}:${file.path}`);
+      const before = await read(sides.before);
+      const after = await read(sides.after);
       this.post({ type: 'commitImage', oid, path, ...(before ? { before } : {}), ...(after ? { after } : {}) });
     } catch (err) {
       this.post({ type: 'commitImage', oid, path, error: errorMessage(err) });
+    }
+  }
+
+  /**
+   * 詳細の欄に並べたファイル `name` の差分の前と後（コミットとパス。足したファイルの前・消したファイルの後はない）。
+   * `key` は 1 つのコミット（stash も。最初の親から）か、いくつも選んだ行の差分（続いた範囲は一番古いものの親から
+   * 一番新しいものまで、離れた 2 つは選んだ向き・分岐点から、とびとびはファイルごとにそのコミットの親から）。
+   * `path` は本当のパス（とびとびの名前の「— 短い ID」を除いたもの）
+   */
+  private async diffSides(key: string, name: string): Promise<{ path: string; before?: DiffSide; after?: DiffSide } | undefined> {
+    const repo = this.repo;
+    if (!repo) return undefined;
+    const selection = this.selection;
+    if (selection && key === selection.key) {
+      const info = selection.info;
+      const file = selection.files?.get(name);
+      if (!info || !file) return undefined;
+      let path = name;
+      let before: string | undefined;
+      let after: string | undefined;
+      switch (info.kind) {
+        case 'range':
+          before = info.base ?? undefined;
+          after = info.tip;
+          break;
+        case 'pair':
+          if (selection.pair === 'reverse') {
+            before = info.to;
+            after = info.from;
+          } else if (selection.pair === 'mergeBase') {
+            before = await repo.backend.mergeBase(info.from, info.to).catch(() => undefined);
+            after = info.to;
+          } else {
+            before = info.from;
+            after = info.to;
+          }
+          break;
+        case 'each': {
+          const at = name.lastIndexOf(' — ');
+          if (at < 0) return undefined;
+          path = name.slice(0, at);
+          const short = name.slice(at + 3);
+          after = info.ids.find((id) => id.startsWith(short));
+          const commit = after && (await repo.backend.object(after))?.data;
+          before = commit ? parseCommitObject(commit.toString('utf8')).parents[0] : undefined;
+          break;
+        }
+      }
+      return {
+        path,
+        ...(before && file.kind !== 'added' ? { before: { at: before, path: file.oldPath ?? path } } : {}),
+        ...(after && file.kind !== 'deleted' ? { after: { at: after, path } } : {}),
+      };
+    }
+    const details = this.details.get(key);
+    const file = details?.files.find((f) => f.path === name);
+    if (!details || !file) return undefined;
+    const parent = details.parents[0];
+    return {
+      path: name,
+      ...(file.status !== 'A' && parent ? { before: { at: parent, path: file.origPath ?? file.path } } : {}),
+      ...(file.status !== 'D' ? { after: { at: key, path: file.path } } : {}),
+    };
+  }
+
+  /**
+   * コミットの中の Markdown・SVG・VectorDrawable のプレビュー（最初の親 → コミット）を送る（変更の欄の差分の代わり）。
+   * SVG の絵は git だけで読むのでエンジンがなくても出す。Markdown の差分はエンジンで、図・数式・VectorDrawable の絵と
+   * モバイルの確認は絵の手伝いで描く（VectorDrawable の前は親の資源で、後はこのコミットの資源で）
+   */
+  private async sendCommitPreview(oid: string, name: string, choice: PreviewChoice, colors?: PictureColors, timeZone?: string): Promise<void> {
+    const repo = this.repo;
+    const kind = previewKindOf(name);
+    const sides = repo && kind ? await this.diffSides(oid, name) : undefined;
+    if (!repo || !kind || !sides) return;
+    const send = (view: PreviewView) => this.post({ type: 'commitPreview', oid, path: name, choice, view });
+    // partial clone で中身が手元になければ、git で読む（取りに行く）前に断る（「取ってくる」の帯で取るまで）
+    if (this.missing.get(oid)?.paths.has(name)) {
+      send({ kind: 'text' });
+      return;
+    }
+    // History をまだ開いていなくても（stash・Reflog の画面から）エンジンを使う
+    const client = this.daemon?.client ?? (await daemonFor(repo.root).catch(() => undefined));
+    // エンジンがなければ、SVG の絵のほかはプレビューにしない（差分だけ。帯の切り替えも出さない）
+    if (!client && kind !== 'svg') {
+      send({ kind: 'none' });
+      return;
+    }
+    const path = sides.path;
+    const read = async (side: DiffSide | undefined) => (side ? (await repo.backend.object(`${side.at}:${side.path}`))?.data : undefined);
+    const before = await read(sides.before);
+    const after = await read(sides.after);
+    const sessions: Promise<RenderSession | undefined>[] = [];
+    const renderAt = (at: string | undefined) => {
+      let helper: Promise<RenderSession | undefined> | undefined;
+      return async (op: string, fields: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        if (!client || !at) throw new Error('No drawing helper');
+        if (!helper) {
+          helper = this.startRender(client, repo, at);
+          sessions.push(helper);
+        }
+        const session = await helper;
+        if (!session) throw new Error('No drawing helper');
+        return session.request(op, fields);
+      };
+    };
+    try {
+      // 後の版の資源・絵（消したファイルは前の版の）
+      const at = (sides.after ?? sides.before)?.at;
+      const view = await changedPreview(kind, choice, {
+        client,
+        repo,
+        path,
+        before,
+        after,
+        renderBefore: renderAt(sides.before?.at),
+        renderAfter: renderAt(at),
+        colors,
+        settings: await pictureSettings(repo.root, timeZone),
+        readImage: async (target) => (client && at ? this.commitFile(client, repo, at, target) : undefined),
+      });
+      send(view);
+    } finally {
+      for (const helper of sessions) void helper.then((session) => session?.close());
     }
   }
 
@@ -1082,36 +1203,12 @@ export class HistoryController implements vscode.Disposable {
       return session.request(op, fields);
     };
     try {
-      const settings = await this.pictureSettings(repo.root, timeZone);
+      const settings = await pictureSettings(repo.root, timeZone);
       await this.sendTreeFileWith(oid, path, render, colors, settings);
     } finally {
       void helper?.then((session) => session?.close());
     }
   }
-
-  /** 図と数式の設定（アプリの Settings > Theme の Diagrams・Math と同じ） */
-  private async pictureSettings(root: string, localZone: string | undefined): Promise<PictureSettings> {
-    const config = vscode.workspace.getConfiguration('amonhen');
-    return pictureSettings(
-      {
-        colors: config.get('diagrams.colors'),
-        mermaidTheme: config.get('diagrams.mermaidTheme'),
-        timeZone: config.get('diagrams.timeZone'),
-        formulaSize: config.get('math.formulaSize'),
-        timeLimit: config.get('math.timeLimit'),
-      },
-      { root, home: homedir(), read: (file) => readFile(file, 'utf8'), ...(localZone ? { localZone } : {}) },
-    );
-  }
-
-  /** 読み込んだ Mermaid のテーマが使えないわけを知らせる（同じわけは 1 度だけ） */
-  private warnTheme(error: string): void {
-    if (this.themeWarned === error) return;
-    this.themeWarned = error;
-    void vscode.window.showWarningMessage(`${error}. Diagrams use the syntax colors.`);
-  }
-
-  private themeWarned: string | undefined;
 
   /** 絵の手伝いを起動する。同じコミット `oid` のファイル・フォルダの求めには、git とエンジンで読んで答える */
   private async startRender(client: DaemonClient, repo: Repository, oid: string): Promise<RenderSession | undefined> {
@@ -1160,7 +1257,6 @@ export class HistoryController implements vscode.Disposable {
       send({ kind: 'error', message: `${path} isn’t in this commit` });
       return;
     }
-    const svg = /\.svg$/i.test(path);
     if (/\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i.test(path)) {
       if (data.length > MAX_IMAGE_BYTES) throw new Error(`The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB`);
       send({ kind: 'image', image: { url: `data:${imageType(path)};base64,${data.toString('base64')}`, bytes: data.length } });
@@ -1178,102 +1274,26 @@ export class HistoryController implements vscode.Disposable {
     }
     // 消したファイルは前の版（最初の親のコミット）を読む
     const at = deleted ? this.details.get(oid)?.parents[0] : oid;
-    if (/\.(md|markdown)$/i.test(path) && at) {
-      const slug = repositorySlug(await repo.backend.remotes());
-      const reply = await client.call({
-        op: 'run',
-        command: { op: 'markdownBlocks', oid: at, path, ...(slug ? { github: `https://github.com/${slug}` } : {}) },
+    if (at) {
+      await addPictures(view, {
+        client,
+        repo,
+        path,
+        data,
+        markdownAt: /\.(md|markdown)$/i.test(path) ? at : undefined,
+        render,
+        colors,
+        settings,
+        readImage: (target) => this.commitFile(client, repo, at, target),
       });
-      const blocks = (reply.json['info'] as { blocks?: unknown[] } | undefined)?.blocks;
-      if (blocks) {
-        // 図と数式は絵の手伝いで描く（描けなかったものはコードのまま、構文の色を付ける）
-        if (colors) {
-          const drawn = await drawMarkdownPictures(blocks, path, colors, settings.options, render);
-          const themeError = settings.themeError ?? drawn.themeError;
-          if (themeError && hasDiagrams(blocks)) this.warnTheme(themeError);
-        }
-        view.markdown = await this.colorCode(client, await this.inlineImages(repo, client, at, path, blocks));
-        view.mathScale = settings.mathScale;
-      }
-    }
-    // Android の VectorDrawable は絵にする（引けない色は画面の文字の色で。描けなければテキストだけ。アプリと同じ）
-    if (at && isVectorDrawable(path, data)) {
-      const reply = await render('vectorDrawable', { path, data: data.toString('base64'), ...(colors ? { fallback: colors.text, dark: colors.dark } : {}) }).catch(
-        () => undefined,
-      );
-      const info = reply as { svg?: string; notes?: string[] } | undefined;
-      if (typeof info?.svg === 'string') {
-        view.drawable = {
-          image: { url: `data:image/svg+xml;base64,${Buffer.from(info.svg).toString('base64')}`, bytes: data.length },
-          notes: info.notes ?? [],
-        };
-      }
-    }
-    if (svg && data.length <= MAX_IMAGE_BYTES) {
-      const reply = await render('svgCheck', { data: data.toString('base64') }).catch(() => undefined);
-      const check: SvgCheckView | undefined =
-        reply && Array.isArray(reply['issues'])
-          ? { issues: reply['issues'] as SvgCheckView['issues'], previews: (reply['previews'] ?? {}) as SvgCheckView['previews'] }
-          : undefined;
-      view.svg = { image: { url: `data:image/svg+xml;base64,${data.toString('base64')}`, bytes: data.length }, ...(check ? { check } : {}) };
     }
     send(view);
   }
 
-  /**
-   * Markdown のブロックの、コミットの中の絵（相対パス）を data URL に置き換える（外からは読まない。大きすぎるもの・
-   * 読めないものはそのまま）
-   */
-  private async inlineImages(repo: Repository, client: DaemonClient, oid: string, path: string, blocks: unknown[]): Promise<unknown[]> {
-    const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
-    let budget = MAX_IMAGE_BYTES;
-    const visit = async (value: unknown): Promise<void> => {
-      if (Array.isArray(value)) {
-        for (const v of value) await visit(v);
-        return;
-      }
-      if (!value || typeof value !== 'object') return;
-      const run = value as Record<string, unknown>;
-      // `<picture>` の暗い外観・明るい外観の画像も
-      for (const key of ['image', 'image_dark', 'image_light']) {
-        const image = run[key];
-        if (typeof image !== 'string' || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(image)) continue;
-        const target = normalizePath(image.startsWith('/') ? image.slice(1) : `${dir}${image}`.split(/[?#]/)[0]!);
-        // partial clone で中身が手元にない絵は、取りに行かずにそのまま（読めないものと同じ）
-        const here = target ? (await this.contentsMissing(client, oid, target).catch(() => [])).length === 0 : false;
-        const data = target && here ? (await repo.backend.object(`${oid}:${target}`).catch(() => undefined))?.data : undefined;
-        if (data && data.length <= budget && /\.(png|jpe?g|gif|webp|bmp|ico|avif|svg)$/i.test(target!)) {
-          budget -= data.length;
-          run[key] = `data:${imageType(target!)};base64,${data.toString('base64')}`;
-        }
-      }
-      for (const v of Object.values(run)) if (typeof v === 'object') await visit(v);
-    };
-    await visit(blocks);
-    return blocks;
-  }
-
-  /** Markdown のコードブロックに、フェンスの言葉の構文の色を付ける（`syntax`: 行ごと。読めなければ色なし） */
-  private async colorCode(client: DaemonClient, blocks: unknown[]): Promise<unknown[]> {
-    const visit = async (value: unknown): Promise<void> => {
-      if (Array.isArray(value)) {
-        for (const v of value) await visit(v);
-        return;
-      }
-      if (!value || typeof value !== 'object') return;
-      const block = value as Record<string, unknown>;
-      if (block['kind'] === 'code' && typeof block['language'] === 'string' && block['language'] && typeof block['text'] === 'string') {
-        const texts = block['text'].replace(/\n$/, '').split('\n');
-        const colored = await client
-          .call({ op: 'textSyntax', path: `code.${block['language']}`, text: texts.join('\n') })
-          .catch(() => undefined);
-        if (colored) block['syntax'] = textSyntaxByLine(colored, texts);
-        return;
-      }
-      for (const v of Object.values(block)) if (typeof v === 'object') await visit(v);
-    };
-    await visit(blocks);
-    return blocks;
+  /** コミット `oid` のファイル（Markdown の中の絵）。partial clone で中身が手元になければ、取りに行かずに undefined */
+  private async commitFile(client: DaemonClient, repo: Repository, oid: string, path: string): Promise<Uint8Array | undefined> {
+    if ((await this.contentsMissing(client, oid, path).catch(() => [])).length > 0) return undefined;
+    return (await repo.backend.object(`${oid}:${path}`).catch(() => undefined))?.data;
   }
 
   /** 変えたファイルの、ファイル全体の差分から印を付けた行（読めなければ undefined） */

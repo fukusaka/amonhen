@@ -743,6 +743,18 @@ pub enum Command {
         #[serde(default)]
         github: Option<String>,
     },
+    /// Markdown の前の中身 `before` から後の中身 `after` への、整形した差分（`info.blocks`: `markdown::diff::Marked`
+    /// の配列。`change` は `same`・`added`・`changed`・`removed`、`block` は見せるブロック（消したものなら前の
+    /// ブロック）、`before` は変えたブロックの前のもの）。足したファイルの前・消したファイルの後は空にする。`github`
+    /// は `MarkdownBlocks` と同じ。Working Copy と History の変更の、差分のプレビュー（中身は FE が読んで渡す）。
+    MarkdownDiff {
+        #[serde(default)]
+        before: String,
+        #[serde(default)]
+        after: String,
+        #[serde(default)]
+        github: Option<String>,
+    },
     /// `on` なら、このリポジトリを git maintenance に登録して裏で手入れさせる（`git maintenance start`: ユーザー全体の
     /// `maintenance.repo` に足し、OS の予定がなければ作る）。でなければ登録を外す（`git maintenance unregister`。
     /// 予定はほかのリポジトリも使うので残し、自動の手入れを止める `maintenance.auto=false` は外す）。git を動かす機械
@@ -5257,6 +5269,26 @@ impl Repository {
                     ..Default::default()
                 })
             }
+            Command::MarkdownDiff {
+                before,
+                after,
+                github,
+            } => {
+                let blocks = crate::markdown::diff_json_with_images(
+                    &before,
+                    &after,
+                    github.as_deref().filter(|g| !g.is_empty()),
+                    None,
+                    None,
+                );
+                Ok(Response {
+                    ok: true,
+                    info: Some(serde_json::json!({
+                        "blocks": serde_json::from_str::<serde_json::Value>(&blocks).unwrap_or_default(),
+                    })),
+                    ..Default::default()
+                })
+            }
             Command::TreeFolders { path, rev } => Ok(Response {
                 ok: true,
                 info: Some(self.tree_folders(ops, rev.as_deref().unwrap_or("HEAD"), &path)?),
@@ -5961,6 +5993,30 @@ mod tests {
             md.to_string().contains("https://github.com/o/r/issues/12"),
             "{md}"
         );
+    }
+
+    #[test]
+    fn markdown_diff_marks_the_blocks_of_two_texts() {
+        let (_tmp, repo) = setup();
+        let md = run(
+            &repo,
+            r##"{"op":"markdownDiff","before":"# A\n\nold\n\ngone\n","after":"# A\n\nnew\n\nFixes #3\n","github":"https://github.com/o/r"}"##,
+        );
+        let blocks = md["info"]["blocks"].as_array().unwrap();
+        let changes: Vec<&str> = blocks
+            .iter()
+            .map(|b| b["change"].as_str().unwrap())
+            .collect();
+        assert_eq!(changes, ["same", "changed", "changed"], "{md}");
+        assert_eq!(blocks[1]["before"]["kind"], "paragraph", "{md}");
+        assert!(
+            md.to_string().contains("https://github.com/o/r/issues/3"),
+            "{md}"
+        );
+        // 足したファイル（前がない）は、すべて足したもの
+        let added = run(&repo, r#"{"op":"markdownDiff","after":"a\n\nb\n"}"#);
+        let blocks = added["info"]["blocks"].as_array().unwrap();
+        assert!(blocks.iter().all(|b| b["change"] == "added"), "{added}");
     }
 
     #[test]

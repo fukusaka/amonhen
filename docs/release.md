@@ -99,7 +99,9 @@ gh secret set AMONHEN_NOTARY_ISSUER --env release --body "<Issuer ID>"
 ```
 
 Recreate the Developer ID certificate before it expires (currently about 1 year) and replace `AMONHEN_CERT_P12` and
-`AMONHEN_CERT_PASSWORD`. Without the secrets, builds are ad-hoc signed. Locally, passing a certificate name in
+`AMONHEN_CERT_PASSWORD`. The workflows that call `build.yml` pass the secrets with `secrets: inherit` (without it they
+are empty there), and CI stops when they are empty instead of building ad-hoc. Locally, builds without them are ad-hoc
+signed, and passing a certificate name in
 `AMONHEN_SIGN_IDENTITY` signs with that certificate. The Windows and Linux engines are not signed (see below).
 
 ## Windows engines are not signed

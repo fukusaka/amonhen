@@ -13,7 +13,8 @@ import { discardFiles, discardLines } from '../state/discard.ts';
 import { failureCause } from '../failure/cause.ts';
 import { templateFilePath } from '../settings/templateFile.ts';
 import { COMMIT_TYPES, fixupSubjects, templateMessage, type MessageParts } from '../workingCopy/commitMessage.ts';
-import type { DiffWhitespace, FileView, ImageBlob, TreeEntry } from '../history/protocol.ts';
+import type { DiffWhitespace, FileView, ImageBlob, PictureColors, PreviewKind, TreeEntry } from '../history/protocol.ts';
+import { previewKindOf } from '../history/previewKind.ts';
 import type {
   DiffMenuAction,
   FileStat,
@@ -27,9 +28,9 @@ import { gapKey, type GapOpen } from '../workingCopy/gaps.ts';
 import { modeOf, sideNoteFor, stackedPaths, type DiffSide, type SideNote } from '../workingCopy/sides.ts';
 import { openTogether } from '../history/stackedFiles.ts';
 import { commitStaged } from './commit.ts';
-import { imageType, MAX_IMAGE_BYTES } from './historyController.ts';
+import { addPictures, changedPreview, commitFiles, imageType, lazyRender, MAX_IMAGE_BYTES, pictureSettings, worktreeFile, worktreeFiles } from './filePreview.ts';
 import { openConflict } from './diff.ts';
-import { commitDraft, fileLayout, setCommitDraft, setFileLayout, setWorkingCopyLook, workingCopyLook } from './preferences.ts';
+import { commitDraft, fileLayout, previewChoices, setCommitDraft, setFileLayout, setWorkingCopyLook, workingCopyLook } from './preferences.ts';
 import { acceptConflicts, indexMode, showError, stageChanges } from './stageCommands.ts';
 
 /**
@@ -54,9 +55,8 @@ export function filesToOpenTogether(): number {
  */
 const openGaps = new Map<string, GapOpen[]>();
 
-/** 絵として比べる画像（SVG も。History の画像の差分と同じ） */
-const IMAGE_PATH = /\.(png|jpe?g|gif|webp|bmp|ico|avif|svg)$/i;
-const SVG_PATH = /\.svg$/i;
+/** 絵として比べる画像（SVG はプレビューの切り替えで見せる） */
+const IMAGE_PATH = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i;
 
 export class WorkingCopyController implements vscode.Disposable {
   private readonly post: (message: WorkingCopyHostMessage) => void;
@@ -76,8 +76,8 @@ export class WorkingCopyController implements vscode.Disposable {
   private allFiles = false;
   /** All Files で開いた、変えていないファイルと、読んだときの HEAD（変えたファイルを開いていれば selected） */
   private treeFile: { path: string; head: string | undefined } | undefined;
-  /** 絵ではなくテキストの差分で見る SVG（Show as Text。拡張が動いている間だけ） */
-  private readonly svgText = new Set<string>();
+  /** 図・数式・VectorDrawable の絵に当てる、Webview の画面の色と時間帯（Webview が開いたとき・テーマを変えたときに届く） */
+  private colors: { colors: PictureColors; timeZone?: string } | undefined;
 
   /** 最近のコミット（新しい順） */
   private factsReading = 0;
@@ -376,9 +376,8 @@ export class WorkingCopyController implements vscode.Disposable {
     const side = this.effectiveSide();
     const request = ++this.diffRequest;
     const stale = () => request !== this.diffRequest || whitespace !== this.whitespace || side !== this.effectiveSide() || allFiles !== this.allFiles;
-    // 画像は History と同じ比べる欄で（SVG は Show as Text でテキストの差分に。アプリと同じ）。エンジンがあるとき
-    const svg = SVG_PATH.test(change.path);
-    if (IMAGE_PATH.test(change.path) && !(svg && this.svgText.has(change.path)) && change.group !== 'conflicts' && this.repo && (await daemonFor(this.repo.root))) {
+    // 画像は History と同じ比べる欄で（アプリと同じ）。エンジンがあるとき
+    if (IMAGE_PATH.test(change.path) && change.group !== 'conflicts' && this.repo && (await daemonFor(this.repo.root))) {
       const has = {
         staged: this.files.some((f) => f.group === 'staged' && f.path === change.path),
         unstaged: this.files.some((f) => f.group === 'unstaged' && f.path === change.path),
@@ -391,9 +390,12 @@ export class WorkingCopyController implements vscode.Disposable {
         return;
       }
       const image = await this.workingImage(change.path, side);
-      if (!stale()) this.post({ type: 'wcImage', group, path: change.path, side, svg, ...image });
+      if (!stale()) this.post({ type: 'wcImage', group, path: change.path, side, ...image });
       return;
     }
+    // Markdown・SVG・VectorDrawable は、選んだ見せ方のプレビュー（既定）か、差分に帯の切り替えを添える（アプリと同じ）
+    const preview = await this.sendPreview(change, side, stale);
+    if (preview === 'shown') return;
     let shown: SideDiff | undefined;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -423,7 +425,7 @@ export class WorkingCopyController implements vscode.Disposable {
     }
     if (shown) {
       const open = allFiles ? [] : this.gapsOf(side === 'all' ? 'combined' : side, change.path);
-      const message = { type: 'wcDiff', group: shown.group, diff: shown.daemon.diff, whitespace, side, open } as const;
+      const message = { type: 'wcDiff', group: shown.group, diff: shown.daemon.diff, whitespace, side, open, ...(preview ? { preview } : {}) } as const;
       this.post(message);
       void this.sendSyntax(shown.daemon, message, stale);
       return;
@@ -566,42 +568,105 @@ export class WorkingCopyController implements vscode.Disposable {
   }
 
   /**
-   * 変えた画像の前と後（History の sendCommitImage と同じく、大きすぎるものは送らない）: Unstaged は index と作業
-   * ツリー、Staged は HEAD と index、All は HEAD と作業ツリー。足した側・消した側は片方だけ
+   * Markdown・SVG・VectorDrawable の変えたファイルを、選んだ見せ方のプレビューで送る（`shown`）。文字の差分で見せる
+   * なら、差分の帯に出す切り替えの種類を返す（プレビューのないファイル・コンフリクト・エンジンがなければ undefined）。
+   * 前と後は差分と同じ側（Unstaged は index → 作業ツリー、Staged は HEAD → index、All は HEAD → 作業ツリー）。
+   * VectorDrawable の前は HEAD の資源で、後は作業ツリーの資源で描く（色を変えても絵に出る。アプリと同じ）
    */
-  private async workingImage(path: string, side: DiffSide): Promise<{ before?: ImageBlob; after?: ImageBlob; error?: string }> {
+  private async sendPreview(change: Change, side: DiffSide, stale: () => boolean): Promise<PreviewKind | 'shown' | undefined> {
+    const kind = previewKindOf(change.path);
+    const repo = this.repo;
+    const client = repo && (await daemonFor(repo.root));
+    if (!kind || change.group === 'conflicts' || !repo || !client) return undefined;
+    const choice = previewChoices()[kind];
+    // 文字の差分を選んでいる Markdown・SVG は、帯の切り替えだけ（VectorDrawable は中身を見ないと決まらない）
+    if (choice === 'text' && kind !== 'drawable') return kind;
+    const has = {
+      staged: this.files.some((f) => f.group === 'staged' && f.path === change.path),
+      unstaged: this.files.some((f) => f.group === 'unstaged' && f.path === change.path),
+    };
+    // その側に変更がない・All で出せないときは、差分と同じくわけを言う
+    if (sideNoteFor(side, has, false)) return kind;
+    const sides = await this.workingSides(change.path, side).catch(() => undefined);
+    if (!sides || stale()) return kind;
+    const head = repo.current.status?.branch.oid;
+    const before = head ? lazyRender(commitFiles(client, repo, head)) : undefined;
+    const after = lazyRender(worktreeFiles(client, repo, head));
+    try {
+      const view = await changedPreview(kind, choice, {
+        client,
+        repo,
+        path: change.path,
+        before: sides.before,
+        after: sides.after,
+        renderBefore: before?.render ?? (() => Promise.reject(new Error('No commit yet'))),
+        renderAfter: after.render,
+        colors: this.colors?.colors,
+        settings: await pictureSettings(repo.root, this.colors?.timeZone),
+        // Markdown の中の絵は作業ツリーから（アプリと同じ）
+        readImage: (target) => worktreeFile(client, repo, head, target),
+      });
+      if (view.kind === 'none') return undefined;
+      if (view.kind === 'text' || stale()) return kind;
+      this.post({ type: 'wcPreview', group: side === 'all' ? change.group : side, path: change.path, side, kind, choice, view });
+      return 'shown';
+    } finally {
+      before?.close();
+      after.close();
+    }
+  }
+
+  /** 選んだプレビューの見せ方が変わった: 出しているその種類の変えたファイルを出し直す（変えていないファイルは Webview で切り替える） */
+  previewChoiceChanged(kind: PreviewKind): void {
+    if (this.stack || (this.allFiles && this.treeFile) || !this.selected) return;
+    if (previewKindOf(this.selected.path) === kind) void this.sendDiff().catch(showError);
+  }
+
+  /**
+   * 変えたファイルの前と後の中身: Unstaged は index と作業ツリー、Staged は HEAD と index、All は HEAD と作業ツリー。
+   * 足した側・消した側は片方だけ
+   */
+  private async workingSides(path: string, side: DiffSide): Promise<{ before?: Buffer; after?: Buffer }> {
     const repo = this.repo!;
     const staged = this.files.find((f) => f.group === 'staged' && f.path === path);
     const unstaged = this.files.find((f) => f.group === 'unstaged' && f.path === path);
+    const object = async (rev: string) => (await repo.backend.object(rev))?.data;
+    const worktree = () => readFile(join(repo.root, path));
+    const head = `HEAD:${staged?.origPath ?? path}`;
+    switch (side) {
+      case 'unstaged':
+        return {
+          ...(unstaged?.letter === 'U' ? {} : { before: await object(`:${path}`) }),
+          ...(unstaged?.letter === 'D' ? {} : { after: await worktree() }),
+        };
+      case 'staged':
+        return {
+          ...(staged?.letter === 'A' ? {} : { before: await object(head) }),
+          ...(staged?.letter === 'D' ? {} : { after: await object(`:${path}`) }),
+        };
+      case 'all': {
+        const added = unstaged?.letter === 'U' || staged?.letter === 'A';
+        const deleted = unstaged?.letter === 'D' || (staged?.letter === 'D' && !unstaged);
+        return {
+          ...(added ? {} : { before: await object(head) }),
+          ...(deleted ? {} : { after: await worktree() }),
+        };
+      }
+    }
+  }
+
+  /**
+   * 変えた画像の前と後（History の sendCommitImage と同じく、大きすぎるものは送らない）。足した側・消した側は片方だけ
+   */
+  private async workingImage(path: string, side: DiffSide): Promise<{ before?: ImageBlob; after?: ImageBlob; error?: string }> {
     const blob = (data: Buffer | undefined): ImageBlob | undefined => {
       if (!data) return undefined;
       if (data.length > MAX_IMAGE_BYTES) throw new Error(`The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB`);
       return { url: `data:${imageType(path)};base64,${data.toString('base64')}`, bytes: data.length };
     };
-    const object = async (rev: string) => blob((await repo.backend.object(rev))?.data);
-    const worktree = async () => blob(await readFile(join(repo.root, path)));
-    const head = `HEAD:${staged?.origPath ?? path}`;
     try {
-      switch (side) {
-        case 'unstaged':
-          return {
-            ...(unstaged?.letter === 'U' ? {} : { before: await object(`:${path}`) }),
-            ...(unstaged?.letter === 'D' ? {} : { after: await worktree() }),
-          };
-        case 'staged':
-          return {
-            ...(staged?.letter === 'A' ? {} : { before: await object(head) }),
-            ...(staged?.letter === 'D' ? {} : { after: await object(`:${path}`) }),
-          };
-        case 'all': {
-          const added = unstaged?.letter === 'U' || staged?.letter === 'A';
-          const deleted = unstaged?.letter === 'D' || (staged?.letter === 'D' && !unstaged);
-          return {
-            ...(added ? {} : { before: await object(head) }),
-            ...(deleted ? {} : { after: await worktree() }),
-          };
-        }
-      }
+      const { before, after } = await this.workingSides(path, side);
+      return { ...(before ? { before: blob(before) } : {}), ...(after ? { after: blob(after) } : {}) };
     } catch (err) {
       return { error: failureCause(err instanceof Error ? err.message : String(err)) };
     }
@@ -674,7 +739,31 @@ export class WorkingCopyController implements vscode.Disposable {
       const texts = readRowsOf(reply).map((r) => r.text);
       const colored = await client.call({ op: 'textSyntax', path, text: texts.join('\n') }).catch(() => undefined);
       const syntax = colored ? textSyntaxByLine(colored, texts) : undefined;
-      send({ kind: 'text', lines: texts.map((text, i) => (syntax?.[i]?.length ? { text, syntax: syntax[i] } : { text })) });
+      const view: FileView & { kind: 'text' } = { kind: 'text', lines: texts.map((text, i) => (syntax?.[i]?.length ? { text, syntax: syntax[i] } : { text })) };
+      // Markdown・SVG・VectorDrawable は History の「すべてのファイル」と同じプレビューも（中身・絵は作業ツリーから。
+      // 変えていないので HEAD と同じ）
+      if (previewKindOf(path)) {
+        const data = await worktreeFile(client, repo, head, path);
+        if (data) {
+          const helper = lazyRender(worktreeFiles(client, repo, head));
+          try {
+            await addPictures(view, {
+              client,
+              repo,
+              path,
+              data,
+              markdownAt: head,
+              render: helper.render,
+              colors: this.colors?.colors,
+              settings: await pictureSettings(repo.root, this.colors?.timeZone),
+              readImage: (target) => worktreeFile(client, repo, head, target),
+            });
+          } finally {
+            helper.close();
+          }
+        }
+      }
+      send(view);
     } catch (err) {
       send({ kind: 'error', message: failureCause(err instanceof Error ? err.message : String(err)) });
     }
@@ -729,6 +818,17 @@ export class WorkingCopyController implements vscode.Disposable {
   async handle(message: WorkingCopyWebviewMessage): Promise<void> {
     if (message.type === 'wcLayout') {
       await setFileLayout(message.layout);
+      return;
+    }
+    if (message.type === 'wcColors') {
+      // テーマが変わったら、色で描いた絵（図・数式・VectorDrawable）を描き直す
+      const changed = this.colors !== undefined && JSON.stringify(this.colors) !== JSON.stringify({ colors: message.colors, timeZone: message.timeZone });
+      this.colors = { colors: message.colors, ...(message.timeZone ? { timeZone: message.timeZone } : {}) };
+      const shown = this.treeFile?.path ?? this.selected?.path;
+      if (changed && !this.stack && shown && previewKindOf(shown)) {
+        if (this.allFiles && this.treeFile) await this.sendTreeFile(this.treeFile.path).catch(showError);
+        else await this.sendDiff().catch(showError);
+      }
       return;
     }
     if (message.type === 'wcLook') {
@@ -797,10 +897,6 @@ export class WorkingCopyController implements vscode.Disposable {
         }
         break;
       }
-      case 'wcShowText':
-        this.svgText.add(message.path);
-        await this.sendDiff();
-        break;
       case 'wcSelect':
         this.selected = { group: message.group, path: message.path };
         this.stack = undefined;

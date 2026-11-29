@@ -3384,10 +3384,6 @@ body.wrap-lines .line .code {
   overflow: auto;
 }
 
-.svg-picture {
-  margin: 4px 8px;
-}
-
 /* History の密度の帯（左半分がコミットの頻度、右半分がブランチの動き。押すとそこへ） */
 .density-box {
   position: relative;
@@ -3962,4 +3958,80 @@ body.monospace-message .details-head pre.body {
 
 .wc-diff .wc-stack-head .status {
   font-weight: bold;
+}
+
+/* Markdown・SVG・VectorDrawable の見せ方の切り替え（Working Copy の差分の見出し、History の変更の欄の右上） */
+.preview-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 12px 0;
+}
+
+.preview-switch {
+  display: flex;
+  flex: none;
+}
+
+.preview-switch .bar-button {
+  padding: 1px 8px;
+  color: var(--vscode-foreground);
+  background: transparent;
+}
+
+.preview-switch .bar-button:hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+
+.preview-switch .bar-button.on {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+/* 変えた Markdown の差分のプレビュー: 足したブロックは緑、変えたブロックは青、消したブロックは赤の帯と薄い地の枠
+   （続く枠は離す。アプリと同じ） */
+.markdown .md-mark {
+  --md-mark: #3fb950;
+  margin: 8px 0;
+  padding: 1px 10px;
+  border-left: 3px solid var(--md-mark);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--md-mark) 9%, transparent);
+}
+
+.markdown .md-mark.md-changed {
+  --md-mark: #388bfd;
+}
+
+.markdown .md-mark.md-removed {
+  --md-mark: #f85149;
+  color: var(--vscode-descriptionForeground);
+  text-decoration: line-through;
+  text-decoration-color: var(--md-mark);
+}
+
+.markdown .md-mark.md-compare {
+  cursor: pointer;
+}
+
+.markdown .md-mark.md-compare:hover {
+  background: color-mix(in srgb, var(--md-mark) 16%, transparent);
+}
+
+/* 変えた図の前後を比べるシート */
+.editor.sheet.diagram-compare {
+  width: min(1100px, calc(100vw - 80px));
+  max-width: none;
+  max-height: 80vh;
+  overflow: auto;
+}
+
+.wc-tree-body {
+  min-width: 0;
+}
+
+/* stash の画面: 詳細の欄を幅いっぱいに */
+.view.stash > aside.details {
+  flex: 1;
+  width: auto;
+  min-height: 0;
 }
