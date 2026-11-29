@@ -123,6 +123,10 @@ pub struct DiffContent<'a> {
     pub selection: Option<&'a std::collections::BTreeSet<u32>>,
     /// 変更のない所を畳んだ Working Copy の差分（hunk の見出しの行は隙間の行として描く）。
     pub folds: Option<Folds<'a>>,
+    /// History の変更の差分の、開いたファイルのプレビュー（欄の絵・整形した Markdown）と、見せ方の選び（欄の
+    /// 切り替えを描く）。
+    pub previews: Option<&'a HashMap<usize, FilePreview>>,
+    pub choices: Option<crate::wcpreview::Choices>,
 }
 
 /// 隙間の行の操作。開く・畳むは隙間に、stage・unstage・discard はその下の hunk に効く（GTK4 版・macOS 版と同じ）。
@@ -207,6 +211,35 @@ pub struct MobileCheck {
 }
 
 impl DiffContent<'_> {
+    /// History の変更の差分の `file` 番目の欄の、プレビューの見せ方の切り替え（項目と今の選び。画像・Working Copy
+    /// の欄にはない）。
+    pub fn panel_switch(&self, file: usize) -> Option<(Vec<(String, String)>, usize)> {
+        let choices = self.choices?;
+        let (path, _) = self.stacked?.files.get(file)?;
+        let kind = crate::wcpreview::kind(path)?;
+        Some((
+            crate::wcpreview::switch_items(kind, true),
+            choices.index(kind),
+        ))
+    }
+
+    /// History の変更の差分の `file` 番目の欄が、整形した Markdown（読んでいる途中も）か。
+    pub fn markdown_panel(&self, file: usize) -> bool {
+        self.previews.is_some()
+            && self
+                .stacked
+                .and_then(|s| s.files.get(file))
+                .is_some_and(|(p, _)| amonhen_core::markdown::is_markdown(p))
+    }
+
+    /// History の変更の差分の `file` 番目の欄の絵（VectorDrawable・モバイルで見る SVG）。
+    pub fn panel_pictures(&self, file: usize) -> Option<&PanelPictures> {
+        match self.previews?.get(&file)? {
+            FilePreview::Pictures(p) => Some(p),
+            _ => None,
+        }
+    }
+
     /// 表示の行の数。
     pub fn line_count(&self) -> usize {
         self.tree.map_or(self.view.rows.len(), |t| t.lines.len())
@@ -519,6 +552,10 @@ pub struct WorkingShown {
     pub image: Option<(Arc<StackedDiff>, DiffTree)>,
     pub image_views: HashMap<usize, crate::imagediff::View>,
     pub key: u64,
+    /// 差分の代わりに出すプレビュー（Markdown の差分のプレビュー・SVG のモバイル。届いたら `working_preview` へ
+    /// 移す）と、比べる欄の下に添える VectorDrawable の添え書き。
+    pub preview: Option<Box<FileShown>>,
+    pub notes: Vec<String>,
 }
 
 /// Working Copy の一覧で 2 つ以上選んだときに並べている差分（GTK4 版の `Multi`）。
@@ -556,39 +593,179 @@ fn next_key() -> u64 {
 
 /// Working Copy の差分の代わりに画像の比べる欄を出すか（画像でバイナリ、または絵で見ている SVG。GTK4 版の
 /// `shows_as_image`）。
-fn working_image(diff: &amonhen_core::WorkingDiff, svg_text: &HashSet<String>) -> bool {
+fn working_image(diff: &amonhen_core::WorkingDiff, choices: &crate::wcpreview::Choices) -> bool {
     let path = &diff.entry.path;
     let svg = crate::imagediff::is_svg(path);
-    (crate::imagediff::is_image(path) && diff.file.binary) || (svg && !svg_text.contains(path))
+    (crate::imagediff::is_image(path) && !svg && diff.file.binary)
+        || (svg && choices.svg == SvgView::Picture)
+}
+
+/// Working Copy の差分の前と後の中身（足したファイルは前が、消したファイルは後がない。Unstaged は index から
+/// 作業ツリー、Staged は HEAD から index、All は HEAD から作業ツリー）。
+fn working_sides(diff: &amonhen_core::WorkingDiff) -> (Option<&[u8]>, Option<&[u8]>) {
+    let e = &diff.entry;
+    let added = e.worktree == b'?' || ((diff.combined.is_some() || diff.staged) && e.index == b'A');
+    let deleted = e.worktree == b'D' || (diff.staged && e.index == b'D');
+    (
+        (!added).then_some(&diff.file.old[..]),
+        (!deleted).then_some(&diff.file.new[..]),
+    )
+}
+
+/// 中身のない表示（プレビューの下に置く。見せない）。
+fn empty_view() -> DiffView {
+    DiffView::new(&amonhen_core::diff::whole_file(Vec::new()), &PROFILE)
+}
+
+/// コミット `rev` の最初の親（なければ None）。
+fn parent_of(repo: &Repository, rev: &amonhen_model::Oid) -> Option<amonhen_model::Oid> {
+    let request = serde_json::json!({ "op": "resolveCommit", "rev": format!("{rev}^") });
+    serde_json::from_str::<serde_json::Value>(&repo.run_json(&request.to_string()))
+        .ok()
+        .and_then(|v| v["text"].as_str().and_then(amonhen_model::Oid::from_hex))
+}
+
+/// HEAD のコミット（まだなければ None）。
+fn head_of(repo: &Repository) -> Option<amonhen_model::Oid> {
+    serde_json::from_str::<serde_json::Value>(
+        &repo.run_json(r#"{"op":"resolveCommit","rev":"HEAD"}"#),
+    )
+    .ok()
+    .and_then(|v| v["text"].as_str().and_then(amonhen_model::Oid::from_hex))
 }
 
 /// 画像の比べる欄（そのファイルだけの全ファイルの差分と、欄の表示の行）。足したファイルは前を、消したファイルは
 /// 後を空に（GTK4 版の `show_image`）。
 fn image_panel(diff: &amonhen_core::WorkingDiff) -> (Arc<StackedDiff>, DiffTree) {
-    let e = &diff.entry;
-    let added = e.worktree == b'?' || ((diff.combined.is_some() || diff.staged) && e.index == b'A');
-    let deleted = e.worktree == b'D' || (diff.staged && e.index == b'D');
+    let (before, after) = working_sides(diff);
     let mut file = diff.file.clone();
-    if added {
+    if before.is_none() {
         file.old = Default::default();
     }
-    if deleted {
+    if after.is_none() {
         file.new = Default::default();
     }
+    pictures_panel(diff.entry.path.clone(), file, diff.view.rows.len())
+}
+
+/// 前と後の絵 `file`（`path` の拡張子で読み方が決まる）を比べる欄。`rows` は欄を出す差分の行の数。
+fn pictures_panel(
+    path: String,
+    file: amonhen_core::diff::FileDiff,
+    rows: usize,
+) -> (Arc<StackedDiff>, DiffTree) {
     let tree = DiffTree {
         lines: (0..crate::imagediff::PANEL_LINES as u32)
             .map(|k| DiffLine::Panel(0, k))
             .collect(),
-        line_of_row: vec![u32::MAX; diff.view.rows.len()],
+        line_of_row: vec![u32::MAX; rows],
         panels: [0].into_iter().collect(),
         ..Default::default()
     };
     (
         Arc::new(StackedDiff {
-            files: vec![(e.path.clone(), file)],
+            files: vec![(path, file)],
         }),
         tree,
     )
+}
+
+/// 前と後の絵（どちらかがなければ空）を比べる欄（VectorDrawable を絵にした SVG、Markdown の図の PNG）。`path`
+/// は読み方を決める名前（`.svg`・`.png`）。`rows` は欄を出す差分の行の数。
+pub fn pictures_pair(
+    path: String,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
+    rows: usize,
+) -> (Arc<StackedDiff>, DiffTree) {
+    let mut file = amonhen_core::diff::whole_file(Vec::new());
+    file.old = before.unwrap_or_default().into();
+    file.new = after.unwrap_or_default().into();
+    pictures_panel(path, file, rows)
+}
+
+/// Working Copy の変えたファイルの、差分の代わりに出すもの。
+enum WorkingPreview {
+    /// 整形した Markdown の差分のプレビュー・SVG のモバイルの確認（`working_preview` に置いて描く）。
+    Shown(Box<FileShown>),
+    /// VectorDrawable を絵にした前と後を比べる欄と、絵の下の添え書き。
+    Pictures(Box<(Arc<StackedDiff>, DiffTree)>, Vec<String>),
+}
+
+/// Working Copy の変えたファイル（1 つ、コンフリクトでない）の、差分の代わりのプレビュー（macOS 版の
+/// `WorkingPreview.view`）。差分で見る種類・描けないものは None（テキストの差分）。前は差分の古い側、後は新しい側。
+/// Markdown の中の画像は作業ツリーから読む。VectorDrawable の前は HEAD の資源（色・参照した drawable）で、後は
+/// 作業ツリーの資源で描く。裏のスレッドで呼ぶ。
+fn working_preview(
+    repo: &Arc<Repository>,
+    diff: &amonhen_core::WorkingDiff,
+    choices: &crate::wcpreview::Choices,
+    looks: &crate::wcpreview::Looks,
+) -> Option<WorkingPreview> {
+    use crate::wcpreview::Kind;
+    let path = &diff.entry.path;
+    let kind = crate::wcpreview::kind(path)
+        .filter(|k| !choices.wants_text(*k))
+        .filter(|_| diff.entry.kind != amonhen_model::StatusKind::Unmerged)?;
+    let (before, after) = working_sides(diff);
+    let worktree = {
+        let repo = repo.clone();
+        Arc::new(move |p: &str| repo.worktree_file(p).ok())
+    };
+    let draw = |worktree: bool| -> crate::wcpreview::Draw {
+        let (repo, dark) = (repo.clone(), looks.dark());
+        Box::new(move |p: &str, data: &[u8]| {
+            let head = head_of(repo.as_ref()).ok_or_else(|| "HEAD がない".to_owned())?;
+            if worktree {
+                repo.vector_drawable_in_worktree(&head, p, data, None, dark)
+            } else {
+                repo.vector_drawable(&head, p, data, None, dark)
+            }
+            .map_err(|e| e.to_string())
+        })
+    };
+    match kind {
+        Kind::Markdown => {
+            let source = crate::wcpreview::Source {
+                read: worktree,
+                draw: draw(true),
+            };
+            let parts = crate::wcpreview::markdown_diff(path, before, after, &source, looks);
+            Some(WorkingPreview::Shown(Box::new(FileShown::new(
+                path.clone(),
+                empty_view(),
+                parts,
+            ))))
+        }
+        // モバイル: 後の版（消したなら前の版）の History と同じ確認（絵は前と後を比べる欄）。
+        Kind::Svg if choices.svg != SvgView::Mobile => None,
+        Kind::Svg => {
+            let data = Arc::new(after.or(before)?.to_vec());
+            let parts = crate::wcpreview::Parts {
+                mobile: Some(crate::wcpreview::mobile(&data, looks.renderer())),
+                picture: Some(data),
+                ..Default::default()
+            };
+            Some(WorkingPreview::Shown(Box::new(FileShown::new(
+                path.clone(),
+                empty_view(),
+                parts,
+            ))))
+        }
+        Kind::Drawable => {
+            let ((old, new), notes) =
+                crate::wcpreview::drawable_pair(path, before, after, &draw(false), &draw(true))?;
+            Some(WorkingPreview::Pictures(
+                Box::new(pictures_pair(
+                    format!("{path}.svg"),
+                    old,
+                    new,
+                    diff.view.rows.len(),
+                )),
+                notes,
+            ))
+        }
+    }
 }
 
 /// 選んだいくつかのファイルの差分 `diffs` を見出しでつないだ表示（畳んだファイルは見出しだけ。GTK4 版の
@@ -660,6 +837,8 @@ fn multi_shown(
     };
     let file_marks = diffs.iter().map(|d| header_mark(&d.entry)).collect();
     WorkingShown {
+        preview: None,
+        notes: Vec::new(),
         path,
         diff: Arc::new(diff),
         highlights,
@@ -739,6 +918,8 @@ impl WorkingShown {
                 picture_caption: None,
                 selection: None,
                 folds: None,
+                previews: None,
+                choices: None,
             };
         }
         let (file_rows, file_marks): (&[u32], &[char]) = match &self.multi {
@@ -769,6 +950,8 @@ impl WorkingShown {
                 bar: crate::prefs::line_stage_bar(),
                 working: self,
             }),
+            previews: None,
+            choices: None,
         }
     }
 
@@ -1073,6 +1256,10 @@ pub struct FileShown {
     pub mobile: Option<Arc<MobileCheck>>,
     /// Android の VectorDrawable なら、絵の下の説明と添え書き（テキストで見ていても、切り替えを出すために持つ）。
     pub drawable: Option<Drawable>,
+    /// 変えた Markdown の差分のプレビューなら、ブロックごとの印（`markdown` と同じ並び）と、変えた図の前と後の
+    /// 絵（PNG。印の番号ごと）。
+    pub marks: Option<Vec<crate::markdownview::Marked>>,
+    pub compare: Arc<crate::wcpreview::Compare>,
 }
 
 /// すべてのファイルで開いた Android の VectorDrawable（macOS 版・GTK4 版と同じく、SVG にして絵で見せる）。
@@ -1084,6 +1271,32 @@ pub struct Drawable {
 }
 
 impl FileShown {
+    /// `path` の表示 `view`（その時点のファイル）とプレビューの部品から作る（開くたびに新しい鍵）。
+    pub fn new(path: String, view: DiffView, parts: crate::wcpreview::Parts) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
+        let syntax = syntax_of(&view);
+        let base = file_lines(&view);
+        Self {
+            path,
+            view,
+            syntax,
+            tree: base.clone(),
+            base,
+            wrap_cols: 0,
+            highlights: HashMap::new(),
+            picture: parts.picture,
+            picture_view: crate::imagediff::View::default(),
+            key: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            markdown: parts.markdown,
+            diagrams: Arc::new(parts.diagrams),
+            images: Arc::new(parts.images),
+            mobile: parts.mobile,
+            drawable: parts.drawable,
+            marks: parts.marks,
+            compare: Arc::new(parts.compare),
+        }
+    }
+
     pub fn content(&self) -> DiffContent<'_> {
         DiffContent {
             view: &self.view,
@@ -1107,6 +1320,8 @@ impl FileShown {
             picture_caption: self.drawable.as_ref().map(|d| d.caption.as_str()),
             selection: None,
             folds: None,
+            previews: None,
+            choices: None,
         }
     }
 }
@@ -1210,6 +1425,188 @@ struct Restore {
     folders: HashSet<String>,
 }
 
+/// モバイルで見る SVG の確認を、欄の下に添える行にする（Working Copy・すべてのファイルの下の一覧と同じ中身。
+/// 部品の読めなかった理由・警告、部品ごとの崩れる機能）。
+fn mobile_lines(check: &MobileCheck) -> Vec<String> {
+    use amonhen_core::svglint::Target;
+    let mut lines = Vec::new();
+    if let Some(error) = &check.preview.error {
+        lines.push(error.clone());
+    }
+    for message in &check.preview.messages {
+        lines.push(format!("{}: {message}", check.preview.title));
+    }
+    if check.issues.is_empty() {
+        lines.push(tr!(
+            "Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg."
+        ));
+        return lines;
+    }
+    for target in [
+        Target::Android,
+        Target::Ios,
+        Target::Flutter,
+        Target::ReactNative,
+    ] {
+        let own: Vec<_> = check
+            .issues
+            .iter()
+            .filter(|i| i.targets.contains(&target))
+            .collect();
+        if own.is_empty() {
+            lines.push(format!(
+                "{}: {}",
+                target.name(),
+                tr!("Nothing known to break")
+            ));
+        }
+        for issue in own {
+            let count = if issue.count > 1 {
+                format!(" ×{}", issue.count)
+            } else {
+                String::new()
+            };
+            lines.push(format!(
+                "{}: {}{count}  {}",
+                target.name(),
+                issue.feature,
+                issue.message
+            ));
+        }
+    }
+    lines
+}
+
+/// 差分のプレビューの変えた図の前と後を比べるダイアログの中身（画像と同じ比べる欄。macOS 版のシート）。
+pub struct CompareShown {
+    stacked: Arc<StackedDiff>,
+    tree: DiffTree,
+    view: DiffView,
+    pub image_views: HashMap<usize, crate::imagediff::View>,
+    key: u64,
+    /// 空（文字の行はない）。
+    highlights: HashMap<u32, Vec<(u32, u32)>>,
+    syntax: HashMap<u32, Vec<(u32, u32, u8)>>,
+}
+
+impl CompareShown {
+    /// 前と後の図の絵（PNG）から作る。
+    pub fn new((before, after): crate::wcpreview::Pair) -> Self {
+        let view = empty_view();
+        let (stacked, tree) =
+            pictures_pair("diagram.png".to_owned(), before, after, view.rows.len());
+        Self {
+            stacked,
+            tree,
+            view,
+            image_views: HashMap::new(),
+            key: next_key(),
+            highlights: HashMap::new(),
+            syntax: HashMap::new(),
+        }
+    }
+
+    pub fn content(&self) -> DiffContent<'_> {
+        DiffContent {
+            view: &self.view,
+            highlights: &self.highlights,
+            syntax: &self.syntax,
+            file_rows: &[],
+            marks: false,
+            file_marks: &[],
+            tree: Some(&self.tree),
+            counts: None,
+            widen: false,
+            stacked: Some(&self.stacked),
+            image_views: Some(&self.image_views),
+            key: self.key,
+            file_mode: false,
+            picture: None,
+            mobile: None,
+            picture_caption: None,
+            selection: None,
+            folds: None,
+            previews: None,
+            choices: None,
+        }
+    }
+}
+
+impl Data {
+    /// 整形した Markdown（鍵 `key`。Working Copy の差分のプレビューか、History の変更の差分の欄）の `index` 番目の
+    /// ブロックの、変えた図の前と後（比べるダイアログに出す）。
+    pub fn diagram_pair(&self, key: u64, index: usize) -> Option<crate::wcpreview::Pair> {
+        let mut shown = self
+            .working_preview
+            .iter()
+            .map(|p| p.as_ref())
+            .collect::<Vec<_>>();
+        if let Some(commit) = &self.commit {
+            shown.extend(commit.previews.values().filter_map(|p| match p {
+                FilePreview::Markdown(m) => Some(m.as_ref()),
+                _ => None,
+            }));
+        }
+        shown
+            .into_iter()
+            .find(|m| m.key == key)
+            .and_then(|m| m.compare.get(&index).cloned())
+    }
+
+    /// History の変更の差分の、モバイルで見る SVG の部品を替えた: 欄を作り直す。
+    pub fn mobile_renderer_changed(&mut self) -> bool {
+        self.relayout(|commit| {
+            let svg: Vec<usize> = commit
+                .previews
+                .iter()
+                .filter(|(_, p)| matches!(p, FilePreview::Pictures(p) if p.renderer.is_some()))
+                .map(|(f, _)| *f)
+                .collect();
+            for file in &svg {
+                commit.previews.remove(file);
+            }
+            commit.pictures_version += 1;
+            !svg.is_empty()
+        })
+    }
+}
+
+/// History の変更の差分で、開いたファイルに出す欄の種類。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PanelKind {
+    /// 画像（と絵で見る SVG）の前と後を比べる欄。
+    Image,
+    /// Markdown・モバイルで見る SVG・VectorDrawable のプレビュー。
+    Preview(crate::wcpreview::Kind),
+}
+
+/// 整形した Markdown の欄の、上の帯（見せ方の切り替え）の行の数。
+pub const MARKDOWN_BAR_LINES: u32 = 2;
+/// 絵の下に添える添え書きの行の数の上限。
+pub const MAX_NOTE_LINES: usize = 12;
+
+/// History の変更の差分で、開いたファイルの差分の代わりに出すプレビュー（macOS 版の `PreviewPanel`）。
+pub enum FilePreview {
+    /// 読んでいる途中。
+    Loading,
+    /// 整形した Markdown の差分のプレビュー（差分の欄の上に重ねて描く）。
+    Markdown(Box<FileShown>),
+    /// 前と後の絵（画像の比べる欄で比べる）。
+    Pictures(Box<PanelPictures>),
+}
+
+/// プレビューの欄の前と後の絵（SVG）: VectorDrawable を絵にしたもの、モバイルで見る SVG の元の絵とその部品での絵。
+pub struct PanelPictures {
+    pub before: Option<Arc<Vec<u8>>>,
+    pub after: Option<Arc<Vec<u8>>>,
+    /// 絵の上の名前（なければ「前」「後」）と、下の説明（なければ大きさ）、その下の添え書き。
+    pub titles: Option<(String, String)>,
+    /// モバイルで見る SVG なら、見ている部品（欄の上で替える）。
+    pub renderer: Option<amonhen_core::svglint::Target>,
+    pub caption: Option<String>,
+    pub notes: Vec<String>,
+}
+
 /// 選んだコミットの詳細（`commit_info` の答え）と、全ファイルを並べた差分。
 pub struct CommitShown {
     pub row: u32,
@@ -1243,8 +1640,17 @@ pub struct CommitShown {
     pub image_views: HashMap<usize, crate::imagediff::View>,
     /// 長い行を折り返す桁の数（0 なら折り返さない）。
     wrap_cols: usize,
-    /// 「テキストで見る」にした SVG（絵の代わりに差分）。
-    svg_text: HashSet<usize>,
+    /// Markdown・SVG・VectorDrawable の見せ方（Working Copy と同じ選び）と、差分の前と後の側のコミット（プレビュー
+    /// の画像・VectorDrawable の資源を引く。前の側は、なければ None）。
+    choices: crate::wcpreview::Choices,
+    pub sides: (Option<amonhen_model::Oid>, Option<amonhen_model::Oid>),
+    /// 開いたファイルの、差分の代わりのプレビュー（読んでいる途中のものも）と、描けなかったファイル（テキストの
+    /// 差分で見せる）、整形した Markdown の欄の行の数（中身の高さを測ったもの）。
+    pub previews: HashMap<usize, FilePreview>,
+    preview_failed: HashSet<usize>,
+    /// 欄の絵を替えた回数（描いた絵を取っておく鍵に混ぜ、替えたら読み直させる）。
+    pictures_version: u64,
+    markdown_lines: HashMap<usize, u32>,
     /// この差分を見分ける番号（読み直すたびに新しい。画像を読んだものを取っておく鍵）。
     id: u64,
     /// 表示を作り直した回数（古い表示の構文の色を捨てるため）。
@@ -1281,7 +1687,12 @@ impl CommitShown {
             whole: HashSet::new(),
             image_views: HashMap::new(),
             wrap_cols: 0,
-            svg_text: HashSet::new(),
+            choices: crate::wcpreview::Choices::remembered(),
+            sides: (None, None),
+            previews: HashMap::new(),
+            preview_failed: HashSet::new(),
+            pictures_version: 0,
+            markdown_lines: HashMap::new(),
             id: {
                 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
                 NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -1321,13 +1732,15 @@ impl CommitShown {
             widen: true,
             stacked: Some(&self.stacked),
             image_views: Some(&self.image_views),
-            key: self.id,
+            key: self.id ^ (self.pictures_version << 56),
             file_mode: false,
             picture: None,
             mobile: None,
             picture_caption: None,
             selection: None,
             folds: None,
+            previews: Some(&self.previews),
+            choices: Some(self.choices),
         }
     }
 
@@ -1520,17 +1933,15 @@ impl CommitShown {
                 collapsed[file] = true;
             }
         }
-        // 開いた画像は、差分の行の代わりに見出しの下に比べる欄（差分は畳んでおく。macOS 版と同じ）。
+        // 開いた画像は、差分の行の代わりに見出しの下に比べる欄（差分は畳んでおく。macOS 版と同じ）。Markdown・
+        // SVG・VectorDrawable は、覚えた選びがプレビューならプレビューの欄（描けなかったものはテキストの差分）。
         let panels: HashSet<usize> = stacked
             .files
             .iter()
             .enumerate()
             // 中身が手元にない画像は、比べる欄を作らない（帯で取ってくるまで。macOS 版と同じ）。
             .filter(|&(i, (path, diff))| {
-                !collapsed[i]
-                    && crate::imagediff::is_picture(path)
-                    && !self.svg_text.contains(&i)
-                    && diff.missing.is_empty()
+                !collapsed[i] && diff.missing.is_empty() && self.panel_kind(i, path).is_some()
             })
             .map(|(i, _)| i)
             .collect();
@@ -1538,6 +1949,66 @@ impl CommitShown {
             collapsed[file] = true;
         }
         (layout, panels, collapsed)
+    }
+
+    /// `file` 番目のファイル（`path`）を開いたときに出す欄の種類（画像の比べる欄・プレビュー。なければ差分）。
+    fn panel_kind(&self, file: usize, path: &str) -> Option<PanelKind> {
+        if crate::imagediff::is_image(path) {
+            return Some(PanelKind::Image);
+        }
+        let kind = crate::wcpreview::kind(path)?;
+        if self.choices.wants_text(kind) || self.preview_failed.contains(&file) {
+            return None;
+        }
+        // VectorDrawable は、中身が VectorDrawable のものだけ（まだ差分を取っていなければ、取ってから確かめる）。
+        if kind == crate::wcpreview::Kind::Drawable {
+            let diff = &self.stacked.files[file].1;
+            let shown = if diff.new.is_empty() {
+                &diff.old
+            } else {
+                &diff.new
+            };
+            if diff.pending.is_some()
+                || !amonhen_core::vectordrawable::is_vector_drawable(path, shown)
+            {
+                return None;
+            }
+        }
+        Some(match kind {
+            crate::wcpreview::Kind::Svg if self.choices.svg == SvgView::Picture => PanelKind::Image,
+            kind => PanelKind::Preview(kind),
+        })
+    }
+
+    /// `file` 番目のファイルの欄の行の数（画像は決まった高さ、添え書きのある絵はその分も、整形した Markdown は
+    /// 測った中身の高さ）。
+    fn panel_lines(&self, file: usize) -> u32 {
+        match self.previews.get(&file) {
+            Some(FilePreview::Markdown(_)) => {
+                MARKDOWN_BAR_LINES + self.markdown_lines.get(&file).copied().unwrap_or(6)
+            }
+            Some(FilePreview::Pictures(p)) => {
+                crate::imagediff::PANEL_LINES as u32 + p.notes.len().min(MAX_NOTE_LINES) as u32
+            }
+            _ => crate::imagediff::PANEL_LINES as u32,
+        }
+    }
+
+    /// プレビューを作る（まだなら）ファイル: 開いた欄のうち、Markdown・モバイルで見る SVG・VectorDrawable。
+    fn wanted_previews(&self) -> Vec<(usize, crate::wcpreview::Kind)> {
+        let Some(tree) = &self.tree else {
+            return Vec::new();
+        };
+        let mut files: Vec<usize> = tree.panels.iter().copied().collect();
+        files.sort_unstable();
+        files
+            .into_iter()
+            .filter(|f| !self.previews.contains_key(f))
+            .filter_map(|f| match self.panel_kind(f, &self.stacked.files[f].0) {
+                Some(PanelKind::Preview(kind)) => Some((f, kind)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// 表示を作り直す（構文の色は捨てる）。色を付け直すための、全ファイルと畳んでいるかを返す。
@@ -1574,9 +2045,8 @@ impl CommitShown {
                 tree.line_of_row[row] = tree.lines.len() as u32;
                 tree.lines.push(DiffLine::Row(row as u32));
                 if r.kind == amonhen_layout::DiffRow::FILE && panels.contains(&(file - 1)) {
-                    for k in 0..crate::imagediff::PANEL_LINES {
-                        tree.lines
-                            .push(DiffLine::Panel((file - 1) as u32, k as u32));
+                    for k in 0..self.panel_lines(file - 1) {
+                        tree.lines.push(DiffLine::Panel((file - 1) as u32, k));
                     }
                 }
             }
@@ -1833,6 +2303,8 @@ enum Event {
     History(Arc<Repository>, Arc<HistorySnapshot>, bool),
     Refs(u64, Arc<RefsSnapshot>, Labels),
     Commit(u64, Box<CommitShown>),
+    /// History の変更の差分の、開いたファイルのプレビュー（差分の番号・ファイル。描けなければ None）。
+    Preview(u64, usize, Option<FilePreview>),
     Syntax(u64, u32, u32, HashMap<u32, Vec<(u32, u32, u8)>>),
     /// 「すべてのファイル」で開いたファイルの、その時点の中身。
     File(Box<FileShown>),
@@ -1962,8 +2434,12 @@ pub struct Data {
     /// ファイル（選んだファイルが同じ間は保つ。GTK4 版と同じ）。
     working_multi: Option<(Vec<amonhen_model::StatusEntry>, WorkingSide)>,
     multi_collapsed: (Vec<String>, HashSet<String>),
-    /// 「テキストで見る」にした Working Copy の SVG（パス。絵の代わりに差分）。
-    working_svg_text: HashSet<String>,
+    /// すべてのファイルで開いた、変えていないファイル（HEAD とパス。見せ方を変えたら読み直す）。
+    working_plain_want: Option<(amonhen_model::Oid, String)>,
+    /// 変えたファイルの差分の代わりに出しているプレビュー（整形した Markdown の差分・SVG のモバイル）。
+    pub working_preview: Option<Box<FileShown>>,
+    /// 差分のプレビューの変えた図の前と後を比べるダイアログの中身（開いている間）。
+    pub compare: Option<CompareShown>,
     /// すべてのファイルで開いた、変えていないファイルの HEAD の中身（届いたもの）と、頼んだ回の番号。
     pub working_plain: Option<Box<FileShown>>,
     working_plain_seq: u64,
@@ -2373,7 +2849,9 @@ impl Data {
             working_entry: None,
             working_multi: None,
             multi_collapsed: Default::default(),
-            working_svg_text: HashSet::new(),
+            working_plain_want: None,
+            working_preview: None,
+            compare: None,
             working_plain: None,
             working_plain_seq: 0,
             working_note: None,
@@ -2541,6 +3019,7 @@ impl Data {
         let Some(entry) = entry else {
             self.working_wanted = None;
             self.working = None;
+            self.working_preview = None;
             self.working_note = None;
             self.working_entry = None;
             self.working_changed = true;
@@ -2551,7 +3030,18 @@ impl Data {
         };
         self.working_wanted = Some(entry.path.clone());
         self.working_entry = Some((entry.clone(), side, whole));
-        let svg_text = self.working_svg_text.clone();
+        // 差分の代わりのプレビュー（Markdown・SVG・VectorDrawable。macOS 版の `WorkingPreview`）の見せ方と外観は、
+        // UI のスレッドで取っておく。
+        let choices = crate::wcpreview::Choices::remembered();
+        let looks = crate::wcpreview::Looks::now(&entry.path, self.mobile_renderer);
+        // 前の版のプレビューは、別のファイルを開いたら消す（同じファイルなら、届くまで残してスクロールの位置を保つ）。
+        if self
+            .working_preview
+            .as_ref()
+            .is_some_and(|p| p.path != entry.path)
+        {
+            self.working_preview = None;
+        }
         let nothing = match side {
             WorkingSide::Unstaged => {
                 (!entry.is_unstaged()).then(|| tr!("No unstaged changes in this file"))
@@ -2633,7 +3123,16 @@ impl Data {
                         .map(|(i, _)| i as u32)
                         .collect();
                     // 画像は History と同じく、前と後を比べる欄（GTK4 版・macOS 版と同じ）。
-                    let image = working_image(&diff, &svg_text).then(|| image_panel(&diff));
+                    let mut image = working_image(&diff, &choices).then(|| image_panel(&diff));
+                    // Markdown・SVG のモバイル・VectorDrawable は、差分の代わりにプレビュー（描けなければ差分）。
+                    let (preview, notes) = match working_preview(&repo, &diff, &choices, &looks) {
+                        Some(WorkingPreview::Shown(shown)) => (Some(shown), Vec::new()),
+                        Some(WorkingPreview::Pictures(panel, notes)) => {
+                            image = Some(*panel);
+                            (None, notes)
+                        }
+                        None => (None, Vec::new()),
+                    };
                     Event::Working(
                         Box::new(WorkingShown {
                             path: entry.path.clone(),
@@ -2652,6 +3151,8 @@ impl Data {
                             image,
                             image_views: HashMap::new(),
                             key: next_key(),
+                            preview,
+                            notes,
                         }),
                         seq,
                     )
@@ -2816,6 +3317,7 @@ impl Data {
         let seq = self.working_seq;
         self.working_entry = None;
         self.want_working_plain(None);
+        self.working_preview = None;
         self.working_multi = Some((entries.clone(), side));
         let Some(repo) = self.repo.clone() else {
             return;
@@ -2968,19 +3470,13 @@ impl Data {
         true
     }
 
-    /// 画像の比べる欄で「テキストで見る」にした Working Copy の SVG を、差分で読み直す。
-    pub fn show_working_svg_as_text(&mut self) -> bool {
-        let Some(path) = self
-            .working
-            .as_ref()
-            .and_then(|w| w.image.as_ref())
-            .map(|(s, _)| s.files[0].0.clone())
-        else {
-            return false;
-        };
-        self.working_svg_text.insert(path);
-        self.reload_working();
-        true
+    /// Working Copy の今のファイルを読み直す（プレビューの見せ方を変えた）。すべてのファイルで開いた変えていない
+    /// ファイルも。
+    pub fn reload_working_file(&mut self) {
+        match self.working_plain_want.clone() {
+            Some((head, path)) => self.want_working_plain_at(head, path),
+            None => self.reload_working(),
+        }
     }
 
     /// 画像の比べる欄の持ち主（Working Copy の差分か、コミットの差分）の、絵を読んだものの鍵と `file` 番目の
@@ -3011,10 +3507,40 @@ impl Data {
 
     /// Working Copy の今の差分（ファイル全体の表示の行を含む）か、すべてのファイルで開いた変えていないファイル。
     pub fn working_content(&self) -> Option<DiffContent<'_>> {
-        match &self.working_plain {
-            Some(plain) => Some(plain.content()),
+        match self.working_picture() {
+            Some(shown) => Some(shown.content()),
             None => self.working.as_ref().map(|w| w.content()),
         }
+    }
+
+    /// Working Copy で差分の代わりに 1 枚の絵で見せているもの（すべてのファイルで開いた変えていないファイル、
+    /// モバイルで見ている変えた SVG）。
+    pub fn working_picture(&self) -> Option<&FileShown> {
+        match &self.working_plain {
+            Some(plain) => Some(plain),
+            None => self
+                .working_preview
+                .as_deref()
+                .filter(|p| p.picture.is_some()),
+        }
+    }
+
+    pub fn working_picture_mut(&mut self) -> Option<&mut FileShown> {
+        if self.working_plain.is_some() {
+            return self.working_plain.as_deref_mut();
+        }
+        self.working_preview
+            .as_deref_mut()
+            .filter(|p| p.picture.is_some())
+    }
+
+    /// Working Copy の整形した Markdown（すべてのファイルで開いた変えていないファイルか、変えたファイルの差分の
+    /// プレビュー）。
+    pub fn working_markdown(&self) -> Option<&FileShown> {
+        self.working_plain
+            .as_deref()
+            .or(self.working_preview.as_deref())
+            .filter(|f| f.markdown.is_some())
     }
 
     /// Working Copy のすべてのファイルで開いた、変えていないファイル `path` の HEAD（`head`）の中身を読む（画像は
@@ -3023,6 +3549,7 @@ impl Data {
         self.working_seq += 1;
         self.working_wanted = None;
         self.working = None;
+        self.working_preview = None;
         self.working_note = None;
         self.working_entry = None;
         self.working_multi = None;
@@ -3032,11 +3559,13 @@ impl Data {
 
     fn want_working_plain(&mut self, want: Option<(amonhen_model::Oid, String)>) {
         self.working_plain_seq += 1;
+        self.working_plain_want = want.clone();
         if self.working_plain.take().is_some() {
             self.working_changed = true;
         }
         let Some((head, path)) = want else { return };
-        self.spawn_file_at(head, None, path, self.working_plain_seq, true);
+        let views = crate::wcpreview::Choices::remembered().views();
+        self.spawn_file_at(head, None, path, self.working_plain_seq, true, Some(views));
     }
 
     /// Working Copy の status を読み直す（stage・コミットの後。見張りが拾う前に出す）。
@@ -3193,6 +3722,7 @@ impl Data {
                             shown.set_extras(extras);
                         }
                         self.commit = Some(shown);
+                        self.ensure_previews();
                         // 次のコミットではまた聞く（覚えない。macOS 版と同じ）。
                         self.commit_fetch = Fetch::Idle;
                         self.apply_wrap();
@@ -3203,6 +3733,32 @@ impl Data {
                             self.restore_layout(restore);
                             self.commit_reloaded = true;
                         }
+                    }
+                }
+                Event::Preview(id, file, preview) => {
+                    if self.commit.as_ref().is_some_and(|c| c.id == id) {
+                        self.relayout(|commit| {
+                            commit.pictures_version += 1;
+                            match preview {
+                                Some(preview) => {
+                                    commit.previews.insert(file, preview);
+                                }
+                                None => {
+                                    commit.previews.remove(&file);
+                                    commit.preview_failed.insert(file);
+                                }
+                            }
+                            true
+                        });
+                        // テキストの差分で見せるファイルは、差分を取る。
+                        if let (Some(repo), Some(commit)) =
+                            (self.repo.clone(), self.commit.as_mut())
+                            && commit.preview_failed.contains(&file)
+                        {
+                            commit.load_pending(&repo, file);
+                            self.relayout(|_| true);
+                        }
+                        changed = true;
                     }
                 }
                 Event::Syntax(generation, row, version, syntax) => {
@@ -3278,6 +3834,17 @@ impl Data {
                         file.diagrams = Arc::new(diagrams);
                         self.file_view_changed = true;
                         changed = true;
+                    } else if let Some(file) = [
+                        self.working_plain.as_deref_mut(),
+                        self.working_preview.as_deref_mut(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .find(|f| f.key == key)
+                    {
+                        file.diagrams = Arc::new(diagrams);
+                        self.working_changed = true;
+                        changed = true;
                     }
                 }
                 Event::File(shown) => {
@@ -3307,6 +3874,7 @@ impl Data {
                         // Space で含める・外した後は、次の変更のかたまりを選ぶ（同じファイル・側を読み直したときだけ）。
                         let next = self.working_next.take().filter(|_| self.working_same);
                         self.working_reveal = next.and_then(|i| shown.select_block(i));
+                        self.working_preview = shown.preview.take();
                         self.working = Some(shown);
                         self.working_note = None;
                         self.apply_wrap();
@@ -3317,6 +3885,7 @@ impl Data {
                 Event::WorkingNote(note, seq) => {
                     if seq == self.working_seq {
                         self.working = None;
+                        self.working_preview = None;
                         self.working_note = Some(note);
                         self.working_changed = true;
                         changed = true;
@@ -3483,11 +4052,12 @@ impl Data {
         let Some(path) = path else {
             return;
         };
-        self.spawn_file_at(commit, change, path, self.file_seq, false);
+        self.spawn_file_at(commit, change, path, self.file_seq, false, None);
     }
 
     /// `commit` の時点の `path` の中身を裏で読んで送る（`want_file_at`）。`working` なら Working Copy のすべての
-    /// ファイルで開いた、変えていないファイル（partial clone で中身がなければ読まない）。
+    /// ファイルで開いた、変えていないファイル（partial clone で中身がなければ読まない）。`views` は見せ方（None
+    /// なら History のすべてのファイルの、開いている間の選び）。
     fn spawn_file_at(
         &self,
         commit: amonhen_model::Oid,
@@ -3495,20 +4065,22 @@ impl Data {
         path: String,
         seq: u64,
         working: bool,
+        views: Option<crate::wcpreview::Views>,
     ) {
         let Some(repo) = self.repo.clone() else {
             return;
         };
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
         let partial = self.partial && !working;
-        let (svg_view, renderer) = (self.svg_view, self.mobile_renderer);
-        // VectorDrawable の色は、暗い外観なら values-night などを先に引く
-        let dark = crate::palette::dark();
-        // Markdown の図に当てる色の元は、テーマを持つ UI のスレッドで取っておく。
-        let diagram_theme =
-            amonhen_core::markdown::is_markdown(&path).then(crate::markdownview::diagram_theme);
-        // gantt の日付を数える時間帯（Settings > Theme。macOS 版・GTK4 版と同じ）。
-        let zone = crate::timezone::gantt_zone();
+        let views = match views {
+            Some(views) => views,
+            None => crate::wcpreview::Views {
+                svg: self.svg_view,
+                drawable: self.svg_view != SvgView::Text,
+            },
+        };
+        // 外観（Markdown の図に当てる色の元・gantt の時間帯など）は、テーマを持つ UI のスレッドで取っておく。
+        let looks = crate::wcpreview::Looks::now(&path, self.mobile_renderer);
         std::thread::spawn(move || {
             // partial clone で中身が手元になければ、取りに行かずに「取ってくる」の帯で聞く（押したときだけ取る。
             // macOS 版の `CommitFilesBrowser.open`）。
@@ -3522,90 +4094,26 @@ impl Data {
                     Err(e) => eprintln!("中身が手元にあるかを確かめられない（{path}）: {e}"),
                 }
             }
-            // 画像は、その時点の中身を絵で見せる（読めなければ、ほかのファイルと同じく）。SVG はテキストでも
-            // 見られる。
-            let svg = crate::imagediff::is_svg(&path);
-            let picture = (crate::imagediff::is_picture(&path)
-                && !(svg && svg_view == SvgView::Text))
-                .then(|| blob_at(&repo, &commit, change.as_ref(), &path))
-                .flatten();
-            // .xml は中身の頭を見て、Android の VectorDrawable なら SVG にして絵で見せる（色の参照は同じコミットの
-            // res から引く。テキストで見るなら絵にしない。描けなければテキスト。GTK4 版の `show_drawable`）。
-            let mut drawable = None;
-            let mut picture = picture;
-            if amonhen_core::vectordrawable::is_xml(&path)
-                && let Some(data) = blob_at(&repo, &commit, change.as_ref(), &path)
-                && amonhen_core::vectordrawable::is_vector_drawable(&path, &data)
-            {
-                let drawn = (svg_view != SvgView::Text)
-                    .then(|| repo.vector_drawable(&commit, &path, &data, None, dark));
-                match drawn {
-                    Some(Ok(drawn)) => {
-                        let (w, h) = crate::imagediff::svg_size(drawn.svg.as_bytes());
-                        drawable = Some(Drawable {
-                            caption: format!(
-                                "{w} × {h} dp · {}",
-                                crate::imagediff::format_size(data.len())
-                            ),
-                            notes: drawn.notes,
-                        });
-                        picture = Some(Arc::new(drawn.svg.into_bytes()));
-                    }
-                    Some(Err(e)) => eprintln!("VectorDrawable を描けない（{path}）: {e}"),
-                    None => {
-                        drawable = Some(Drawable {
-                            caption: String::new(),
-                            notes: Vec::new(),
-                        })
-                    }
-                }
-            }
-            // モバイルで見る SVG は、崩れる機能と、その部品での見え方も（Android と flutter_svg は本物の取り込みを
-            // 移したもの、ほかは近似。GTK4 版と同じ）。
-            let mobile = picture
-                .as_deref()
-                .filter(|_| svg && svg_view == SvgView::Mobile)
-                .map(|data| {
-                    Arc::new(MobileCheck {
-                        issues: amonhen_core::svglint::lint(data),
-                        preview: amonhen_core::svgmobile::preview(data, renderer),
+            // その時点の中身はコミットの木から（このファイルは、このコミットで変えたならその blob）。VectorDrawable
+            // の色の参照は同じコミットの res から引く。
+            let source = crate::wcpreview::Source {
+                read: {
+                    let (repo, path, change) = (repo.clone(), path.clone(), change.clone());
+                    Arc::new(move |p: &str| {
+                        let own = change.as_ref().filter(|_| p == path);
+                        blob_at(&repo, &commit, own, p)
                     })
-                });
-            // Markdown は、整形して見せるブロックも読む（macOS 版の `MarkdownView`）。
-            let markdown = amonhen_core::markdown::is_markdown(&path)
-                .then(|| blob_at(&repo, &commit, change.as_ref(), &path))
-                .flatten()
-                .map(|bytes| {
-                    // 図（DOT）の中の画像も、同じコミットから読む（GTK4 版と同じ）。
-                    let images = amonhen_core::diagram::ImageSource {
-                        from: path.clone(),
-                        read: {
-                            let repo = repo.clone();
-                            Arc::new(move |p: &str| {
-                                blob_at(&repo, &commit, None, p).map(|b| b.to_vec())
-                            })
-                        },
-                    };
-                    amonhen_core::markdown::parse_with_images(
-                        &String::from_utf8_lossy(bytes.as_slice()),
-                        None,
-                        Some(zone.clone()),
-                        Some(images),
-                    )
-                });
-            // Markdown の中の画像は、このコミットの中のものだけを読んでおく（外へは読みに行かない）。
-            let images = markdown.as_deref().map_or_else(Default::default, |blocks| {
-                crate::markdownview::load_images(blocks, &path, &|p| {
-                    blob_at(&repo, &commit, None, p)
-                })
-            });
-            // 図は、ここ（裏）で色を当てて絵にしておく（大きな図は数十 ms かかる）。
-            let diagrams = match (&markdown, &diagram_theme) {
-                (Some(blocks), Some(colors)) => {
-                    crate::markdownview::render_diagrams(blocks, colors)
-                }
-                _ => Vec::new(),
+                },
+                draw: {
+                    let repo = repo.clone();
+                    let dark = looks.dark();
+                    Box::new(move |p: &str, data: &[u8]| {
+                        repo.vector_drawable(&commit, p, data, None, dark)
+                            .map_err(|e| e.to_string())
+                    })
+                },
             };
+            let parts = crate::wcpreview::build(&path, None, &source, views, &looks);
             let view = match &change {
                 Some(c) => repo.file_diff_with_context(c, u32::MAX, &PROFILE),
                 None => repo.tree_file(&commit, &path, &PROFILE),
@@ -3625,26 +4133,7 @@ impl Data {
                     return;
                 }
             };
-            let syntax = syntax_of(&view);
-            let base = file_lines(&view);
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
-            let shown = Box::new(FileShown {
-                path,
-                view,
-                syntax,
-                tree: base.clone(),
-                base,
-                wrap_cols: 0,
-                highlights: HashMap::new(),
-                picture,
-                picture_view: crate::imagediff::View::default(),
-                key: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-                markdown,
-                diagrams: Arc::new(diagrams),
-                images: Arc::new(images),
-                mobile,
-                drawable,
-            });
+            let shown = Box::new(FileShown::new(path, view, parts));
             let _ = tx.send(if working {
                 Event::WorkingPlain(shown, seq)
             } else {
@@ -3657,19 +4146,26 @@ impl Data {
     /// 開いている Markdown の図に、今の配色・外観・テーマで色を当て直す（裏で描き、届くまでは前の絵のまま。
     /// macOS 版・GTK4 版と同じく、図だけを描き直す）。
     pub fn recolor_diagrams(&mut self) {
-        let Some(file) = self.file_view.as_ref() else {
-            return;
-        };
-        let Some(blocks) = file.markdown.clone().filter(|_| !file.diagrams.is_empty()) else {
-            return;
-        };
-        let (key, colors) = (file.key, crate::markdownview::diagram_theme());
-        let (tx, wake) = (self.tx.clone(), self.wake.clone());
-        std::thread::spawn(move || {
-            let diagrams = crate::markdownview::render_diagrams(&blocks, &colors);
-            let _ = tx.send(Event::Diagrams(key, diagrams));
-            wake();
-        });
+        // Working Copy の整形した Markdown も（差分のプレビューで比べる前と後の絵は、開き直すまで前の色のまま）。
+        for file in [
+            self.file_view.as_deref(),
+            self.working_plain.as_deref(),
+            self.working_preview.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let Some(blocks) = file.markdown.clone().filter(|_| !file.diagrams.is_empty()) else {
+                continue;
+            };
+            let (key, colors) = (file.key, crate::markdownview::diagram_theme());
+            let (tx, wake) = (self.tx.clone(), self.wake.clone());
+            std::thread::spawn(move || {
+                let diagrams = crate::markdownview::render_diagrams(&blocks, &colors);
+                let _ = tx.send(Event::Diagrams(key, diagrams));
+                wake();
+            });
+        }
     }
 
     /// 出しているコミットの差分の、partial clone で中身が手元になく差分を取っていないファイルの数。
@@ -3786,7 +4282,9 @@ impl Data {
                 let stacked = repo
                     .stacked_diff_ws(&changes, whitespace)
                     .map_err(|e| e.to_string())?;
-                Ok(CommitShown::new(row, info, Arc::new(stacked), &repo))
+                let mut shown = CommitShown::new(row, info, Arc::new(stacked), &repo);
+                shown.sides = (parent_of(&repo, &id), Some(id));
+                Ok(shown)
             };
             let shown = match timed("Load diff", load) {
                 Ok(shown) => shown,
@@ -3842,7 +4340,9 @@ impl Data {
                 let stacked = repo
                     .stacked_diff_ws(&changes, whitespace)
                     .map_err(|e| e.to_string())?;
-                Ok(CommitShown::new(key, info, Arc::new(stacked), &repo))
+                let mut shown = CommitShown::new(key, info, Arc::new(stacked), &repo);
+                shown.sides = (parent_of(&repo, &id), Some(id));
+                Ok(shown)
             };
             let shown = match load() {
                 Ok(shown) => shown,
@@ -3887,7 +4387,9 @@ impl Data {
                 let stacked = repo
                     .stacked_diff_ws(&changes, whitespace)
                     .map_err(|e| e.to_string())?;
-                Ok(CommitShown::new(key, info, Arc::new(stacked), &repo))
+                let mut shown = CommitShown::new(key, info, Arc::new(stacked), &repo);
+                shown.sides = (parent_of(&repo, &id), Some(id));
+                Ok(shown)
             };
             let shown = match load() {
                 Ok(shown) => shown,
@@ -3945,7 +4447,9 @@ impl Data {
                     "kind": "range", "count": lines.len(), "lines": lines,
                     "title": title, "note": note,
                 }});
-                Ok(CommitShown::new(key, info, Arc::new(stacked), &repo))
+                let mut shown = CommitShown::new(key, info, Arc::new(stacked), &repo);
+                shown.sides = (base, Some(tip));
+                Ok(shown)
             };
             let shown = match load() {
                 Ok(shown) => shown,
@@ -4005,7 +4509,17 @@ impl Data {
                 let info = serde_json::json!({ "selection": {
                     "kind": kind, "count": rows.len(), "lines": lines,
                 }});
-                Ok(CommitShown::new(key, info, Arc::new(stacked), &repo))
+                let mut shown = CommitShown::new(key, info, Arc::new(stacked), &repo);
+                // 前と後の側（とびとびなら、一番古いものの親と一番新しいもの）。
+                shown.sides = match &selection {
+                    amonhen_core::Selection::Range { base, tip, .. } => (*base, Some(*tip)),
+                    amonhen_core::Selection::Pair { from, to } => (Some(*from), Some(*to)),
+                    amonhen_core::Selection::Each(ids) => (
+                        ids.first().and_then(|first| parent_of(&repo, first)),
+                        ids.last().copied(),
+                    ),
+                };
+                Ok(shown)
             };
             let shown = match load() {
                 Ok(shown) => shown,
@@ -4155,6 +4669,7 @@ impl Data {
             stacked,
             collapsed,
         );
+        self.ensure_previews();
         true
     }
 
@@ -4305,9 +4820,150 @@ impl Data {
         })
     }
 
-    /// 画像の比べる欄の「テキストで見る」: その SVG を絵の代わりに差分で見せる（macOS 版と同じ）。
-    pub fn show_svg_as_text(&mut self, file: usize) -> bool {
-        self.relayout(|commit| commit.svg_text.insert(file))
+    /// プレビューの見せ方（Working Copy と同じ選び）を変えた: 変更の差分を、今の選びで出し直す。
+    pub fn preview_choices_changed(&mut self) -> bool {
+        let choices = crate::wcpreview::Choices::remembered();
+        let changed = self.relayout(|commit| {
+            if commit.choices == choices {
+                return false;
+            }
+            commit.choices = choices;
+            commit.previews.clear();
+            commit.preview_failed.clear();
+            commit.pictures_version += 1;
+            // テキストで見るファイルは、差分を取る。
+            true
+        });
+        if changed {
+            let repo = self.repo.clone();
+            if let (Some(repo), Some(commit)) = (repo, self.commit.as_mut()) {
+                for file in 0..commit.stacked.files.len() {
+                    if !commit.collapsed[file] {
+                        commit.load_pending(&repo, file);
+                    }
+                }
+            }
+            self.relayout(|_| true);
+        }
+        changed
+    }
+
+    /// 整形した Markdown の欄の中身の高さ `height`（DIP）を測った: 欄の行の数を合わせる。
+    pub fn set_markdown_height(&mut self, id: u64, file: usize, height: f64) -> bool {
+        let lines = (height / f64::from(crate::render::DIFF_ROW_HEIGHT)).ceil() as u32 + 1;
+        self.relayout(|commit| {
+            commit.content().key == id && commit.markdown_lines.insert(file, lines) != Some(lines)
+        })
+    }
+
+    /// 開いた欄のプレビューを、まだなければ裏で作る（History の変更の差分。macOS 版の `makePreviewPanel`）。前は差分
+    /// の古い側、後は新しい側。Markdown の中の画像は後の側のコミットから（変えたファイルは変更後の中身）、
+    /// VectorDrawable の前は前の側の、後は後の側のコミットの資源で描く。
+    fn ensure_previews(&mut self) {
+        let (Some(repo), Some(commit)) = (self.repo.clone(), self.commit.as_mut()) else {
+            return;
+        };
+        let wanted = commit.wanted_previews();
+        if wanted.is_empty() {
+            return;
+        }
+        let (old_side, new_side) = commit.sides;
+        let (id, stacked) = (commit.id, commit.stacked.clone());
+        for &(file, _) in &wanted {
+            commit.previews.insert(file, FilePreview::Loading);
+        }
+        let looks: Vec<crate::wcpreview::Looks> = wanted
+            .iter()
+            .map(|(f, _)| crate::wcpreview::Looks::now(&stacked.files[*f].0, self.mobile_renderer))
+            .collect();
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            // 変えたファイルは変更後の中身、ほかは後の側のコミットの木から。
+            let changed: HashMap<String, usize> = stacked
+                .files
+                .iter()
+                .enumerate()
+                .map(|(i, (p, _))| (p.clone(), i))
+                .collect();
+            let read: crate::wcpreview::Read = {
+                let (repo, stacked) = (repo.clone(), stacked.clone());
+                Arc::new(move |p: &str| match changed.get(p) {
+                    Some(&i) => {
+                        let new = &stacked.files[i].1.new;
+                        (!new.is_empty()).then(|| Arc::new(new.to_vec()))
+                    }
+                    None => blob_at(&repo, new_side.as_ref()?, None, p),
+                })
+            };
+            for ((file, kind), looks) in wanted.into_iter().zip(looks) {
+                let (path, diff) = &stacked.files[file];
+                let side = |b: &[u8]| (!b.is_empty()).then(|| b.to_vec());
+                let (before, after) = (side(&diff.old), side(&diff.new));
+                let draw = |commit: Option<amonhen_model::Oid>| -> crate::wcpreview::Draw {
+                    let (repo, dark) = (repo.clone(), looks.dark());
+                    Box::new(move |p: &str, data: &[u8]| {
+                        let commit = commit.ok_or_else(|| "コミットがない".to_owned())?;
+                        repo.vector_drawable(&commit, p, data, None, dark)
+                            .map_err(|e| e.to_string())
+                    })
+                };
+                let preview = match kind {
+                    crate::wcpreview::Kind::Markdown => {
+                        let source = crate::wcpreview::Source {
+                            read: read.clone(),
+                            draw: draw(new_side),
+                        };
+                        let parts = crate::wcpreview::markdown_diff(
+                            path,
+                            before.as_deref(),
+                            after.as_deref(),
+                            &source,
+                            &looks,
+                        );
+                        Some(FilePreview::Markdown(Box::new(FileShown::new(
+                            path.clone(),
+                            empty_view(),
+                            parts,
+                        ))))
+                    }
+                    crate::wcpreview::Kind::Drawable => crate::wcpreview::drawable_pair(
+                        path,
+                        before.as_deref(),
+                        after.as_deref(),
+                        &draw(old_side),
+                        &draw(new_side),
+                    )
+                    .map(|((old, new), notes)| {
+                        FilePreview::Pictures(Box::new(PanelPictures {
+                            before: old.map(Arc::new),
+                            after: new.map(Arc::new),
+                            titles: None,
+                            caption: None,
+                            renderer: None,
+                            notes,
+                        }))
+                    }),
+                    // モバイル: 後の版（消したなら前の版）の元の絵と、その部品での絵。崩れる機能を下に。
+                    crate::wcpreview::Kind::Svg => after.or(before).map(|data| {
+                        let check = crate::wcpreview::mobile(&data, looks.renderer());
+                        FilePreview::Pictures(Box::new(PanelPictures {
+                            titles: Some((tr!("Original"), check.preview.title.clone())),
+                            caption: Some(format!(
+                                "{}    {}",
+                                crate::imagediff::format_size(data.len()),
+                                check.preview.caption
+                            )),
+                            notes: mobile_lines(&check),
+                            renderer: Some(looks.renderer()),
+                            after: check.preview.svg.clone().map(Arc::new),
+                            before: Some(Arc::new(data)),
+                        }))
+                    }),
+                };
+                let _ = tx.send(Event::Preview(id, file, preview));
+                wake();
+            }
+        });
     }
 
     /// 木のフォルダ `path` を畳む・開く。
