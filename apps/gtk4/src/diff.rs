@@ -383,8 +383,22 @@ pub struct Decor {
     pub folders: HashMap<usize, Vec<Folder>>,
     /// 畳んだフォルダの中のファイル（見出しの行も出さない）。
     pub hidden: HashSet<usize>,
-    /// 見出しの下に置く欄（高さは `PANEL_HEIGHT`）。
+    /// 見出しの下に置く欄（高さは `panel_heights`、なければ `PANEL_HEIGHT`）。
     pub panels: HashMap<usize, gtk::Widget>,
+    /// 欄の高さ（`PANEL_HEIGHT` でないもの）。
+    pub panel_heights: HashMap<usize, f32>,
+    /// 中身の高さに合わせる欄（整形した Markdown の差分のプレビュー。幅が変わると高さも変わるので、置くたびに測る）。
+    pub fit_panels: HashSet<usize>,
+}
+
+impl Decor {
+    /// ファイル `file` の欄の高さ。
+    pub fn panel_height(&self, file: usize) -> f32 {
+        self.panel_heights
+            .get(&file)
+            .copied()
+            .unwrap_or(PANEL_HEIGHT)
+    }
 }
 
 /// 差分の行の種類を、AI に渡す文字の行の種類にする。
@@ -892,7 +906,7 @@ impl State {
             if let Some(&r) = view.file_rows.get(file)
                 && !self.decor.hidden.contains(&file)
             {
-                entries.push((r as i64, 0, PANEL_HEIGHT));
+                entries.push((r as i64, 0, self.decor.panel_height(file)));
             }
         }
         for (&file, folders) in &self.decor.folders {
@@ -1282,6 +1296,24 @@ impl DiffWidget {
     /// 見出しの飾りを替える（前の欄の部品は外し、新しい欄の部品を子にする）。
     fn replace_decor(&self, decor: Decor) {
         let old = std::mem::replace(&mut self.state().decor, decor);
+        // 同じ欄の部品なら、測った高さを引き継ぐ（作り直すたびに高さが跳ねないように）。
+        {
+            let mut st = self.state();
+            let decor = &mut st.decor;
+            for &file in &decor.fit_panels {
+                if decor.panel_heights.contains_key(&file) {
+                    continue;
+                }
+                if let (Some(h), Some(w), Some(o)) = (
+                    old.panel_heights.get(&file),
+                    decor.panels.get(&file),
+                    old.panels.get(&file),
+                ) && w == o
+                {
+                    decor.panel_heights.insert(file, *h);
+                }
+            }
+        }
         let new: Vec<gtk::Widget> = self.state().decor.panels.values().cloned().collect();
         for widget in old.panels.values() {
             if !new.contains(widget) && widget.parent().as_ref() == Some(self.upcast_ref()) {
@@ -1330,7 +1362,40 @@ impl DiffWidget {
     fn place_panels(&self) {
         let scroll = self.vadjustment().map_or(0.0, |a| a.value()) as f32;
         let width = self.width();
-        let placed: Vec<(gtk::Widget, Option<f32>)> = {
+        // 中身の高さに合わせる欄の高さを、今の幅で測り直す（変わったら行の位置を作り直し、後で置き直す）。
+        let fits: Vec<(usize, gtk::Widget, f32)> = {
+            let st = self.state();
+            st.decor
+                .fit_panels
+                .iter()
+                .filter_map(|&f| {
+                    let w = st.decor.panels.get(&f)?.clone();
+                    Some((f, w, st.decor.panel_height(f)))
+                })
+                .collect()
+        };
+        let mut resized = false;
+        for (file, widget, old) in fits {
+            widget.measure(gtk::Orientation::Horizontal, -1);
+            let (min, natural, _, _) = widget.measure(gtk::Orientation::Vertical, width.max(1));
+            let height = natural.max(min).max(1) as f32;
+            if (height - old).abs() >= 1.0 {
+                self.state().decor.panel_heights.insert(file, height);
+                resized = true;
+            }
+        }
+        if resized {
+            self.state().rebuild_extra();
+            let weak = self.downgrade();
+            glib::idle_add_local_once(move || {
+                if let Some(view) = weak.upgrade() {
+                    view.configure_adjustments();
+                    view.queue_allocate();
+                    view.queue_draw();
+                }
+            });
+        }
+        let placed: Vec<(gtk::Widget, Option<f32>, f32)> = {
             let mut st = self.state();
             self.ensure_font(&mut st);
             let rh = st.row_height;
@@ -1342,18 +1407,18 @@ impl DiffWidget {
                         .file_row(file)
                         .filter(|_| !st.decor.hidden.contains(&file))
                         .map(|row| st.row_y(row) + rh - scroll);
-                    (widget.clone(), y)
+                    (widget.clone(), y, st.decor.panel_height(file))
                 })
                 .collect()
         };
-        for (widget, y) in placed {
-            let shown = y.is_some_and(|y| y + PANEL_HEIGHT > 0.0 && y < self.height() as f32);
+        for (widget, y, height) in placed {
+            let shown = y.is_some_and(|y| y + height > 0.0 && y < self.height() as f32);
             widget.set_child_visible(shown);
             if let (true, Some(y)) = (shown, y) {
                 widget.measure(gtk::Orientation::Horizontal, -1);
                 widget.allocate(
                     width,
-                    PANEL_HEIGHT as i32,
+                    height as i32,
                     -1,
                     Some(gsk::Transform::new().translate(&graphene::Point::new(0.0, y))),
                 );
@@ -1420,7 +1485,7 @@ impl DiffWidget {
                 .filter(|_| !st.decor.hidden.contains(&file))
                 .is_some_and(|row| {
                     let top = st.row_y(row) + rh - scroll;
-                    y >= top && y < top + PANEL_HEIGHT
+                    y >= top && y < top + st.decor.panel_height(file)
                 })
         })
     }

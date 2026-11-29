@@ -2412,6 +2412,8 @@
 "Open this file at the commit in a preview" = "この時点のファイルをプレビューで開く";
 "Open this file in a preview" = "このファイルをプレビューで開く";
 "Compare this diagram before and after" = "この図の前と後を比べる";
+"Show Preview" = "プレビューで見る";
+"Show Picture" = "絵で見る";
 "Preview" = "プレビュー";
 "Zoom Out" = "縮小";
 "Zoom In" = "拡大";
