@@ -19580,19 +19580,6 @@ impl Root {
                     }))
                 });
             }
-            let root = self.markdown_root.clone();
-            context.use_effect("markdown-find-files", key, move || {
-                let _ = root.request_native_element(|result| {
-                    if let Ok(element) = result {
-                        attach_markdown_find(&element);
-                    }
-                });
-                Some(Box::new(|| {
-                    MARKDOWN_FIND
-                        .with(|f| f.borrow_mut().take())
-                        .map_or((), drop)
-                }))
-            });
             return Grid::new()
                 .element_ref(&self.markdown_root)
                 .background(Brush::Solid(crate::palette::background()))
@@ -19655,19 +19642,6 @@ impl Root {
                 }))
             });
         }
-        let root = self.markdown_root.clone();
-        context.use_effect("markdown-find", path.clone(), move || {
-            let _ = root.request_native_element(|result| {
-                if let Ok(element) = result {
-                    attach_markdown_find(&element);
-                }
-            });
-            Some(Box::new(|| {
-                MARKDOWN_FIND
-                    .with(|f| f.borrow_mut().take())
-                    .map_or((), drop)
-            }))
-        });
         // 読み直しても同じ部品のまま中身だけ替わるので、スクロールの位置は保たれる（ファイルを替えたら作り直す）。
         View::keyed_fragment([(
             path.clone(),
@@ -24023,43 +23997,6 @@ fn attach_enter(element: &IInspectable) -> windows_core_reactor::Result<()> {
     })?;
     REVOKERS.with(|r| r.borrow_mut().push(revoker));
     Ok(())
-}
-
-thread_local! {
-    /// 整形した Markdown の Ctrl+F（重ねた所の中のキー。作り直すたびに付け直す）。
-    static MARKDOWN_FIND: RefCell<Option<windows_core_reactor::EventRevoker>> =
-        const { RefCell::new(None) };
-    static MARKDOWN_FOCUS: RefCell<Option<windows_core_reactor::EventRevoker>> =
-        const { RefCell::new(None) };
-}
-
-/// 整形した Markdown（差分の欄に重ねたもの。差分の欄の外なので、差分の欄のキーを受けない）でも、Ctrl+F で探す
-/// 帯を開く（差分の欄と同じ）。
-fn attach_markdown_find(element: &IInspectable) {
-    let Ok(ui) = element.cast::<xaml::UIElement>() else {
-        return;
-    };
-    let revoker = ui.PreviewKeyDown(|_, args: Ref<xaml::KeyRoutedEventArgs>| {
-        let Some(args) = args.as_ref() else { return };
-        let ctrl =
-            xaml::InputKeyboardSource::GetKeyStateForCurrentThread(xaml::VirtualKey::Control)
-                .is_ok_and(|s| s.contains(xaml::CoreVirtualKeyStates::Down));
-        if !ctrl || args.Key().ok() != Some(xaml::VirtualKey::F) {
-            return;
-        }
-        let _ = args.SetHandled(true);
-        with_history(|h| {
-            h.sender.send(Message::DiffFindOpen(true));
-        });
-    });
-    // 押したら、ここにキーを受けさせる（文字を選べる部品は自分ではキーの所にならない）。
-    let _ = ui.SetIsTabStop(true);
-    let source = ui.clone();
-    let pressed = ui.PointerPressed(move |_, _| {
-        let _ = source.Focus(xaml::FocusState::Pointer);
-    });
-    MARKDOWN_FIND.with(|f| *f.borrow_mut() = revoker.ok());
-    MARKDOWN_FOCUS.with(|f| *f.borrow_mut() = pressed.ok());
 }
 
 /// Working Copy の一覧のキー（GTK4 版・macOS 版と同じ）: Space で含める・外す、Delete・Backspace で捨てる。
