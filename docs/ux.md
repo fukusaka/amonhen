@@ -62,7 +62,10 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   says it was not checked. Pushing, deleting and replacing ask first, naming the tags.
 - Workspace holds the rows that switch the main view. Stashes, after History (and Conflicts), appears only when there
   are stashes, with a count, and opens the Stashes view (section 5a); the stashes themselves are listed there, not in
-  the sidebar. Range Diff appears after it only while a range diff is open (section 5d). Reflog, always last, opens the Reflog view (section 5b).
+  the sidebar. Range Diff appears after it only while a range diff is open (section 5d). Reflog opens the Reflog view (section 5b).
+  Pull Requests comes next, only while there are open pull requests, as a row that opens to list them, and Settings is
+  always last.
+- After Workspace, the groups are Tags, Branches, Remotes, Subtrees and Submodules, in that order.
 - Pull Requests and Worktrees appear only when there is something to show.
 
 ## 1. Multiple repositories: tabs and separate windows

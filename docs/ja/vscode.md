@@ -104,9 +104,9 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 ### サイドバー
 
 - 独自の View Container に TreeView を置く。項目は Working Copy（worktree が 2 つ以上あれば、その下に worktree）/ History /
-  Conflicts（コンフリクトがある間）/ 途中の merge・rebase / Branches / Remotes / Tags / Stashes（stash があるとき）/
-  Submodules / Subtrees（エンジンが `git subtree` を見つけたとき）、続いて Range Diff（開いている間）、Reflog と
-  Repository Settings（エンジンがあるとき）。
+  Conflicts（コンフリクトがある間）/ 途中の merge・rebase / Stashes（stash があるとき）/ Tags / Branches / Remotes /
+  Subtrees（エンジンが `git subtree` を見つけたとき）/ Submodules、続いて Range Diff（開いている間）、Reflog と
+  Repository Settings（エンジンがあるとき）。節はアプリと同じ順で、Stashes は Workspace の行に並べる。
 - 状態変化の検知は `vscode.git` の `onDidChange` に任せ、自前の file watcher は持たない。
 
 ### ドラッグ＆ドロップによる merge / rebase / push

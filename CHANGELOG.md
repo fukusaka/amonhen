@@ -7,6 +7,14 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Changed
+
+- The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
+  Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
+  Workspace.
+
 ### [0.2.17] - 2026-11-29
 
 Working Copy is rebuilt: the list takes the full height, the diff shows Unstaged, Staged or All with folded unchanged
@@ -1474,6 +1482,13 @@ First release.
 - Repositories on SSH hosts through a daemon on the host.
 
 ## VSCode extension
+
+### Unreleased
+
+#### Changed
+
+- The sidebar follows the app's order: Stashes right after Working Copy, History and Conflicts, then Tags, Branches,
+  Remotes, Subtrees and Submodules.
 
 ### [0.2.12] - 2026-11-29
 

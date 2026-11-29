@@ -60,7 +60,9 @@
   には Push と削除を出し、シートで確かめていないと断る。Push・削除・置き換えは、タグの名前を並べて先に確かめる。
 - Workspace には、メインの画面を切り替える行を置く。Stashes は History（と Conflicts）の下に、stash があるときだけ
   件数付きで出し、選ぶと Stashes の画面（5a 節）を開く。stash そのものはサイドバーではなく、その画面に並べる。
-  Range Diff は、開いている間だけその下に出す（5d 節）。Reflog はいつも最後に出し、選ぶと Reflog の画面（5b 節）を開く。
+  Range Diff は、開いている間だけその下に出す（5d 節）。Reflog は、選ぶと Reflog の画面（5b 節）を開く。その下に、開いて
+  いるプルリクエストがある間だけ Pull Requests を、開くと一覧が並ぶ行として出し、Settings をいつも最後に出す。
+- Workspace の後の見出しは、Tags・Branches・Remotes・Subtrees・Submodules の順。
 - Pull Requests・Worktrees は該当するものがあるときだけ出す。
 
 ## 1. 複数のリポジトリ: タブと別ウィンドウ
