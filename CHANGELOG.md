@@ -14,6 +14,10 @@ becomes the GitHub Release notes.
 - Verify Signatures Again (View, and Refresh's ▾) checks the visible signatures again, for when a key was added or its
   trust changed outside the app and a signature still shows No key (macOS, GTK4, Windows, TUI).
 
+#### Fixed
+
+- Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
+
 ### [0.2.17] - 2026-11-29
 
 Working Copy is rebuilt: the list takes the full height, the diff shows Unstaged, Staged or All with folded unchanged
