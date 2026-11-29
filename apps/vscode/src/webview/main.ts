@@ -10,6 +10,7 @@ import { createDaemonView } from './daemon.ts';
 import { setDetailsLayout, showWholeFile, fileAction, openAtCommit, setDetailsStyle, detailsViewAction, setFilesToOpenTogether } from './details.ts';
 import { setWrapLines } from './diffView.ts';
 import { redrawPictures } from './allFiles.ts';
+import { setPreviewChoices } from './preview.ts';
 import { createFileHistoryView } from './fileHistory.ts';
 import { createHistoryView } from './history.ts';
 import { createRangeDiffView } from './rangeDiff.ts';
@@ -74,6 +75,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   }
   if (message.type === 'filesToOpenTogether') {
     setFilesToOpenTogether(message.count);
+    return;
+  }
+  if (message.type === 'previewChoices') {
+    setPreviewChoices(message.choices);
     return;
   }
   if (message.type === 'pictureSettings') {

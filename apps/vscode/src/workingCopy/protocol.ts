@@ -3,7 +3,7 @@ import type { FileDiff, SelectedLine } from '../diff/fileDiff.ts';
 import type { Change, ChangeGroup } from '../state/changes.ts';
 import type { MessageParts } from './commitMessage.ts';
 import type { FileLayout } from './fileList.ts';
-import type { DiffWhitespace, FileView, ImageBlob, TreeEntry } from '../history/protocol.ts';
+import type { DiffWhitespace, FileView, ImageBlob, PictureColors, PreviewChoice, PreviewKind, PreviewView, TreeEntry } from '../history/protocol.ts';
 import type { DiffSide, SideNote } from './sides.ts';
 import type { GapOpen } from './gaps.ts';
 
@@ -88,10 +88,15 @@ export type WorkingCopyHostMessage =
   /** All Files で開いた、HEAD から変えていないファイルの中身（テキスト・画像・バイナリ・読めなかったわけ） */
   | { type: 'wcTreeFile'; path: string; view: FileView }
   /**
-   * 変えた画像の前と後（History と同じ比べる欄で出す。エンジンがあるとき）。group と side は差分と同じ。svg なら
-   * 帯の Show as Text でテキストの差分に替えられる。足した・消した画像は片方だけ
+   * 変えた画像の前と後（History と同じ比べる欄で出す。エンジンがあるとき）。group と side は差分と同じ。足した・
+   * 消した画像は片方だけ
    */
-  | { type: 'wcImage'; group: ChangeGroup; path: string; side: DiffSide; svg: boolean; before?: ImageBlob; after?: ImageBlob; error?: string }
+  | { type: 'wcImage'; group: ChangeGroup; path: string; side: DiffSide; before?: ImageBlob; after?: ImageBlob; error?: string }
+  /**
+   * 変えた Markdown・SVG・VectorDrawable のプレビュー（差分の代わりに出す。エンジンがあるとき）。group と side は差分と
+   * 同じ、kind と choice は帯の切り替え
+   */
+  | { type: 'wcPreview'; group: ChangeGroup; path: string; side: DiffSide; kind: PreviewKind; choice: PreviewChoice; view: PreviewView }
   /** 行の Stage の形を設定で変えた */
   | { type: 'wcLineStaging'; lineStaging: LineStaging }
   /** 差分の右クリックの項目を選んだ（gap は隙間の番号、hunk は差分の hunk の位置、line は行の lineKey） */
@@ -101,7 +106,16 @@ export type WorkingCopyHostMessage =
    * エンジンで読んだときの、無視している空白（あれば帯で選べる。エンジンがなければ選べない）。side はエンジンで
    * 読んだときの見る側。open は、たたんだ差分（diff.folded）の隙間の開き方
    */
-  | { type: 'wcDiff'; group: ChangeGroup; diff: FileDiff; whitespace?: DiffWhitespace; side?: DiffSide; open?: GapOpen[] }
+  | {
+      type: 'wcDiff';
+      group: ChangeGroup;
+      diff: FileDiff;
+      whitespace?: DiffWhitespace;
+      side?: DiffSide;
+      open?: GapOpen[];
+      /** プレビューのあるファイルを差分で見ている（帯に切り替えを出す） */
+      preview?: PreviewKind;
+    }
   /** 差分を出さない。gone は変更がなくなったので選びを外したファイル */
   | { type: 'wcDiff'; group?: undefined; diff: undefined; whitespace?: undefined; side?: undefined; open?: undefined; gone?: string }
   /**
@@ -200,5 +214,5 @@ export type WorkingCopyWebviewMessage =
    * コンフリクトは一覧で選んだときと同じ、変えていないファイルは中身
    */
   | { type: 'wcTreeOpen'; path: string }
-  /** 変えた SVG を、絵ではなくテキストの差分で見る（Show as Text。拡張が動いている間だけ覚える） */
-  | { type: 'wcShowText'; path: string };
+  /** 図・数式・VectorDrawable の絵に当てる画面の色と、Webview の時間帯（開いたとき・テーマを変えたとき） */
+  | { type: 'wcColors'; colors: PictureColors; timeZone?: string };

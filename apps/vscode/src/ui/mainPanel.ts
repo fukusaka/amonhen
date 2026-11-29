@@ -8,7 +8,7 @@ import { BlameController } from './blameController.ts';
 import { DaemonController } from './daemonController.ts';
 import { FileHistoryController } from './fileHistoryController.ts';
 import { HistoryController } from './historyController.ts';
-import { detailsLayout, detailsStyle, monospacedMessage, setDetailsStyle } from './preferences.ts';
+import { detailsLayout, detailsStyle, monospacedMessage, previewChoices, setDetailsStyle, setPreviewChoice } from './preferences.ts';
 import type { DetailsStyle } from '../history/protocol.ts';
 import { RangeDiffController } from './rangeDiffController.ts';
 import { ReflogController } from './reflogController.ts';
@@ -253,6 +253,7 @@ export class MainPanel implements vscode.Disposable {
         this.post({ type: 'filesToOpenTogether', count: filesToOpenTogether() });
         this.post({ type: 'messageFont', monospace: monospacedMessage() });
         this.post({ type: 'detailsStyle', style: detailsStyle() });
+        this.post({ type: 'previewChoices', choices: previewChoices() });
         if (this.pendingView) {
           this.post({ type: 'show', view: this.pendingView });
           this.pendingView = undefined;
@@ -267,6 +268,12 @@ export class MainPanel implements vscode.Disposable {
         break;
       case 'toggleWrapLines':
         await toggleWrapLongLines();
+        break;
+      case 'previewChoice':
+        // 種類ごとに覚え、すべての画面に知らせる（Working Copy は出している差分を出し直す）
+        await setPreviewChoice(message.kind, message.choice);
+        this.post({ type: 'previewChoices', choices: previewChoices() });
+        this.workingCopy.previewChoiceChanged(message.kind);
         break;
       case 'detailsViewOptions':
         await this.detailsViewOptions(message.kept, message.expanded);
@@ -322,7 +329,7 @@ export class MainPanel implements vscode.Disposable {
       case 'wcContent':
       case 'wcTreeEntries':
       case 'wcTreeOpen':
-      case 'wcShowText':
+      case 'wcColors':
         await this.workingCopy.handle(message);
         break;
       case 'reflogLoad':

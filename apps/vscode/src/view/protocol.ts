@@ -1,5 +1,5 @@
 /** メインビュー（エディタ領域の 1 つの Webview）と拡張ホストの間のメッセージと、ナビのドラッグ＆ドロップの型 */
-import type { DetailsStyle } from '../history/protocol.ts';
+import type { DetailsStyle, PreviewChoice, PreviewChoices, PreviewKind } from '../history/protocol.ts';
 import type { BlameHostMessage, BlameWebviewMessage } from '../blame/protocol.ts';
 import type { DaemonHostMessage, DaemonWebviewMessage } from '../daemonStatus/protocol.ts';
 import type { FileHistoryHostMessage, FileHistoryWebviewMessage } from '../fileHistory/protocol.ts';
@@ -45,6 +45,8 @@ export type HostMessage =
   | { type: 'pictureSettings' }
   /** コミット情報の見せ方（簡潔・標準・詳細。すべての詳細の欄） */
   | { type: 'detailsStyle'; style: DetailsStyle }
+  /** プレビューのあるファイルの、種類ごとの見せ方の選び（Working Copy と History の変更。覚えたもの） */
+  | { type: 'previewChoices'; choices: PreviewChoices }
   /** 表示の設定で選んだ: 高さを中身に合わせ直す（fit）、コミット情報だけを表示する・戻す（expand） */
   | { type: 'detailsView'; action: 'fit' | 'expand' }
   /** 確認のシートを重ねる（答えは sheetAnswer） */
@@ -67,6 +69,8 @@ export type WebviewMessage =
   | { type: 'view'; view: ViewName }
   /** 差分の帯の ↩︎: 長い行の折り返しを切り替える */
   | { type: 'toggleWrapLines' }
+  /** プレビューのあるファイルの帯の切り替えで、種類 `kind` の見せ方を選んだ（覚える） */
+  | { type: 'previewChoice'; kind: PreviewKind; choice: PreviewChoice }
   /** 詳細の帯の表示の設定（kept: 仕切りを動かした高さを保っている、expanded: コミット情報だけを表示している） */
   | { type: 'detailsViewOptions'; kept: boolean; expanded: boolean }
   /** 確認のシートの答え。index は押したボタン（buttons の順）、やめたらなし。choice は選んでいた取り込み方など */

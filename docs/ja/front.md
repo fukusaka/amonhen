@@ -101,7 +101,7 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 答えは `{"id": …, "ok": true, …}`（上の中身つき）か、求めそのものが失敗したときの `{"id": …, "ok": false, "message": …}`（JSON でない行には `"id": null`）。
 
-手伝いはリポジトリを読まない。図の画像や VectorDrawable の資源が要るときは、問いを書いて答えを待つ。問いはファイルなら `{"ask": n, "read": "path"}`、フォルダなら `{"ask": n, "list": "folder"}`（根は `""`）で、パスは同じコミットのリポジトリの根から。答えは `{"answer": n, "data": "<base64>"}`（ないファイルは `null`）か `{"answer": n, "entries": [{"name": …, "folder": true|false}]}`。問いは 1 つの求めを描く間に 1 つずつ来る。拡張はファイルを git から、フォルダをエンジンの `treeEntries` で読み、1 MB を超える画像はないものとして答える。
+手伝いはリポジトリを読まない。図の画像や VectorDrawable の資源が要るときは、問いを書いて答えを待つ。問いはファイルなら `{"ask": n, "read": "path"}`、フォルダなら `{"ask": n, "list": "folder"}`（根は `""`）で、パスは同じコミットのリポジトリの根から。答えは `{"answer": n, "data": "<base64>"}`（ないファイルは `null`）か `{"answer": n, "entries": [{"name": …, "folder": true|false}]}`。問いは 1 つの求めを描く間に 1 つずつ来る。拡張はファイルを git から、フォルダをエンジンの `treeEntries` で読み、1 MB を超える画像はないものとして答える。Working Copy の作業ツリーの版には、作業ツリーのファイル（なければ HEAD のもの）と HEAD のフォルダで答える。
 
 ## 版
 

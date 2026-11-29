@@ -101,7 +101,7 @@ Every message is one line of JSON (UTF-8). Requests carry an `id` (any JSON valu
 
 A reply is `{"id": …, "ok": true, …}` with the fields above, or `{"id": …, "ok": false, "message": …}` when the request itself fails (a line that isn't JSON gets `"id": null`).
 
-The helper never reads the repository. When a diagram's image or a VectorDrawable's resources are needed, it writes a question, `{"ask": n, "read": "path"}` for a file or `{"ask": n, "list": "folder"}` for a folder (the root is `""`), with paths from the repository root at the same commit, and waits for the answer, `{"answer": n, "data": "<base64>"}` (`null` when there is no such file) or `{"answer": n, "entries": [{"name": …, "folder": true|false}]}`. Questions come one at a time while a request is drawn; the extension reads the files from git and the folders with the engine's `treeEntries`, answering images over 1 MB as missing.
+The helper never reads the repository. When a diagram's image or a VectorDrawable's resources are needed, it writes a question, `{"ask": n, "read": "path"}` for a file or `{"ask": n, "list": "folder"}` for a folder (the root is `""`), with paths from the repository root at the same commit, and waits for the answer, `{"answer": n, "data": "<base64>"}` (`null` when there is no such file) or `{"answer": n, "entries": [{"name": …, "folder": true|false}]}`. Questions come one at a time while a request is drawn; the extension reads the files from git and the folders with the engine's `treeEntries`, answering images over 1 MB as missing. For a working-tree version (Working Copy), it answers with the working tree's files (or HEAD's when not there) and HEAD's folders.
 
 ## Version
 
