@@ -1112,6 +1112,7 @@ impl SshHosts {
                         .build(),
                 ));
                 let button = gtk::MenuButton::new();
+                crate::menu::keep_focus(&button);
                 button.set_popover(Some(&popover));
                 let (e, p) = (entry.clone(), popover.downgrade());
                 list.connect_row_activated(move |_, row| {

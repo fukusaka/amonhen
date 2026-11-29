@@ -587,34 +587,132 @@ fn restore_focus(parent: &gtk::Widget, popover: Option<&gtk::Widget>, prev: &gtk
 /// 残す（macOS 版のポップアップと同じ。GTK は押したボタンへ移すので、閉じた後に打った字・J・K が届かない）。
 /// 下の段（Fixup など）へ進んで閉じたときも同じ。
 pub fn keep_focus(button: &gtk::MenuButton) {
-    let prev: std::rc::Rc<std::cell::RefCell<Option<glib::WeakRef<gtk::Widget>>>> =
-        std::rc::Rc::default();
-    // ボタンがフォーカスを取る前（押した瞬間、子のボタンより先）に覚える。
-    let click = gtk::GestureClick::new();
-    click.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let (p, b) = (prev.clone(), button.downgrade());
-    click.connect_pressed(move |_, _, _, _| {
-        let Some(b) = b.upgrade() else { return };
-        let focus = b
-            .root()
-            .and_then(|r| r.focus())
-            .filter(|f| f != b.upcast_ref::<gtk::Widget>() && !f.is_ancestor(&b));
-        p.replace(focus.map(|f| f.downgrade()));
-    });
-    button.add_controller(click);
+    let prev = remember_focus_on_press(button.upcast_ref());
+    let last = track_focus_outside(button.upcast_ref());
     button.connect_active_notify(move |b| {
         if b.is_active() {
-            return;
+            // キーで開いたとき（F10 の主メニューなど）は押していない。GTK は開く前にフォーカスをボタンへ移すので、
+            // その前にボタンの外でフォーカスのあった部品を使う。
+            if prev.borrow().is_none() {
+                prev.replace(last.borrow().clone());
+            }
+        } else {
+            restore_focus_later(b.upcast_ref(), &prev);
         }
-        let Some(prev) = prev.take() else { return };
-        let b = b.downgrade();
-        // 閉じた後に GTK がボタンへ移すのを待ってから戻す。
-        glib::idle_add_local_once(move || {
-            glib::idle_add_local_once(move || {
-                if let (Some(b), Some(prev)) = (b.upgrade(), prev.upgrade()) {
-                    restore_focus(b.upcast_ref(), None, &prev);
+    });
+}
+
+/// [`keep_focus`] の DropDown 版（History の範囲を選ぶものなど）。
+pub fn keep_focus_dropdown(dropdown: &gtk::DropDown) {
+    let prev = remember_focus_on_press(dropdown.upcast_ref());
+    let mut child = dropdown.first_child();
+    while let Some(c) = child {
+        if let Some(popover) = c.downcast_ref::<gtk::Popover>() {
+            let (d, prev) = (dropdown.downgrade(), prev.clone());
+            popover.connect_closed(move |_| {
+                if let Some(d) = d.upgrade() {
+                    restore_focus_later(d.upcast_ref(), &prev);
                 }
             });
+        }
+        child = c.next_sibling();
+    }
+}
+
+/// `container` の中のボタン（MenuButton・DropDown の中のボタンも）を押しても、フォーカスを移さない（macOS 版の
+/// ツールバー・帯のボタンと同じ。GTK は押したボタンへ移すので、History の J・K・矢印が届かなくなる）。後から足した
+/// ボタン（ツールバーのカスタマイズ）にも効くように、押した瞬間に押された所のボタンに付ける。
+pub fn buttons_keep_focus(container: &impl IsA<gtk::Widget>) {
+    let click = gtk::GestureClick::new();
+    click.set_button(0);
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    click.connect_pressed(|g, _, x, y| {
+        let Some(top) = g.widget() else { return };
+        let mut hit = top.pick(x, y, gtk::PickFlags::DEFAULT);
+        while let Some(w) = hit {
+            if let Some(b) = w.downcast_ref::<gtk::Button>() {
+                b.set_focus_on_click(false);
+            }
+            if w == top {
+                break;
+            }
+            hit = w.parent();
+        }
+    });
+    container.add_controller(click);
+}
+
+/// 見ている窓とそのシグナル（[`track_focus_outside`]）。
+type Watching =
+    std::rc::Rc<std::cell::RefCell<Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>>>;
+
+type FocusBefore = std::rc::Rc<std::cell::RefCell<Option<glib::WeakRef<gtk::Widget>>>>;
+
+/// `owner` を押した瞬間のフォーカスを覚える（`owner` がフォーカスを取る前、子のボタンより先）。
+fn remember_focus_on_press(owner: &gtk::Widget) -> FocusBefore {
+    let prev = FocusBefore::default();
+    let click = gtk::GestureClick::new();
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let (p, o) = (prev.clone(), owner.downgrade());
+    click.connect_pressed(move |_, _, _, _| {
+        let Some(o) = o.upgrade() else { return };
+        p.replace(focus_outside(&o).map(|f| f.downgrade()));
+    });
+    owner.add_controller(click);
+    prev
+}
+
+/// 窓のフォーカスのある部品（`owner` とその中、吹き出しの中は除く）。
+fn focus_outside(owner: &gtk::Widget) -> Option<gtk::Widget> {
+    owner
+        .root()
+        .and_then(|r| r.focus())
+        .filter(|f| f != owner && !f.is_ancestor(owner))
+}
+
+/// `owner`（とその中・吹き出し）の外で、最後にフォーカスのあった部品を追う。
+fn track_focus_outside(owner: &gtk::Widget) -> FocusBefore {
+    let last = FocusBefore::default();
+    let watching: Watching = std::rc::Rc::default();
+    let (l, w) = (last.clone(), watching.clone());
+    owner.connect_realize(move |o| {
+        let Some(window) = o.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        // 見始める前からフォーカスのある部品（起動したときの History など）も覚える。
+        if let Some(f) = focus_outside(o) {
+            l.replace(Some(f.downgrade()));
+        }
+        let (l, o) = (l.clone(), o.downgrade());
+        let id = window.connect_focus_widget_notify(move |window| {
+            if let (Some(o), Some(f)) = (o.upgrade(), gtk::prelude::RootExt::focus(window))
+                && f != o
+                && !f.is_ancestor(&o)
+            {
+                l.replace(Some(f.downgrade()));
+            }
+        });
+        w.replace(Some((window.downgrade(), id)));
+    });
+    owner.connect_unrealize(move |_| {
+        if let Some((window, id)) = watching.take()
+            && let Some(window) = window.upgrade()
+        {
+            window.disconnect(id);
+        }
+    });
+    last
+}
+
+/// 閉じた後に GTK が `owner` へ移すのを待ってから、覚えた部品へ戻す。
+fn restore_focus_later(owner: &gtk::Widget, prev: &FocusBefore) {
+    let Some(prev) = prev.take() else { return };
+    let owner = owner.downgrade();
+    glib::idle_add_local_once(move || {
+        glib::idle_add_local_once(move || {
+            if let (Some(o), Some(prev)) = (owner.upgrade(), prev.upgrade()) {
+                restore_focus(&o, None, &prev);
+            }
         });
     });
 }

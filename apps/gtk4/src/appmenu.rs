@@ -194,6 +194,7 @@ impl Buttons {
             .label("Repository")
             .menu_model(&repository_menu())
             .build();
+        crate::menu::keep_focus(&repository);
         if let Some(popover) = repository.popover() {
             popover.set_halign(gtk::Align::Start);
         }
@@ -318,6 +319,7 @@ impl Buttons {
             .tooltip_text(tr!("Main Menu"))
             .primary(true)
             .build();
+        crate::menu::keep_focus(&primary);
         set_icon(&primary, "open-menu-symbolic", "≡");
         retitle_on_show(&primary, &self.actions);
         crate::menu::tooltips_on_show(&primary);
@@ -781,6 +783,7 @@ pub fn install(parts: Parts) -> Buttons {
         .label("Repository")
         .menu_model(&repository_menu())
         .build();
+    crate::menu::keep_focus(&repository);
     // 窓の左端にあるので、ボタンの左端からそろえて開く（中央だと窓の外にはみ出す）。
     if let Some(popover) = repository.popover() {
         popover.set_halign(gtk::Align::Start);
@@ -833,6 +836,7 @@ pub fn install(parts: Parts) -> Buttons {
         .tooltip_text(tr!("Main Menu"))
         .primary(true)
         .build();
+    crate::menu::keep_focus(&primary);
     set_icon(&primary, "open-menu-symbolic", "≡");
     bar.trail.append(&primary);
     // 開くときに、状態で変わる項目の名前（Publish…・Undo <操作>…）を合わせる。
@@ -930,6 +934,7 @@ pub fn install_home(
         .label("Repository")
         .menu_model(&repository_menu())
         .build();
+    crate::menu::keep_focus(&repository);
     if let Some(popover) = repository.popover() {
         popover.set_halign(gtk::Align::Start);
     }
@@ -1001,6 +1006,7 @@ pub fn install_home(
         .tooltip_text(tr!("Main Menu"))
         .primary(true)
         .build();
+    crate::menu::keep_focus(&primary);
     set_icon(&primary, "open-menu-symbolic", "≡");
     crate::menu::tooltips_on_show(&primary);
     bar.trail.append(&primary);

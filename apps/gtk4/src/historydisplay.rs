@@ -266,6 +266,7 @@ pub fn bar(group: &gio::SimpleActionGroup) -> (gtk::Box, gtk::MenuButton) {
         .menu_model(&model)
         .tooltip_text(tr!("History Display: order, items, one line per commit"))
         .build();
+    crate::menu::keep_focus(&button);
     menu::tooltips_on_show(&button);
     button.add_css_class("flat");
     bar.append(&button);
@@ -416,6 +417,7 @@ impl Shaper {
         scope_bar.add_css_class("small-push");
         scope_bar.set_valign(gtk::Align::Center);
         scope_bar.set_margin_start(4);
+        crate::menu::keep_focus_dropdown(&scope_bar);
         let shaper = Rc::new(Self {
             view: view.clone(),
             search,
