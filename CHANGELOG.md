@@ -7,6 +7,16 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- Working Copy previews Markdown, SVG and Android VectorDrawable files: a changed Markdown file is formatted with its
+  added, changed and removed blocks marked, and changed SVG, VectorDrawable and Markdown diagrams are compared before
+  and after. Diff and Preview switch in the diff bar, remembered per kind (macOS, GTK4, Windows).
+- History's diffs show the same previews for commits, stashes, selections, Push's outgoing changes, Reflog and Range
+  Diff, and images are compared there too (macOS, GTK4, Windows).
+
 ### [0.2.17] - 2026-11-29
 
 Working Copy is rebuilt: the list takes the full height, the diff shows Unstaged, Staged or All with folded unchanged
@@ -1474,6 +1484,19 @@ First release.
 - Repositories on SSH hosts through a daemon on the host.
 
 ## VSCode extension
+
+### Unreleased
+
+#### Added
+
+- With the engine, Working Copy and the main view's diffs (commits, selections, Reflog, Range Diff) preview Markdown,
+  SVG and Android VectorDrawable files, a changed Markdown file with its changed blocks marked and changed pictures
+  compared before and after; Diff and Preview switch per file kind.
+
+#### Changed
+
+- Show Stash opens the stash in the main view (with Apply, Pop, Drop and Branch…); Open Changes on a stash still opens
+  VSCode's multi-file diff.
 
 ### [0.2.12] - 2026-11-29
 
