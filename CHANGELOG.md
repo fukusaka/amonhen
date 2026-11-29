@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.2.18] - 2026-11-30
+
+Releases are signed with Developer ID and notarized again (0.2.11 to 0.2.17 were not), and snapshots are now notarized
+too. Working Copy and History preview Markdown, SVG and Android VectorDrawable files before and after, and Verify
+Signatures Again rechecks signatures after a key changes outside the app.
 
 #### Added
 
