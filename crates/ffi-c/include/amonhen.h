@@ -713,6 +713,29 @@ char *amonhen_markdown_parse_with_images(const uint8_t *text,
                                                       void *sink_context));
 
 /**
+ * 前 `before`（`before_len` バイト）から後 `after` への、整形した Markdown の差分（Working Copy の差分の
+ * プレビュー）。コアの `markdown::diff_json_with_images` の JSON（`{change, block, before?}` の配列。`change` は
+ * same・added・removed・changed）を返す（`amonhen_string_free` で解放する）。ほかの引数は
+ * `amonhen_markdown_parse_with_images` と同じ。
+ *
+ * # Safety
+ * `amonhen_markdown_parse_with_images` と同じ。`before`・`after` はそれぞれの長さだけ読めること（長さ 0 なら NULL でよい）。
+ */
+char *amonhen_markdown_diff_with_images(const uint8_t *before,
+                                        uintptr_t before_len,
+                                        const uint8_t *after,
+                                        uintptr_t after_len,
+                                        const char *github,
+                                        const void *context,
+                                        double (*offset)(const void *context, double utc_ms),
+                                        const char *path,
+                                        const void *image_context,
+                                        void (*read)(const void *context,
+                                                     const char *path,
+                                                     AmonhenImageSink sink,
+                                                     void *sink_context));
+
+/**
  * この機械の git の版（`2.39.5`）。読めなければ NULL。`amonhen_string_free` で解放する。git を起動する
  * ことがあるので（初めの 1 回だけ）、裏のスレッドで呼ぶ。
  */
@@ -1230,6 +1253,23 @@ uint8_t *amonhen_vector_drawable(const AmonhenRepo *repo_ptr,
                                  bool dark,
                                  uintptr_t *out_len,
                                  char **notes);
+
+/**
+ * `amonhen_vector_drawable` の、色の参照などを作業ツリーのファイルから引くもの（Working Copy。コアの
+ * `Repository::vector_drawable_in_worktree`）。`head` は HEAD（20 バイト。フォルダの中はその木で数える）。
+ *
+ * # Safety
+ * `amonhen_vector_drawable` と同じ（`commit` の代わりに `head`）。
+ */
+uint8_t *amonhen_vector_drawable_in_worktree(const AmonhenRepo *repo_ptr,
+                                             const uint8_t *head,
+                                             const char *path,
+                                             const uint8_t *data,
+                                             uintptr_t len,
+                                             const char *fallback,
+                                             bool dark,
+                                             uintptr_t *out_len,
+                                             char **notes);
 
 /**
  * `amonhen_blob_read`・`amonhen_change_blob` が返したものを解放する。
