@@ -8,9 +8,11 @@ import type { PreviewChoice, PreviewChoices, PreviewKind } from './protocol.ts';
 const MARKDOWN_PATH = /\.(md|markdown|mdown|mkd|mkdn)$/i;
 
 /**
- * パスから決まるプレビューの種類。`.xml` は VectorDrawable の候補（中身の根の要素で決める: `isVectorDrawable`）
+ * パス（詳細の欄のファイルの名前でもよい）から決まるプレビューの種類。`.xml` は VectorDrawable の候補（中身の根の要素で決める: `isVectorDrawable`）
  */
-export function previewKindOf(path: string): PreviewKind | undefined {
+export function previewKindOf(name: string): PreviewKind | undefined {
+  // いくつも選んだ行のとびとびの差分は、ファイルの名前に「 — 短い ID」が付く
+  const path = name.replace(/ — [0-9a-f]{7,40}$/, '');
   if (MARKDOWN_PATH.test(path)) return 'markdown';
   if (/\.svg$/i.test(path)) return 'svg';
   if (/\.xml$/i.test(path)) return 'drawable';
