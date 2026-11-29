@@ -56,6 +56,7 @@ mod templates;
 mod theme;
 mod timezone;
 mod tip;
+mod wcpreview;
 mod win32;
 mod winui;
 mod workcopy;

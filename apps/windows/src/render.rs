@@ -1633,7 +1633,24 @@ impl Renderer {
                     if drawn_panel != Some(file) {
                         drawn_panel = Some(file);
                         let panel_top = top - k as f32 * DIFF_ROW_HEIGHT;
-                        self.draw_image_panel(&commit, file as usize, panel_top, width)?;
+                        if commit.markdown_panel(file as usize) {
+                            let start = n as usize - k as usize;
+                            let mut end = start;
+                            while matches!(commit.line(end), Some(crate::data::DiffLine::Panel(f, _)) if f == file)
+                            {
+                                end += 1;
+                            }
+                            let lines = (end - start) as u32;
+                            self.draw_markdown_panel(
+                                &commit,
+                                file as usize,
+                                panel_top,
+                                width,
+                                lines,
+                            )?;
+                        } else {
+                            self.draw_image_panel(&commit, file as usize, panel_top, width)?;
+                        }
                     }
                     continue;
                 }
@@ -2268,8 +2285,13 @@ impl Renderer {
             self.images.retain(|k, _| k.0 == commit.key);
             let (path, diff) = commit.stacked?.files.get(file)?;
             let side = |blob: &[u8]| (!blob.is_empty()).then(|| blob.to_vec());
-            let (old, new) = (side(&diff.old), side(&diff.new));
-            let svg = crate::imagediff::is_svg(path);
+            // プレビューの絵（VectorDrawable・モバイル）は SVG。
+            let pictures = commit.panel_pictures(file);
+            let (old, new) = match pictures {
+                Some(p) => (p.before.as_deref().cloned(), p.after.as_deref().cloned()),
+                None => (side(&diff.old), side(&diff.new)),
+            };
+            let svg = pictures.is_some() || crate::imagediff::is_svg(path);
             let decode = |b: &Option<Vec<u8>>| {
                 let bytes = b.as_deref()?;
                 if svg {
@@ -2279,10 +2301,13 @@ impl Renderer {
                 }
             };
             let (before, after) = (decode(&old), decode(&new));
-            let caption = crate::imagediff::caption(
-                crate::imagediff::describe(old.as_deref(), before.as_ref()),
-                crate::imagediff::describe(new.as_deref(), after.as_ref()),
-            );
+            let caption = match pictures.and_then(|p| p.caption.clone()) {
+                Some(caption) => caption,
+                None => crate::imagediff::caption(
+                    crate::imagediff::describe(old.as_deref(), before.as_ref()),
+                    crate::imagediff::describe(new.as_deref(), after.as_ref()),
+                ),
+            };
             let before_bitmap = before.as_ref().and_then(|p| self.bitmap(p).ok());
             let after_bitmap = after.as_ref().and_then(|p| self.bitmap(p).ok());
             let tone = crate::imagediff::tone(&[before.as_ref(), after.as_ref()]);
@@ -2399,6 +2424,86 @@ impl Renderer {
         }
     }
 
+    /// プレビューの見せ方の切り替え（つないだボタン。選んでいるものはアクセントの色）。
+    fn draw_switch(
+        &mut self,
+        rects: &[crate::imagediff::Rect],
+        items: &[(String, String)],
+        current: usize,
+    ) -> Result<()> {
+        let accent = rgba(0.21, 0.52, 0.89, 1.0);
+        let format = self.file_format.clone();
+        for (i, (r, (title, _))) in rects.iter().zip(items).enumerate() {
+            let on = i == current;
+            unsafe {
+                self.brush.SetColor(&if on { accent } else { diff_file() });
+                self.d2d.FillRectangle(&d2d_rect(*r), &self.brush);
+            }
+            let color = if on {
+                rgba(1.0, 1.0, 1.0, 1.0)
+            } else {
+                foreground()
+            };
+            self.draw_centered(title, &format, *r, &color)?;
+        }
+        Ok(())
+    }
+
+    /// 整形した Markdown の欄（History の変更の差分）: 地と、上の帯の右に見せ方の切り替え、下の仕切りの線。中身は
+    /// 差分の欄の上に重ねた部品が描く（読んでいる間は「読み込み中」）。
+    fn draw_markdown_panel(
+        &mut self,
+        commit: &crate::data::DiffContent,
+        file: usize,
+        top: f32,
+        width: f32,
+        lines: u32,
+    ) -> Result<()> {
+        let height = lines as f32 * DIFF_ROW_HEIGHT;
+        unsafe {
+            self.brush.SetColor(&background());
+            self.d2d.FillRectangle(
+                &d2d_rect(crate::imagediff::Rect {
+                    x: 0.0,
+                    y: top,
+                    w: width,
+                    h: height,
+                }),
+                &self.brush,
+            );
+            self.brush.SetColor(&diff_file());
+            self.d2d.FillRectangle(
+                &d2d_rect(crate::imagediff::Rect {
+                    x: 0.0,
+                    y: top + height - 1.0,
+                    w: width,
+                    h: 1.0,
+                }),
+                &self.brush,
+            );
+        }
+        if let Some((items, current)) = commit.panel_switch(file) {
+            let rects = crate::imagediff::markdown_switch(top, width, items.len());
+            self.draw_switch(&rects, &items, current)?;
+        }
+        if matches!(
+            commit.previews.and_then(|p| p.get(&file)),
+            Some(crate::data::FilePreview::Loading) | None
+        ) {
+            let format = self.file_format.clone();
+            self.draw_small(
+                &amonhen_model::tr!("Loading…"),
+                &format,
+                16.0,
+                top + 12.0,
+                200.0,
+                &secondary(),
+                false,
+            )?;
+        }
+        Ok(())
+    }
+
     /// 画像の比べる欄（macOS 版の `ImageDiffPanel`、GTK4 版の `imagediff::panel`）: 上の帯に比べ方・スワイプと
     /// オニオンスキンの位置・拡大縮小、その下に絵、下に大きさの説明（違うピクセルなら、違う数）。
     fn draw_image_panel(
@@ -2415,11 +2520,20 @@ impl Renderer {
             .image_views
             .and_then(|v| v.get(&file).copied())
             .unwrap_or_default();
-        let svg = commit
-            .stacked
-            .and_then(|s| s.files.get(file))
-            .is_some_and(|(path, _)| image::is_svg(path));
-        let layout = image::layout(top, width, mode, svg);
+        let switch = commit.panel_switch(file);
+        let layout = image::layout(top, width, mode, switch.as_ref().map_or(0, |s| s.0.len()));
+        // 絵の下の添え書き（VectorDrawable の引けなかった色、モバイルで見る SVG の崩れる機能）。
+        let notes: Vec<String> = commit
+            .panel_pictures(file)
+            .map(|p| {
+                p.notes
+                    .iter()
+                    .take(crate::data::MAX_NOTE_LINES)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let full = height + notes.len() as f32 * DIFF_ROW_HEIGHT;
         let accent = rgba(0.21, 0.52, 0.89, 1.0);
         let fill = |r: &Self, rect: image::Rect, color: D2D1_COLOR_F| unsafe {
             r.brush.SetColor(&color);
@@ -2432,7 +2546,7 @@ impl Renderer {
                 x: 0.0,
                 y: top,
                 w: width,
-                h: height,
+                h: full,
             },
             background(),
         );
@@ -2440,12 +2554,23 @@ impl Renderer {
             self,
             image::Rect {
                 x: 0.0,
-                y: top + height - 1.0,
+                y: top + full - 1.0,
                 w: width,
                 h: 1.0,
             },
             diff_file(),
         );
+        for (i, note) in notes.iter().enumerate() {
+            self.draw_small(
+                note,
+                &self.meta_format.clone(),
+                16.0,
+                top + height + i as f32 * DIFF_ROW_HEIGHT + 2.0,
+                (width - 32.0).max(0.0),
+                &secondary(),
+                false,
+            )?;
+        }
         // 比べ方（つないだボタン。選んでいるものはアクセントの色）。
         let format = self.file_format.clone();
         for (i, m) in Mode::ALL.into_iter().enumerate() {
@@ -2459,10 +2584,9 @@ impl Renderer {
             };
             self.draw_centered(&m.title(), &format, r, &color)?;
         }
-        // SVG の「テキストで見る」（Segoe Fluent Icons の Document）。
-        if let Some(r) = layout.text {
-            fill(self, r, diff_file());
-            self.draw_icon_centered("files", r, 16.0, &foreground())?;
+        // プレビューの見せ方の切り替え（Diff・Picture・Mobile。選んでいるものはアクセントの色）。
+        if let Some((items, current)) = &switch {
+            self.draw_switch(&layout.switch[..layout.switches], items, *current)?;
         }
         // スワイプ・オニオンスキンの位置のスライダー。
         if let Some(slider) = layout.slider {
@@ -2540,7 +2664,10 @@ impl Renderer {
             self.d2d
                 .PushAxisAlignedClip(&d2d_rect(canvas), D2D1_ANTIALIAS_MODE_ALIASED);
         }
-        let titles = (amonhen_model::tr!("Before"), amonhen_model::tr!("After"));
+        let titles = commit
+            .panel_pictures(file)
+            .and_then(|p| p.titles.clone())
+            .unwrap_or_else(|| (amonhen_model::tr!("Before"), amonhen_model::tr!("After")));
         let drawn = (|| -> Result<()> {
             match mode {
                 Mode::TwoUp => {
