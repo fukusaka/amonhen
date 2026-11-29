@@ -103,10 +103,10 @@ Developer ID の証明書は期限（いまは約 1 年）が来る前に作り�
 
 ```sh
 apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys
-key=$(mktemp)
-apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$key"
-gh secret set AMONHEN_SPARKLE_KEY --env release < "$key"
-rm -P "$key"
+dir=$(mktemp -d)
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$dir/key"
+gh secret set AMONHEN_SPARKLE_KEY --env release < "$dir/key"
+rm -rf "$dir"
 apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -p > apps/macos/sparkle-public-key.txt
 ```
 
