@@ -3,6 +3,8 @@
 //!
 //! チェックは index の状態そのもので、FE だけの選択状態は持たない（ターミナルで `git add` しても揃う）。
 
+use std::rc::Rc;
+
 use amonhen_core::StatusSnapshot;
 use amonhen_model::{StatusEntry, StatusKind, tr};
 
@@ -446,9 +448,6 @@ pub struct Input<'a> {
     pub committing: bool,
     /// 直前のコミットをやり直す（Amend）。
     pub amend: bool,
-    /// 一部だけ含めているチェック（▣）の要素（キーごと）。描いた後に、どちらでもない状態にする（reactor の
-    /// CheckBox は true・false だけなので、作ったチェックの状態を直に変える）。
-    pub mixed: &'a dyn Fn(&str) -> ElementRef<CheckBox>,
     /// 最後にマウスを載せたファイルの行（変更を捨てるボタンを出す）。
     pub hovered: Option<&'a str>,
     /// `#` を打った直後の、開いている Issue・PR の候補（番号とタイトル。出していなければ空）。
@@ -478,7 +477,7 @@ pub struct Callbacks<'a> {
     pub description_box: &'a ElementRef<TextBox>,
     pub commit: Callback<()>,
     /// パスのファイルを含める（true）・外す（false）。
-    pub stage: Box<dyn Fn(String) -> Callback<bool> + 'a>,
+    pub stage: Rc<dyn Fn(String) -> Callback<bool>>,
     pub selected: Callback<Option<usize>>,
     pub filter: Callback<String>,
     /// 一覧の見せ方を替える。
@@ -486,20 +485,20 @@ pub struct Callbacks<'a> {
     /// 節分けを切り替える。
     pub sections: Callback<()>,
     /// 節の見出しの Stage All（true）・Unstage All（false）: その節のファイル。
-    pub section_all: Box<dyn Fn(Vec<String>, bool) -> Callback<()> + 'a>,
+    pub section_all: Rc<dyn Fn(Vec<String>, bool) -> Callback<()>>,
     /// ディレクトリの中のファイルをまとめて含める（true）・外す（false）。
-    pub stage_all: Box<dyn Fn(Vec<String>, bool) -> Callback<bool> + 'a>,
+    pub stage_all: Rc<dyn Fn(Vec<String>, bool) -> Callback<bool>>,
     /// 最近のメッセージ・「+」のメニューで選んだ項目のキー。
     pub message_menu: Callback<String>,
     pub amend: Callback<bool>,
     /// パスのファイルの右クリックのメニュー（File History・Discard File。押した項目のキー）。
-    pub file_menu: Box<dyn Fn(String) -> Callback<String> + 'a>,
+    pub file_menu: Rc<dyn Fn(String) -> Callback<String>>,
     /// ファイルの行にマウスが載った。
-    pub hover: Box<dyn Fn(String) -> Callback<PointerEventInfo> + 'a>,
+    pub hover: Rc<dyn Fn(String) -> Callback<PointerEventInfo>>,
     /// マウスが一覧の包みから出た（中の行から出た知らせも上がってくる）。
     pub left: Callback<PointerEventInfo>,
     /// 行の変更を捨てるボタン（確かめてから。右クリックの Discard File と同じ）。
-    pub discard: Box<dyn Fn(String) -> Callback<()> + 'a>,
+    pub discard: Rc<dyn Fn(String) -> Callback<()>>,
     /// `#` の候補のメニュー（項目のキーは `issue:番号`）と、それを持つ見えない部品（`#` を打った所に開く）。
     pub issue_menu: Callback<String>,
     pub issue_host: &'a ElementRef<Grid>,
@@ -679,20 +678,15 @@ pub fn view(input: Input, callbacks: Callbacks) -> Parts {
         .collect();
     let all_in = !checkable.is_empty() && checkable.iter().all(|e| included(e));
     let some_in = checkable.iter().any(|e| e.is_staged());
+    // 一部だけなら ▣（どちらでもない状態）。状態が変わるたびに作り直す（GTK4 版の見出しの inconsistent）。
     let header_check = compact(CheckBox::new())
         .is_checked(some_in)
+        .is_indeterminate(some_in && !all_in)
         .is_enabled(!checkable.is_empty())
         .on_is_checked_changed((callbacks.stage_all)(
             checkable.iter().map(|e| e.path.clone()).collect(),
             !all_in,
         ));
-    // 一部だけなら ▣（どちらでもない状態）。状態が変わるたびに作り直す（GTK4 版の見出しの inconsistent）。
-    let header_mixed = some_in && !all_in;
-    let header_check = if header_mixed {
-        header_check.element_ref(&(input.mixed)("header"))
-    } else {
-        header_check
-    };
     let header_check = View::keyed_fragment([(
         format!("header:{some_in}:{all_in}"),
         View::from(header_check),
@@ -917,55 +911,17 @@ pub fn view(input: Input, callbacks: Callbacks) -> Parts {
             filter_row.into()
         }),
     ));
-    let indent = |depth: usize| Thickness::new(18.0 * depth as f64, 0.0, 0.0, 0.0);
-    let rows = list_rows(&entries, input.layout, input.collapsed, input.sections)
-        .into_iter()
-        .map(|row| {
-            let key = row_key(&row);
-            let (entry, depth, section) = match row {
-                // 節の見出し: 名前と数、右端に Stage All・Unstage All（GTK4 版と同じ）。
-                Row::Section { side, paths } => {
-                    let name = match side {
-                        Some(WorkingSide::Staged) => "Staged",
-                        Some(_) => "Unstaged",
-                        None => "Unmerged",
-                    };
-                    let action: View = match side {
-                        Some(side) if !paths.is_empty() => {
-                            let stage = side != WorkingSide::Staged;
-                            crate::small::button(
-                                if stage { "Stage All" } else { "Unstage All" },
-                                |b| {
-                                    b.grid_column(2)
-                                        .on_click((callbacks.section_all)(paths.clone(), stage))
-                                },
-                            )
-                        }
-                        _ => View::empty(),
-                    };
-                    let row = Grid::new()
-                        .columns([GridLength::Auto, GridLength::Star(1.0), GridLength::Auto])
-                        .children((
-                            TextBlock::new()
-                                .text(name)
-                                .font_weight(FontWeight::SEMI_BOLD)
-                                .vertical_alignment(VerticalAlignment::Center),
-                            TextBlock::new()
-                                .text(paths.len().to_string())
-                                .opacity(0.6)
-                                .margin(Thickness::new(8.0, 0.0, 0.0, 0.0))
-                                .vertical_alignment(VerticalAlignment::Center)
-                                .grid_column(1),
-                            action,
-                        ));
-                    return (
-                        key.clone(),
-                        ListViewItem::new()
-                            .tag(key)
-                            .min_height(ROW_HEIGHT)
-                            .content(row),
-                    );
-                }
+    // 行は見えている所だけを作る（ListView の遅延の項目。数万の変更でも、出すとき・status を読み直したときに
+    // 止まらない）。行の中身に要るものは、描くたびに行ごとに持たせる（部品は作らない）。
+    let rows = list_rows(&entries, input.layout, input.collapsed, input.sections);
+    let keys: Rc<Vec<String>> = Rc::new(rows.iter().map(row_key).collect());
+    let models: Rc<Vec<ListRow>> = Rc::new(
+        rows.into_iter()
+            .map(|row| match row {
+                Row::Section { side, paths } => ListRow::Section {
+                    side,
+                    paths: Rc::new(paths),
+                },
                 Row::Dir {
                     name,
                     depth,
@@ -974,214 +930,58 @@ pub fn view(input: Input, callbacks: Callbacks) -> Parts {
                     all,
                     some,
                     ..
-                } => {
-                    // 一部だけ含めているディレクトリは ▣（どちらでもない状態。状態が変わるたびに作り直す）。
-                    let check = compact(CheckBox::new())
-                        .is_checked(some)
-                        .is_enabled(!files.is_empty())
-                        .on_is_checked_changed((callbacks.stage_all)(files, !all));
-                    let check = if some && !all {
-                        check.element_ref(&(input.mixed)(&key))
-                    } else {
-                        check
-                    };
-                    let check = Border::new().grid_column(0).content(View::keyed_fragment([(
-                        format!("{some}:{all}"),
-                        View::from(check),
-                    )]));
-                    let row = Grid::new()
-                        .columns([GridLength::Auto, GridLength::Star(1.0)])
-                        .margin(indent(depth))
-                        .children((
-                            check,
-                            TextBlock::new()
-                                // 行を選ぶと畳む・開く（GTK4 版の ▸・▾）。
-                                .text(format!("{}  🗀  {name}", if collapsed { "▸" } else { "▾" }))
-                                .opacity(0.8)
-                                .vertical_alignment(VerticalAlignment::Center)
-                                .text_trimming(TextTrimming::CharacterEllipsis)
-                                .grid_column(1),
-                        ));
-                    return (
-                        key.clone(),
-                        ListViewItem::new()
-                            .tag(key)
-                            .min_height(ROW_HEIGHT)
-                            .content(row),
-                    );
-                }
+                } => ListRow::Dir {
+                    name,
+                    depth,
+                    collapsed,
+                    files: Rc::new(files),
+                    all,
+                    some,
+                },
                 Row::File {
                     entry,
                     depth,
                     section,
-                } => (entry, depth, section),
-            };
-            let (parent, file) = entry.path.rsplit_once('/').unwrap_or(("", &entry.path));
-            let shown = match input.layout {
-                Layout::List => entry.path.as_str(),
-                _ => file,
-            };
-            let label = match &entry.orig_path {
-                Some(from) if input.layout == Layout::List => {
-                    format!("{}  {from} → {}", mark(entry), entry.path)
-                }
-                _ => format!("{}  {shown}", mark(entry)),
-            };
-            // 行数（+ 追加 − 削除。0 の側は出さない。行数のないバイナリは薄く「bin」。GTK4 版の `fill_counts`）。
-            // 節の行は、その節の側の行数（Staged なら index の変更、Unstaged なら作業ツリーの変更）。
-            let stats = match (section, input.split_stats) {
-                (Some(WorkingSide::Staged), Some((staged, _))) => staged,
-                (Some(_), Some((_, unstaged))) => unstaged,
-                _ => input.stats,
-            };
-            let counts = stats
-                .get(&entry.path)
-                .map_or_else(View::empty, |&(added, removed)| {
-                    let count = |n: Option<u64>, mark: &str, color: Color, column: i32| -> View {
-                        match n.filter(|&n| n > 0) {
-                            Some(n) => TextBlock::new()
-                                .text(format!("{mark}{n}"))
-                                .font_size(11.0)
-                                .foreground(Brush::Solid(color))
-                                .vertical_alignment(VerticalAlignment::Center)
-                                .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
-                                .grid_column(column)
-                                .into(),
-                            None => View::empty(),
-                        }
+                } => {
+                    // 節の行は、その節の側の行数（Staged なら index の変更、Unstaged なら作業ツリーの変更）。
+                    let stats = match (section, input.split_stats) {
+                        (Some(WorkingSide::Staged), Some((staged, _))) => staged,
+                        (Some(_), Some((_, unstaged))) => unstaged,
+                        _ => input.stats,
                     };
-                    if added.is_none() && removed.is_none() {
-                        return TextBlock::new()
-                            .text("bin")
-                            .font_size(11.0)
-                            .opacity(0.5)
-                            .vertical_alignment(VerticalAlignment::Center)
-                            .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
-                            .grid_column(2)
-                            .into();
+                    ListRow::File {
+                        counts: stats.get(&entry.path).copied(),
+                        hovered: input.hovered == Some(entry.path.as_str()),
+                        entry: entry.clone(),
+                        depth,
+                        section,
                     }
-                    View::fragment((
-                        count(added, "+", Color::rgb(0x1a, 0x7f, 0x37), 2),
-                        count(removed, "−", Color::rgb(0xcf, 0x22, 0x2e), 3),
-                    ))
-                });
-            // File Name: 親のディレクトリを、名前の後ろに薄く。
-            let name: View = if input.layout == Layout::Flat && !parent.is_empty() {
-                StackPanel::new()
-                    .orientation(Orientation::Horizontal)
-                    .spacing(8.0)
-                    .vertical_alignment(VerticalAlignment::Center)
-                    .grid_column(1)
-                    .children((
-                        TextBlock::new().text(label),
-                        TextBlock::new()
-                            .text(parent.to_owned())
-                            .opacity(0.5)
-                            .text_trimming(TextTrimming::CharacterEllipsis),
-                    ))
-            } else {
-                TextBlock::new()
-                    .text(label)
-                    .vertical_alignment(VerticalAlignment::Center)
-                    .text_trimming(TextTrimming::CharacterEllipsis)
-                    .grid_column(1)
-                    .into()
-            };
-            // 変更を捨てるボタン（マウスを載せたときだけ。GTK4 版・macOS 版の行の ↶）。
-            let can_discard = entry.kind != StatusKind::Unmerged && entry.is_unstaged();
-            let discard: View = if can_discard && input.hovered == Some(entry.path.as_str()) {
-                crate::small::button("↶", |b| {
-                    b.grid_column(4)
-                        .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
-                        .on_click((callbacks.discard)(entry.path.clone()))
-                })
-                .tooltip(tr!(
-                    "Discard the working tree changes (return to the content of the index)"
-                ))
-            } else {
-                View::empty()
-            };
-            let row = Grid::new()
-                .columns([
-                    GridLength::Auto,
-                    GridLength::Star(1.0),
-                    GridLength::Auto,
-                    GridLength::Auto,
-                    GridLength::Auto,
-                ])
-                .margin(indent(depth))
-                .children((
-                    // 節の行のチェックは、その節にいるか（Staged は付いていて外すと unstage、Unstaged は付いて
-                    // いなくて付けると stage。GTK4 版と同じ）。
-                    compact(CheckBox::new())
-                        .is_checked(match section {
-                            Some(side) => side == WorkingSide::Staged,
-                            None => included(entry),
-                        })
-                        .on_is_checked_changed((callbacks.stage)(entry.path.clone()))
-                        .grid_column(0),
-                    name,
-                    counts,
-                    discard,
-                ));
-            // 載せた行を覚える（離れたときには消さない: ボタンを押すとボタンがマウスを取り、行から離れたことに
-            // なって、押す前にボタンが消える）。消すのは一覧の外へ出たとき（下の一覧の包み）。
-            let row = Border::new()
-                .background(Brush::Solid(Color::transparent()))
-                .on_pointer_entered((callbacks.hover)(entry.path.clone()))
-                .content(row);
-            // 右クリック: Blame・File History（git がまだ知らない untracked のファイルにはない）と、変更を捨てる（untracked
-            // なら消す。確かめてから。コンフリクトのファイルには出さない）。GTK4 版の `connect_file_menu` と同じ。
-            let mut items = Vec::new();
-            // コンフリクトのファイル: 片側のファイルを取る・解決済みにする（GTK4 版の差分の上のボタンと同じ）。
-            if entry.kind == StatusKind::Unmerged {
-                items.push(MenuItem::item("merge-editor", tr!("Merge Editor")));
-                items.push(MenuItem::item("take-ours", tr!("Take Current File")));
-                items.push(MenuItem::item("take-theirs", tr!("Take Incoming File")));
-                items.push(MenuItem::item("resolved", tr!("Mark Resolved")));
-                items.push(MenuItem::separator("-conflict"));
-            }
-            // untracked のファイルにはまだ履歴がない。代わりに .gitignore に足せる（GTK4 版と同じ）。
-            if entry.kind == StatusKind::Untracked {
-                for pattern in ignore_patterns(&entry.path) {
-                    items.push(MenuItem::item(
-                        format!("ignore:{pattern}"),
-                        tr!("Add “{pattern}” to .gitignore", pattern = &pattern),
-                    ));
                 }
-                items.push(MenuItem::separator("-ignore"));
-            }
-            if entry.kind != StatusKind::Untracked {
-                // 作業ツリーで消したファイルには Blame はない。
-                if entry.worktree != b'D' {
-                    items.push(MenuItem::item("blame", "Blame"));
-                }
-                items.push(MenuItem::item("history", "File History"));
-            }
-            if entry.kind != StatusKind::Unmerged && entry.is_unstaged() {
-                if !items.is_empty() {
-                    items.push(MenuItem::separator("-discard"));
-                }
-
-                items.push(MenuItem::item("discard", "Discard File"));
-            }
-            // このファイルの変更だけを stash する（GTK4 版の Working Copy の右クリックと同じ）。
-            if entry.kind != StatusKind::Unmerged {
-                items.push(MenuItem::item("stash", "Stash…"));
-            }
-            let row: View = if items.is_empty() {
-                row
-            } else {
-                row.menu(Menu::new(items, (callbacks.file_menu)(entry.path.clone())))
-            };
-            (
-                key.clone(),
-                ListViewItem::new()
-                    .tag(key)
-                    .min_height(ROW_HEIGHT)
-                    .content(row),
-            )
-        });
+            })
+            .collect(),
+    );
+    let key_revision = {
+        let mut hash = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&*keys, &mut hash);
+        std::hash::Hasher::finish(&hash)
+    };
+    let row_callbacks = RowCallbacks {
+        stage: callbacks.stage.clone(),
+        section_all: callbacks.section_all.clone(),
+        stage_all: callbacks.stage_all.clone(),
+        hover: callbacks.hover.clone(),
+        discard: callbacks.discard.clone(),
+        file_menu: callbacks.file_menu.clone(),
+    };
+    let layout = input.layout;
+    let row_keys = Rc::clone(&keys);
+    let source = VirtualSource::new(
+        key_revision,
+        keys.len(),
+        move |i| row_keys[i].clone(),
+        move |i| row_view(&models[i], layout, &row_callbacks),
+    )
+    .item_min_height(ROW_HEIGHT);
     // Ctrl・Shift で複数選べる（選んだファイルの差分を並べる。macOS 版・GTK4 版と同じ。選んだ行は部品から読む）。
     let list = ListView::new()
         .selection_mode(ListViewSelectionMode::Extended)
@@ -1190,10 +990,9 @@ pub fn view(input: Input, callbacks: Callbacks) -> Parts {
         Some(index) => list.selected_index(index),
         None => list,
     }
-    .collection_slot(ListViewSlot::Items, rows);
-    // reactor の ListView は、キーつきの項目を消すと、その場所が空いたまま残る。status が替わるたびに一覧ごと
-    // 作り直して避ける（替わるのは stage・コミット・外での変更のとき）。
-    // 絞り込みを変えたときも作り直す。
+    .virtual_source(source);
+    // status が替わるたびに一覧ごと作り直す（替わるのは stage・コミット・外での変更のとき。選んでいた行は、
+    // 作り直した後に選び直す）。絞り込みを変えたときも作り直す。行は見えている所だけを作るので、作り直しは軽い。
     let list: View = match input.browser {
         // すべてのファイル: HEAD の木に作業ツリーの変更を重ねた木（History のすべてのファイルと同じ一覧）。
         Some(browser) => {
@@ -1266,6 +1065,276 @@ pub fn view(input: Input, callbacks: Callbacks) -> Parts {
             commit,
         ));
     Parts { list, message }
+}
+
+/// 一覧の 1 行の中身（描くたびに作り、行を作るときに使う。部品を持たない）。
+enum ListRow {
+    /// 節の見出し（Staged・Unstaged、コンフリクトは None）と、その節のファイル。
+    Section {
+        side: Option<WorkingSide>,
+        paths: Rc<Vec<String>>,
+    },
+    Dir {
+        name: String,
+        depth: usize,
+        collapsed: bool,
+        files: Rc<Vec<String>>,
+        all: bool,
+        some: bool,
+    },
+    File {
+        entry: StatusEntry,
+        depth: usize,
+        section: Option<WorkingSide>,
+        /// 行数（追加, 削除。バイナリは None）。読めていなければ None。
+        counts: Option<(Option<u64>, Option<u64>)>,
+        /// 最後にマウスを載せた行か（変更を捨てるボタンを出す）。
+        hovered: bool,
+    },
+}
+
+/// 行の中の操作（行は後から作るので、画面を描く間だけでなく使える）。
+struct RowCallbacks {
+    stage: Rc<dyn Fn(String) -> Callback<bool>>,
+    section_all: Rc<dyn Fn(Vec<String>, bool) -> Callback<()>>,
+    stage_all: Rc<dyn Fn(Vec<String>, bool) -> Callback<bool>>,
+    hover: Rc<dyn Fn(String) -> Callback<PointerEventInfo>>,
+    discard: Rc<dyn Fn(String) -> Callback<()>>,
+    file_menu: Rc<dyn Fn(String) -> Callback<String>>,
+}
+
+/// 一覧の 1 行（ListView の項目の中身）。
+fn row_view(model: &ListRow, layout: Layout, callbacks: &RowCallbacks) -> View {
+    let indent = |depth: usize| Thickness::new(18.0 * depth as f64, 0.0, 0.0, 0.0);
+    let (entry, depth, section, counts, hovered) = match model {
+        // 節の見出し: 名前と数、右端に Stage All・Unstage All（GTK4 版と同じ）。
+        ListRow::Section { side, paths } => {
+            let side = *side;
+            let name = match side {
+                Some(WorkingSide::Staged) => "Staged",
+                Some(_) => "Unstaged",
+                None => "Unmerged",
+            };
+            let action: View = match side {
+                Some(side) if !paths.is_empty() => {
+                    let stage = side != WorkingSide::Staged;
+                    crate::small::button(if stage { "Stage All" } else { "Unstage All" }, |b| {
+                        b.grid_column(2)
+                            .on_click((callbacks.section_all)(paths.to_vec(), stage))
+                    })
+                }
+                _ => View::empty(),
+            };
+            let row = Grid::new()
+                .columns([GridLength::Auto, GridLength::Star(1.0), GridLength::Auto])
+                .children((
+                    TextBlock::new()
+                        .text(name)
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .vertical_alignment(VerticalAlignment::Center),
+                    TextBlock::new()
+                        .text(paths.len().to_string())
+                        .opacity(0.6)
+                        .margin(Thickness::new(8.0, 0.0, 0.0, 0.0))
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .grid_column(1),
+                    action,
+                ));
+            return row;
+        }
+        ListRow::Dir {
+            name,
+            depth,
+            collapsed,
+            files,
+            all,
+            some,
+        } => {
+            let (depth, collapsed, all, some) = (*depth, *collapsed, *all, *some);
+            // 一部だけ含めているディレクトリは ▣（どちらでもない状態。状態が変わるたびに作り直す）。
+            let check = compact(CheckBox::new())
+                .is_checked(some)
+                .is_enabled(!files.is_empty())
+                .is_indeterminate(some && !all)
+                .on_is_checked_changed((callbacks.stage_all)(files.to_vec(), !all));
+            let check = Border::new().grid_column(0).content(View::keyed_fragment([(
+                format!("{some}:{all}"),
+                View::from(check),
+            )]));
+            let row = Grid::new()
+                .columns([GridLength::Auto, GridLength::Star(1.0)])
+                .margin(indent(depth))
+                .children((
+                    check,
+                    TextBlock::new()
+                        // 行を選ぶと畳む・開く（GTK4 版の ▸・▾）。
+                        .text(format!("{}  🗀  {name}", if collapsed { "▸" } else { "▾" }))
+                        .opacity(0.8)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .text_trimming(TextTrimming::CharacterEllipsis)
+                        .grid_column(1),
+                ));
+            return row;
+        }
+        ListRow::File {
+            entry,
+            depth,
+            section,
+            counts,
+            hovered,
+        } => (entry, *depth, *section, *counts, *hovered),
+    };
+    let (parent, file) = entry.path.rsplit_once('/').unwrap_or(("", &entry.path));
+    let shown = match layout {
+        Layout::List => entry.path.as_str(),
+        _ => file,
+    };
+    let label = match &entry.orig_path {
+        Some(from) if layout == Layout::List => {
+            format!("{}  {from} → {}", mark(entry), entry.path)
+        }
+        _ => format!("{}  {shown}", mark(entry)),
+    };
+    // 行数（+ 追加 − 削除。0 の側は出さない。行数のないバイナリは薄く「bin」。GTK4 版の `fill_counts`）。
+    let counts = counts.map_or_else(View::empty, |(added, removed)| {
+        let count = |n: Option<u64>, mark: &str, color: Color, column: i32| -> View {
+            match n.filter(|&n| n > 0) {
+                Some(n) => TextBlock::new()
+                    .text(format!("{mark}{n}"))
+                    .font_size(11.0)
+                    .foreground(Brush::Solid(color))
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
+                    .grid_column(column)
+                    .into(),
+                None => View::empty(),
+            }
+        };
+        if added.is_none() && removed.is_none() {
+            return TextBlock::new()
+                .text("bin")
+                .font_size(11.0)
+                .opacity(0.5)
+                .vertical_alignment(VerticalAlignment::Center)
+                .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
+                .grid_column(2)
+                .into();
+        }
+        View::fragment((
+            count(added, "+", Color::rgb(0x1a, 0x7f, 0x37), 2),
+            count(removed, "−", Color::rgb(0xcf, 0x22, 0x2e), 3),
+        ))
+    });
+    // File Name: 親のディレクトリを、名前の後ろに薄く。
+    let name: View = if layout == Layout::Flat && !parent.is_empty() {
+        StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(8.0)
+            .vertical_alignment(VerticalAlignment::Center)
+            .grid_column(1)
+            .children((
+                TextBlock::new().text(label),
+                TextBlock::new()
+                    .text(parent.to_owned())
+                    .opacity(0.5)
+                    .text_trimming(TextTrimming::CharacterEllipsis),
+            ))
+    } else {
+        TextBlock::new()
+            .text(label)
+            .vertical_alignment(VerticalAlignment::Center)
+            .text_trimming(TextTrimming::CharacterEllipsis)
+            .grid_column(1)
+            .into()
+    };
+    // 変更を捨てるボタン（マウスを載せたときだけ。GTK4 版・macOS 版の行の ↶）。
+    let can_discard = entry.kind != StatusKind::Unmerged && entry.is_unstaged();
+    let discard: View = if can_discard && hovered {
+        crate::small::button("↶", |b| {
+            b.grid_column(4)
+                .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
+                .on_click((callbacks.discard)(entry.path.clone()))
+        })
+        .tooltip(tr!(
+            "Discard the working tree changes (return to the content of the index)"
+        ))
+    } else {
+        View::empty()
+    };
+    let row = Grid::new()
+        .columns([
+            GridLength::Auto,
+            GridLength::Star(1.0),
+            GridLength::Auto,
+            GridLength::Auto,
+            GridLength::Auto,
+        ])
+        .margin(indent(depth))
+        .children((
+            // 節の行のチェックは、その節にいるか（Staged は付いていて外すと unstage、Unstaged は付いて
+            // いなくて付けると stage。GTK4 版と同じ）。
+            compact(CheckBox::new())
+                .is_checked(match section {
+                    Some(side) => side == WorkingSide::Staged,
+                    None => included(entry),
+                })
+                .on_is_checked_changed((callbacks.stage)(entry.path.clone()))
+                .grid_column(0),
+            name,
+            counts,
+            discard,
+        ));
+    // 載せた行を覚える（離れたときには消さない: ボタンを押すとボタンがマウスを取り、行から離れたことに
+    // なって、押す前にボタンが消える）。消すのは一覧の外へ出たとき（下の一覧の包み）。
+    let row = Border::new()
+        .background(Brush::Solid(Color::transparent()))
+        .on_pointer_entered((callbacks.hover)(entry.path.clone()))
+        .content(row);
+    // 右クリック: Blame・File History（git がまだ知らない untracked のファイルにはない）と、変更を捨てる（untracked
+    // なら消す。確かめてから。コンフリクトのファイルには出さない）。GTK4 版の `connect_file_menu` と同じ。
+    let mut items = Vec::new();
+    // コンフリクトのファイル: 片側のファイルを取る・解決済みにする（GTK4 版の差分の上のボタンと同じ）。
+    if entry.kind == StatusKind::Unmerged {
+        items.push(MenuItem::item("merge-editor", tr!("Merge Editor")));
+        items.push(MenuItem::item("take-ours", tr!("Take Current File")));
+        items.push(MenuItem::item("take-theirs", tr!("Take Incoming File")));
+        items.push(MenuItem::item("resolved", tr!("Mark Resolved")));
+        items.push(MenuItem::separator("-conflict"));
+    }
+    // untracked のファイルにはまだ履歴がない。代わりに .gitignore に足せる（GTK4 版と同じ）。
+    if entry.kind == StatusKind::Untracked {
+        for pattern in ignore_patterns(&entry.path) {
+            items.push(MenuItem::item(
+                format!("ignore:{pattern}"),
+                tr!("Add “{pattern}” to .gitignore", pattern = &pattern),
+            ));
+        }
+        items.push(MenuItem::separator("-ignore"));
+    }
+    if entry.kind != StatusKind::Untracked {
+        // 作業ツリーで消したファイルには Blame はない。
+        if entry.worktree != b'D' {
+            items.push(MenuItem::item("blame", "Blame"));
+        }
+        items.push(MenuItem::item("history", "File History"));
+    }
+    if entry.kind != StatusKind::Unmerged && entry.is_unstaged() {
+        if !items.is_empty() {
+            items.push(MenuItem::separator("-discard"));
+        }
+
+        items.push(MenuItem::item("discard", "Discard File"));
+    }
+    // このファイルの変更だけを stash する（GTK4 版の Working Copy の右クリックと同じ）。
+    if entry.kind != StatusKind::Unmerged {
+        items.push(MenuItem::item("stash", "Stash…"));
+    }
+    let row: View = if items.is_empty() {
+        row
+    } else {
+        row.menu(Menu::new(items, (callbacks.file_menu)(entry.path.clone())))
+    };
+    row
 }
 
 /// 途中の操作の帯（窓の下のステータスバーの上。macOS 版・GTK4 版のステータスバーの行と同じく、どの画面でも

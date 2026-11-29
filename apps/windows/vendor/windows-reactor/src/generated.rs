@@ -2241,6 +2241,7 @@ pub mod public {
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct CheckBox {
         is_checked: Property<bool>,
+        is_indeterminate: Property<bool>,
         is_enabled: Property<bool>,
         on_is_checked_changed: Option<Callback<bool>>,
         reference: Option<NativeElementRef>,
@@ -2258,6 +2259,13 @@ pub mod public {
         pub fn is_checked(mut self, value: impl Into<Option<bool>>) -> Self {
             let value = value.into();
             self.is_checked = Property::from(value);
+            self
+        }
+        #[doc = r" Shows the third state (neither checked nor unchecked) when the check is made, in"]
+        #[doc = r" place of `is_checked`. Turning it off later leaves the state as it is."]
+        pub fn is_indeterminate(mut self, value: impl Into<Option<bool>>) -> Self {
+            let value = value.into();
+            self.is_indeterminate = Property::from(value);
             self
         }
         pub fn is_enabled(mut self, value: impl Into<Option<bool>>) -> Self {
@@ -7049,6 +7057,7 @@ pub mod public {
                     let value = std::rc::Rc::unwrap_or_clone(value);
                     let CheckBox {
                         is_checked,
+                        is_indeterminate,
                         is_enabled,
                         on_is_checked_changed,
                         reference,
@@ -7059,6 +7068,7 @@ pub mod public {
                         kind: MountedKind::CheckBox,
                         props: MountedProps::CheckBox(std::rc::Rc::new(CheckBoxMountedProps {
                             is_checked,
+                            is_indeterminate,
                             is_enabled,
                             on_is_checked_changed,
                         })),
@@ -8500,6 +8510,7 @@ pub mod public {
                 }
                 (Self::CheckBox(value), MountedProps::CheckBox(mounted)) => {
                     true && value.is_checked == mounted.is_checked
+                        && value.is_indeterminate == mounted.is_indeterminate
                         && value.is_enabled == mounted.is_enabled
                         && value.on_is_checked_changed == mounted.on_is_checked_changed
                 }
@@ -10257,6 +10268,13 @@ impl MountedPropsExt for MountedProps {
                 visit(
                     PropertyId::CheckBoxIsChecked,
                     match &values.is_checked {
+                        Property::Inherited => None,
+                        Property::Set(value) => Some(PropertyValueRef::Bool(*value)),
+                    },
+                );
+                visit(
+                    PropertyId::CheckBoxIsIndeterminate,
+                    match &values.is_indeterminate {
                         Property::Inherited => None,
                         Property::Set(value) => Some(PropertyValueRef::Bool(*value)),
                     },
@@ -13164,12 +13182,14 @@ impl PartialEq for ToggleSwitchMountedProps {
 #[derive(Clone, Debug)]
 pub(crate) struct CheckBoxMountedProps {
     is_checked: Property<bool>,
+    is_indeterminate: Property<bool>,
     is_enabled: Property<bool>,
     on_is_checked_changed: Option<Callback<bool>>,
 }
 impl PartialEq for CheckBoxMountedProps {
     fn eq(&self, other: &Self) -> bool {
         true && self.is_checked == other.is_checked
+            && self.is_indeterminate == other.is_indeterminate
             && self.is_enabled == other.is_enabled
             && self.on_is_checked_changed == other.on_is_checked_changed
     }
@@ -14144,6 +14164,7 @@ pub enum PropertyId {
     ToggleSwitchIsOn,
     ToggleSwitchIsEnabled,
     CheckBoxIsChecked,
+    CheckBoxIsIndeterminate,
     CheckBoxIsEnabled,
     ToggleButtonIsChecked,
     ToggleButtonIsEnabled,
@@ -16417,6 +16438,17 @@ const CHECK_BOX_PROPERTIES: &[PropertyDescriptor] = &[
         feedback: Some("IsCheckedChanged"),
         feedback_contract: Some("synchronous_exact"),
         observes_feedback: true,
+    },
+    PropertyDescriptor {
+        id: PropertyId::CheckBoxIsIndeterminate,
+        name: "IsChecked",
+        field: "is_indeterminate",
+        value: "Bool",
+        interface: "Microsoft.UI.Xaml.Controls.Primitives.IToggleButton",
+        clearable: false,
+        feedback: None,
+        feedback_contract: None,
+        observes_feedback: false,
     },
     PropertyDescriptor {
         id: PropertyId::CheckBoxIsEnabled,

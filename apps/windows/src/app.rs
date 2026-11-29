@@ -880,9 +880,6 @@ struct Root {
     diff_find_status: String,
     /// 今の一致がメッセージの中なら、その番号（件名から数えて）。差分の中なら None。
     diff_find_message: Option<usize>,
-    /// Working Copy の一部だけ含めているチェック（キーごと）と、直前の画面で使ったキー。
-    mixed_checks: RefCell<std::collections::HashMap<String, ElementRef<CheckBox>>>,
-    mixed_used: RefCell<Vec<String>>,
     /// 検索の欄を開いた回数（開いた後にフォーカスとキーを付ける）。
     search_opened: u64,
     /// Working Copy の一覧で選んでいるファイル（パス）。
@@ -1984,7 +1981,7 @@ enum Message {
     /// Working Copy の一覧で選んだファイル（何番目か）。
     WorkingFile(Option<usize>),
     /// Working Copy の一覧で選んでいる行（知らせの行の番号と、部品から読んだ行の鍵）。
-    WorkingPicked(Option<usize>, Vec<String>),
+    WorkingPicked(Option<usize>, Vec<usize>),
     /// Working Copy の一覧の上の、変更（false）とすべてのファイル（true）の切り替え。
     WorkingAllFiles(bool),
     /// Working Copy のすべてのファイルの行を選んだ（何番目か）。
@@ -2209,8 +2206,6 @@ impl Component for Root {
             diff_find_query: String::new(),
             diff_find_status: String::new(),
             diff_find_message: None,
-            mixed_checks: RefCell::default(),
-            mixed_used: RefCell::default(),
             search_opened: 0,
             working_file: None,
             working_side: Default::default(),
@@ -6340,13 +6335,13 @@ impl Root {
                 if let Some(index) = index {
                     let cell = self.history.clone();
                     let requested = self.working_list.request_native_element(move |result| {
-                        let tags = result
+                        let rows = result
                             .ok()
-                            .map(|element| xaml::selected_tags(&element))
+                            .map(|element| xaml::selected_rows(&element))
                             .unwrap_or_default();
                         with_cell(&cell, |h| {
                             h.sender
-                                .send(Message::WorkingPicked(Some(index), tags.clone()));
+                                .send(Message::WorkingPicked(Some(index), rows.clone()));
                         });
                     });
                     if !requested {
@@ -6354,7 +6349,12 @@ impl Root {
                     }
                 }
             }
-            Message::WorkingPicked(index, tags) => self.working_picked(index, tags, context),
+            Message::WorkingPicked(index, rows) => {
+                // 選んだ行の番号を、行の鍵にする（一覧を読んだ後に作り直していれば、読み直した行で選び直される）。
+                let keys = self.working_row_keys();
+                let tags = rows.iter().filter_map(|&i| keys.get(i).cloned()).collect();
+                self.working_picked(index, tags, context);
+            }
             Message::WorkingAllFiles(on) => {
                 self.set_working_all_files(on);
                 if !on {
@@ -6376,10 +6376,10 @@ impl Root {
                     && self.page == Page::WorkingCopy
                     && !self.working_tags.is_empty()
                 {
-                    let tags = self.working_tags.clone();
+                    let rows = self.working_rows_of(&self.working_tags);
                     let _ = self.working_list.request_native_element(move |result| {
                         if let Ok(element) = result {
-                            xaml::select_tags(&element, &tags);
+                            xaml::select_rows(&element, &rows);
                         }
                     });
                 }
@@ -18524,6 +18524,32 @@ impl Root {
         })
     }
 
+    /// Working Copy の一覧の行の鍵（一覧の順）。
+    fn working_row_keys(&self) -> Vec<String> {
+        self.status.as_ref().map_or_else(Vec::new, |s| {
+            let visible = crate::workcopy::visible(&s.status.entries, &self.working_filter);
+            crate::workcopy::list_rows(
+                &visible,
+                self.working_layout,
+                &self.working_collapsed,
+                self.working_sections,
+            )
+            .iter()
+            .map(crate::workcopy::row_key)
+            .collect()
+        })
+    }
+
+    /// Working Copy の一覧で、鍵が `tags` の行の番号（一覧の順）。
+    fn working_rows_of(&self, tags: &[String]) -> Vec<usize> {
+        self.working_row_keys()
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| tags.contains(key))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     /// Working Copy の一覧で、鍵が `key` の行の番号。
     fn working_row_of(&self, key: &str) -> Option<usize> {
         let s = self.status.as_ref()?;
@@ -20487,36 +20513,75 @@ impl Root {
         if self.page != Page::WorkingCopy && !self.merge_embedded() {
             return (View::empty(), View::empty());
         }
+        // 行の中の操作は、行を作るときに作る（一覧は見えている行だけを後から作る）。知らせはこの窓口から送る。
+        let send = context.callback(|message: Message| message);
+        let sender = |make: fn(String, bool) -> Message| {
+            let send = send.clone();
+            move |path: String| {
+                let send = send.clone();
+                Callback::new(move |on: bool| {
+                    let _ = send.call(make(path.clone(), on));
+                })
+            }
+        };
         let callbacks = crate::workcopy::Callbacks {
             summary: context.callback(Message::Summary),
             summary_box: &self.summary_box,
             description_box: &self.description_box,
             description: context.callback(Message::Description),
             commit: context.callback(|()| Message::CommitChanges),
-            stage: Box::new(|path: String| {
-                context.callback(move |include| Message::Stage(path.clone(), include))
-            }),
+            stage: Rc::new(sender(Message::Stage)),
             selected: context.callback(Message::WorkingFile),
             filter: context.callback(Message::WorkingFilter),
             layout: Box::new(|layout| context.callback(move |()| Message::WorkingLayout(layout))),
             sections: context.callback(|()| Message::WorkingSections),
-            section_all: Box::new(|paths: Vec<String>, include: bool| {
-                context.callback(move |()| Message::StageAll(paths.clone(), include))
+            section_all: Rc::new({
+                let send = send.clone();
+                move |paths: Vec<String>, include: bool| {
+                    let send = send.clone();
+                    Callback::new(move |()| {
+                        let _ = send.call(Message::StageAll(paths.clone(), include));
+                    })
+                }
             }),
-            stage_all: Box::new(|paths: Vec<String>, include: bool| {
-                context.callback(move |_| Message::StageAll(paths.clone(), include))
+            stage_all: Rc::new({
+                let send = send.clone();
+                move |paths: Vec<String>, include: bool| {
+                    let send = send.clone();
+                    Callback::new(move |_: bool| {
+                        let _ = send.call(Message::StageAll(paths.clone(), include));
+                    })
+                }
             }),
             message_menu: context.callback(Message::CommitTextMenu),
             amend: context.callback(Message::Amend),
-            hover: Box::new(|path: String| {
-                context.callback(move |_: PointerEventInfo| Message::WorkingHover(path.clone()))
+            hover: Rc::new({
+                let send = send.clone();
+                move |path: String| {
+                    let send = send.clone();
+                    Callback::new(move |_: PointerEventInfo| {
+                        let _ = send.call(Message::WorkingHover(path.clone()));
+                    })
+                }
             }),
             left: context.callback(Message::WorkingListLeft),
-            discard: Box::new(|path: String| {
-                context.callback(move |()| Message::DiscardFile(path.clone()))
+            discard: Rc::new({
+                let send = send.clone();
+                move |path: String| {
+                    let send = send.clone();
+                    Callback::new(move |()| {
+                        let _ = send.call(Message::DiscardFile(path.clone()));
+                    })
+                }
             }),
-            file_menu: Box::new(|path: String| {
-                context.callback(move |key| Message::WorkingFileMenu(path.clone(), key))
+            file_menu: Rc::new({
+                let send = send.clone();
+                move |path: String| {
+                    let send = send.clone();
+                    Callback::new(move |key: String| {
+                        let _ = send.call(Message::WorkingFileMenu(path.clone(), key));
+                    })
+                }
             }),
             issue_menu: context.callback(Message::IssueMenu),
             issue_host: &self.issue_host,
@@ -20552,53 +20617,24 @@ impl Root {
                     .as_ref()
                     .filter(|(key, _)| *key == self.working_list_key())
                     .map(|(_, index)| *index),
-                mixed: &|key: &str| {
-                    self.mixed_used.borrow_mut().push(key.to_owned());
-                    self.mixed_checks
-                        .borrow_mut()
-                        .entry(key.to_owned())
-                        .or_default()
-                        .clone()
-                },
             },
             callbacks,
         );
-        // 一部だけ含めているチェックを、描いた後に ▣ にする（status が変わるたびに。作り直したチェックは
-        // 含めている状態に戻っている）。
-        let used = std::mem::take(&mut *self.mixed_used.borrow_mut());
-        let refs: Vec<ElementRef<CheckBox>> = {
-            let checks = self.mixed_checks.borrow();
-            used.iter().filter_map(|k| checks.get(k).cloned()).collect()
-        };
-        let generation = self.status.as_ref().map(|s| s.generation);
         // 一覧を作り直したら（status が替わるたびに作り直す）、選んでいたファイルの行を選び直す（GTK4 版の
         // `rebuild_list`。選び直しの知らせは、同じ行なので何もしない）。
         let list_key = self.working_list_key();
         let (host, tags) = (self.working_list.clone(), self.working_tags.clone());
         let shown = self.working_browser.is_none() && self.page == Page::WorkingCopy;
-        context.use_effect(
-            "working-reselect",
-            (list_key, tags.clone(), shown),
-            move || {
-                if shown && !tags.is_empty() {
-                    let _ = host.request_native_element(move |result| {
-                        if let Ok(element) = result {
-                            xaml::select_tags(&element, &tags);
-                        }
-                    });
-                }
-                None
-            },
-        );
-        // すべてのファイルから戻ったときも（チェックを作り直している）。
-        let all_files = self.working_browser.is_some();
-        context.use_effect("mixed-checks", (used, generation, all_files), move || {
-            for r in &refs {
-                let _ = r.request_native_element(|result| {
-                    if let Ok(element) = result
-                        && let Err(e) = windows_reactor::set_check_mixed(&element)
-                    {
-                        eprintln!("チェックを ▣ にできない: {e}");
+        let rows = if shown && !tags.is_empty() {
+            self.working_rows_of(&tags)
+        } else {
+            Vec::new()
+        };
+        context.use_effect("working-reselect", (list_key, tags, shown), move || {
+            if !rows.is_empty() {
+                let _ = host.request_native_element(move |result| {
+                    if let Ok(element) = result {
+                        xaml::select_rows(&element, &rows);
                     }
                 });
             }
