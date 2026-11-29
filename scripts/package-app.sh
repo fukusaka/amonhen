@@ -3,9 +3,13 @@
 # 配るエンジン（SSH 先に送る Linux 用なども）をそろえてから実行する。
 #   scripts/package-app.sh [stable|snapshot]
 # dist/THIRD-PARTY-NOTICES.md（scripts/third-party-notices.sh）も先に作っておく。
-# 出力: dist/<アプリ名>-<版>.zip（最後の行にその場所）、dist/amonhen-<版>-<os>-<arch>.tar.gz（Windows は .zip）
+# 出力: dist/<アプリ名>-<版>.zip（最後の行にその場所）、dist/<アプリ名>-<版>.zip.sparkle（自動更新のフィードに書く
+# 版・大きさ・署名。scripts/build-site.sh が読む）、dist/amonhen-<版>-<os>-<arch>.tar.gz（Windows は .zip）
 # 署名: AMONHEN_SIGN_IDENTITY にキーチェーンの証明書の名前があればそれで、なければ ad-hoc（scripts/codesign.sh）。
 # 公証の鍵（scripts/notarize.sh）があれば公証して結果を綴じ込む。
+# 自動更新（Sparkle。docs/design.md の「Auto-update (Sparkle 2)」）: Developer ID で署名し、公開鍵
+# （apps/macos/sparkle-public-key.txt）があればフィードの場所を Info.plist に書く。AMONHEN_SPARKLE_KEY（EdDSA の
+# 秘密鍵）があれば zip に署名する。
 set -eu
 cd "$(dirname "$0")/.."
 mode=${1:-stable}
@@ -15,6 +19,7 @@ stable)
     name="Amon Hen"
     bundle_id="io.github.fukusaka.amonhen"
     icon="AppIcon"
+    feed=appcast.xml
     ;;
 snapshot)
     # 正式版と並べて入れられるように、名前とバンドル ID を変える。
@@ -22,6 +27,7 @@ snapshot)
     bundle_id="io.github.fukusaka.amonhen.snapshot"
     # 右下にオレンジの帯のあるアイコン（正式版と見分ける）。
     icon="AppIcon-Snapshot"
+    feed=appcast-snapshot.xml
     ;;
 *)
     echo "usage: $0 [stable|snapshot]" >&2
@@ -58,8 +64,34 @@ cp $legal "$app/Contents/Resources/"
 cp apps/macos/Helpers/amonhen-askpass "$app/Contents/Resources/amonhen-askpass"
 # アイコン（scripts/make-icon.swift で作ったもの）。
 cp "apps/macos/Icons/$icon.icns" "$app/Contents/Resources/AppIcon.icns"
+# 自動更新の Sparkle（scripts/compile-app.sh が dist/bin/Sparkle.zip に入れたもの）。アプリはサンドボックスではない
+# ので、サンドボックスのアプリ向けの XPC サービスは外す。中のヘルパーから順に署名する（アプリの署名は中に署名済みの
+# ものを求める）。
+sparkle=$(mktemp -d)
+ditto -x -k dist/bin/Sparkle.zip "$sparkle"
+mkdir -p "$app/Contents/Frameworks"
+framework="$app/Contents/Frameworks/Sparkle.framework"
+ditto "$sparkle/Sparkle/Sparkle.framework" "$framework"
+rm -rf "$framework/XPCServices" "$framework/Versions/Current/XPCServices"
+scripts/codesign.sh "$framework/Versions/Current/Autoupdate"
+scripts/codesign.sh "$framework/Versions/Current/Updater.app"
+scripts/codesign.sh "$framework"
+cp "$sparkle/Sparkle/LICENSE" "$app/Contents/Resources/LICENSE-Sparkle"
 # 画面の文字の訳（apps/macos/Sources/AmonHen/Localization.swift）。
 cp -R apps/macos/Localization/*.lproj "$app/Contents/Resources/"
+# 自動更新のフィード。ad-hoc の署名ではビルドのたびに身元が変わり、Sparkle が更新を同じアプリと確かめられないので、
+# Developer ID のときだけ書く（書かなければ、アプリは更新を確かめない）。
+updates=
+public_key=$(cat apps/macos/sparkle-public-key.txt 2>/dev/null || true)
+case ${AMONHEN_SIGN_IDENTITY:-} in
+"Developer ID Application"*)
+    if [ -n "$public_key" ]; then
+        updates="<key>SUFeedURL</key><string>https://fukusaka.github.io/amonhen/$feed</string>
+    <key>SUPublicEDKey</key><string>$public_key</string>
+    <key>SUEnableAutomaticChecks</key><true/>"
+    fi
+    ;;
+esac
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -94,6 +126,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    $updates
 </dict>
 </plist>
 PLIST
@@ -125,4 +158,19 @@ rm -f "$zip"
 ditto -c -k --keepParent "$app" "$zip"
 # 公証の鍵があれば、アプリとエンジンを公証する（なければ何もしない）。出力は標準エラーへ（最後の行は zip の場所）。
 scripts/notarize.sh "$app" "$zip" dist/engine/amonhen-darwin-aarch64 >&2
+# フィードに書くもの（scripts/build-site.sh が Release から読む）。署名は公証の結果を綴じ込んだ後の zip に付ける。
+# 秘密鍵がなければ署名を空にする（フィードには載らない）。
+signature=
+if [ -n "${AMONHEN_SPARKLE_KEY:-}" ]; then
+    chmod 755 "$sparkle/Sparkle/sign_update"
+    signature=$(printf '%s' "$AMONHEN_SPARKLE_KEY" | "$sparkle/Sparkle/sign_update" --ed-key-file - -p "$zip")
+fi
+cat > "$zip.sparkle" <<SPARKLE
+version=$build_number
+short_version=$version
+length=$(stat -f %z "$zip")
+signature=$signature
+minimum_system=14.4
+SPARKLE
+rm -rf "$sparkle"
 echo "$zip"
