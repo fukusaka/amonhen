@@ -48,6 +48,13 @@ snapshot は次の patch（版を上げてからタグを打つまでは、そ�
 3. main に push し、CI が通ったら `git tag vscode-v<版> && git push origin vscode-v<版>`（リリースは、タグのコミットで
    CI が通っていることを確かめ、CHANGELOG のその節を説明にする）
 
+## ランディングページ
+
+ランディングページ（<https://fukusaka.github.io/amonhen/>、英語と日本語）は `site/` にある。`scripts/build-site.sh`
+がアプリと VSCode 拡張の最新の正式版の版を埋め込み、`.github/workflows/pages.yml` が main の `site/` が変わったときに
+GitHub Pages に出す。2 つのリリースのワークフローも最後にこれを動かすので、ダウンロードのリンクは手を加えなくても正式版に
+ついていく。手元で見るには `scripts/build-site.sh /tmp/site && python3 -m http.server -d /tmp/site`。
+
 ## ライセンス
 
 アプリ（`Contents/Resources`）、エンジンのどの tar.gz・zip、`.vsix` にも、`LICENSE-MIT`・`LICENSE-APACHE`・`NOTICE` と、
