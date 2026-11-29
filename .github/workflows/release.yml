@@ -87,17 +87,18 @@ jobs:
           subject-path: |
             dist/*.zip
             dist/amonhen-*.tar.gz
-      # アプリの zip、GTK4 のアプリの tar.gz（Linux）、エンジンだけの tar.gz（macOS・Linux）と zip（Windows）。
+      # アプリの zip とその自動更新のフィードに書くもの（.sparkle）、GTK4 のアプリの tar.gz（Linux）、エンジンだけの
+      # tar.gz（macOS・Linux）と zip（Windows）。
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ZIP: ${{ needs.build.outputs.zip }}
         run: |
           scripts/changelog-notes.sh "App and engine" "${GITHUB_REF_NAME#v}" > notes.md
-          gh release create "$GITHUB_REF_NAME" "$ZIP" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip \
+          gh release create "$GITHUB_REF_NAME" "$ZIP" "$ZIP.sparkle" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip \
             --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
 
-  # ランディングページのダウンロードのリンクを、出したばかりの版に直す（pages.yml）。
+  # ランディングページのダウンロードのリンクとアプリの自動更新のフィードを、出したばかりの版に直す（pages.yml）。
   site:
     name: Update the site
     needs: publish

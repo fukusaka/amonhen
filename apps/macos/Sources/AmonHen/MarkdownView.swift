@@ -78,6 +78,9 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         text.drawsBackground = false
         text.textContainerInset = NSSize(width: 24, height: 20)
         text.isVerticallyResizable = true
+        // 中身の高さまで伸ばす（既定の上限は作ったときの枠の大きさで、長い文書の下までスクロールできない）。
+        text.minSize = .zero
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.autoresizingMask = .width
         text.textContainer?.widthTracksTextView = true
         text.delegate = self

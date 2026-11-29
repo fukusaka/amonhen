@@ -695,6 +695,9 @@ struct GeneralSettings: View {
                     }
                 }
             }
+            if let updater = Updater.controller?.updater {
+                UpdateSettingsSection(updater: updater)
+            }
         }
         .formStyle(.grouped)
         .onAppear { installed = ExternalEditor.installed }
