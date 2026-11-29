@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.2.17] - 2026-11-29
+
+Working Copy is rebuilt: the list takes the full height, the diff shows Unstaged, Staged or All with folded unchanged
+lines, line staging and stacked diffs, and All Files lists the whole working tree. A partial clone no longer fetches
+missing contents by itself, and DOT diagrams order nodes and clusters closer to Graphviz.
 
 #### Added
 
