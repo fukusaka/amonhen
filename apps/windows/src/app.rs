@@ -444,6 +444,17 @@ fn clip_markdown_layer(layer: &xaml::FrameworkElement) {
     }
 }
 
+/// 重ねた Markdown の欄に、上の位置 `top` にかかわらず空けておく高さ（DIP）。
+const MARKDOWN_PANEL_ROOM: f64 = 1_000_000.0;
+
+/// 上の位置が `top` の、重ねた Markdown の欄の下の余白。欄は重ねた所（差分の欄の大きさ）の中に置くので、下の余白が
+/// 0 だと中身の高さが「重ねた所の高さ − `top`」に抑えられる。その高さで差分の行の数（スクロールの上限）を決めるので、
+/// ホイールで 1 行ずつしか進まなかった。下に負の余白を足し、どこに置いても中身の高さで測る（はみ出しは
+/// `clip_markdown_layer` が切る）。
+fn markdown_panel_bottom(top: f64) -> f64 {
+    -top - MARKDOWN_PANEL_ROOM
+}
+
 /// History の変更の差分に重ねた Markdown の欄の中身（出す所 `pane`）を、今のスクロール `scroll_y` での欄の
 /// 位置（上の帯の下）へ動かす。
 fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: bool, pane: u8) {
@@ -489,7 +500,7 @@ fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: 
                     Left: 0.0,
                     Top: top,
                     Right: 0.0,
-                    Bottom: 0.0,
+                    Bottom: markdown_panel_bottom(top),
                 });
             }
         }
@@ -19838,7 +19849,12 @@ impl Root {
                         Border::new()
                             .vertical_alignment(VerticalAlignment::Top)
                             // 位置は差分を描くたびに合わせる（それまでは見えない所に）。
-                            .margin(Thickness::new(0.0, -100_000.0, 0.0, 0.0))
+                            .margin(Thickness::new(
+                                0.0,
+                                -100_000.0,
+                                0.0,
+                                markdown_panel_bottom(-100_000.0),
+                            ))
                             .background(Brush::Solid(crate::palette::background()))
                             .content(crate::markdownview::body(
                                 key,

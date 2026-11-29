@@ -20,6 +20,8 @@ becomes the GitHub Release notes.
   `amonhen` run over ssh on Windows): it fails after 60 seconds and says so.
 - A long formatted Markdown file in History scrolls to its end again instead of stopping at the height of the window
   (macOS).
+- The wheel scrolls a formatted Markdown preview in History's Changes three lines a notch, as over the diff, instead of
+  one line a notch with the scroll stopping short of the end of the preview (Windows).
 
 ### [0.2.18] - 2026-11-30
 
