@@ -7,6 +7,12 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- Swift `//` comments get the comment color in diffs, file views and blame.
+
 ### [0.2.17] - 2026-11-29
 
 Working Copy is rebuilt: the list takes the full height, the diff shows Unstaged, Staged or All with folded unchanged

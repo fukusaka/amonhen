@@ -252,9 +252,11 @@ impl Language {
                 tree_sitter_rust::LANGUAGE,
                 tree_sitter_rust::HIGHLIGHTS_QUERY,
             ),
-            Self::Swift => one(
+            // コメントは `@comment @spell` で、同じノードに付いた印は最後のものが採られる。色のない `@spell` を
+            // 外さないと、`//` のコメントに色が付かない。
+            Self::Swift => (
                 tree_sitter_swift::LANGUAGE,
-                tree_sitter_swift::HIGHLIGHTS_QUERY,
+                tree_sitter_swift::HIGHLIGHTS_QUERY.replace(" @spell", ""),
             ),
             Self::Toml => one(
                 tree_sitter_toml_ng::LANGUAGE,
@@ -413,6 +415,17 @@ mod tests {
             Language::from_path("build.gradle.kts"),
             Some(Language::Kotlin)
         );
+    }
+
+    #[test]
+    fn colors_swift_line_comments() {
+        let k = kinds(
+            "a.swift",
+            "let a = 1 // trailing\n\n// line\n/// doc\nlet b = 2\n",
+        );
+        assert!(k.contains(&("// trailing", S::COMMENT)), "{k:?}");
+        assert!(k.contains(&("// line", S::COMMENT)), "{k:?}");
+        assert!(k.contains(&("/// doc", S::COMMENT)), "{k:?}");
     }
 
     #[test]
