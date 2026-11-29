@@ -16,7 +16,8 @@ How releases are made, and signing, notarization and build provenance attestatio
   built or signed; the same goes for `vscode-v*` tags. Snapshots don't wait.
 - Each tree (the files of a commit) is tested once. A PR's CI tests the PR merged into main and marks that tree as
   tested; when the merge commit on main has the same tree (main hasn't moved since), or differs from an already
-  tested parent only in documents, main's CI skips the tests and still passes (`scripts/ci-tested-tree.sh`).
+  tested parent only in documents, main's CI skips the tests and still passes (`scripts/ci-tested-tree.sh`). CodeQL
+  runs on main and weekly, not on PRs.
 - On main, CI skips the macOS tests of a commit that main has already moved past by the time a macOS runner
   picks it up (the run still passes; the newer commit's CI tests it), to keep the few macOS runners free. So tag
   main's tip, or a commit whose macOS jobs actually ran (or whose tree was tested in its PR).

@@ -14,7 +14,8 @@
   承認する）。`vscode-v*` のタグも同じ。snapshot は待たない。
 - 試験は tree（コミットのファイルの中身）ごとに 1 回。PR の CI は PR を main に merge した結果を試し、その tree に
   印を付ける。main に入った merge のコミットの tree が同じなら（そのあと main が動いていなければ）、または試してある
-  1 つ前のコミットとの違いが文書だけなら、main の CI は試験を飛ばして通す（`scripts/ci-tested-tree.sh`）。
+  1 つ前のコミットとの違いが文書だけなら、main の CI は試験を飛ばして通す（`scripts/ci-tested-tree.sh`）。CodeQL は
+  main と週 1 回だけで、PR では流さない。
 - main では、macOS のランナーが空いた時点で main がもう先に進んでいたコミットの macOS の試験を飛ばす（CI は通る。
   先のコミットの CI が試す）。数の少ない macOS のランナーを空けるため。タグは main の先頭か、macOS のジョブが
   実際に走ったコミット（か、PR で tree を試したコミット）に打つ。
