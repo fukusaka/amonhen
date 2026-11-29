@@ -591,6 +591,12 @@
         "enablement": "amonhen.hasRepository"
       },
       {
+        "command": "amonhen.verifySignaturesAgain",
+        "title": "Verify Signatures Again",
+        "category": "Amon Hen",
+        "enablement": "amonhen.hasRepository"
+      },
+      {
         "command": "amonhen.selectRepository",
         "title": "Select Repository",
         "category": "Amon Hen",
@@ -1713,9 +1719,14 @@
           "group": "1_view@3"
         },
         {
-          "command": "amonhen.showDaemon",
+          "command": "amonhen.verifySignaturesAgain",
           "when": "view == amonhen.sidebar",
           "group": "1_view@4"
+        },
+        {
+          "command": "amonhen.showDaemon",
+          "when": "view == amonhen.sidebar",
+          "group": "1_view@5"
         },
         {
           "command": "amonhen.forcePush",
@@ -2933,6 +2944,10 @@
         {
           "command": "amonhen.rebuildHistory",
           "when": "amonhen.hasRepository && amonhen.engine"
+        },
+        {
+          "command": "amonhen.verifySignaturesAgain",
+          "when": "amonhen.hasRepository"
         }
       ],
       "webview/context": [

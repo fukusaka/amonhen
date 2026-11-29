@@ -43,6 +43,7 @@ import { registerSubtreeCommands } from './ui/subtreeCommands.ts';
 import { registerSyncCommands } from './ui/syncCommands.ts';
 import { registerBranchSwitcher } from './ui/branchSwitcher.ts';
 import { registerRebuildHistory } from './ui/rebuildHistory.ts';
+import { registerVerifySignaturesAgain } from './ui/verifySignaturesAgain.ts';
 import { registerTagCommands } from './ui/tagCommands.ts';
 import { registerUndoCommand } from './ui/undoCommand.ts';
 import { registerWorktreeCommands } from './ui/worktreeCommands.ts';
@@ -197,6 +198,7 @@ export async function activate(
     registerWorktreeCommands(manager, sidebar),
     registerBranchSwitcher(manager, sidebar),
     registerRebuildHistory(manager),
+    registerVerifySignaturesAgain(manager),
     registerBranchArrangeCommands(manager, sidebar),
     registerFormCommands(manager),
     registerFileToolCommands(manager, (target) => show(target)),

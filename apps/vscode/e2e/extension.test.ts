@@ -2355,7 +2355,11 @@ async function workingSidesFlow(): Promise<void> {
     writeFileSync(other, 'y\n');
     let mark = posted.length;
     await vscode.commands.executeCommand('amonhen.refresh');
-    await waitPosted('wcFiles', mark, (m) => m.engine && m.files.some((f) => f.group === 'staged' && f.path === 'sides.txt'));
+    // daemon は別のプロセスで、git add の後、作業ツリーを書き換える前の status を先に送ることがある（staged だけ）。
+    // 両方の側に出るまで待つ（Unstaged に変更がないと、差分の代わりにわけが来る）
+    const both = (m: Message<'wcFiles'>, path: string) =>
+      m.files.some((f) => f.group === 'staged' && f.path === path) && m.files.some((f) => f.group === 'unstaged' && f.path === path);
+    await waitPosted('wcFiles', mark, (m) => m.engine && both(m, 'sides.txt'));
 
     // 最初は Unstaged（index → 作業ツリー）
     const unstagedDiff = (
@@ -3280,6 +3284,8 @@ async function historySelectionFlow(): Promise<void> {
       return row;
     });
   };
+  /** History を読み直したことを示すメッセージ（選んだ行は消える） */
+  const reloaded = (m: HostMessage) => m.type === 'reset' || (m.type === 'rows' && m.total !== undefined);
   const select = async (token: number, rows: number[], pair: 'forward' | 'reverse' | 'mergeBase' = 'forward') => {
     for (;;) {
       const mark = posted.length;
@@ -3290,8 +3296,9 @@ async function historySelectionFlow(): Promise<void> {
         'selection のメッセージ',
         () => {
           const since = posted.slice(mark);
+          // 読み直しは reset のほか、rows（total つき）だけで来ることもある
           return since.find((m): m is Message<'selection'> => m.type === 'selection' && m.token === token)
-            ?? (since.some((m) => m.type === 'reset') ? 'reset' as const : undefined);
+            ?? (since.some(reloaded) ? 'reset' as const : undefined);
         },
         undefined,
         () => posted.slice(mark).map((m) => m.type).join(', ') || 'なし',
@@ -3304,8 +3311,6 @@ async function historySelectionFlow(): Promise<void> {
       return answer.view;
     }
   };
-  /** History を読み直したことを示すメッセージ（選んだ行は消える） */
-  const reloaded = (m: HostMessage) => m.type === 'reset' || (m.type === 'rows' && m.total !== undefined);
   // 選んだ後、コマンドを動かす前後に History を読み直すと、選んだ行は消え、コマンドは何もしない（いくつも選んだ
   // ときだけ動く）。done が答えを返すまで待ち、その前に読み直したら、落ち着いてから選び直して動かし直す
   const onSelection = async <T>(

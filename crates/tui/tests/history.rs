@@ -824,16 +824,16 @@ fn sidebar_lists_refs_and_jumps_to_them() {
             "  Changes",
             "  History",
             "  Reflog",
+            "Tags",
+            "  v1",
             "Branches",
             "● main",
             // main に取り込み済み（アプリの印）。
-            "  topic · merged",
-            "Tags",
-            "  v1"
+            "  topic · merged"
         ]
     );
-    // `0` でサイドバーへ。History の 2 つ下が topic。Enter で、そのコミットを選ぶ。
-    let jumped = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjj\n").unwrap();
+    // `0` でサイドバーへ。History の 4 つ下が topic。Enter で、そのコミットを選ぶ。
+    let jumped = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjj\n").unwrap();
     println!("{jumped}");
     assert!(jumped.contains("3/5"));
     let details: Vec<String> = jumped.lines().filter_map(|l| column(l, 2)).collect();
@@ -852,8 +852,8 @@ fn sidebar_opens_on_demand_when_narrow() {
     println!("{text}");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[1], "Workspace");
-    assert_eq!(lines[6], "● main");
-    let back = amonhen_tui::snapshot(open(dir.path()), 64, 10, clock(), "0jjj\n").unwrap();
+    assert_eq!(lines[8], "● main");
+    let back = amonhen_tui::snapshot(open(dir.path()), 64, 10, clock(), "0jjjj\n").unwrap();
     println!("{back}");
     assert!(
         back.lines()
@@ -1063,7 +1063,7 @@ fn sidebar_filter_narrows_refs() {
     assert!(filtered[6].starts_with(" Filter: TOP"), "{filtered:?}");
     // Enter で確定しても絞り込んだまま。Esc で戻る。
     assert_eq!(side("0/TOP\n")[5], "  topic · merged");
-    assert_eq!(side("0/TOP\n\x1b")[5], "● main");
+    assert_eq!(side("0/TOP\n\x1b")[7], "● main");
 }
 
 /// `?` で今の枠のキーの一覧。次のキーで閉じる
@@ -1569,8 +1569,8 @@ fn tag_marks_for_remotes() {
         !row("shared").contains('⚠') && !row("shared").contains('∅'),
         "{side:?}"
     );
-    // `i`: リモートごとの様子。サイドバーは main、origin/main、clash の順（見出しは飛ばす）。
-    let info = amonhen_tui::snapshot(open(&work), 160, 16, clock(), "0jjjji").unwrap();
+    // `i`: リモートごとの様子。サイドバーは Reflog の次が Tags の clash（見出しは飛ばす）。
+    let info = amonhen_tui::snapshot(open(&work), 160, 16, clock(), "0jji").unwrap();
     let last = info.lines().last().unwrap();
     assert!(
         last.contains("origin: has a different tag with this name"),
@@ -1721,32 +1721,32 @@ fn push_replace_and_delete_a_tag_on_a_remote() {
     let remote = dir.path().join("origin.git");
     git(&work, BASE, &["tag", "v1"]);
     let remote_tag = || git_out(&remote, &["tag", "--format=%(objectname)", "-l", "v1"]);
-    // まだ fetch でリモートを読んでいないので、そう書いて出す。一番下の行が v1。
-    let asked = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0Gt").unwrap();
+    // まだ fetch でリモートを読んでいないので、そう書いて出す。Reflog の次が v1（Tags の見出しは飛ばす）。
+    let asked = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjt").unwrap();
     println!("{asked}");
     assert!(
         asked.contains("Push the tag v1 to which remote? Everyone who fetches from it gets the tag. Undo can’t take it back.   1 origin (not checked yet)   n cancel"),
         "{asked}"
     );
-    amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0Gt1").unwrap();
+    amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjt1").unwrap();
     assert_eq!(remote_tag(), git_out(&work, &["rev-parse", "HEAD"]));
     // fetch で読んだ後は、もうあるリモートには出さない。
     amonhen_tui::snapshot(open(&work), 220, 10, clock(), "fy").unwrap();
-    let every = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0Gt").unwrap();
+    let every = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjt").unwrap();
     assert!(every.contains("Every remote has v1"), "{every}");
     // 手元の v1 を別のコミットにすると、置き換えになる。
     git(&work, BASE, &["tag", "-f", "v1", "HEAD~1"]);
-    let replace = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0Gt").unwrap();
+    let replace = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjt").unwrap();
     assert!(replace.contains("1 replace on origin"), "{replace}");
-    amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0Gt1").unwrap();
+    amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjt1").unwrap();
     assert_eq!(remote_tag(), git_out(&work, &["rev-parse", "HEAD~1"]));
     // リモートから消す（手元のものは残る）。
-    let asked = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0GX").unwrap();
+    let asked = amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjX").unwrap();
     assert!(
         asked.contains("Delete the tag v1 from which remote?"),
         "{asked}"
     );
-    amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0GX1").unwrap();
+    amonhen_tui::snapshot(open(&work), 220, 10, clock(), "0jjX1").unwrap();
     assert_eq!(remote_tag(), "");
     assert_eq!(git_out(&work, &["tag"]), "v1\n");
 }
@@ -1871,15 +1871,15 @@ fn checkout_new_branch_and_undo() {
     let dir = tempfile::tempdir().unwrap();
     merged(dir.path());
     let branch = || git_out(dir.path(), &["branch", "--show-current"]);
-    // History の 2 つ下が topic。
-    let out = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjc").unwrap();
+    // History の 4 つ下が topic（Reflog と v1 を挟む）。
+    let out = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjc").unwrap();
     println!("{out}");
     assert_eq!(branch(), "topic\n");
     assert!(out.contains("● topic"));
     // main の行（今のブランチ topic の下）で `b`: 名前を聞き、main から作って切り替える。
-    let typing = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjbne").unwrap();
+    let typing = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjbne").unwrap();
     assert!(typing.contains("New branch at main: ne"));
-    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjbnext\n").unwrap();
+    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjbnext\n").unwrap();
     assert_eq!(branch(), "next\n");
     assert_eq!(
         git_out(dir.path(), &["rev-parse", "next"]),
@@ -2257,23 +2257,23 @@ fn branches_arranged_with_favorites_and_archive() {
 fn rebase_onto_the_picked_ref() {
     let dir = tempfile::tempdir().unwrap();
     merged(dir.path());
-    // topic に切り替えて（`c`）、main（今のブランチ topic の下）の上に rebase する。
-    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjc").unwrap();
-    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjr").unwrap();
+    // topic に切り替えて（`c`）、main（今のブランチ topic の下）の上に rebase する。History の下に Reflog と v1 を挟む。
+    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjc").unwrap();
+    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjr").unwrap();
     println!("{asked}");
     // 見通しでコンフリクトを調べられなかったときは、何も足さない。
     assert!(asked.contains("Rebase topic onto main?   y rebase   n cancel"));
     // topic は main にもう入っていて、載せ直すコミットがない（前と後の絵は出ない）。
     assert!(!asked.contains(" Rebase topic onto main "), "{asked}");
     // main を topic に merge するのは fast-forward。取り込む数を言う。
-    let ff = amonhen_tui::snapshot(open(dir.path()), 200, 12, clock(), "0jjjm").unwrap();
+    let ff = amonhen_tui::snapshot(open(dir.path()), 200, 12, clock(), "0jjjjm").unwrap();
     println!("{ff}");
     assert!(
         ff.contains("Fast-forward topic to main (+2)?   y merge   f fast-forward only   c always a merge commit   s squash into one commit   n cancel"),
         "{ff}"
     );
     assert!(ff.contains(" Fast-forward topic "), "{ff}");
-    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjry").unwrap();
+    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjry").unwrap();
     assert_eq!(
         git_out(dir.path(), &["merge-base", "topic", "main"]),
         git_out(dir.path(), &["rev-parse", "main"])
@@ -2479,15 +2479,20 @@ fn stashes_are_listed_and_applied_from_the_sidebar() {
     let text = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "").unwrap();
     println!("{text}");
     let side: Vec<String> = text.lines().skip(1).filter_map(|l| column(l, 0)).collect();
-    // 見出しの右に stash の数。
+    // History の下の Stashes のまとまり（開いている）。右に stash の数、中の行は一段下げる。
     let at = side
         .iter()
-        .position(|l| l.starts_with("Stashes") && l.ends_with(" 1"))
+        .position(|l| l.starts_with("  ▾ Stashes") && l.ends_with(" 1"))
         .unwrap_or_else(|| panic!("{side:?}"));
-    assert!(side[at + 1].contains("Capitals"), "{side:?}");
+    assert_eq!(side[at - 1], "  History", "{side:?}");
+    assert!(
+        side[at + 1].starts_with("    On main: Capitals"),
+        "{side:?}"
+    );
+    assert_eq!(side[at + 2], "  Reflog", "{side:?}");
     // Enter で詳細に出し、一番下の行に様子（作ったブランチ・HEAD との関係・土台）を書く。
     let base = git_out(dir.path(), &["rev-parse", "--short=8", "HEAD"]);
-    let about = amonhen_tui::snapshot(open(dir.path()), 200, 12, clock(), "0G\n").unwrap();
+    let about = amonhen_tui::snapshot(open(dir.path()), 200, 12, clock(), "0jj\n").unwrap();
     println!("{about}");
     assert!(
         about.contains(&format!(
@@ -2496,19 +2501,19 @@ fn stashes_are_listed_and_applied_from_the_sidebar() {
         )),
         "{about}"
     );
-    // 一番下の行（stash）で `a`: 変更が戻り、stash は残る。
-    let asked = amonhen_tui::snapshot(open(dir.path()), 200, 12, clock(), "0Ga").unwrap();
+    // History の 2 つ下（Stashes のまとまりの中の stash）で `a`: 変更が戻り、stash は残る。
+    let asked = amonhen_tui::snapshot(open(dir.path()), 200, 12, clock(), "0jja").unwrap();
     assert!(
         asked.contains("Apply stash@{0} “On main: Capitals”? It goes back to the working tree and stays in the list."),
         "{asked}"
     );
-    let applied = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0Gay").unwrap();
+    let applied = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjay").unwrap();
     assert!(applied.contains("Applied the stash"));
     assert_eq!(read(dir.path()), "ONE\ntwo\nTHREE\nfour\n");
     assert_eq!(git_out(dir.path(), &["stash", "list"]).lines().count(), 1);
-    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0Gx").unwrap();
+    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjx").unwrap();
     assert!(asked.contains("Drop stash@{0}? Undo brings it back.   y drop   n cancel"));
-    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0Gxy").unwrap();
+    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjxy").unwrap();
     assert_eq!(git_out(dir.path(), &["stash", "list"]), "");
 }
 
@@ -2624,13 +2629,13 @@ fn a_branch_is_made_from_a_stash() {
     let dir = tempfile::tempdir().unwrap();
     two_lines(dir.path());
     git(dir.path(), BASE, &["stash", "push", "-q", "-m", "Capitals"]);
-    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0Gbwip").unwrap();
+    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjbwip").unwrap();
     let line = asked.lines().last().unwrap();
     assert!(
         line.contains("New branch where stash@{0} was made, with it applied: wip"),
         "{line}"
     );
-    let done = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0Gbwip\n").unwrap();
+    let done = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjbwip\n").unwrap();
     println!("{done}");
     assert!(
         done.contains("Applied the stash on the new branch"),
@@ -2748,8 +2753,8 @@ fn reflog_entries_check_out_show_in_history_and_copy() {
 fn reflog_of_the_selected_branch() {
     let dir = tempfile::tempdir().unwrap();
     merged(dir.path());
-    // サイドバーの 3 つ下が topic。
-    let text = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjL").unwrap();
+    // サイドバーの 4 つ下が topic（Reflog と v1 を挟む）。
+    let text = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjL").unwrap();
     println!("{text}");
     let list: Vec<String> = text.lines().skip(1).filter_map(|l| column(l, 1)).collect();
     assert!(list[0].starts_with("topic@{0}"), "{list:?}");
@@ -2760,7 +2765,7 @@ fn reflog_of_the_selected_branch() {
     assert!(text.lines().last().unwrap().contains("Reflog of topic"));
     // HEAD の reflog より短い（topic が動いたのは、作ったときとコミットの 2 回）。
     assert!(text.lines().last().unwrap().ends_with("1/2"), "{text}");
-    let head = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjL3").unwrap();
+    let head = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjL3").unwrap();
     let list: Vec<String> = head.lines().skip(1).filter_map(|l| column(l, 1)).collect();
     assert!(list[0].starts_with("HEAD@{0}"), "{list:?}");
     assert!(!head.contains("Reflog of"));
@@ -2964,14 +2969,15 @@ fn opening_a_stash_shows_its_diff() {
     let dir = tempfile::tempdir().unwrap();
     two_lines(dir.path());
     git(dir.path(), BASE, &["stash", "push", "-q", "-m", "Capitals"]);
-    let text = amonhen_tui::snapshot(open(dir.path()), 160, 16, clock(), "0G\n").unwrap();
+    // stash は History の下の Stashes のまとまりの中（History の 2 つ下）。
+    let text = amonhen_tui::snapshot(open(dir.path()), 160, 16, clock(), "0jj\n").unwrap();
     println!("{text}");
     let details: Vec<String> = text.lines().filter_map(|l| column(l, 2)).collect();
     assert!(details[0].contains("Capitals"), "{details:?}");
     assert!(details.iter().any(|l| l == "M a.txt +2 -2"), "{details:?}");
     assert!(details.iter().any(|l| l.ends_with("+ONE")));
     // History を動かすと、選んでいるコミットの詳細に戻る。
-    let back = amonhen_tui::snapshot(open(dir.path()), 160, 16, clock(), "0G\n\x1bj").unwrap();
+    let back = amonhen_tui::snapshot(open(dir.path()), 160, 16, clock(), "0jj\n\x1bj").unwrap();
     let details: Vec<String> = back.lines().filter_map(|l| column(l, 2)).collect();
     assert_eq!(details[0], "Start");
 }
@@ -4401,15 +4407,15 @@ fn a_worktree_is_added_for_the_selected_branch() {
     let main = dir.path().join("main");
     std::fs::create_dir(&main).unwrap();
     merged(&main);
-    // サイドバーの 3 つ下が topic、その上が今の main。
-    let here = amonhen_tui::snapshot(open(&main), 200, 16, clock(), "0jjw").unwrap();
+    // サイドバーの 4 つ下が topic、その上が今の main（Reflog と v1 を挟む）。
+    let here = amonhen_tui::snapshot(open(&main), 200, 16, clock(), "0jjjw").unwrap();
     assert!(here.contains("This branch is checked out here"));
-    let asked = amonhen_tui::snapshot(open(&main), 200, 16, clock(), "0jjjw").unwrap();
+    let asked = amonhen_tui::snapshot(open(&main), 200, 16, clock(), "0jjjjw").unwrap();
     println!("{asked}");
     assert!(asked.contains("New worktree for topic at: "));
     assert!(asked.lines().last().unwrap().contains("main-topic"));
     // 場所を打ち直して作る（初めの場所の末尾を消して、別の名前に）。
-    let keys = "0jjjw\x7f\x7f\x7f\x7f\x7fside\n";
+    let keys = "0jjjjw\x7f\x7f\x7f\x7f\x7fside\n";
     let added = amonhen_tui::snapshot(open(&main), 200, 16, clock(), keys).unwrap();
     println!("{added}");
     assert!(added.contains("Added the worktree"));
@@ -4418,7 +4424,7 @@ fn a_worktree_is_added_for_the_selected_branch() {
     let side: Vec<String> = added.lines().skip(1).filter_map(|l| column(l, 0)).collect();
     assert!(side.iter().any(|l| l == "  main-side (topic)"), "{side:?}");
     // 同じブランチをもう 1 つの worktree には出せない（git が断る）。
-    let refused = amonhen_tui::snapshot(open(&main), 200, 16, clock(), "0jjjw\n").unwrap();
+    let refused = amonhen_tui::snapshot(open(&main), 200, 16, clock(), "0jjjjw\n").unwrap();
     println!("{refused}");
     assert!(!refused.contains("Added the worktree"));
     assert!(!dir.path().join("main-topic").exists());
@@ -4661,20 +4667,20 @@ fn rename_and_delete_branches_and_tags() {
     let dir = tempfile::tempdir().unwrap();
     merged(dir.path());
     let branches = || git_out(dir.path(), &["branch", "--format=%(refname:short)"]);
-    // topic の行で `n`: 今の名前が入っている。消して打ち直す。
-    let typing = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjn").unwrap();
+    // topic の行（Reflog、v1、main の下）で `n`: 今の名前が入っている。消して打ち直す。
+    let typing = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjn").unwrap();
     assert!(typing.contains("Rename topic to: topic"));
-    let keys = format!("0jjjn{}feature\n", "\x7f".repeat(5));
+    let keys = format!("0jjjjn{}feature\n", "\x7f".repeat(5));
     amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), &keys).unwrap();
     assert_eq!(branches(), "feature\nmain\n");
     // 今のブランチ（main）は消せない。
-    let refused = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjD").unwrap();
+    let refused = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjD").unwrap();
     println!("{refused}");
     assert!(refused.contains("The current branch can’t be deleted"));
     // feature（今のブランチ main の下）を消す。
-    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjD").unwrap();
+    let asked = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjD").unwrap();
     assert!(asked.contains("Delete feature? Undo brings it back.   y delete   n cancel"));
-    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjDy").unwrap();
+    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjjDy").unwrap();
     assert_eq!(branches(), "main\n");
     // History で選んでいるコミットにタグ。
     let typing = amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "jTv").unwrap();
@@ -4684,8 +4690,8 @@ fn rename_and_delete_branches_and_tags() {
         git_out(dir.path(), &["log", "-1", "--format=%s", "v2"]),
         "Bump the version\n"
     );
-    // タグの行（一番下）で `D`。
-    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0GDy").unwrap();
+    // タグ v2 の行（Reflog、v1 の下）で `D`。
+    amonhen_tui::snapshot(open(dir.path()), 160, 12, clock(), "0jjjDy").unwrap();
     assert_eq!(git_out(dir.path(), &["tag"]), "v1\n");
 }
 

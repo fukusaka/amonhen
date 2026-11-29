@@ -7,6 +7,27 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- Verify Signatures Again (View, and Refresh's ▾) checks the visible signatures again, for when a key was added or its
+  trust changed outside the app and a signature still shows No key (macOS, GTK4, Windows, TUI).
+
+#### Changed
+
+- The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
+  Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
+  Workspace.
+
+#### Fixed
+
+- Swift `//` comments get the comment color in diffs, file views and blame.
+- Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
+  function calls are colored.
+- Diffs of commits selected one by one in History are colored again.
+- Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
+
 ### [0.2.17] - 2026-11-29
 
 Working Copy is rebuilt: the list takes the full height, the diff shows Unstaged, Staged or All with folded unchanged
@@ -1474,6 +1495,22 @@ First release.
 - Repositories on SSH hosts through a daemon on the host.
 
 ## VSCode extension
+
+### Unreleased
+
+#### Added
+
+- Verify Signatures Again (the sidebar's ⋯ and the Command Palette) checks the History's and tags' signatures again,
+  for when a key was added or its trust changed outside VSCode.
+
+#### Changed
+
+- The sidebar follows the app's order: Stashes right after Working Copy, History and Conflicts, then Tags, Branches,
+  Remotes, Subtrees and Submodules.
+
+#### Fixed
+
+- History colors the syntax of a file when you come back to a commit after looking at many others.
 
 ### [0.2.12] - 2026-11-29
 

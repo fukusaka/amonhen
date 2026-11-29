@@ -114,9 +114,10 @@ is in [front.md](front.md), and the design in item 18 of
 ### Sidebar
 
 - Put a TreeView in a custom View Container. The items are Working Copy (with the worktrees under it when there are
-  two or more) / History / Conflicts (while there are conflicts) / the merge or rebase in progress / Branches / Remotes /
-  Tags / Stashes (when there are stashes) / Submodules / Subtrees (when the engine finds `git subtree`), then Range Diff
-  (while it is open), Reflog and Repository Settings (with the engine).
+  two or more) / History / Conflicts (while there are conflicts) / the merge or rebase in progress / Stashes (when there
+  are stashes) / Tags / Branches / Remotes / Subtrees (when the engine finds `git subtree`) / Submodules, then Range Diff
+  (while it is open), Reflog and Repository Settings (with the engine). The sections follow the apps' order, with
+  Stashes among the Workspace rows.
 - Leave detection of state changes to `vscode.git`'s `onDidChange`, and do not keep our own file watcher.
 
 ### Merge / rebase / push by drag and drop
