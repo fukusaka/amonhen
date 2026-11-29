@@ -119,7 +119,7 @@ html[data-os="windows"] .get .choice[data-os="windows"] { display: block; }
 /* 売り */
 .points {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: repeat(2, 1fr);
   gap: 20px;
   margin: 56px 0 0;
   padding: 0;
@@ -229,17 +229,3 @@ footer a { color: var(--muted); margin-right: 16px; }
   .arch .box { padding: 6px 4px; font-size: 13px; }
   .arch .box span { font-size: 11px; }
 }
-
-/* 「怖くない」の操作の絵：前 → rebase → 後、Undo で戻る */
-.points .fig { display: block; width: 100%; max-width: 420px; height: auto; margin: 14px auto 0; overflow: visible; }
-.points .fig text { fill: var(--muted); font-size: 13px; text-anchor: middle; }
-.points .fig text.u { fill: var(--star); }
-.points .fig path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.points .fig path.main { stroke: var(--blue); }
-.points .fig path.topic { stroke: var(--green); }
-.points .fig path.go { stroke: var(--muted); stroke-width: 2; }
-.points .fig path.undo { stroke: var(--star); stroke-width: 2; stroke-dasharray: 5 4; }
-.points .fig path.undo + path.undo { stroke-dasharray: none; }
-.points .fig .n { stroke: var(--bg-deep); stroke-width: 2.5; }
-.points .fig .n.main { fill: var(--blue); }
-.points .fig .n.topic { fill: var(--green); }
