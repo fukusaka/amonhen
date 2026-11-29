@@ -54,6 +54,14 @@ Steps to cut a stable release:
 3. Push to main, and once CI has passed: `git tag vscode-v<version> && git push origin vscode-v<version>` (the release
    checks that CI passed on the tagged commit and takes the notes from that CHANGELOG section)
 
+## Landing page
+
+The landing page (<https://fukusaka.github.io/amonhen/>, English and Japanese) is in `site/`. `scripts/build-site.sh`
+fills in the latest stable versions of the app and the VSCode extension, and `.github/workflows/pages.yml` publishes
+it to GitHub Pages when `site/` changes on main. Both release workflows run it again at the end, so its download links
+follow each stable release with nothing to do by hand. To look at it locally:
+`scripts/build-site.sh /tmp/site && python3 -m http.server -d /tmp/site`.
+
 ## Licenses
 
 The app (`Contents/Resources`), every engine archive and the `.vsix` include `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`

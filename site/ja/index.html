@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amon Hen — 軽快に応える Git の GUI</title>
+<meta name="description" content="軽快に応える Git の GUI。作者が毎日使うために作りました。macOS・Linux・VSCode・コマンドラインに対応。">
+<meta property="og:title" content="Amon Hen">
+<meta property="og:description" content="軽快に応える Git の GUI。">
+<meta property="og:image" content="https://fukusaka.github.io/amonhen/images/banner.png">
+<link rel="icon" href="../images/icon.png">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="stylesheet" href="../style.css">
+<script src="../main.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a href="./"><strong>Amon Hen</strong></a>
+  <nav>
+    <a href="#download">ダウンロード</a>
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/usage.md">使い方</a>
+    <a href="https://github.com/fukusaka/amonhen">GitHub</a>
+    <a href="../" hreflang="en" lang="en">English</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <img class="icon" src="../images/icon.png" alt="" width="112" height="112">
+  <h1>Amon Hen</h1>
+  <p class="tagline">軽快に応える Git の GUI。</p>
+  <p class="sub">作者が毎日使うために作った Git クライアント</p>
+
+  <p class="warning" role="note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 18.5 17H1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 8v4.2M10 14.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>開発中のソフトウェアです。予告なく仕様が変わることがあります。大切なリポジトリはバックアップを取ってからお使いください。</span></p>
+  <div class="get">
+    <div class="choice">
+      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
+        Mac 版をダウンロード
+      </a>
+      <p class="meta">バージョン {{VERSION}} · macOS 14.4 以降 · Apple シリコン</p>
+      <p class="license">無料のオープンソース · <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-MIT">MIT</a> または <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-APACHE">Apache-2.0</a></p>
+      <div class="oneliner"><code>curl -fsSL https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-app.sh | sh -s -- stable</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
+    </div>
+    <p class="more"><a href="#download">ほかのダウンロード</a></p>
+  </div>
+
+  <figure class="shot">
+    <img src="../images/history.png" width="1600" height="911"
+      alt="Amon Hen でリポジトリの History を開いたところ。ブランチのグラフ、コミットの詳細と差分">
+  </figure>
+</section>
+
+<ul class="points">
+  <li><h3>快適</h3><p>スクロールもクリックも、いつも軽快。もたつきで手が止まることはありません。</p></li>
+  <li><h3>目で見て操作</h3><p>rebase や merge の結果を、する前に図で確かめられます。失敗しても元に戻せます。</p></li>
+</ul>
+
+<section class="arch" aria-label="アプリの組み立て">
+  <div class="machine">
+    <p class="name">ローカル</p>
+    <div class="row">
+      <div class="box app">アプリ<span>Mac・Linux</span></div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box engine">エンジン</div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box repo">リポジトリ</div>
+    </div>
+  </div>
+  <div class="row ssh"><div></div><div></div><div class="link"><span>SSH</span></div><div></div><div></div></div>
+  <div class="machine">
+    <p class="name">リモート</p>
+    <div class="row">
+      <div></div>
+      <div></div>
+      <div class="box engine">エンジン</div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box repo">リポジトリ</div>
+    </div>
+  </div>
+</section>
+
+<section class="features">
+  <h2>Git の操作が、ひととおり揃っています</h2>
+  <ul>
+    <li><h3>行ごとのコミット</h3><p>コミットする変更を 1 行単位で選べます。不要な変更はその場で破棄できます。</p></li>
+    <li><h3>履歴の編集</h3><p>作者・メッセージ・ファイルで履歴を検索できます。コミットはドラッグで並べ替え、squash、削除ができます。</p></li>
+    <li><h3>マージエディタ</h3><p>両側と結果を並べて見ながらコンフリクトを解消できます。マーカーが残っていないファイルにも対応します。</p></li>
+    <li><h3>Blame と File History</h3><p>各行を最後に誰がいつ変えたか、そのファイルを変えたコミットの一覧を、すぐに確認できます。</p></li>
+    <li><h3>Stash・reflog・Range Diff</h3><p>stash の中身を確認したり、reflog をたどったり、ブランチの新旧 2 つの版を比べたりできます。</p></li>
+    <li><h3>プレビュー</h3><p>どのコミット時点のファイルも表示できます。画像や SVG、図や数式を含む Markdown もネイティブに描画します。</p></li>
+    <li><h3>パッチ・アーカイブ・bundle</h3><p>コミットのパッチへの書き出し、メールで届いたパッチの適用、zip・tar.gz への書き出し、clone できる bundle の作成に対応します。</p></li>
+    <li><h3>署名</h3><p>コミットとタグの署名を検証して表示します。GPG・SSH での署名も設定画面から有効にできます。</p></li>
+    <li><h3>worktree と submodule</h3><p>worktree・submodule・subtree も、ターミナルを開かずに扱えます。</p></li>
+    <li><h3>大きなリポジトリ</h3><p>履歴はキャッシュからすぐに表示します。partial clone のリポジトリで、確認なしにデータを取得することはありません。</p></li>
+    <li><h3>リモートもローカルと同じ</h3><p>SSH 先のリポジトリも、ローカルと同じように扱えます。git はリモート側で動きます。</p></li>
+    <li><h3>コマンドと VSCode</h3><p>同じ機能を、<code>amonhen</code> コマンドと VSCode 拡張からも使えます。</p></li>
+  </ul>
+</section>
+
+
+<section class="downloads" id="download">
+  <h2>ダウンロード</h2>
+  <div class="dl">
+    <section>
+      <h3>Mac 版</h3>
+      <p class="req">macOS 14.4 以降、Apple シリコン · v{{VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">Amon-Hen-{{VERSION}}.zip</a></li>
+      </ul>
+      <p class="how">展開した Amon Hen.app をアプリケーションフォルダに移してください。</p>
+    </section>
+    <section>
+      <h3>VSCode 拡張</h3>
+      <p class="req">VSCode 1.120 以降、macOS・Linux・Windows · v{{VSCODE_VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">amonhen-{{VSCODE_VERSION}}.vsix</a></li>
+      </ul>
+      <p class="how"><code>code --install-extension</code> でインストールします。</p>
+    </section>
+  </div>
+  <div class="others">
+    <h3>ほかの OS</h3>
+    <ul>
+      <li><strong>Linux</strong><span>GTK4 版のアプリ。開発の初期段階です。</span></li>
+      <li><strong>Windows</strong><span>ネイティブ版を開発中です。今は VSCode 拡張で使えます。</span></li>
+      <li><strong>コマンドライン</strong><span><code>amonhen</code> コマンド。macOS・Linux・Windows に対応しています。</span></li>
+    </ul>
+  </div>
+  <p class="links">
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/install.md">インストール手順</a>
+    <a href="https://github.com/fukusaka/amonhen/releases/tag/snapshot">開発版（snapshot）</a>
+    <a href="https://github.com/fukusaka/amonhen/releases">すべてのリリース</a>
+  </p>
+  <p class="note">どのアプリにも <code>git</code> 2.23 以降が必要です。</p>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/fukusaka/amonhen">GitHub</a>
+  <a href="https://github.com/fukusaka/amonhen/blob/main/CHANGELOG.md">変更履歴</a>
+  <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/usage.md">使い方</a>
+  <a href="../" hreflang="en" lang="en">English</a>
+  <span>ライセンス：<a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-MIT">MIT</a> または <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-APACHE">Apache-2.0</a></span>
+</footer>
+
+</div>
+</body>
+</html>

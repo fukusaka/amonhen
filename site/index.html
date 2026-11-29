@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amon Hen — a quick, responsive Git GUI</title>
+<meta name="description" content="A quick, responsive Git GUI, built by its author for everyday use. For macOS, Linux, VSCode and the command line.">
+<meta property="og:title" content="Amon Hen">
+<meta property="og:description" content="A quick, responsive Git GUI.">
+<meta property="og:image" content="https://fukusaka.github.io/amonhen/images/banner.png">
+<link rel="icon" href="images/icon.png">
+<link rel="alternate" hreflang="ja" href="ja/">
+<link rel="stylesheet" href="style.css">
+<script src="main.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a href="./"><strong>Amon Hen</strong></a>
+  <nav>
+    <a href="#download">Downloads</a>
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/usage.md">Docs</a>
+    <a href="https://github.com/fukusaka/amonhen">GitHub</a>
+    <a href="ja/" hreflang="ja" lang="ja">日本語</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <img class="icon" src="images/icon.png" alt="" width="112" height="112">
+  <h1>Amon Hen</h1>
+  <p class="tagline">A quick, responsive Git GUI.</p>
+  <p class="sub">A Git client its author built for everyday use</p>
+
+  <p class="warning" role="note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 18.5 17H1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 8v4.2M10 14.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>This software is in development, and its behavior may change without notice. Back up repositories that matter before you use it.</span></p>
+  <div class="get">
+    <div class="choice">
+      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
+        Download for Mac
+      </a>
+      <p class="meta">Version {{VERSION}} · macOS 14.4 or later · Apple silicon</p>
+      <p class="license">Free and open source · <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-APACHE">Apache-2.0</a></p>
+      <div class="oneliner"><code>curl -fsSL https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-app.sh | sh -s -- stable</code><button class="copy" type="button" data-done="Copied">Copy</button></div>
+    </div>
+    <p class="more"><a href="#download">Other downloads</a></p>
+  </div>
+
+  <figure class="shot">
+    <img src="images/history.png" width="1600" height="911"
+      alt="Amon Hen showing a repository's History: the branch graph, a commit's details and its diff">
+  </figure>
+</section>
+
+<ul class="points">
+  <li><h3>Smooth</h3><p>Scrolling and clicking always feel light. No lag ever stops your hands.</p></li>
+  <li><h3>See before you act</h3><p>Check the result of a rebase or merge in a drawing before you do it. If it goes wrong, undo it.</p></li>
+</ul>
+
+<section class="arch" aria-label="How the apps fit together">
+  <div class="machine">
+    <p class="name">Local</p>
+    <div class="row">
+      <div class="box app">App<span>Mac and Linux</span></div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box engine">Engine</div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box repo">Repository</div>
+    </div>
+  </div>
+  <div class="row ssh"><div></div><div></div><div class="link"><span>SSH</span></div><div></div><div></div></div>
+  <div class="machine">
+    <p class="name">Remote</p>
+    <div class="row">
+      <div></div>
+      <div></div>
+      <div class="box engine">Engine</div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box repo">Repository</div>
+    </div>
+  </div>
+</section>
+
+<section class="features">
+  <h2>Everything you need from Git</h2>
+  <ul>
+    <li><h3>Line-by-line commits</h3><p>Choose the changes to commit line by line, and discard unwanted ones on the spot.</p></li>
+    <li><h3>History editing</h3><p>Search history by author, message or file. Drag commits to reorder, squash or drop them.</p></li>
+    <li><h3>Merge editor</h3><p>Resolve conflicts with both sides and the result side by side. Files with no markers left are handled too.</p></li>
+    <li><h3>Blame and File History</h3><p>See who last changed each line and when, and every commit that changed a file, right away.</p></li>
+    <li><h3>Stashes, reflog, Range Diff</h3><p>Look inside stashes, walk through the reflog, and compare an old and a new version of a branch.</p></li>
+    <li><h3>Previews</h3><p>Show any file as of any commit. Images, SVG, and Markdown with diagrams and math are drawn natively.</p></li>
+    <li><h3>Patches, archives, bundles</h3><p>Save commits as patches, apply patches from mail, export to zip or tar.gz, and create bundles git can clone.</p></li>
+    <li><h3>Signatures</h3><p>Commit and tag signatures are verified and shown. Signing with GPG or SSH can be turned on in Settings.</p></li>
+    <li><h3>Worktrees and submodules</h3><p>Work with worktrees, submodules and subtrees without opening a terminal.</p></li>
+    <li><h3>Big repositories</h3><p>History appears straight from a cache. In a partial clone, nothing is fetched without asking.</p></li>
+    <li><h3>Remote works like local</h3><p>Repositories over SSH work just like local ones. git runs on the remote side.</p></li>
+    <li><h3>Command line and VSCode</h3><p>The same features are available from the <code>amonhen</code> command and the VSCode extension.</p></li>
+  </ul>
+</section>
+
+
+<section class="downloads" id="download">
+  <h2>Downloads</h2>
+  <div class="dl">
+    <section>
+      <h3>For Mac</h3>
+      <p class="req">macOS 14.4 or later, Apple silicon · v{{VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">Amon-Hen-{{VERSION}}.zip</a></li>
+      </ul>
+      <p class="how">Move the unzipped Amon Hen.app into Applications.</p>
+    </section>
+    <section>
+      <h3>VSCode extension</h3>
+      <p class="req">VSCode 1.120 or later, on macOS, Linux or Windows · v{{VSCODE_VERSION}}</p>
+      <ul>
+        <li><a href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">amonhen-{{VSCODE_VERSION}}.vsix</a></li>
+      </ul>
+      <p class="how">Install it with <code>code --install-extension</code>.</p>
+    </section>
+  </div>
+  <div class="others">
+    <h3>Other platforms</h3>
+    <ul>
+      <li><strong>Linux</strong><span>A GTK4 app, in early development.</span></li>
+      <li><strong>Windows</strong><span>A native app is in the works. For now, use the VSCode extension.</span></li>
+      <li><strong>Command line</strong><span>The <code>amonhen</code> command, for macOS, Linux and Windows.</span></li>
+    </ul>
+  </div>
+  <p class="links">
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/install.md">Installation guide</a>
+    <a href="https://github.com/fukusaka/amonhen/releases/tag/snapshot">Development snapshot</a>
+    <a href="https://github.com/fukusaka/amonhen/releases">All releases</a>
+  </p>
+  <p class="note">All the apps need <code>git</code> 2.23 or later.</p>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/fukusaka/amonhen">GitHub</a>
+  <a href="https://github.com/fukusaka/amonhen/blob/main/CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/fukusaka/amonhen/blob/main/docs/usage.md">Usage</a>
+  <a href="ja/" hreflang="ja" lang="ja">日本語</a>
+  <span>License: <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/fukusaka/amonhen/blob/main/LICENSE-APACHE">Apache-2.0</a></span>
+</footer>
+
+</div>
+</body>
+</html>
