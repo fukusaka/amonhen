@@ -1,8 +1,8 @@
 import AmonhenKit
 import AppKit
 
-/// サイドバー: Workspace（Working Copy・History・Conflicts・Stashes・Reflog・Settings）/ Branches / Pull Requests / Remotes /
-/// Tags / Submodules。Workspace の行は、メインの画面を切り替える（Stashes は stash の画面、Reflog は HEAD の reflog
+/// サイドバー: Workspace（Working Copy・History・Conflicts・Stashes・Reflog・Pull Requests・Settings）/ Tags / Branches /
+/// Remotes / Subtrees / Submodules。Workspace の行は、メインの画面を切り替える（Stashes は stash の画面、Reflog は HEAD の reflog
 /// の画面を開く）。
 final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate,
     NSPopoverDelegate
@@ -75,6 +75,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         var isPinned = false
         /// Subtrees の下の subtree。
         var subtree: SubtreeInfo?
+        /// Workspace の Pull Requests の行（開くとプルリクエストが並ぶ）。
+        var isPullRequests = false
 
         init(title: String, item: RefItem? = nil, page: Page? = nil, children: [Node] = [], isHead: Bool = false) {
             self.title = title
@@ -99,29 +101,51 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private let reflogNode = Node(title: "Reflog", page: .reflog)
     /// いつも Workspace の一番最後に出す。選ぶとリポジトリの設定の画面を開く。
     private let settingsNode = Node(title: "Settings", page: .settings)
+    /// 開いているプルリクエストがあるときだけ、Settings の上に出す（絞り込み中は出さない）。
+    private let pullRequestsNode: Node = {
+        let node = Node(title: "Pull Requests")
+        node.isPullRequests = true
+        return node
+    }()
+    /// Pull Requests の行を開いている（作り直した後に開き直す）。
+    private var pullRequestsOpen = false
     private lazy var workspace = Node(title: "Workspace", children: [workingCopyNode, historyNode, reflogNode, settingsNode])
     /// Conflicts を選んだ（最初のコンフリクトのファイルを開く）。
     var onSelectConflicts: (() -> Void)?
 
-    /// Workspace の中身: Working Copy・History と、あるときだけ Conflicts・Stashes・Range Diff、最後に Reflog と Settings。
+    /// Workspace の中身: Working Copy・History と、あるときだけ Conflicts・Stashes・Range Diff、Reflog、あるときだけ
+    /// Pull Requests、最後に Settings。
     private func workspaceChildren() -> [Node] {
-        [workingCopyNode, historyNode]
-            + (conflictsNode.badge != nil ? [conflictsNode] : [])
-            + (stashesNode.badge != nil ? [stashesNode] : [])
-            + (showsRangeDiff ? [rangeDiffNode] : [])
-            + [reflogNode, settingsNode]
+        var nodes = [workingCopyNode, historyNode]
+        if conflictsNode.badge != nil { nodes.append(conflictsNode) }
+        if stashesNode.badge != nil { nodes.append(stashesNode) }
+        if showsRangeDiff { nodes.append(rangeDiffNode) }
+        nodes.append(reflogNode)
+        if filterWords.isEmpty, !pullRequestsNode.children.isEmpty { nodes.append(pullRequestsNode) }
+        nodes.append(settingsNode)
+        return nodes
+    }
+
+    /// Workspace の子を読み直した後に、開いていた行を開き直す（子を読み直すと畳まれる。畳んであったものは畳んだまま）。
+    private func reloadWorkspace() {
+        let workingCopyOpen = isWorkingCopyOpen
+        let cleanOpen = outline.isItemExpanded(cleanWorktreesNode)
+        let pullRequestsWereOpen = outline.isItemExpanded(pullRequestsNode)
+        workspace.children = workspaceChildren()
+        let wasRebuilding = rebuilding
+        rebuilding = true
+        outline.reloadItem(workspace, reloadChildren: true)
+        rebuilding = wasRebuilding
+        if workingCopyOpen { outline.expandItem(workingCopyNode) }
+        if cleanOpen { outline.expandItem(cleanWorktreesNode) }
+        if pullRequestsWereOpen { outline.expandItem(pullRequestsNode) }
     }
 
     /// Range Diff の行を出す・消す。
     func setRangeDiffShown(_ shown: Bool) {
         guard shown != showsRangeDiff else { return }
         showsRangeDiff = shown
-        let workingCopyOpen = isWorkingCopyOpen
-        let cleanOpen = outline.isItemExpanded(cleanWorktreesNode)
-        workspace.children = workspaceChildren()
-        outline.reloadItem(workspace, reloadChildren: true)
-        if workingCopyOpen { outline.expandItem(workingCopyNode) }
-        if cleanOpen { outline.expandItem(cleanWorktreesNode) }
+        reloadWorkspace()
     }
 
     /// コンフリクトのファイルの数（0 なら Conflicts を出さない）。
@@ -129,13 +153,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         let shown = workspace.children.contains { $0 === conflictsNode }
         conflictsNode.badge = count > 0 ? "\(count)" : nil
         if (count > 0) != shown {
-            let cleanOpen = outline.isItemExpanded(cleanWorktreesNode)
-            let workingCopyOpen = isWorkingCopyOpen
-            workspace.children = workspaceChildren()
-            outline.reloadItem(workspace, reloadChildren: true)
-            // 子を読み直すと開いていた行が畳まれるので、開き直す（畳んであったものは畳んだまま）。
-            if workingCopyOpen { outline.expandItem(workingCopyNode) }
-            if cleanOpen { outline.expandItem(cleanWorktreesNode) }
+            reloadWorkspace()
         } else if shown {
             outline.reloadItem(conflictsNode)
         }
@@ -553,11 +571,18 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         // stash は Workspace の History（と Conflicts）の下の 1 行に、数だけ（絞り込み中も）。
         let stashCount = items(.stash).count
         stashesNode.badge = stashCount > 0 ? "\(stashCount)" : nil
+        pullRequestsNode.children = pullRequests.map { pr in
+            let node = Node(title: "#\(pr.number) \(pr.title)")
+            node.pullRequest = pr
+            node.badge = [pr.isDraft ? "draft" : nil, pr.ciMark.isEmpty ? nil : pr.ciMark].compactMap { $0 }.joined(separator: " ")
+            return node
+        }
+        pullRequestsNode.badge = pullRequests.isEmpty ? nil : "\(pullRequests.count)"
         workspace.children = workspaceChildren()
         // 絞り込み中は、合うブランチ・タグを名前のまま平らに（フォルダや積み重ねにはしない）、見出しは開いて出す。
         if !filterWords.isEmpty {
             var groups: [Node] = []
-            for (kind, title) in [(RefKind.local, "Branches"), (.remote, "Remotes"), (.tag, "Tags")] {
+            for (kind, title) in [(RefKind.tag, "Tags"), (.local, "Branches"), (.remote, "Remotes")] {
                 let matched = items(kind).filter { matchesFilter($0.name) }.sorted { $0.name < $1.name }
                 guard !matched.isEmpty else { continue }
                 groups.append(Node(title: title, children: matched.map {
@@ -595,21 +620,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
             return root
         }
+        let tagRoot = folders("Tags", items(.tag))
+        if !tagRoot.children.isEmpty { groups.append(tagRoot) }
         let branchRoot = branchesNode(items(.local), head: head, folders: folders)
         if !branchRoot.children.isEmpty { groups.append(branchRoot) }
 
         // worktree は Working Copy の下に並べる（1 つだけなら出さない）。
         let cleanOpen = outline.isItemExpanded(cleanWorktreesNode)
         setWorktreeNodes(worktreeLayout())
-
-        if !pullRequests.isEmpty {
-            groups.append(Node(title: "Pull Requests", children: pullRequests.map { pr in
-                let node = Node(title: "#\(pr.number) \(pr.title)")
-                node.pullRequest = pr
-                node.badge = [pr.isDraft ? "draft" : nil, pr.ciMark.isEmpty ? nil : pr.ciMark].compactMap { $0 }.joined(separator: " ")
-                return node
-            }))
-        }
 
         // リモートごとにまとめる（origin/main → origin の下の main）。
         var remotes: [String: [Node]] = [:]
@@ -625,16 +643,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 return node
             }))
         }
-        let tagRoot = folders("Tags", items(.tag))
-        if !tagRoot.children.isEmpty { groups.append(tagRoot) }
-        let submodules = items(.submodule).map { Node(title: $0.name, item: $0) }
-        if !submodules.isEmpty { groups.append(Node(title: "Submodules", children: submodules)) }
         let subtreeNodes = subtrees.map { info in
             let node = Node(title: info.dir)
             node.subtree = info
             return node
         }
         if !subtreeNodes.isEmpty { groups.append(Node(title: "Subtrees", children: subtreeNodes)) }
+        let submodules = items(.submodule).map { Node(title: $0.name, item: $0) }
+        if !submodules.isEmpty { groups.append(Node(title: "Submodules", children: submodules)) }
 
 
         self.groups = [workspace] + groups
@@ -642,12 +658,16 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if workspaceOpen { outline.expandItem(workspace) }
         if workingCopyOpen { outline.expandItem(workingCopyNode) }
         if cleanOpen { outline.expandItem(cleanWorktreesNode) }
+        // Pull Requests は初めて出すときは開いておき、後は開いていれば開き直す。
+        if !pullRequests.isEmpty {
+            if pullRequestsFirstShown { pullRequestsOpen = true }
+            pullRequestsFirstShown = false
+        }
+        if pullRequestsOpen { outline.expandItem(pullRequestsNode) }
         for group in groups {
             let open = expanded.contains(group.title) || (first && group.title == "Branches")
-                || (group.title == "Pull Requests" && pullRequestsFirstShown)
             if open { outline.expandItem(group) }
         }
-        if !pullRequests.isEmpty { pullRequestsFirstShown = false }
         expandBranchGroups()
         expandFolders()
         // 作り直す前に選んでいた Working Copy・History を選び直す。
@@ -868,7 +888,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     /// 名前のまとまりだけの行（ブランチ・タグ・ページ・分け方のフォルダ・worktree などではない）。
     private func isFolder(_ node: Node) -> Bool {
         node.item == nil && node.page == nil && node.branchGroup == nil && node.worktree == nil
-            && node.pullRequest == nil && !node.isCleanWorktrees && !groups.contains { $0 === node }
+            && node.pullRequest == nil && !node.isPullRequests && !node.isCleanWorktrees && !groups.contains { $0 === node }
     }
 
     /// 見出しからの道筋（名前に入らない文字でつなぐ）。
@@ -902,6 +922,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if let key = node.branchGroup { openBranchGroups.insert(key) }
         if let item = node.item, item.kind == .local { foldedStacks.remove(item.name) }
         if isFolder(node) { openFolders.insert(path(of: node)) }
+        if node.isPullRequests { pullRequestsOpen = true }
     }
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
@@ -909,9 +930,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if let key = node.branchGroup { openBranchGroups.remove(key) }
         if let item = node.item, item.kind == .local { foldedStacks.insert(item.name) }
         if isFolder(node), !rebuilding { openFolders.remove(path(of: node)) }
+        if node.isPullRequests, !rebuilding { pullRequestsOpen = false }
     }
 
-    /// プルリクエストの見出しを初めて出すときは開いておく。
+    /// Pull Requests の行を初めて出すときは開いておく。
     private var pullRequestsFirstShown = true
 
     // MARK: - NSOutlineViewDataSource
@@ -1208,7 +1230,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             case .settings: return "gearshape"
             }
         }
-        if node.pullRequest != nil { return "arrow.triangle.pull" }
+        if node.pullRequest != nil || node.isPullRequests { return "arrow.triangle.pull" }
         if node.isCleanWorktrees { return "amonhen.clean" }
         if let w = node.worktree { return node.isHead ? "pencil.circle" : w.main ? "house" : "arrow.triangle.branch" }
         if node.subtree != nil { return "square.stack.3d.down.right" }

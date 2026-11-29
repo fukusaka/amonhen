@@ -14,6 +14,12 @@ becomes the GitHub Release notes.
 - Verify Signatures Again (View, and Refresh's ▾) checks the visible signatures again, for when a key was added or its
   trust changed outside the app and a signature still shows No key (macOS, GTK4, Windows, TUI).
 
+#### Changed
+
+- The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
+  Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
+  Workspace.
+
 #### Fixed
 
 - Swift `//` comments get the comment color in diffs, file views and blame.
@@ -1495,6 +1501,11 @@ First release.
 
 - Verify Signatures Again (the sidebar's ⋯ and the Command Palette) checks the History's and tags' signatures again,
   for when a key was added or its trust changed outside VSCode.
+
+#### Changed
+
+- The sidebar follows the app's order: Stashes right after Working Copy, History and Conflicts, then Tags, Branches,
+  Remotes, Subtrees and Submodules.
 
 #### Fixed
 

@@ -1,4 +1,4 @@
-//! サイドバー: Workspace（Working Copy・History・あるときだけ Conflicts と Stashes・開いている間だけ Range Diff、最後に Reflog と Settings）/ Branches / あるときだけ Pull Requests / Remotes / Tags / Submodules。
+//! サイドバー: Workspace（Working Copy・History・あるときだけ Conflicts と Stashes・開いている間だけ Range Diff・Reflog・あるときだけ Pull Requests・最後に Settings）/ Tags / Branches / Remotes / Subtrees / Submodules。
 //!
 //! `GtkListView` と `GtkTreeListModel` の木（項目が多くても、見えている行の部品しか作らない）。
 //! `feature/x` のような名前はフォルダにまとめる。ref を選ぶと、指すコミットを History で選ぶ。
@@ -1154,6 +1154,8 @@ fn set_expanded_deep(row: &gtk::TreeListRow, open: bool, deep: bool) {
 
 /// 変更のない worktree をまとめる行（「変更なし N」）の鍵。
 const CLEAN_WORKTREES_KEY: &str = "worktrees/clean";
+/// Workspace の Pull Requests の行（開くとプルリクエストが並ぶ）。
+const PULL_REQUESTS_KEY: &str = "workspace/pull-requests";
 
 /// Conflicts の行の鍵（選んだら最初のコンフリクトのファイルを開く）。
 pub const CONFLICTS_KEY: &str = "page/conflicts";
@@ -2524,6 +2526,23 @@ impl Inner {
             workspace.append(&self.range_diff);
         }
         workspace.append(&reflog);
+        // 開いているプルリクエストがあるときだけ、Settings の上に（絞り込み中は出さない。macOS 版と同じ）。
+        let pull_requests = self.pull_requests.borrow();
+        let pr_shown = !filtering && !pull_requests.is_empty();
+        if pr_shown {
+            workspace.append(&Node::new(
+                Data {
+                    title: "Pull Requests".into(),
+                    key: PULL_REQUESTS_KEY.into(),
+                    item: Item::Folder,
+                    icon: icon::Kind::PullRequest,
+                    badge: pull_requests.len().to_string(),
+                    ..Data::default()
+                },
+                Some(pull_request_rows(&pull_requests, refs.as_ref())),
+            ));
+        }
+        drop(pull_requests);
         workspace.append(&settings);
         let mut groups = vec![("Workspace", workspace)];
         if let Some(refs) = &refs {
@@ -2562,23 +2581,6 @@ impl Inner {
                 mark_worktree_branches(store, &worktrees);
             }
         }
-        // Pull Requests は Branches の後に（開いているものがあるときだけ）。
-        let pull_requests = self.pull_requests.borrow();
-        let pr_shown = !filtering && !pull_requests.is_empty();
-        if pr_shown {
-            let at = groups
-                .iter()
-                .position(|(t, _)| *t == "Branches")
-                .map_or(1, |i| i + 1);
-            groups.insert(
-                at,
-                (
-                    "Pull Requests",
-                    pull_request_rows(&pull_requests, refs.as_ref()),
-                ),
-            );
-        }
-        drop(pull_requests);
         // 初めて出すときは開いておく。
         let open_pull_requests = pr_shown && self.pull_requests_first.replace(false);
         // 閉じていても中身があると分かるよう、見出しに数を添える（Workspace は除く。macOS 版と同じ）。
@@ -2620,7 +2622,7 @@ impl Inner {
                 let group = matches!(data.item, Item::Group)
                     && (filtering || data.key == "group/Workspace" || data.key == "group/Branches");
                 let stack = matches!(data.item, Item::Ref(_)) && !folded.contains(&data.key);
-                let new_prs = open_pull_requests && data.key == "group/Pull Requests";
+                let new_prs = open_pull_requests && data.key == PULL_REQUESTS_KEY;
                 if ((first || filtering) && group)
                     || expanded.contains(&data.key)
                     || stack
@@ -3221,6 +3223,19 @@ fn groups_of(
     let head = refs.head_branch.as_deref();
     let mut groups = Vec::new();
 
+    // タグも `v1/x` のような名前はフォルダにまとめる（macOS 版と同じ）。
+    let mut tag_tree = Tree::default();
+    for e in of(RefKind::Tag) {
+        let parts: Vec<&str> = e.name.split('/').collect();
+        let mut d = ref_data(e, parts[parts.len() - 1], icon::Kind::Tag, head, None);
+        finish_tag(&mut d, tags, &tag_remotes);
+        tag_tree.insert(&parts, d);
+    }
+    let tag_rows = tag_tree.into_rows("Tags");
+    if !tag_rows.is_empty() {
+        groups.push(("Tags", store(tag_rows)));
+    }
+
     let locals: Vec<&RefEntry> = of(RefKind::Local).collect();
     let (rows, pinned) = branch_rows(&locals, head, branch_groups, elsewhere);
     if !rows.is_empty() {
@@ -3257,30 +3272,7 @@ fn groups_of(
         groups.push(("Remotes", store(remotes)));
     }
 
-    // タグも `v1/x` のような名前はフォルダにまとめる（macOS 版と同じ）。
-    let mut tag_tree = Tree::default();
-    for e in of(RefKind::Tag) {
-        let parts: Vec<&str> = e.name.split('/').collect();
-        let mut d = ref_data(e, parts[parts.len() - 1], icon::Kind::Tag, head, None);
-        finish_tag(&mut d, tags, &tag_remotes);
-        tag_tree.insert(&parts, d);
-    }
-    let tag_rows = tag_tree.into_rows("Tags");
-    if !tag_rows.is_empty() {
-        groups.push(("Tags", store(tag_rows)));
-    }
     // stash は見出しにしない（Workspace の Stashes の行に数だけ。macOS 版と同じ）。
-    let submodules = gio::ListStore::new::<Node>();
-    for e in of(RefKind::Submodule) {
-        let mut d = ref_data(e, &e.name, icon::Kind::Submodule, head, None);
-        if let Some(state) = submodule_states.get(&e.name) {
-            finish_submodule(&mut d, state);
-        }
-        submodules.append(&Node::new(d, None));
-    }
-    if submodules.n_items() > 0 {
-        groups.push(("Submodules", submodules));
-    }
     let subtree_rows = gio::ListStore::new::<Node>();
     for s in subtrees.map(|s| s.subtrees.as_slice()).unwrap_or_default() {
         let about = [
@@ -3306,6 +3298,17 @@ fn groups_of(
     if subtree_rows.n_items() > 0 {
         groups.push(("Subtrees", subtree_rows));
     }
+    let submodules = gio::ListStore::new::<Node>();
+    for e in of(RefKind::Submodule) {
+        let mut d = ref_data(e, &e.name, icon::Kind::Submodule, head, None);
+        if let Some(state) = submodule_states.get(&e.name) {
+            finish_submodule(&mut d, state);
+        }
+        submodules.append(&Node::new(d, None));
+    }
+    if submodules.n_items() > 0 {
+        groups.push(("Submodules", submodules));
+    }
     (groups, pinned)
 }
 
@@ -3324,9 +3327,9 @@ fn filtered_groups(
     );
     let mut groups = Vec::new();
     for (title, kind, icon) in [
+        ("Tags", RefKind::Tag, icon::Kind::Tag),
         ("Branches", RefKind::Local, icon::Kind::Branch),
         ("Remotes", RefKind::Remote, icon::Kind::Branch),
-        ("Tags", RefKind::Tag, icon::Kind::Tag),
     ] {
         let mut matched: Vec<&RefEntry> = refs
             .entries
