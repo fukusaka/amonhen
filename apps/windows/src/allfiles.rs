@@ -113,6 +113,8 @@ pub struct Node {
 pub struct Row {
     pub depth: usize,
     pub node: Node,
+    /// 開いているフォルダか（行の向きの印）。
+    pub open: bool,
 }
 
 /// その時点の木と、開いているフォルダ・ファイル。
@@ -139,8 +141,10 @@ pub struct Browser {
     pub expanded: HashSet<String>,
     /// 開いているファイル。
     pub open: Option<String>,
-    /// 今の一覧の行（`refresh` で作り直す）。
-    pub rows: Vec<Row>,
+    /// 今の一覧の行（`refresh` で作り直す）。一覧は見えている行だけを作るので、行は描くたびに写さず共有する。
+    pub rows: Arc<Vec<Row>>,
+    /// 行のパスの並びの印（ハッシュと、改行でつないだときの長さ。`refresh` で求める）。
+    rows_key: (u64, usize),
 }
 
 impl Browser {
@@ -219,7 +223,8 @@ impl Browser {
             children: HashMap::new(),
             expanded: HashSet::new(),
             open: None,
-            rows: Vec::new(),
+            rows: Arc::default(),
+            rows_key: (0, 0),
         };
         browser.expanded = browser
             .changed_folders
@@ -357,7 +362,15 @@ impl Browser {
 
     /// 一覧の行を作り直す（木かリストか）。
     pub fn refresh(&mut self, flat: bool) {
-        self.rows = self.make_rows(flat);
+        let rows = self.make_rows(flat);
+        let mut hash = std::hash::DefaultHasher::new();
+        for r in &rows {
+            std::hash::Hash::hash(&r.node.path, &mut hash);
+        }
+        let joined =
+            rows.iter().map(|r| r.node.path.len()).sum::<usize>() + rows.len().saturating_sub(1);
+        self.rows_key = (std::hash::Hasher::finish(&hash), joined);
+        self.rows = Arc::new(rows);
     }
 
     /// 一覧の行: 木なら開いているフォルダの中まで、リストならすべてのファイル（パスの順）。木全体を読み終える前の
@@ -377,7 +390,11 @@ impl Browser {
                     if node.is_dir {
                         stack.push(node.path.clone());
                     } else {
-                        out.push(Row { depth: 0, node });
+                        out.push(Row {
+                            depth: 0,
+                            node,
+                            open: false,
+                        });
                     }
                 }
             }
@@ -394,7 +411,7 @@ impl Browser {
         for node in self.children[folder].clone() {
             let open = node.is_dir && self.expanded.contains(&node.path);
             let path = node.path.clone();
-            out.push(Row { depth, node });
+            out.push(Row { depth, node, open });
             if open {
                 self.walk(&path, depth + 1, out);
             }
@@ -449,111 +466,111 @@ fn kind_mark(kind: ChangeKind) -> (&'static str, Color) {
 }
 
 /// 木・リストの一覧。行を選ぶと `selected`（`rows` の番号）。`chosen` は選んでおく行（開いているファイル）。
+/// 行は見えている所だけを作る（ListView の遅延の項目。数万のファイルでも、切り替えたときに止まらない）。
 pub fn list(
-    rows: &[Row],
+    browser: &Browser,
     flat: bool,
-    expanded: &HashSet<String>,
     chosen: Option<usize>,
     selected: Callback<Option<usize>>,
 ) -> View {
-    let items = rows.iter().map(|r| {
-        let n = &r.node;
-        let chevron: View = if n.is_dir {
-            FontIcon::new()
-                .glyph(if expanded.contains(&n.path) {
-                    "\u{E70D}"
-                } else {
-                    "\u{E76C}"
-                })
-                .into()
-        } else {
-            View::empty()
-        };
-        // リストならフォルダを薄く添える。変更を含まないものは薄く、消したものは赤。
-        let folder: View = if flat && !parent_of(&n.path).is_empty() {
-            TextBlock::new()
-                .text(format!("{}/", parent_of(&n.path)))
-                .opacity(0.45)
-                .into()
-        } else {
-            View::empty()
-        };
-        // このコミットで消したファイルは、赤の取り消し線（macOS 版・GTK4 版と同じ）。
-        let name: View = if n.kind == Some(ChangeKind::Deleted) {
-            RichTextBlock::new()
-                .paragraphs(RichText::single_paragraph([RichTextInline::Run(
-                    RichTextRun {
-                        text: n.name.clone(),
-                        foreground: Some(Color::rgb(0xdc, 0x38, 0x33)),
-                        is_strikethrough: true,
-                        ..RichTextRun::default()
-                    },
-                )]))
-                .into()
-        } else {
-            let name = TextBlock::new()
-                .text(n.name.clone())
-                .text_trimming(TextTrimming::CharacterEllipsis);
-            if n.contains_changes {
-                name.into()
-            } else {
-                name.opacity(0.6).into()
-            }
-        };
-        // コンフリクトのファイルは、変更の一覧と同じ U（色は macOS 版のコンフリクトの印と同じ赤）。
-        let mark = if n.conflict {
-            Some(("U", Color::rgb(0xdc, 0x38, 0x33)))
-        } else {
-            n.kind.map(kind_mark)
-        };
-        let mark: View = match mark {
-            Some((mark, color)) => TextBlock::new()
-                .text(mark)
-                .font_weight(FontWeight::BOLD)
-                .font_size(11.0)
-                .foreground(Brush::Solid(color))
-                .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
-                .into(),
-            None if n.is_dir && n.contains_changes => TextBlock::new()
-                .text("●")
-                .font_size(8.0)
-                .foreground(Brush::Solid(Color::rgb(0xe6, 0x61, 0x00)))
-                .vertical_alignment(VerticalAlignment::Center)
-                .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
-                .into(),
-            None => View::empty(),
-        };
-        let row = StackPanel::new()
-            .orientation(Orientation::Horizontal)
-            .spacing(5.0)
-            .margin(Thickness::new(r.depth as f64 * 14.0, 0.0, 0.0, 0.0))
-            .children((
-                Border::new().width(14.0).content(chevron),
-                Grid::new()
-                    .opacity(if n.is_dir { 1.0 } else { 0.6 })
-                    .children((crate::icons::icon(
-                        if n.is_dir { "folder" } else { "files" },
-                        16.0,
-                    ),)),
-                folder,
-                name,
-                mark,
-            ));
-        (
-            n.path.clone(),
-            ListViewItem::new().min_height(26.0).content(row),
-        )
-    });
-    let key: String = rows
-        .iter()
-        .map(|r| r.node.path.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let (key_revision, joined) = browser.rows_key;
+    let rows = Arc::clone(&browser.rows);
+    let keys = Arc::clone(&rows);
+    let source = VirtualSource::new(
+        key_revision,
+        rows.len(),
+        move |i| keys[i].node.path.clone(),
+        move |i| row_view(&rows[i], flat),
+    )
+    .item_min_height(26.0);
     let list = ListView::new()
         .selected_index(chosen)
         .on_selection_changed(selected)
-        .collection_slot(ListViewSlot::Items, items);
-    View::keyed_fragment([(format!("{}{}", flat, key.len()), list)])
+        .virtual_source(source);
+    // 木とリストを切り替えたとき・行の並びが替わったときは、一覧ごと作り直す（前と同じ）。
+    View::keyed_fragment([(format!("{flat}{joined}"), list)])
+}
+
+/// 一覧の 1 行の中身。
+fn row_view(r: &Row, flat: bool) -> View {
+    let n = &r.node;
+    let chevron: View = if n.is_dir {
+        FontIcon::new()
+            .glyph(if r.open { "\u{E70D}" } else { "\u{E76C}" })
+            .into()
+    } else {
+        View::empty()
+    };
+    // リストならフォルダを薄く添える。変更を含まないものは薄く、消したものは赤。
+    let folder: View = if flat && !parent_of(&n.path).is_empty() {
+        TextBlock::new()
+            .text(format!("{}/", parent_of(&n.path)))
+            .opacity(0.45)
+            .into()
+    } else {
+        View::empty()
+    };
+    // このコミットで消したファイルは、赤の取り消し線（macOS 版・GTK4 版と同じ）。
+    let name: View = if n.kind == Some(ChangeKind::Deleted) {
+        RichTextBlock::new()
+            .paragraphs(RichText::single_paragraph([RichTextInline::Run(
+                RichTextRun {
+                    text: n.name.clone(),
+                    foreground: Some(Color::rgb(0xdc, 0x38, 0x33)),
+                    is_strikethrough: true,
+                    ..RichTextRun::default()
+                },
+            )]))
+            .into()
+    } else {
+        let name = TextBlock::new()
+            .text(n.name.clone())
+            .text_trimming(TextTrimming::CharacterEllipsis);
+        if n.contains_changes {
+            name.into()
+        } else {
+            name.opacity(0.6).into()
+        }
+    };
+    // コンフリクトのファイルは、変更の一覧と同じ U（色は macOS 版のコンフリクトの印と同じ赤）。
+    let mark = if n.conflict {
+        Some(("U", Color::rgb(0xdc, 0x38, 0x33)))
+    } else {
+        n.kind.map(kind_mark)
+    };
+    let mark: View = match mark {
+        Some((mark, color)) => TextBlock::new()
+            .text(mark)
+            .font_weight(FontWeight::BOLD)
+            .font_size(11.0)
+            .foreground(Brush::Solid(color))
+            .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
+            .into(),
+        None if n.is_dir && n.contains_changes => TextBlock::new()
+            .text("●")
+            .font_size(8.0)
+            .foreground(Brush::Solid(Color::rgb(0xe6, 0x61, 0x00)))
+            .vertical_alignment(VerticalAlignment::Center)
+            .margin(Thickness::new(6.0, 0.0, 0.0, 0.0))
+            .into(),
+        None => View::empty(),
+    };
+    StackPanel::new()
+        .orientation(Orientation::Horizontal)
+        .spacing(5.0)
+        .margin(Thickness::new(r.depth as f64 * 14.0, 0.0, 0.0, 0.0))
+        .children((
+            Border::new().width(14.0).content(chevron),
+            Grid::new()
+                .opacity(if n.is_dir { 1.0 } else { 0.6 })
+                .children((crate::icons::icon(
+                    if n.is_dir { "folder" } else { "files" },
+                    16.0,
+                ),)),
+            folder,
+            name,
+            mark,
+        ))
 }
 
 /// 開いたファイルのパスの帯: 戻る、フォルダ / 名前 @ 短い ID（消したなら赤の注記）、この変更を見る。

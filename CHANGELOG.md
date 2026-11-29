@@ -49,6 +49,7 @@ Signatures Again rechecks signatures after a key changes outside the app.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
 - Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS, GTK4, Windows).
 - Compare with Previous Version opened from Working Copy no longer quits the app (Windows).
+- All Files in History and Working Copy no longer stops the window for seconds in a large repository (about 12 s with 12,000 files): the list builds only the rows on screen (Windows).
 
 ### [0.2.17] - 2026-11-29
 
