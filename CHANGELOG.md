@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- Opening a repository on an SSH host no longer waits forever when ssh doesn't exit after checking the host (seen with
+  `amonhen` run over ssh on Windows): it fails after 60 seconds and says so.
+
 ### [0.2.18] - 2026-11-30
 
 Releases are signed with Developer ID and notarized again (0.2.11 to 0.2.17 were not), and snapshots are now notarized
