@@ -19,12 +19,19 @@ becomes the GitHub Release notes.
 - History's diffs show the same previews for commits, stashes, selections, Push's outgoing changes, Reflog and Range
   Diff, and images are compared there too (macOS, GTK4, Windows).
 
+#### Changed
+
+- The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
+  Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
+  Workspace.
+
 #### Fixed
 
 - Swift `//` comments get the comment color in diffs, file views and blame.
 - Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
   function calls are colored.
 - Diffs of commits selected one by one in History are colored again.
+- Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
 
 ### [0.2.17] - 2026-11-29
 
@@ -1508,6 +1515,11 @@ First release.
 
 - Show Stash opens the stash in the main view (with Apply, Pop, Drop and Branch…); Open Changes on a stash still opens
   VSCode's multi-file diff.
+
+#### Changed
+
+- The sidebar follows the app's order: Stashes right after Working Copy, History and Conflicts, then Tags, Branches,
+  Remotes, Subtrees and Submodules.
 
 #### Fixed
 
