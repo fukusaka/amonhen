@@ -1,7 +1,7 @@
 #!/bin/sh
 # PR の CI で macOS のジョブ（Rust と Swift・VSCode 拡張）を流すかを決め、GITHUB_OUTPUT に
 # `macos=true` か `macos=false` を書く。macOS のランナーは数が少なく待ちが長いので、Windows のアプリ
-# （apps/windows）と文書だけを変えた PR では流さない。main への push（snapshot・正式版の前の確認）や、ほかの
+# （apps/windows）・文書・ランディングページ（site/）だけを変えた PR では流さない。main への push（snapshot・正式版の前の確認）や、ほかの
 # ファイルに触れた PR では流す。
 #   GH_TOKEN・GITHUB_REPOSITORY・PR（番号）を渡して、scripts/ci-needs-macos.sh
 set -eu
@@ -26,7 +26,7 @@ if [ -z "$files" ]; then
   echo "macos=true" >> "$out"
   exit 0
 fi
-others=$(printf '%s\n' "$files" | grep -Ev '^apps/windows/|^docs/|\.md$' || true)
+others=$(printf '%s\n' "$files" | grep -Ev '^apps/windows/|^docs/|^site/|\.md$' || true)
 if [ -n "$others" ]; then
   echo "macos=true" >> "$out"
 else
