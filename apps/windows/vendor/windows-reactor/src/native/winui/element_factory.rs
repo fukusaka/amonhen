@@ -300,10 +300,12 @@ impl ListContainerChanges {
     }
 }
 
-/// The item template of a virtual ListView: the shell that a realized row goes into.
+/// The item template of a virtual ListView: the shell that a realized row goes into. It passes on
+/// the container's whole width and height, as a ListViewItem does for its own content.
 const LIST_ITEM_TEMPLATE: &str = "<DataTemplate \
      xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>\
-     <ContentControl IsTabStop='False'/></DataTemplate>";
+     <ContentControl IsTabStop='False' HorizontalContentAlignment='Stretch' \
+     VerticalContentAlignment='Stretch'/></DataTemplate>";
 
 fn item_values(item_count: usize) -> Result<Vec<Option<IInspectable>>> {
     (0..item_count)
