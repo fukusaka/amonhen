@@ -902,6 +902,11 @@ struct Root {
     working_list_index: Option<(String, Option<usize>)>,
     /// Working Copy の一覧の代わりに出している、すべてのファイルの木（変更に戻すまで）。
     working_browser: Option<crate::allfiles::Browser>,
+    /// すべてのファイルの木全体（リポジトリとコミットごとに最後に読んだ 1 つ）。Working Copy は status が変わる
+    /// たびに作り直すので、HEAD が変わるまで使い回す。
+    all_files_tree: Option<((usize, amonhen_model::Oid), crate::allfiles::WholeTree)>,
+    /// 裏で読んでいる木（リポジトリとコミット）。
+    all_files_loading: std::collections::HashSet<(usize, amonhen_model::Oid)>,
     /// 走っている操作（ステータスバーに出す）。
     busy: Option<String>,
     /// Range Diff の画面（開いている間だけ。サイドバーに行を出す）と、比べた回数（古い答えを捨てる）。
@@ -1545,6 +1550,8 @@ enum Message {
     WorkingKey(bool),
     /// 下書きのない worktree を開いたときに読んだテンプレート（下書きの鍵と中身）。
     CommitTemplate(String, String),
+    /// すべてのファイルの木全体を裏で読んだ（リポジトリ・コミット・木）。
+    AllFilesTree(usize, amonhen_model::Oid, crate::allfiles::WholeTree),
     /// 最近のコミットのメッセージを読んだ。
     RecentMessages(Vec<(String, String, String)>),
     /// 最近のメッセージ・「+」のメニューの項目。
@@ -2213,6 +2220,8 @@ impl Component for Root {
             working_restoring: None,
             working_list_index: None,
             working_browser: None,
+            all_files_tree: None,
+            all_files_loading: Default::default(),
             busy: None,
             dialog_input: ElementRef::new(),
             tab_host: ElementRef::new(),
@@ -2247,6 +2256,7 @@ impl Component for Root {
 
     fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
         self.handle(message, context);
+        self.load_all_files_trees(context);
         let shown = matches!(self.page, Page::Settings | Page::RepoSettings);
         if !shown && (!self.settings_undo.is_empty() || !self.settings_redo.is_empty()) {
             // 設定の画面を閉じたら、Undo・Redo は忘れる（macOS 版・GTK4 版と同じ）。
@@ -6217,6 +6227,12 @@ impl Root {
                     self.description = text;
                     self.store_draft();
                 }
+            }
+            Message::AllFilesTree(repo, commit, tree) => {
+                let key = (repo, commit);
+                self.all_files_loading.remove(&key);
+                self.all_files_tree = Some((key, tree));
+                // 当てるのは、続けて呼ぶ `load_all_files_trees`。
             }
             Message::CommitTemplate(key, text) => {
                 // 読む間にほかの worktree に替えた・打ち始めた・Amend にしたなら入れない。
@@ -18560,6 +18576,37 @@ impl Root {
             })
             .into_iter()
             .collect()
+    }
+
+    /// すべてのファイル（History・Working Copy）の木全体を、読み終えていれば当て、まだなら裏で読む（`treePaths`、
+    /// SSH 先でも往復が 1 回。フォルダごとに UI の糸で読むと、SSH 先の大きなリポジトリでは窓が数十秒止まる）。
+    fn load_all_files_trees(&mut self, context: &ComponentContext<Self>) {
+        let history_flat = !crate::prefs::bool(crate::prefs::HISTORY_FILE_TREE);
+        let working_flat = self.working_layout != crate::workcopy::Layout::Tree;
+        for (browser, flat) in [
+            (self.browser.as_mut(), history_flat),
+            (self.working_browser.as_mut(), working_flat),
+        ] {
+            let Some(browser) = browser.filter(|b| b.needs_tree()) else {
+                continue;
+            };
+            let key = (Arc::as_ptr(browser.repo()) as usize, browser.commit);
+            match &self.all_files_tree {
+                Some((k, tree)) if *k == key => {
+                    browser.set_tree(tree.clone());
+                    browser.refresh(flat);
+                }
+                _ => {
+                    if self.all_files_loading.insert(key) {
+                        let (repo, commit) = (browser.repo().clone(), browser.commit);
+                        context.spawn_background(move |_| {
+                            let tree = crate::allfiles::read_whole_tree(&repo, &commit);
+                            Message::AllFilesTree(key.0, commit, Arc::new(tree))
+                        });
+                    }
+                }
+            }
+        }
     }
 
     /// すべてのファイルの木を、今の HEAD と status で作り直す（開いているフォルダは保つ。GTK4 版の
