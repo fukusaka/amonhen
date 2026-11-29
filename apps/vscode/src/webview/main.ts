@@ -10,6 +10,7 @@ import { createDaemonView } from './daemon.ts';
 import { setDetailsLayout, showWholeFile, fileAction, openAtCommit, setDetailsStyle, detailsViewAction, setFilesToOpenTogether } from './details.ts';
 import { setWrapLines } from './diffView.ts';
 import { redrawPictures } from './allFiles.ts';
+import { setPreviewChoices } from './preview.ts';
 import { createFileHistoryView } from './fileHistory.ts';
 import { createHistoryView } from './history.ts';
 import { createRangeDiffView } from './rangeDiff.ts';
@@ -17,6 +18,7 @@ import { createReflogView } from './reflog.ts';
 import { createSettingsView } from './settings.ts';
 import { openSheet, sheetChecked } from './sheet.ts';
 import { createWorkingCopyView } from './workingCopy.ts';
+import { createStashView } from './stash.ts';
 
 const views: Record<ViewName, View> = {
   workingCopy: createWorkingCopyView(),
@@ -27,6 +29,7 @@ const views: Record<ViewName, View> = {
   blame: createBlameView(),
   settings: createSettingsView(),
   daemon: createDaemonView(),
+  stash: createStashView(),
 };
 
 const content = el('div', 'content');
@@ -74,6 +77,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   }
   if (message.type === 'filesToOpenTogether') {
     setFilesToOpenTogether(message.count);
+    return;
+  }
+  if (message.type === 'previewChoices') {
+    setPreviewChoices(message.choices);
     return;
   }
   if (message.type === 'pictureSettings') {

@@ -183,7 +183,7 @@ export async function activate(
     registerMergeBranchesCommand(manager),
     registerMenuCommands(manager, (view) => show(view)),
     registerBranchCommands(manager),
-    registerStashCommands(manager),
+    registerStashCommands(manager, (stash) => show().showStash(stash)),
     registerIgnoredCommands(manager),
     registerBranchCleanupCommands(manager),
     registerOrphanCommands(manager),

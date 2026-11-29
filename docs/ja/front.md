@@ -84,6 +84,8 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 `workingDiff` の lineEndings（stage 済みの差分・サブモジュール・消したファイルでは null）: index・worktree・checkout は、それぞれ git に入っている形・作業ツリーのファイル・checkout したときの形の改行で、`none`・`lf`・`crlf`・`mixed` のどれか。rule はかかっている変換で、`git check-attr` と同じ書き方（`text=auto eol=crlf`・`-text`・`core.autocrlf=true`。ない・見せないときは空）。notable は、作業ツリーと git で改行が違うか、warning のとき true。warning は、改行が混ざっているか、作業ツリーが CRLF なのに checkout すると LF になるとき true。差分は両側を git に入れる形で比べるので、こうした違いは変わった行として出ない。FE は notable のとき差分のそばに見せる。
 
+`run` の `markdownDiff`（before?・after?: Markdown のファイルの 2 つの中身。足したファイルの before と消したファイルの after は空。github? は `markdownBlocks` と同じ）は info.blocks を返す: 新しい版の一番外のブロックに `same`・`added`・`changed`（前のブロックを before に）の印を付け、消したブロックは消した場所に `removed` の印で残したもの。Working Copy と History の変更が差分のプレビューに使う。2 つの中身は FE が読んで渡す。
+
 ## 絵の手伝い（`amonhen-render`）
 
 エンジンは絵の機能を持たない（[design.md](design.md) の「リポジトリ構成」）。VSCode 拡張は、すべてのファイルの Mermaid・DOT の図・数式・Android の VectorDrawable の絵と SVG のモバイル向けの確認を、`amonhen-render`（`crates/render`）で作る。エンジンの隣に `bin/amonhen-render-<os>-<arch>` として同梱する別の実行ファイルで、Remote-SSH ではエンジンと同じく SSH 先で動く。拡張は見せるファイルごとに、引数なしで `AMONHEN_LANG` に言語を入れて起動し、標準入力に求めを書いて標準出力から答えを読み、最後に入力を閉じる。手伝いは残りに答えて終わる。`amonhen-render --version` は `amonhen-render <版>` を書く。
@@ -99,7 +101,7 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 答えは `{"id": …, "ok": true, …}`（上の中身つき）か、求めそのものが失敗したときの `{"id": …, "ok": false, "message": …}`（JSON でない行には `"id": null`）。
 
-手伝いはリポジトリを読まない。図の画像や VectorDrawable の資源が要るときは、問いを書いて答えを待つ。問いはファイルなら `{"ask": n, "read": "path"}`、フォルダなら `{"ask": n, "list": "folder"}`（根は `""`）で、パスは同じコミットのリポジトリの根から。答えは `{"answer": n, "data": "<base64>"}`（ないファイルは `null`）か `{"answer": n, "entries": [{"name": …, "folder": true|false}]}`。問いは 1 つの求めを描く間に 1 つずつ来る。拡張はファイルを git から、フォルダをエンジンの `treeEntries` で読み、1 MB を超える画像はないものとして答える。
+手伝いはリポジトリを読まない。図の画像や VectorDrawable の資源が要るときは、問いを書いて答えを待つ。問いはファイルなら `{"ask": n, "read": "path"}`、フォルダなら `{"ask": n, "list": "folder"}`（根は `""`）で、パスは同じコミットのリポジトリの根から。答えは `{"answer": n, "data": "<base64>"}`（ないファイルは `null`）か `{"answer": n, "entries": [{"name": …, "folder": true|false}]}`。問いは 1 つの求めを描く間に 1 つずつ来る。拡張はファイルを git から、フォルダをエンジンの `treeEntries` で読み、1 MB を超える画像はないものとして答える。Working Copy の作業ツリーの版には、作業ツリーのファイル（なければ HEAD のもの）と HEAD のフォルダで答える。
 
 ## 版
 
