@@ -309,7 +309,7 @@ extension MainToolbar {
         Commands.newWorktree, Commands.pruneWorktrees, nil,
         Commands.createPullRequest, Commands.openOnGitHub, nil,
         Commands.openInTerminal, Commands.openInEditor, Commands.revealInFinder, nil,
-        Commands.rebuildHistory, nil,
+        Commands.rebuildHistory, Commands.verifySignaturesAgain, nil,
         Commands.repositorySettings, Commands.activity, Commands.settings,
     ]
 
@@ -328,11 +328,12 @@ extension MainToolbar {
         return item
     }
 
-    /// Refresh。押せば読み直し、▾ で History を作り直す。
+    /// Refresh。押せば読み直し、▾ で History を作り直すか、署名を検証し直す。
     private func refreshItem() -> NSToolbarItem {
         let item = NSMenuToolbarItem(itemIdentifier: .refresh)
         let menu = NSMenu(title: L("Refresh"))
         menu.addItem(Commands.rebuildHistory.menuItem())
+        menu.addItem(Commands.verifySignaturesAgain.menuItem())
         item.menu = menu
         item.showsIndicator = true
         item.image = AppIcons.image("refresh", size: Self.iconSize, label: L("Refresh"))
