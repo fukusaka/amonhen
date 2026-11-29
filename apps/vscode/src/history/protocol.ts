@@ -274,6 +274,11 @@ export type HistoryHostMessage =
   | { type: 'commitPreview'; oid: string; path: string; choice: PreviewChoice; view: PreviewView }
   /** コミットの木のフォルダ `path` の中身（「すべてのファイル」） */
   | { type: 'treeEntries'; oid: string; path: string; entries: TreeEntry[]; error?: string }
+  /**
+   * コミットの木のすべてのもの（`name` は根からのパス。「すべてのファイル」のリスト）。`error` なら読めなかった
+   * （`treePaths` を知らないエンジン）ので、フォルダごとに求め直す
+   */
+  | { type: 'treePaths'; oid: string; entries: TreeEntry[]; error?: string }
   /** コミットのファイル `path` の中身（「すべてのファイル」） */
   | { type: 'treeFile'; oid: string; path: string; view: FileView & FileViewNote }
   /** ファイルの右クリックの Show Whole File（その詳細を出している欄が、ファイル全体を頼む） */
@@ -395,6 +400,8 @@ export type HistoryWebviewMessage =
   | { type: 'commitDiff'; oid: string; path: string }
   /** コミットの木のフォルダ `path`（根は空）の中身を求める（「すべてのファイル」。エンジンだけ） */
   | { type: 'treeEntries'; oid: string; path: string }
+  /** コミットの木のすべてのものを 1 回で求める（「すべてのファイル」のリスト。エンジンだけ。SSH 先でも往復が 1 回） */
+  | { type: 'treePaths'; oid: string }
   /**
    * コミットのファイル `path` の中身を求める（「すべてのファイル」。エンジンだけ）。`colors` は図・数式・VectorDrawable
    * の絵に当てる色、`timeZone` は Webview の時間帯の IANA の名前（設定の時間帯が「OS の時間帯」のとき、gantt の日付を

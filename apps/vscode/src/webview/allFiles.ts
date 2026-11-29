@@ -22,6 +22,8 @@ export interface ChangedFile {
 export interface AllFiles {
   readonly root: HTMLElement;
   showEntries(path: string, entries: TreeEntry[], error?: string): void;
+  /** 木のすべてのもの（`name` は根からのパス。リストのために 1 回で求めたもの） */
+  showPaths(entries: TreeEntry[], error?: string): void;
   showFile(path: string, view: FileView & FileViewNote): void;
   /** リストか木か（詳細の帯の List・Tree） */
   setTree(tree: boolean): void;
@@ -61,6 +63,11 @@ export function createAllFiles(oid: string, changes: readonly ChangedFile[], opt
   const listed = new Map<string, TreeEntry['kind']>();
   /** 読んでいる途中のフォルダの数（リストで、すべて読み終えたら並べる） */
   let loading = 0;
+  /**
+   * リストのために 1 回で読んだ木のファイル（パス → 種類）。求めている間は 'asked'、読めなければ（`treePaths` を
+   * 知らないエンジン）'failed' で、フォルダごとに読む
+   */
+  let whole: Map<string, TreeEntry['kind']> | 'asked' | 'failed' | undefined;
   const tree = el('div', 'tree-pane');
   const pane = el('div', 'file-pane');
   pane.append(el('div', 'empty', 'Select a file to see its contents at this commit'));
@@ -107,7 +114,31 @@ export function createAllFiles(oid: string, changes: readonly ChangedFile[], opt
     folders.clear();
     listed.clear();
     loading = 0;
+    // リストは木全体を 1 回で求める（フォルダごとに求めると、SSH 先では 1 つごとに往復になる）
+    if (!tree_ && whole !== 'failed') {
+      if (whole instanceof Map) {
+        for (const [path, kind] of whole) listed.set(path, kind);
+        renderList();
+        return;
+      }
+      if (whole === undefined) {
+        whole = 'asked';
+        post({ type: 'treePaths', oid });
+      }
+      tree.replaceChildren(el('div', 'tree-note', 'Loading…'));
+      return;
+    }
     tree.replaceChildren(folderBox('', 0));
+  }
+
+  function showPaths(entries: TreeEntry[], error?: string): void {
+    if (whole !== 'asked') return;
+    if (error !== undefined) {
+      whole = 'failed';
+    } else {
+      whole = new Map(entries.filter((e) => e.kind !== 'folder').map((e) => [e.name, e.kind]));
+    }
+    if (!tree_) rebuild();
   }
   rebuild();
 
@@ -118,7 +149,11 @@ export function createAllFiles(oid: string, changes: readonly ChangedFile[], opt
       return;
     }
     const deleted = changes.filter((c) => c.status === 'D').map((c) => c.path);
-    const paths = [...new Set([...listed.keys(), ...deleted])].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    // 比べるたびに小文字にしない（数万のファイルでは並べ替えに時間がかかる）
+    const paths = [...new Set([...listed.keys(), ...deleted])]
+      .map((path) => ({ path, key: path.toLowerCase() }))
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((p) => p.path);
     tree.replaceChildren(
       ...paths.map((full) => {
         const row = el('div', 'tree-row file');
@@ -351,7 +386,7 @@ export function createAllFiles(oid: string, changes: readonly ChangedFile[], opt
     else requestFile(path);
   }
 
-  return { root, showEntries, showFile, setTree, open, contentsFetched };
+  return { root, showEntries, showPaths, showFile, setTree, open, contentsFetched };
 }
 
 /** 縦に送る欄になっている、いちばん近い祖先（中身が収まっていても） */

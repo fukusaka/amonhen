@@ -79,6 +79,8 @@ export interface DetailsPane {
   showDiff(oid: string, path: string, diff: FileDiff): void;
   /** 「すべてのファイル」のフォルダの中身とファイルの中身 */
   showTreeEntries(oid: string, path: string, entries: TreeEntry[], error?: string): void;
+  /** コミットの木のすべてのもの（「すべてのファイル」のリスト） */
+  showTreePaths(oid: string, entries: TreeEntry[], error?: string): void;
   showTreeFile(oid: string, path: string, view: FileView): void;
   /** 画像の前と後（画像の差分） */
   showImage(oid: string, path: string, before?: ImageBlob, after?: ImageBlob, error?: string): void;
@@ -1071,6 +1073,10 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
     if (oid === shownOid) allFiles?.showEntries(path, entries, error);
   }
 
+  function showTreePaths(oid: string, entries: TreeEntry[], error?: string): void {
+    if (oid === shownOid) allFiles?.showPaths(entries, error);
+  }
+
   function showTreeFile(oid: string, path: string, view: FileView): void {
     if (oid === shownOid) allFiles?.showFile(path, view);
   }
@@ -1205,6 +1211,7 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
     showImage,
     showPreview,
     showTreeEntries,
+    showTreePaths,
     showTreeFile,
     showExtras,
     contentsFetched,
