@@ -304,6 +304,7 @@ final class PreviewPanel: NSView {
     private static let pictureHeight: CGFloat = 300
     /// 高さが変わった（差分の行の位置を直す）。
     var onHeightChange: (() -> Void)?
+    override var isFlipped: Bool { true }
 
     init(kind: FilePreview.Kind) {
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.barHeight + 60))
@@ -342,14 +343,15 @@ final class PreviewPanel: NSView {
     private func setHeight(_ height: CGFloat) {
         guard abs(frame.height - height) > 0.5 else { return }
         frame.size.height = height
+        needsLayout = true
         onHeightChange?()
     }
 
     override func layout() {
         super.layout()
         let barHeight = Self.barHeight
-        bar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
-        let rest = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - barHeight)
+        bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        let rest = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
         loading.sizeToFit()
         loading.frame.origin = NSPoint(x: 16, y: rest.midY - loading.frame.height / 2)
         content?.frame = rest
