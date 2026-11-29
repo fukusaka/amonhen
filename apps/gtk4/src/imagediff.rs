@@ -193,6 +193,44 @@ pub fn panel(
     )
 }
 
+/// プレビューの前後の絵を比べる欄（Working Copy・History の変更の SVG・VectorDrawable・Markdown の図）。`before`・
+/// `after` は前と後の絵のバイト列（片方は None でもよい）、`caption` は大きさの説明（None なら絵から）、`fill` なら
+/// 高さいっぱいに広げる。`leading` は帯の左端に置く部品（見せ方の切り替え）、`footnote` は説明の下に添える文。
+#[allow(clippy::too_many_arguments)]
+pub fn preview_panel(
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+    caption: Option<String>,
+    mode: Mode,
+    on_mode: Rc<dyn Fn(Mode)>,
+    fill: bool,
+    leading: Option<gtk::Widget>,
+    footnote: &[String],
+) -> gtk::Widget {
+    let (old, new) = (texture(before), texture(after));
+    let caption = caption.unwrap_or_else(|| {
+        format!(
+            "{}: {}    →    {}: {}",
+            tr!("Before"),
+            describe(before, old.as_ref()),
+            tr!("After"),
+            describe(after, new.as_ref())
+        )
+    });
+    build(
+        old,
+        new,
+        caption,
+        Some((mode, on_mode)),
+        None,
+        None,
+        fill,
+        leading,
+        footnote,
+        None,
+    )
+}
+
 /// すべてのファイルで、2 つの絵を比べる欄（SVG のモバイル向けの確認: 元の絵と、部品が崩した近似）。`titles` は
 /// 前と後の見出し。欄の高さいっぱいに広げ、`notes` があれば絵の下に置く。`leading` は帯の左端（比べ方の前）に
 /// 置く部品（モバイルの部品の切り替え）。
@@ -227,6 +265,15 @@ pub fn size_caption(data: &[u8]) -> String {
 /// すべてのファイルで開いた画像（比べずに 1 枚だけ。比べ方の切り替えもスライダーも出さない）。`notes` があれば
 /// 絵の下に置く（SVG のモバイル向けの確認の一覧。欄の高さの 35% ほど、仕切りで変えられる）。読めなければ None。
 pub fn single(data: &[u8], notes: Option<gtk::Widget>) -> Option<gtk::Widget> {
+    single_with(data, notes, None)
+}
+
+/// `single` の、帯の左端に `leading`（見せ方の切り替え）を置くもの。
+pub fn single_with(
+    data: &[u8],
+    notes: Option<gtk::Widget>,
+    leading: Option<gtk::Widget>,
+) -> Option<gtk::Widget> {
     let image = texture(Some(data))?;
     let caption = describe(Some(data), Some(&image));
     let vector = looks_like_svg(data).then(|| glib::Bytes::from(data));
@@ -238,7 +285,7 @@ pub fn single(data: &[u8], notes: Option<gtk::Widget>) -> Option<gtk::Widget> {
         None,
         None,
         true,
-        None,
+        leading,
         &[],
         vector,
     );
@@ -248,6 +295,16 @@ pub fn single(data: &[u8], notes: Option<gtk::Widget>) -> Option<gtk::Widget> {
 /// すべてのファイルで開いた Android の VectorDrawable（SVG にしたもの `svg`）。`caption` は大きさの説明、
 /// `footnote` は絵の下に添える短い説明（引けなかった色など。Markdown の図の注記と同じ見た目）。読めなければ None。
 pub fn drawable(svg: &[u8], caption: String, footnote: &[String]) -> Option<gtk::Widget> {
+    drawable_with(svg, caption, footnote, None)
+}
+
+/// `drawable` の、帯の左端に `leading`（見せ方の切り替え）を置くもの。
+pub fn drawable_with(
+    svg: &[u8],
+    caption: String,
+    footnote: &[String],
+    leading: Option<gtk::Widget>,
+) -> Option<gtk::Widget> {
     let image = texture(Some(svg))?;
     Some(build(
         None,
@@ -257,7 +314,7 @@ pub fn drawable(svg: &[u8], caption: String, footnote: &[String]) -> Option<gtk:
         None,
         None,
         true,
-        None,
+        leading,
         footnote,
         Some(glib::Bytes::from(svg)),
     ))
