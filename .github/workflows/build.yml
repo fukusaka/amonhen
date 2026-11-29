@@ -188,8 +188,8 @@ jobs:
     # gtk は拡張の正式版では飛ばすので、飛ばしたときも進める。
     if: ${{ !cancelled() && needs.engines.result == 'success' && needs.compile.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.gtk.result) }}
     name: Package, sign and notarize
-    # 署名と公証の鍵は、環境 release の secret に置く（この仕事だけが読める）。呼ぶ側からは渡さない（環境の secret は
-    # 呼ぶ側では読めず、環境を指定したこのジョブで直に読む）。
+    # 署名と公証の鍵は、環境 release の secret に置く（この仕事だけが読める）。呼ぶ側は secrets: inherit で渡す（渡さないと、
+    # 環境を指定したこのジョブでも空になる）。
     environment: release
     runs-on: macos-latest
     timeout-minutes: 60
