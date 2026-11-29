@@ -19,6 +19,7 @@ becomes the GitHub Release notes.
 - The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
   Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
   Workspace.
+- Updated gitoxide (gix) to 0.91; building from source now needs Rust 1.95.
 
 #### Fixed
 
