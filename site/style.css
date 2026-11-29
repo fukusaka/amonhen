@@ -249,3 +249,18 @@ footer a { color: var(--muted); margin-right: 16px; }
 .others li { display: grid; grid-template-columns: 8.5em 1fr; gap: 8px; padding: 4px 0; color: var(--muted); font-size: 14px; }
 .others strong { color: var(--text); font-weight: 600; }
 @media (max-width: 600px) { .others li { grid-template-columns: 1fr; gap: 0; } }
+
+/* 無料の印とライセンスの行 */
+.free {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(86, 208, 138, .18);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 2px;
+}
+.button .free { background: rgba(13, 20, 48, .18); color: #0d1430; font-size: 13px; vertical-align: 0; }
+.get .license { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+footer span a { margin: 0; }
