@@ -37,6 +37,7 @@ becomes the GitHub Release notes.
 - Diffs of commits selected one by one in History are colored again.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
 - Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS, GTK4, Windows).
+- Compare with Previous Version opened from Working Copy no longer quits the app (Windows).
 
 ### [0.2.17] - 2026-11-29
 
@@ -1531,6 +1532,8 @@ First release.
 - The bundled macOS engine is signed with Developer ID and notarized again; it was ad-hoc signed and not notarized
   from 0.2.7 to 0.2.12.
 - History colors the syntax of a file when you come back to a commit after looking at many others.
+- All Files as a list (History, and Working Copy with the engine) reads the tree in one request instead of one per
+  folder (over Remote-SSH, each folder was a round trip).
 
 ### [0.2.12] - 2026-11-29
 
