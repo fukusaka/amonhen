@@ -389,6 +389,8 @@ fn with_history(f: impl FnOnce(&mut HistoryView)) {
 /// History の変更の差分に重ねた、整形した Markdown の欄の中身（差分の番号・ファイル・部品・今の上端）と、
 /// 高さの変化の知らせ。差分をスクロールするたびに、欄の位置へ動かす（`place_markdown_panels`）。
 struct MarkdownPanel {
+    /// 出す所（`MAIN_PANE`・`PUSH_PANE`）。
+    pane: u8,
     id: u64,
     file: usize,
     element: xaml::FrameworkElement,
@@ -396,11 +398,28 @@ struct MarkdownPanel {
     _resized: Option<windows_core_reactor::EventRevoker>,
 }
 
+/// 重ねた Markdown の欄を出す所: 右の列の差分と、Push の確認の中の差分。
+const MAIN_PANE: u8 = 0;
+const PUSH_PANE: u8 = 1;
+
+/// `pane` に重ねた Markdown の欄を忘れる（Push の確認を閉じたら、右の列の欄の高さを測り直して知らせる。欄の
+/// 行の数は 2 つの所で共有する）。
+fn forget_markdown_panels(pane: u8) {
+    MARKDOWN_PANELS.with(|p| p.borrow_mut().retain(|m| m.pane != pane));
+    MARKDOWN_LAYER_RESIZED.with(|r| r.borrow_mut().retain(|(p, _)| *p != pane));
+    if pane == PUSH_PANE {
+        REMEASURE_MARKDOWN.with(|r| r.set(true));
+    }
+}
+
 thread_local! {
     static MARKDOWN_PANELS: RefCell<Vec<MarkdownPanel>> = const { RefCell::new(Vec::new()) };
+    /// 覚え直した重ねた欄を、次に描くときに置く。Push の確認を閉じたら、右の列の欄の高さを測り直す。
+    static PLACE_MARKDOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REMEASURE_MARKDOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// 重ねた所の大きさの変化の知らせ（はみ出しを切る四角を合わせる）。
-    static MARKDOWN_LAYER_RESIZED: RefCell<Option<windows_core_reactor::EventRevoker>> =
-        const { RefCell::new(None) };
+    static MARKDOWN_LAYER_RESIZED: RefCell<Vec<(u8, windows_core_reactor::EventRevoker)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// 重ねた所 `layer` の中だけに中身を見せる（差分の欄の上の帯・コミットの詳細へはみ出さない）。上に張り付く
@@ -425,20 +444,23 @@ fn clip_markdown_layer(layer: &xaml::FrameworkElement) {
     }
 }
 
-/// History の変更の差分に重ねた Markdown の欄の中身を、今のスクロール `scroll_y` での欄の位置（上の帯の下）へ
-/// 動かす。
-fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: bool) {
-    if MARKDOWN_PANELS.with(|p| p.borrow().is_empty()) {
+/// History の変更の差分に重ねた Markdown の欄の中身（出す所 `pane`）を、今のスクロール `scroll_y` での欄の
+/// 位置（上の帯の下）へ動かす。
+fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: bool, pane: u8) {
+    if MARKDOWN_PANELS.with(|p| !p.borrow().iter().any(|m| m.pane == pane)) {
         return;
     }
-    let Some(content) = data.shown_content().filter(|_| !working_page) else {
+    let Some(content) = data
+        .shown_content()
+        .filter(|_| !working_page || pane == PUSH_PANE)
+    else {
         return;
     };
     let mut starts: std::collections::HashMap<usize, usize> = Default::default();
     let wanted: Vec<usize> = MARKDOWN_PANELS.with(|p| {
         p.borrow()
             .iter()
-            .filter(|m| m.id == content.key)
+            .filter(|m| m.id == content.key && m.pane == pane)
             .map(|m| m.file)
             .collect()
     });
@@ -455,7 +477,7 @@ fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: 
     let scroll = f64::from(scroll_y);
     let row = f64::from(DIFF_ROW_HEIGHT);
     MARKDOWN_PANELS.with(|p| {
-        for panel in p.borrow_mut().iter_mut() {
+        for panel in p.borrow_mut().iter_mut().filter(|m| m.pane == pane) {
             // 欄がなければ（畳んだ・別の差分）見えない所に。
             let top = match starts.get(&panel.file).filter(|_| panel.id == content.key) {
                 Some(&n) => (n as f64 + f64::from(crate::data::MARKDOWN_BAR_LINES)) * row - scroll,
@@ -475,7 +497,12 @@ fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: 
 }
 
 /// 重ねた Markdown の欄の中身の部品（`layer` の子、`files` の順）を覚え、高さが変わるたびに知らせる。
-fn watch_markdown_panels(layer: &windows_core_reactor::IInspectable, id: u64, files: &[usize]) {
+fn watch_markdown_panels(
+    layer: &windows_core_reactor::IInspectable,
+    id: u64,
+    files: &[usize],
+    pane: u8,
+) {
     use windows_core_reactor::Interface;
     let Ok(parent) = layer.cast::<xaml::DependencyObject>() else {
         return;
@@ -492,7 +519,35 @@ fn watch_markdown_panels(layer: &windows_core_reactor::IInspectable, id: u64, fi
                 }
             })
             .ok();
-        MARKDOWN_LAYER_RESIZED.with(|r| *r.borrow_mut() = resized);
+        MARKDOWN_LAYER_RESIZED.with(|r| {
+            let mut r = r.borrow_mut();
+            r.retain(|(p, _)| *p != pane);
+            r.extend(resized.map(|resized| (pane, resized)));
+        });
+        // Push の確認の中では、重ねた欄の上のホイールも、その差分をスクロールする。
+        if pane == PUSH_PANE
+            && let Ok(ui) = frame.cast::<xaml::UIElement>()
+            && let Ok(wheel) =
+                ui.PointerWheelChanged(|_, args: Ref<xaml::PointerRoutedEventArgs>| {
+                    let Some(args) = args.as_ref() else { return };
+                    let Ok(properties) = args
+                        .GetCurrentPoint(None::<&xaml::UIElement>)
+                        .and_then(|p| p.Properties())
+                    else {
+                        return;
+                    };
+                    let notches = -(properties.MouseWheelDelta().unwrap_or(0) as f32) / 120.0;
+                    with_history(|h| {
+                        let rows = h.diff_rows();
+                        if let Some(pane) = h.push_diff.as_mut() {
+                            pane.scroll_by(notches * WHEEL_ROWS * DIFF_ROW_HEIGHT, rows);
+                        }
+                    });
+                    let _ = args.SetHandled(true);
+                })
+        {
+            MARKDOWN_LAYER_RESIZED.with(|r| r.borrow_mut().push((pane, wheel)));
+        }
     }
     let mut panels = Vec::new();
     for (i, &file) in files.iter().enumerate() {
@@ -524,6 +579,7 @@ fn watch_markdown_panels(layer: &windows_core_reactor::IInspectable, id: u64, fi
             })
             .ok();
         panels.push(MarkdownPanel {
+            pane,
             id,
             file,
             element,
@@ -531,8 +587,13 @@ fn watch_markdown_panels(layer: &windows_core_reactor::IInspectable, id: u64, fi
             _resized: resized,
         });
     }
-    MARKDOWN_PANELS.with(|p| *p.borrow_mut() = panels);
-    with_history(|h| h.place_markdown_panels());
+    MARKDOWN_PANELS.with(|p| {
+        let mut p = p.borrow_mut();
+        p.retain(|m| m.pane != pane);
+        p.extend(panels);
+    });
+    // 置くのは次に描くとき（ここは部品を作り直している最中で、History を借りられないことがある）。
+    PLACE_MARKDOWN.with(|p| p.set(true));
 }
 
 thread_local! {
@@ -646,6 +707,9 @@ struct Root {
     /// Push の確認（ContentDialog）の中身と、その中の差分の欄（右の列とは別に描く）。
     push_root: ElementRef<Grid>,
     push_panel: ElementRef<SwapChainPanel>,
+    /// 図の前と後を比べるダイアログの中身と、その描き先。
+    compare_root: ElementRef<Grid>,
+    compare_panel: ElementRef<SwapChainPanel>,
     diff_area: ElementRef<Grid>,
     /// 差分で右クリックしたファイル（見出しのメニューの中身）。
     diff_file: Option<crate::data::DiffFile>,
@@ -799,8 +863,10 @@ struct Root {
     diff_find_box: ElementRef<TextBox>,
     /// 整形した Markdown の根（帯の検索を、その中の文字に向ける）と、今の一致・一致の数。
     markdown_root: ElementRef<Grid>,
-    /// History の変更の差分に重ねる、整形した Markdown の欄の中身を並べる所。
+    /// History の変更の差分に重ねる、整形した Markdown の欄の中身を並べる所（右の列の差分と、Push の確認の中の
+    /// 差分）。
     markdown_layer: ElementRef<Grid>,
+    push_markdown_layer: ElementRef<Grid>,
     markdown_find: (usize, usize),
     /// 整形した Markdown の本文の欄の今の幅（幅の割合の画像の基準。`MarkdownWidth` で変わる）。
     markdown_column: f64,
@@ -1070,6 +1136,8 @@ enum Dialog {
         sources: Vec<String>,
         source: usize,
     },
+    /// 差分のプレビューの変えた図の前と後を比べる（中身は `Data::compare`。macOS 版のシート）。
+    Compare,
     /// Push の確認（上流へ送る）。`replace` なら Force Push（上流が `expect` のときだけ置き換える）。`diverged` は、
     /// 上流に手元にないコミットがあるので、Pull… か Force Push を選んでもらう。
     Push {
@@ -1834,8 +1902,7 @@ enum Message {
     PreviewChoice(usize),
     /// Working Copy で開いているファイルの今の中身を、アプリの外のプレビュー（既定のアプリ）で開く。
     WorkingPreview,
-    /// Working Copy で図の前と後を比べるのをやめる（帯の「完了」）。
-    EndCompare,
+
     /// Settings > Theme: gantt の時間帯を選んだ（IANA の名前、空なら OS の時間帯）。
     SettingsGanttZone(String),
     /// Settings > Theme: 数式の大きさ・1 つのファイルで描く時間の上限を選んだ（選ぶ欄の番号）。
@@ -1998,6 +2065,8 @@ impl Component for Root {
             diff_panel: ElementRef::new(),
             push_root: ElementRef::new(),
             push_panel: ElementRef::new(),
+            compare_root: ElementRef::new(),
+            compare_panel: ElementRef::new(),
             diff_area: ElementRef::new(),
             diff_file: None,
             diff_rows: Vec::new(),
@@ -2124,6 +2193,7 @@ impl Component for Root {
             diff_find_box: ElementRef::new(),
             markdown_root: ElementRef::new(),
             markdown_layer: ElementRef::new(),
+            push_markdown_layer: ElementRef::new(),
             markdown_find: (0, 0),
             markdown_column: crate::markdownview::column_width(f64::MAX),
             merge_result_box: ElementRef::new(),
@@ -3335,30 +3405,22 @@ impl Root {
                     .and_then(|t| t.split_once(':'))
                     .and_then(|(k, i)| Some((k.parse::<u64>().ok()?, i.parse::<usize>().ok()?)))
                 {
+                    // 前と後の図を、画像と同じ 4 つの比べ方でダイアログに（macOS 版のシート）。
                     let mut shown = false;
                     self.with_history(|h| {
-                        if h.working_page {
-                            shown = h.session.data.compare_working_diagram(index);
-                            if shown {
-                                h.diff_replaced();
-                            }
-                        } else {
-                            shown = h.session.data.compare_diagram(key, index);
-                            if shown {
-                                h.session.renderer.forget_diff();
-                                h.diff.dirty = true;
-                            }
+                        if let Some(pair) = h.session.data.diagram_pair(key, index) {
+                            h.session.data.compare = Some(crate::data::CompareShown::new(pair));
+                            shown = true;
                         }
                     });
+                    if shown {
+                        self.dialog = Some(Dialog::Compare);
+                    }
                     if !shown {
                         beep();
                     }
                 }
             }
-            Message::EndCompare => self.with_history(|h| {
-                h.session.data.end_compare();
-                h.diff_replaced();
-            }),
             Message::PreviewChoice(index) => {
                 if let Some((kind, _)) = self.working_preview_kind() {
                     crate::wcpreview::Choices::choose(kind, index);
@@ -9943,6 +10005,7 @@ impl Root {
                     dirty: true,
                 },
                 push_diff: None,
+                compare_diff: None,
                 sender,
                 refs_sent: None,
                 status_sent: None,
@@ -10206,7 +10269,7 @@ impl Root {
                                     .element_ref(&self.diff_area)
                                     .children((
                                         SwapChainPanel::new().element_ref(&self.diff_panel),
-                                        self.markdown_panels(context),
+                                        self.markdown_panels(MAIN_PANE),
                                     ))
                                     .menu(Menu::new(
                                         self.diff_file_menu(),
@@ -10805,6 +10868,58 @@ impl Root {
                 PUSH_FIT.with(|p| p.borrow_mut().take());
                 PUSH_INPUT.with(|p| p.borrow_mut().take());
                 with_cell(&cleanup_cell, |h| h.push_diff = None);
+            }))
+        });
+        self.markdown_effects(context);
+        // 図の前と後を比べるダイアログの描き先（開いている間だけ。Push の確認の差分の欄と同じ作り）。
+        let compare_open = matches!(self.dialog, Some(Dialog::Compare));
+        let (cell, panel, root) = (
+            self.history.clone(),
+            self.compare_panel.clone(),
+            self.compare_root.clone(),
+        );
+        context.use_effect("compare-diff", compare_open, move || {
+            if !compare_open {
+                return None;
+            }
+            let observer_cell = cell.clone();
+            let observer_panel = panel.clone();
+            let observer = panel.observe_surface(move |event| {
+                let SwapChainPanelEvent::Metrics {
+                    width,
+                    height,
+                    scale_x,
+                    ..
+                } = event
+                else {
+                    return;
+                };
+                with_cell(&observer_cell, |h| {
+                    let pane = h.compare_diff.get_or_insert_with(|| DiffPane {
+                        panel: observer_panel.clone(),
+                        area: ElementRef::new(),
+                        surface: None,
+                        scale: 1.0,
+                        attached: false,
+                        input_requested: true,
+                        scroll_y: 0.0,
+                        dirty: true,
+                    });
+                    if let Err(e) = pane.resize(&h.session.renderer, width, height, scale_x) {
+                        h.sender.send(Message::Failed(e));
+                    }
+                });
+            });
+            COMPARE_INPUT.with(|p| *p.borrow_mut() = Some((panel.clone(), root.clone())));
+            let cleanup_cell = cell.clone();
+            Some(Box::new(move || {
+                drop(observer);
+                COMPARE_EVENTS.with(|w| w.borrow_mut().clear());
+                COMPARE_INPUT.with(|p| p.borrow_mut().take());
+                with_cell(&cleanup_cell, |h| {
+                    h.compare_diff = None;
+                    h.session.data.compare = None;
+                });
             }))
         });
         let dialog = self.dialog_view(context);
@@ -12201,6 +12316,18 @@ impl Root {
                         )),
                     )
             }
+            Some(Dialog::Compare) => dialog
+                .is_open(true)
+                .title(tr!("Compare this diagram before and after"))
+                .close_button_text(tr!("Done"))
+                .content(
+                    Grid::new()
+                        .element_ref(&self.compare_root)
+                        .width(COMPARE_WIDTH)
+                        .height(crate::imagediff::PANEL_LINES as f64 * f64::from(DIFF_ROW_HEIGHT))
+                        .background(Brush::Solid(crate::palette::background()))
+                        .children((SwapChainPanel::new().element_ref(&self.compare_panel),)),
+                ),
             // Push は窓の中の画面に出す（`push_view`。右の列に中身を出すため）。
             // Push の確認: 窓の 85% の ContentDialog に、上に注意と送った後の絵、左に送るコミット、右に選んだものの
             // 差分（macOS 版の PushSheet と同じ中身。WinUI の標準の確認の形）。
@@ -16987,7 +17114,10 @@ impl Root {
                     .grid_row(1)
                     .grid_column(1)
                     .background(Brush::Solid(crate::palette::background()))
-                    .children((SwapChainPanel::new().element_ref(&self.push_panel),)),
+                    .children((
+                        SwapChainPanel::new().element_ref(&self.push_panel),
+                        self.markdown_panels(PUSH_PANE),
+                    )),
             ))
     }
 
@@ -18891,43 +19021,35 @@ impl Root {
 
     /// Working Copy の帯の、プレビューの切り替え（Markdown は Diff・Preview、VectorDrawable は Diff・Picture、SVG は
     /// Diff・Picture・Mobile。変えていないファイルは Diff の代わりに Text。macOS 版の `WorkingPreview.control`）と、
-    /// アプリの外で開くボタン（macOS 版の Quick Look）。図の前と後を比べている間は、その一言と「完了」。
+    /// アプリの外で開くボタン（macOS 版の Quick Look）。
     /// SVG をモバイルで見ているときは、見る部品の切り替えも。
     fn working_preview_controls(&self, context: &ViewContext<Self>) -> View {
         use amonhen_core::svglint::Target;
-        let mut comparing = false;
-        self.with_history(|h| comparing = h.session.data.working_comparing);
-        if comparing {
-            return StackPanel::new()
-                .orientation(Orientation::Horizontal)
-                .spacing(6.0)
-                .margin(Thickness::new(6.0, 0.0, 6.0, 0.0))
-                .children((
-                    TextBlock::new()
-                        .text(tr!("Compare this diagram before and after"))
-                        .font_size(12.0)
-                        .opacity(0.7)
-                        .vertical_alignment(VerticalAlignment::Center),
-                    crate::small::button(tr!("Done"), |b| {
-                        b.on_click(context.callback(|()| Message::EndCompare))
-                    }),
-                ));
-        }
         let shown = match &self.working_browser {
             Some(browser) => browser.open.is_some(),
             None => self.working_files.len() < 2 && self.working_file.is_some(),
         };
-        let open: View = if shown {
+        // 出し入れしても reactor が差し込む位置を誤らないよう、いつも同じ StackPanel に、鍵の付いた並びで置く。
+        let mut parts: Vec<(String, View)> = Vec::new();
+        let open = || -> View {
             crate::small::icon_button(crate::icons::icon("preview", 16.0), |b| {
                 b.style(ButtonStyle::Subtle)
                     .on_click(context.callback(|()| Message::WorkingPreview))
             })
             .tooltip(tr!("Open this file in a preview"))
-        } else {
-            View::empty()
+        };
+        let container = |parts: Vec<(String, View)>| -> View {
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(6.0)
+                .margin(Thickness::new(4.0, 0.0, 4.0, 0.0))
+                .children((View::keyed_fragment(parts),))
         };
         let Some((kind, changed)) = self.working_preview_kind() else {
-            return open;
+            if shown {
+                parts.push(("open".to_owned(), open()));
+            }
+            return container(parts);
         };
         let current = crate::wcpreview::Choices::remembered().index(kind);
         let items = crate::wcpreview::switch_items(kind, changed);
@@ -18962,8 +19084,8 @@ impl Root {
                 renderer = Some(h.session.data.mobile_renderer);
             }
         });
-        let renderers: View = match renderer {
-            Some(current) => StackPanel::new()
+        let renderers: Option<View> = renderer.map(|current| {
+            StackPanel::new()
                 .orientation(Orientation::Horizontal)
                 .children((View::keyed_fragment(
                     [
@@ -18989,14 +19111,16 @@ impl Root {
                             .tooltip(tr!("How the SVG looks on {name}", name = target.name())),
                         )
                     }),
-                ),)),
-            None => View::empty(),
-        };
-        StackPanel::new()
-            .orientation(Orientation::Horizontal)
-            .spacing(6.0)
-            .margin(Thickness::new(4.0, 0.0, 4.0, 0.0))
-            .children((switch, renderers, open))
+                ),))
+        });
+        parts.push((format!("switch-{kind:?}"), switch));
+        if let Some(renderers) = renderers {
+            parts.push(("renderers".to_owned(), renderers));
+        }
+        if shown {
+            parts.push(("open".to_owned(), open()));
+        }
+        container(parts)
     }
 
     /// partial clone で中身が手元にないときの帯（macOS 版の `MissingContentsBand`）: 「N 個のファイルの中身がまだ
@@ -19256,7 +19380,7 @@ impl Root {
                         .as_ref()
                         .map(|d| d.notes.clone())
                         .unwrap_or_default();
-                } else if let Some(w) = data.working.as_ref().filter(|_| !data.working_comparing) {
+                } else if let Some(w) = data.working.as_ref() {
                     drawable_notes = w.notes.clone();
                 }
                 return;
@@ -19546,12 +19670,22 @@ impl Root {
         )])
     }
 
-    /// History の変更の差分の、整形した Markdown の欄の中身（差分の欄の上に重ね、欄の位置へ動かす。macOS 版の
-    /// `PreviewPanel`）。中身の高さで欄の行の数が決まり、ホイールは外の差分に渡る（重ねた部品は差分の欄の子）。
-    fn markdown_panels(&self, context: &mut ViewContext<Self>) -> View {
-        if self.page == Page::WorkingCopy || self.files_mode {
-            return View::empty();
-        }
+    /// History の変更の差分の、整形した Markdown の欄（差分の鍵と、ファイル・中身の並び）。
+    #[allow(clippy::type_complexity)]
+    fn markdown_items(
+        &self,
+    ) -> (
+        u64,
+        Vec<(
+            usize,
+            u64,
+            String,
+            Vec<amonhen_core::markdown::Block>,
+            std::sync::Arc<Vec<Option<crate::markdownview::DiagramPicture>>>,
+            std::sync::Arc<crate::markdownview::MdImages>,
+            Option<Vec<crate::markdownview::Marked>>,
+        )>,
+    ) {
         let mut id = 0;
         let mut shown = Vec::new();
         self.with_history(|h| {
@@ -19587,25 +19721,60 @@ impl Root {
                 }
             }
         });
-        let files: Vec<usize> = shown.iter().map(|s| s.0).collect();
-        let layer = self.markdown_layer.clone();
-        let watched = files.clone();
-        context.use_effect("markdown-panels", (id, files.clone()), move || {
-            let _ = layer.request_native_element(move |result| {
-                if let Ok(element) = result {
-                    watch_markdown_panels(&element, id, &watched);
-                }
-            });
-            Some(Box::new(|| {
-                MARKDOWN_PANELS.with(|p| p.borrow_mut().clear())
-            }))
-        });
-        if shown.is_empty() {
-            return View::empty();
+        (id, shown)
+    }
+
+    /// 重ねた Markdown の欄を出す所（右の列の差分か、Push の確認の中の差分）。
+    fn markdown_pane_shown(&self, pane: u8) -> bool {
+        match pane {
+            MAIN_PANE => self.page != Page::WorkingCopy && !self.files_mode,
+            _ => matches!(self.dialog, Some(Dialog::Push { .. })),
         }
+    }
+
+    /// 重ねた Markdown の欄の部品を覚える（右の列の差分と、Push の確認の中の差分）。
+    fn markdown_effects(&self, context: &mut ViewContext<Self>) {
+        let (id, shown) = self.markdown_items();
+        let files: Vec<usize> = shown.iter().map(|s| s.0).collect();
+        for (pane, name, layer) in [
+            (MAIN_PANE, "markdown-panels", self.markdown_layer.clone()),
+            (
+                PUSH_PANE,
+                "markdown-panels-push",
+                self.push_markdown_layer.clone(),
+            ),
+        ] {
+            let open = self.markdown_pane_shown(pane);
+            let watched = files.clone();
+            context.use_effect(name, (id, files.clone(), open), move || {
+                if open {
+                    let _ = layer.request_native_element(move |result| {
+                        if let Ok(element) = result {
+                            watch_markdown_panels(&element, id, &watched, pane);
+                        }
+                    });
+                }
+                Some(Box::new(move || forget_markdown_panels(pane)))
+            });
+        }
+    }
+
+    /// History の変更の差分の、整形した Markdown の欄の中身（差分の欄の上に重ね、欄の位置へ動かす。macOS 版の
+    /// `PreviewPanel`）。中身の高さで欄の行の数が決まり、ホイールは外の差分に渡る。`pane` は出す所。
+    fn markdown_panels(&self, pane: u8) -> View {
+        // 出さないときも空の所を置く（出し入れすると reactor が差し込む位置を誤る）。
+        let (id, shown) = if self.markdown_pane_shown(pane) {
+            self.markdown_items()
+        } else {
+            (0, Vec::new())
+        };
         let column = self.markdown_column;
         Grid::new()
-            .element_ref(&self.markdown_layer)
+            .element_ref(if pane == MAIN_PANE {
+                &self.markdown_layer
+            } else {
+                &self.push_markdown_layer
+            })
             .children((View::keyed_fragment(shown.into_iter().map(
                 |(file, key, path, parsed, diagrams, images, marks)| {
                     (
@@ -22440,6 +22609,8 @@ struct HistoryView {
     diff: DiffPane,
     /// Push の確認の中の差分の欄（開いている間だけ。右の列と同じ中身を描く）。
     push_diff: Option<DiffPane>,
+    /// 図の前と後を比べるダイアログの描き先。
+    compare_diff: Option<DiffPane>,
     sender: LocalSender<Message>,
     /// サイドバーに送った ref（同じものは送り直さない）。
     refs_sent: Option<Arc<RefsSnapshot>>,
@@ -22647,6 +22818,24 @@ impl HistoryView {
         }
         retry_splitters();
         retry_push_fit();
+        retry_compare_input();
+        if REMEASURE_MARKDOWN.with(|r| r.replace(false)) {
+            let heights: Vec<(u64, usize, f64)> = MARKDOWN_PANELS.with(|p| {
+                p.borrow()
+                    .iter()
+                    .filter_map(|m| Some((m.id, m.file, m.element.ActualHeight().ok()?)))
+                    .collect()
+            });
+            for (id, file, height) in heights {
+                if self.session.data.set_markdown_height(id, file, height) {
+                    self.session.renderer.forget_diff();
+                    self.diff.dirty = true;
+                }
+            }
+        }
+        if PLACE_MARKDOWN.with(|p| p.replace(false)) {
+            self.place_markdown_panels();
+        }
         retry_place();
         self.take_ownership();
         // 窓の入力（ショートカット・右クリック・サイドバー）は、部品を持ってからつなぐ（後ろのタブ・後ろの窓が、
@@ -23015,6 +23204,23 @@ impl HistoryView {
                 .map_err(|e| format!("差分を描けない: {e}"))?;
             surface.present().map_err(|e| format!("出せない: {e}"))?;
             push.dirty = false;
+            place_markdown_panels(&s.data, push.scroll_y, false, PUSH_PANE);
+        }
+        if self.front
+            && let Some(pane) = self.compare_diff.as_mut()
+            && pane.dirty
+            && let Some(surface) = pane.surface.as_mut()
+        {
+            s.renderer
+                .draw_diff(
+                    surface,
+                    s.data.compare.as_ref().map(|c| c.content()),
+                    0.0,
+                    pane.scale,
+                )
+                .map_err(|e| format!("図を描けない: {e}"))?;
+            surface.present().map_err(|e| format!("出せない: {e}"))?;
+            pane.dirty = false;
         }
         if self.diff.dirty
             && self.front
@@ -23034,7 +23240,7 @@ impl HistoryView {
                 .map_err(|e| format!("差分を描けない: {e}"))?;
             surface.present().map_err(|e| format!("出せない: {e}"))?;
             self.diff.dirty = false;
-            place_markdown_panels(&s.data, self.diff.scroll_y, self.working_page);
+            place_markdown_panels(&s.data, self.diff.scroll_y, self.working_page, MAIN_PANE);
         }
         // 後ろのタブは描かない（前に出したら描き直す）。
         if !self.front || !s.needs_frame() {
@@ -23342,16 +23548,7 @@ impl HistoryView {
             return false;
         };
         // History の変更の差分の欄は、上の帯にプレビューの見せ方の切り替え（Working Copy は差分の帯に）。
-        let (switches, markdown) = if working {
-            (0, false)
-        } else {
-            self.session.data.shown_content().map_or((0, false), |c| {
-                (
-                    c.panel_switch(file).map_or(0, |s| s.0.len()),
-                    c.markdown_panel(file),
-                )
-            })
-        };
+        let (switches, renderers, markdown) = self.panel_controls(working, file);
         if markdown {
             let hit = image::markdown_switch(top, width, switches)
                 .iter()
@@ -23361,7 +23558,7 @@ impl HistoryView {
             }
             return false;
         }
-        let layout = image::layout(top, width, mode, switches);
+        let layout = image::layout(top, width, mode, switches, renderers);
         let common = self.session.renderer.image_common(key, file);
         let Some(view) = self.session.data.image_view_mut(working, file) else {
             return false;
@@ -23376,6 +23573,17 @@ impl HistoryView {
             Some(Hit::Mode(m)) => image::set_mode(m),
             Some(Hit::Switch(i)) => {
                 self.choose_preview(&path, i);
+                return false;
+            }
+            Some(Hit::Renderer(i)) => {
+                if let Some((target, _)) = image::RENDERERS.get(i) {
+                    self.session.data.mobile_renderer = *target;
+                    if self.session.data.mobile_renderer_changed() {
+                        self.session.renderer.forget_diff();
+                        self.diff.dirty = true;
+                    }
+                    self.session.data.reload_working_file();
+                }
                 return false;
             }
             Some(Hit::Position(p)) => {
@@ -23414,7 +23622,137 @@ impl HistoryView {
 
     /// History の変更の差分に重ねた Markdown の欄の中身を、今のスクロールでの欄の位置（上の帯の下）へ動かす。
     fn place_markdown_panels(&mut self) {
-        place_markdown_panels(&self.session.data, self.diff.scroll_y, self.working_page);
+        place_markdown_panels(
+            &self.session.data,
+            self.diff.scroll_y,
+            self.working_page,
+            MAIN_PANE,
+        );
+        if let Some(push) = self.push_diff.as_ref() {
+            place_markdown_panels(&self.session.data, push.scroll_y, false, PUSH_PANE);
+        }
+    }
+
+    /// 図の前と後を比べるダイアログの欄を `(x, y)` で押した（比べ方・位置・拡大縮小・絵を動かし始める）。引き
+    /// 始めたら true。
+    fn compare_press(&mut self, x: f32, y: f32, alt: bool) -> bool {
+        use crate::imagediff::{self as image, Hit, Mode};
+        let Some(pane) = self.compare_diff.as_ref() else {
+            return false;
+        };
+        let width = pane
+            .surface
+            .as_ref()
+            .map_or(0.0, |s| s.width as f32 / pane.scale.max(0.01));
+        let mode = image::mode();
+        let layout = image::layout(0.0, width, mode, 0, 0);
+        let Some(compare) = self.session.data.compare.as_mut() else {
+            return false;
+        };
+        let key = compare.content().key;
+        let common = self.session.renderer.image_common(key, 0);
+        let view = compare.image_views.entry(0).or_default();
+        let area = if mode == Mode::TwoUp {
+            image::two_up_area(layout.canvas, 1)
+        } else {
+            image::overlay_area(layout.canvas)
+        };
+        let mut drag = None;
+        match image::hit(&layout, mode, view, common, x, y, alt) {
+            Some(Hit::Mode(m)) => image::set_mode(m),
+            Some(Hit::Position(p)) => {
+                view.position = p;
+                let slider = layout.slider.is_some_and(|r| r.contains(x, y));
+                drag = Some(ImageDrag::Position(slider));
+            }
+            Some(Hit::ZoomActual) => {
+                view.zoom = if view.zoom == Some(1.0) {
+                    None
+                } else {
+                    Some(1.0)
+                };
+                view.pan = (0.0, 0.0);
+            }
+            Some(Hit::Checker) => match self.session.renderer.image_tone(key, 0) {
+                Some(tone) if tone.transparent() => {
+                    view.dark = Some(!image::dark_checker(view, tone));
+                }
+                _ => return false,
+            },
+            Some(Hit::ZoomOut) => image::zoom_by(view, 1.0 / 1.5, common, area),
+            Some(Hit::ZoomIn) => image::zoom_by(view, 1.5, common, area),
+            Some(Hit::ZoomFit) => {
+                view.zoom = None;
+                view.pan = (0.0, 0.0);
+            }
+            Some(Hit::Pan) => drag = Some(ImageDrag::Pan(x, y, view.pan.0, view.pan.1)),
+            _ => return false,
+        }
+        if let Some(pane) = self.compare_diff.as_mut() {
+            pane.dirty = true;
+        }
+        COMPARE_DRAG.with(|d| d.set(drag));
+        drag.is_some()
+    }
+
+    /// 図の前と後を比べるダイアログの欄で引いている所を `(x, y)` へ。
+    fn compare_drag(&mut self, drag: ImageDrag, x: f32, y: f32) {
+        use crate::imagediff::{self as image, Mode};
+        let Some(pane) = self.compare_diff.as_ref() else {
+            return;
+        };
+        let width = pane
+            .surface
+            .as_ref()
+            .map_or(0.0, |s| s.width as f32 / pane.scale.max(0.01));
+        let mode = image::mode();
+        let layout = image::layout(0.0, width, mode, 0, 0);
+        let Some(compare) = self.session.data.compare.as_mut() else {
+            return;
+        };
+        let common = self.session.renderer.image_common(compare.content().key, 0);
+        let view = compare.image_views.entry(0).or_default();
+        match drag {
+            ImageDrag::Position(true) => {
+                if let Some(slider) = layout.slider {
+                    view.position = ((x - slider.x) / slider.w).clamp(0.0, 1.0);
+                }
+            }
+            ImageDrag::Position(false) => {
+                if matches!(mode, Mode::Swipe | Mode::Onion) {
+                    let rect = image::fit(common, image::overlay_area(layout.canvas), view);
+                    if rect.w > 0.0 {
+                        view.position = ((x - rect.x) / rect.w).clamp(0.0, 1.0);
+                    }
+                }
+            }
+            ImageDrag::Pan(x0, y0, px, py) => view.pan = (px + x - x0, py + y - y0),
+        }
+        if let Some(pane) = self.compare_diff.as_mut() {
+            pane.dirty = true;
+        }
+    }
+
+    /// 差分の `file` 番目の欄の上の帯の、見せ方の切り替えの数・モバイルで見る部品の切り替えの数と、整形した
+    /// Markdown の欄か（History の変更の差分だけ。Working Copy は差分の帯に置く）。
+    fn panel_controls(&self, working: bool, file: usize) -> (usize, usize, bool) {
+        if working {
+            return (0, 0, false);
+        }
+        self.session
+            .data
+            .shown_content()
+            .map_or((0, 0, false), |c| {
+                (
+                    c.panel_switch(file).map_or(0, |s| s.0.len()),
+                    if c.panel_pictures(file).is_some_and(|p| p.renderer.is_some()) {
+                        crate::imagediff::RENDERERS.len()
+                    } else {
+                        0
+                    },
+                    c.markdown_panel(file),
+                )
+            })
     }
 
     /// `path` の種類のプレビューの見せ方を `index` 番目（`wcpreview::switch_items` の並び）にして覚え、History の
@@ -23424,12 +23762,6 @@ impl HistoryView {
             return;
         };
         crate::wcpreview::Choices::choose(kind, index);
-        // 図を比べている欄で今の選び（プレビュー）を押したら、整形した Markdown に戻す。
-        if self.session.data.end_diagram_compare(path) {
-            self.session.renderer.forget_diff();
-            self.diff.dirty = true;
-            return;
-        }
         if self.session.data.preview_choices_changed() {
             self.session.renderer.forget_diff();
             self.diff.dirty = true;
@@ -23521,7 +23853,8 @@ impl HistoryView {
             return;
         };
         let _ = path;
-        let layout = image::layout(top, width, image::mode(), 0);
+        let (switches, renderers, _) = self.panel_controls(working, file);
+        let layout = image::layout(top, width, image::mode(), switches, renderers);
         let common = self.session.renderer.image_common(key, file);
         let Some(view) = self.session.data.image_view_mut(working, file) else {
             return;
@@ -24879,6 +25212,105 @@ fn retry_push_fit() {
             fit_push_dialog(&element);
         }
     });
+}
+
+/// 図の前と後を比べるダイアログの中身の幅。
+const COMPARE_WIDTH: f64 = 900.0;
+
+thread_local! {
+    /// 操作をまだ付けていない、図の前と後を比べるダイアログの描き先と中身（付けたら None）。
+    #[allow(clippy::type_complexity)]
+    static COMPARE_INPUT: RefCell<Option<(ElementRef<SwapChainPanel>, ElementRef<Grid>)>> =
+        const { RefCell::new(None) };
+    /// そのダイアログの押す・動かす・離す操作（閉じたら外す）と、引いているもの。
+    static COMPARE_EVENTS: RefCell<Vec<windows_core_reactor::EventRevoker>> =
+        const { RefCell::new(Vec::new()) };
+    static COMPARE_DRAG: std::cell::Cell<Option<ImageDrag>> = const { std::cell::Cell::new(None) };
+}
+
+/// 図の前と後を比べるダイアログに、比べ方・位置・拡大縮小の操作を付け、ContentDialog の大きさの上限を外す
+/// （中身が ContentDialog の中に並んでから。描くたびに試す）。
+fn retry_compare_input() {
+    let Some((panel, root)) = COMPARE_INPUT.with(|p| p.borrow().clone()) else {
+        return;
+    };
+    let attached = panel.request_native_element(|result| {
+        if let Ok(element) = result
+            && let Err(e) = attach_compare_input(&element)
+        {
+            eprintln!("図を比べる欄に操作を付けられない: {e}");
+        }
+    });
+    if attached {
+        COMPARE_INPUT.with(|p| p.borrow_mut().take());
+        let _ = root.request_native_element(|result| {
+            if let Ok(element) = result {
+                let mut node: Option<xaml::DependencyObject> = element.cast().ok();
+                while let Some(current) = node {
+                    let Ok(parent) = xaml::VisualTreeHelper::GetParent(&current) else {
+                        break;
+                    };
+                    if let Ok(framework) = parent.cast::<xaml::FrameworkElement>() {
+                        let _ = framework.SetMaxWidth(f64::INFINITY);
+                        let _ = framework.SetMaxHeight(f64::INFINITY);
+                    }
+                    node = Some(parent);
+                }
+            }
+        });
+    }
+}
+
+/// 図の前と後を比べる欄の操作（右の列の画像の比べる欄と同じ）。
+fn attach_compare_input(element: &IInspectable) -> windows_core_reactor::Result<()> {
+    let ui: xaml::UIElement = element.cast()?;
+    let source = ui.clone();
+    let pressed = ui.PointerPressed(move |_, args: Ref<xaml::PointerRoutedEventArgs>| {
+        let Some(args) = args.as_ref() else { return };
+        let Ok(point) = args.GetCurrentPoint(&source) else {
+            return;
+        };
+        let (Ok(position), Ok(properties)) = (point.Position(), point.Properties()) else {
+            return;
+        };
+        if !properties.IsLeftButtonPressed().unwrap_or(false) {
+            return;
+        }
+        let alt = xaml::InputKeyboardSource::GetKeyStateForCurrentThread(xaml::VirtualKey::Menu)
+            .is_ok_and(|s| s.contains(xaml::CoreVirtualKeyStates::Down));
+        let mut dragging = false;
+        with_history(|h| dragging = h.compare_press(position.X, position.Y, alt));
+        if dragging && let Ok(pointer) = args.Pointer() {
+            let _ = source.CapturePointer(&pointer);
+        }
+        let _ = args.SetHandled(true);
+    })?;
+    let source = ui.clone();
+    let moved = ui.PointerMoved(move |_, args: Ref<xaml::PointerRoutedEventArgs>| {
+        let Some(args) = args.as_ref() else { return };
+        let Some(drag) = COMPARE_DRAG.with(std::cell::Cell::get) else {
+            return;
+        };
+        let Ok(position) = args.GetCurrentPoint(&source).and_then(|p| p.Position()) else {
+            return;
+        };
+        with_history(|h| h.compare_drag(drag, position.X, position.Y));
+    })?;
+    let source = ui.clone();
+    let released = ui.PointerReleased(move |_, args: Ref<xaml::PointerRoutedEventArgs>| {
+        COMPARE_DRAG.with(|d| d.set(None));
+        if let Some(args) = args.as_ref()
+            && let Ok(pointer) = args.Pointer()
+        {
+            let _ = source.ReleasePointerCapture(&pointer);
+        }
+    })?;
+    COMPARE_EVENTS.with(|e| {
+        let mut e = e.borrow_mut();
+        e.clear();
+        e.extend([pressed, moved, released]);
+    });
+    Ok(())
 }
 
 /// Push の確認の中身を、今の窓の大きさに合わせる（開いている間、描くたびに見て、窓の大きさが変われば合わせ

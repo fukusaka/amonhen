@@ -1477,6 +1477,100 @@ fn mobile_lines(check: &MobileCheck) -> Vec<String> {
     lines
 }
 
+/// 差分のプレビューの変えた図の前と後を比べるダイアログの中身（画像と同じ比べる欄。macOS 版のシート）。
+pub struct CompareShown {
+    stacked: Arc<StackedDiff>,
+    tree: DiffTree,
+    view: DiffView,
+    pub image_views: HashMap<usize, crate::imagediff::View>,
+    key: u64,
+    /// 空（文字の行はない）。
+    highlights: HashMap<u32, Vec<(u32, u32)>>,
+    syntax: HashMap<u32, Vec<(u32, u32, u8)>>,
+}
+
+impl CompareShown {
+    /// 前と後の図の絵（PNG）から作る。
+    pub fn new((before, after): crate::wcpreview::Pair) -> Self {
+        let view = empty_view();
+        let (stacked, tree) =
+            pictures_pair("diagram.png".to_owned(), before, after, view.rows.len());
+        Self {
+            stacked,
+            tree,
+            view,
+            image_views: HashMap::new(),
+            key: next_key(),
+            highlights: HashMap::new(),
+            syntax: HashMap::new(),
+        }
+    }
+
+    pub fn content(&self) -> DiffContent<'_> {
+        DiffContent {
+            view: &self.view,
+            highlights: &self.highlights,
+            syntax: &self.syntax,
+            file_rows: &[],
+            marks: false,
+            file_marks: &[],
+            tree: Some(&self.tree),
+            counts: None,
+            widen: false,
+            stacked: Some(&self.stacked),
+            image_views: Some(&self.image_views),
+            key: self.key,
+            file_mode: false,
+            picture: None,
+            mobile: None,
+            picture_caption: None,
+            selection: None,
+            folds: None,
+            previews: None,
+            choices: None,
+        }
+    }
+}
+
+impl Data {
+    /// 整形した Markdown（鍵 `key`。Working Copy の差分のプレビューか、History の変更の差分の欄）の `index` 番目の
+    /// ブロックの、変えた図の前と後（比べるダイアログに出す）。
+    pub fn diagram_pair(&self, key: u64, index: usize) -> Option<crate::wcpreview::Pair> {
+        let mut shown = self
+            .working_preview
+            .iter()
+            .map(|p| p.as_ref())
+            .collect::<Vec<_>>();
+        if let Some(commit) = &self.commit {
+            shown.extend(commit.previews.values().filter_map(|p| match p {
+                FilePreview::Markdown(m) => Some(m.as_ref()),
+                _ => None,
+            }));
+        }
+        shown
+            .into_iter()
+            .find(|m| m.key == key)
+            .and_then(|m| m.compare.get(&index).cloned())
+    }
+
+    /// History の変更の差分の、モバイルで見る SVG の部品を替えた: 欄を作り直す。
+    pub fn mobile_renderer_changed(&mut self) -> bool {
+        self.relayout(|commit| {
+            let svg: Vec<usize> = commit
+                .previews
+                .iter()
+                .filter(|(_, p)| matches!(p, FilePreview::Pictures(p) if p.renderer.is_some()))
+                .map(|(f, _)| *f)
+                .collect();
+            for file in &svg {
+                commit.previews.remove(file);
+            }
+            commit.pictures_version += 1;
+            !svg.is_empty()
+        })
+    }
+}
+
 /// History の変更の差分で、開いたファイルに出す欄の種類。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PanelKind {
@@ -1507,6 +1601,8 @@ pub struct PanelPictures {
     pub after: Option<Arc<Vec<u8>>>,
     /// 絵の上の名前（なければ「前」「後」）と、下の説明（なければ大きさ）、その下の添え書き。
     pub titles: Option<(String, String)>,
+    /// モバイルで見る SVG なら、見ている部品（欄の上で替える）。
+    pub renderer: Option<amonhen_core::svglint::Target>,
     pub caption: Option<String>,
     pub notes: Vec<String>,
 }
@@ -1552,8 +1648,6 @@ pub struct CommitShown {
     /// 差分で見せる）、整形した Markdown の欄の行の数（中身の高さを測ったもの）。
     pub previews: HashMap<usize, FilePreview>,
     preview_failed: HashSet<usize>,
-    /// 図を比べている間、しまっておく整形した Markdown（ファイルごと）。
-    compared: HashMap<usize, FilePreview>,
     /// 欄の絵を替えた回数（描いた絵を取っておく鍵に混ぜ、替えたら読み直させる）。
     pictures_version: u64,
     markdown_lines: HashMap<usize, u32>,
@@ -1597,7 +1691,6 @@ impl CommitShown {
             sides: (None, None),
             previews: HashMap::new(),
             preview_failed: HashSet::new(),
-            compared: HashMap::new(),
             pictures_version: 0,
             markdown_lines: HashMap::new(),
             id: {
@@ -2343,10 +2436,10 @@ pub struct Data {
     multi_collapsed: (Vec<String>, HashSet<String>),
     /// すべてのファイルで開いた、変えていないファイル（HEAD とパス。見せ方を変えたら読み直す）。
     working_plain_want: Option<(amonhen_model::Oid, String)>,
-    /// 変えたファイルの差分の代わりに出しているプレビュー（整形した Markdown の差分・SVG のモバイル）と、その中の
-    /// 変えた図の前と後を比べているか（`compare_working_diagram`）。
+    /// 変えたファイルの差分の代わりに出しているプレビュー（整形した Markdown の差分・SVG のモバイル）。
     pub working_preview: Option<Box<FileShown>>,
-    pub working_comparing: bool,
+    /// 差分のプレビューの変えた図の前と後を比べるダイアログの中身（開いている間）。
+    pub compare: Option<CompareShown>,
     /// すべてのファイルで開いた、変えていないファイルの HEAD の中身（届いたもの）と、頼んだ回の番号。
     pub working_plain: Option<Box<FileShown>>,
     working_plain_seq: u64,
@@ -2758,7 +2851,7 @@ impl Data {
             multi_collapsed: Default::default(),
             working_plain_want: None,
             working_preview: None,
-            working_comparing: false,
+            compare: None,
             working_plain: None,
             working_plain_seq: 0,
             working_note: None,
@@ -3428,7 +3521,7 @@ impl Data {
             None => self
                 .working_preview
                 .as_deref()
-                .filter(|p| p.picture.is_some() && !self.working_comparing),
+                .filter(|p| p.picture.is_some()),
         }
     }
 
@@ -3436,56 +3529,18 @@ impl Data {
         if self.working_plain.is_some() {
             return self.working_plain.as_deref_mut();
         }
-        let comparing = self.working_comparing;
         self.working_preview
             .as_deref_mut()
-            .filter(|p| p.picture.is_some() && !comparing)
+            .filter(|p| p.picture.is_some())
     }
 
     /// Working Copy の整形した Markdown（すべてのファイルで開いた変えていないファイルか、変えたファイルの差分の
-    /// プレビュー）。図を比べている間は None。
+    /// プレビュー）。
     pub fn working_markdown(&self) -> Option<&FileShown> {
-        if self.working_comparing {
-            return None;
-        }
         self.working_plain
             .as_deref()
             .or(self.working_preview.as_deref())
             .filter(|f| f.markdown.is_some())
-    }
-
-    /// 差分のプレビューの `index` 番目のブロックの、変えた図の前と後を比べる（macOS 版はシート。ここでは差分の欄
-    /// に、画像と同じ比べる欄を出し、帯の「完了」で戻す）。比べられなければ false。
-    pub fn compare_working_diagram(&mut self, index: usize) -> bool {
-        let Some((before, after)) = self
-            .working_preview
-            .as_ref()
-            .and_then(|p| p.compare.get(&index).cloned())
-        else {
-            return false;
-        };
-        let Some(working) = self.working.as_mut() else {
-            return false;
-        };
-        let rows = working.diff.view.rows.len();
-        working.image = Some(pictures_pair("diagram.png".to_owned(), before, after, rows));
-        working.image_views.clear();
-        working.key = next_key();
-        self.working_comparing = true;
-        self.working_changed = true;
-        true
-    }
-
-    /// 図を比べるのをやめ、整形した Markdown に戻す。
-    pub fn end_compare(&mut self) {
-        if !self.working_comparing {
-            return;
-        }
-        self.working_comparing = false;
-        if let Some(working) = self.working.as_mut() {
-            working.image = None;
-        }
-        self.working_changed = true;
     }
 
     /// Working Copy のすべてのファイルで開いた、変えていないファイル `path` の HEAD（`head`）の中身を読む（画像は
@@ -3820,7 +3875,6 @@ impl Data {
                         let next = self.working_next.take().filter(|_| self.working_same);
                         self.working_reveal = next.and_then(|i| shown.select_block(i));
                         self.working_preview = shown.preview.take();
-                        self.working_comparing = false;
                         self.working = Some(shown);
                         self.working_note = None;
                         self.apply_wrap();
@@ -4776,7 +4830,6 @@ impl Data {
             commit.choices = choices;
             commit.previews.clear();
             commit.preview_failed.clear();
-            commit.compared.clear();
             commit.pictures_version += 1;
             // テキストで見るファイルは、差分を取る。
             true
@@ -4793,54 +4846,6 @@ impl Data {
             self.relayout(|_| true);
         }
         changed
-    }
-
-    /// History の変更の差分の、整形した Markdown（鍵 `key`）の `index` 番目のブロックの変えた図の前と後を、その欄
-    /// の代わりに画像と同じ比べる欄で比べる（欄の切り替えの「プレビュー」で戻す）。比べられなければ false。
-    pub fn compare_diagram(&mut self, key: u64, index: usize) -> bool {
-        let Some(commit) = self.commit.as_mut() else {
-            return false;
-        };
-        let Some((file, (before, after))) = commit.previews.iter().find_map(|(f, p)| match p {
-            FilePreview::Markdown(m) if m.key == key => Some((*f, m.compare.get(&index).cloned()?)),
-            _ => None,
-        }) else {
-            return false;
-        };
-        let pictures = FilePreview::Pictures(Box::new(PanelPictures {
-            before: before.map(Arc::new),
-            after: after.map(Arc::new),
-            titles: None,
-            caption: Some(tr!("Compare this diagram before and after")),
-            notes: Vec::new(),
-        }));
-        self.relayout(|commit| {
-            if let Some(markdown) = commit.previews.insert(file, pictures) {
-                commit.compared.insert(file, markdown);
-            }
-            commit.image_views.remove(&file);
-            commit.pictures_version += 1;
-            true
-        })
-    }
-
-    /// `path` の図を比べているなら、整形した Markdown に戻す（戻したら true）。
-    pub fn end_diagram_compare(&mut self, path: &str) -> bool {
-        let Some(file) = self.commit.as_ref().and_then(|c| {
-            c.compared
-                .keys()
-                .copied()
-                .find(|&f| c.stacked.files.get(f).is_some_and(|(p, _)| p == path))
-        }) else {
-            return false;
-        };
-        self.relayout(|commit| {
-            if let Some(markdown) = commit.compared.remove(&file) {
-                commit.previews.insert(file, markdown);
-            }
-            commit.pictures_version += 1;
-            true
-        })
     }
 
     /// 整形した Markdown の欄の中身の高さ `height`（DIP）を測った: 欄の行の数を合わせる。
@@ -4934,6 +4939,7 @@ impl Data {
                             after: new.map(Arc::new),
                             titles: None,
                             caption: None,
+                            renderer: None,
                             notes,
                         }))
                     }),
@@ -4948,6 +4954,7 @@ impl Data {
                                 check.preview.caption
                             )),
                             notes: mobile_lines(&check),
+                            renderer: Some(looks.renderer()),
                             after: check.preview.svg.clone().map(Arc::new),
                             before: Some(Arc::new(data)),
                         }))
