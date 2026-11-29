@@ -48,6 +48,8 @@ const FILTER: &[&str] = &[
     "Microsoft.UI.Xaml.DragEventHandler",
     "Microsoft.UI.Xaml.Controls.IListViewBaseFactory::{}",
     "Microsoft.UI.Xaml.Controls.IListViewBaseStatics::{}",
+    // Working Copy の一覧（見えている行だけを作る一覧）の行を番号で選び直す（項目は ItemsSource の番号の値）。
+    "Microsoft.UI.Xaml.Controls.IItemsControl::{ItemsSource}",
     "Microsoft.UI.Xaml.Controls.IItemsControlFactory::{}",
     "Microsoft.UI.Xaml.Controls.IItemsControlStatics::{}",
     "Microsoft.UI.Xaml.Controls.Primitives.ISelectorStatics::{}",
