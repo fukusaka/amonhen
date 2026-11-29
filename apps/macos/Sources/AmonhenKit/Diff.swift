@@ -95,6 +95,14 @@ public final class StackedDiff: @unchecked Sendable {
 
     public var count: Int { Int(amonhen_stacked_count(raw)) }
 
+    /// `file` 番目のファイルの、差分の前（`after` が false）か後の中身。その側にない・まだ差分を取っていないなら nil。
+    public func blob(_ file: Int, after: Bool) -> Data? {
+        var length: UInt = 0
+        guard let bytes = amonhen_stacked_blob(raw, UInt32(file), after, &length) else { return nil }
+        defer { amonhen_blob_free(bytes, length) }
+        return Data(bytes: bytes, count: Int(length))
+    }
+
     /// `file` 番目のファイルの差分を、前後 `context` 行で取り直す（`UInt32.max` ならファイル全体）。まだ差分を
     /// 取っていないファイル（ファイルの多いコミット）なら、ここで取る。表示は `view(collapsed:)` で作り直す。
     /// 表示を作っている間に呼ばないこと（裏のスレッドで呼ぶなら、終わるまで `view` を呼ばない）。
@@ -378,6 +386,14 @@ extension Repository {
         defer { amonhen_blob_free(bytes, length) }
         return Data(bytes: bytes, count: Int(length))
     }
+
+    /// 作業ツリーの `path`（リポジトリの根から）のファイルの中身。読めなければ nil。裏のスレッドで呼ぶ。
+    public func worktreeFile(_ path: String) -> Data? {
+        var length: UInt = 0
+        guard let bytes = amonhen_worktree_file(raw, path, &length) else { return nil }
+        defer { amonhen_blob_free(bytes, length) }
+        return Data(bytes: bytes, count: Int(length))
+    }
 }
 
 extension Data {
@@ -505,11 +521,25 @@ extension Repository {
     public func vectorDrawable(commit: Data, path: String, data: Data, fallback: String? = nil, dark: Bool = false) throws
         -> VectorDrawablePicture
     {
+        try vectorDrawable(commit: commit, worktree: false, path: path, data: data, fallback: fallback, dark: dark)
+    }
+
+    /// `vectorDrawable` の、色の参照などを作業ツリーのファイルから引くもの（Working Copy）。`head` は HEAD（20 バイト。
+    /// フォルダの中はその木で数える）。裏のスレッドで呼ぶ。
+    public func vectorDrawableInWorktree(head: Data, path: String, data: Data, fallback: String? = nil, dark: Bool = false)
+        throws -> VectorDrawablePicture
+    {
+        try vectorDrawable(commit: head, worktree: true, path: path, data: data, fallback: fallback, dark: dark)
+    }
+
+    private func vectorDrawable(commit: Data, worktree: Bool, path: String, data: Data, fallback: String?, dark: Bool) throws
+        -> VectorDrawablePicture
+    {
         var length: UInt = 0
         var notes: UnsafeMutablePointer<CChar>?
         let raw = commit.withUnsafeBytes { id in
             data.withUnsafeBytes { bytes in
-                amonhen_vector_drawable(
+                (worktree ? amonhen_vector_drawable_in_worktree : amonhen_vector_drawable)(
                     self.raw, id.baseAddress!.assumingMemoryBound(to: UInt8.self), path,
                     bytes.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count), fallback, dark, &length, &notes)
             }
@@ -819,6 +849,56 @@ public indirect enum MarkdownBlock: Decodable, Sendable {
         guard let raw else { return [] }
         defer { amonhen_string_free(raw) }
         return (try? JSONDecoder().decode([MarkdownBlock].self, from: Data(String(cString: raw).utf8))) ?? []
+    }
+}
+
+/// 整形した Markdown の差分のブロック 1 つ（コアの `markdown::diff::Marked`。Working Copy の差分のプレビュー）。
+public struct MarkdownDiffEntry: Decodable, Sendable {
+    public enum Change: String, Decodable, Sendable { case same, added, removed, changed }
+    public let change: Change
+    /// 見せるブロック（消したものなら前のブロック）。
+    public let block: MarkdownBlock
+    /// 変えたブロックの前のもの（図を前後で比べる）。
+    public let before: MarkdownBlock?
+}
+
+extension MarkdownBlock {
+    /// `before` から `after` への整形した差分（`parse` と同じ読み方で両方を読み、一番外のブロックごとに比べる）。
+    /// 図を描くので裏のスレッドで呼ぶ。
+    public static func diff(
+        before: String, after: String, gitHub: String? = nil, timeZone: TimeZone? = nil, path: String? = nil,
+        image: (@Sendable (String) -> Data?)? = nil
+    ) -> [MarkdownDiffEntry] {
+        var before = before, after = after
+        let box = timeZone.map(ZoneBox.init)
+        let reader = path == nil ? nil : image.map(ImageBox.init)
+        let raw = withExtendedLifetime((box, reader)) {
+            before.withUTF8 { old in
+                after.withUTF8 { new in
+                    amonhen_markdown_diff_with_images(
+                        old.baseAddress, UInt(old.count), new.baseAddress, UInt(new.count), gitHub,
+                        box.map { UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque()) },
+                        box == nil ? nil : { context, utc in
+                            guard let context, utc.isFinite else { return 0 }
+                            let zone = Unmanaged<ZoneBox>.fromOpaque(context).takeUnretainedValue().zone
+                            return Double(zone.secondsFromGMT(for: Date(timeIntervalSince1970: utc / 1000))) * 1000
+                        },
+                        reader == nil ? nil : path,
+                        reader.map { UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque()) },
+                        reader == nil ? nil : { context, path, sink, sinkContext in
+                            guard let context, let path, let sink else { return }
+                            let read = Unmanaged<ImageBox>.fromOpaque(context).takeUnretainedValue().read
+                            guard let data = read(String(cString: path)) else { return }
+                            data.withUnsafeBytes { bytes in
+                                sink(sinkContext, bytes.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count))
+                            }
+                        })
+                }
+            }
+        }
+        guard let raw else { return [] }
+        defer { amonhen_string_free(raw) }
+        return (try? JSONDecoder().decode([MarkdownDiffEntry].self, from: Data(String(cString: raw).utf8))) ?? []
     }
 }
 

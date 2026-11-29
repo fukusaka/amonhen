@@ -891,7 +891,7 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
 
     /// モバイル向けの描画部品ごとの、崩れる機能の一覧。
     /// 上に、見ている部品の取り込みが読めなかった理由・警告（`preview`）を置く。
-    private static func mobileNotes(_ issues: [SVGIssue], preview: MobilePreview) -> NSAttributedString {
+    static func mobileNotes(_ issues: [SVGIssue], preview: MobilePreview) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor]
         let head: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 12), .foregroundColor: NSColor.labelColor]

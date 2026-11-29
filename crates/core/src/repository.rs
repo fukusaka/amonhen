@@ -1227,6 +1227,11 @@ impl Repository {
         Ok(DiffView::new(&diff::whole_file(data), profile).with_path(path))
     }
 
+    /// 作業ツリーの `path`（リポジトリの根から）のファイルの中身（Working Copy のプレビューの画像など）。
+    pub fn worktree_file(&self, path: &str) -> Result<std::sync::Arc<Vec<u8>>> {
+        self.backend.worktree_file(path)
+    }
+
     /// コミット `commit` の `path` のファイルの中身（フォルダ・submodule なら断る）。
     pub fn file_at(&self, commit: &Oid, path: &str) -> Result<std::sync::Arc<Vec<u8>>> {
         let path = path.trim_matches('/');
@@ -1256,10 +1261,36 @@ impl Repository {
         fallback: Option<&str>,
         dark: bool,
     ) -> Result<crate::vectordrawable::Picture> {
-        /// コミットの木（読んだフォルダは覚える）。
+        self.vector_drawable_from(commit, false, path, xml, fallback, dark)
+    }
+
+    /// `vector_drawable` の、色の参照などを作業ツリーのファイルから引くもの（Working Copy）。フォルダの中は
+    /// HEAD `head` の木で数え、中身は作業ツリーから（なければ HEAD から）読む。裏のスレッドで呼ぶ。
+    pub fn vector_drawable_in_worktree(
+        &self,
+        head: &Oid,
+        path: &str,
+        xml: &[u8],
+        fallback: Option<&str>,
+        dark: bool,
+    ) -> Result<crate::vectordrawable::Picture> {
+        self.vector_drawable_from(head, true, path, xml, fallback, dark)
+    }
+
+    fn vector_drawable_from(
+        &self,
+        commit: &Oid,
+        worktree: bool,
+        path: &str,
+        xml: &[u8],
+        fallback: Option<&str>,
+        dark: bool,
+    ) -> Result<crate::vectordrawable::Picture> {
+        /// コミットの木（読んだフォルダは覚える）。`worktree` なら中身は作業ツリーから読む。
         struct Tree<'a> {
             backend: &'a dyn GitBackend,
             commit: &'a Oid,
+            worktree: bool,
             folders: std::cell::RefCell<
                 std::collections::HashMap<String, Vec<amonhen_model::TreeEntry>>,
             >,
@@ -1286,6 +1317,11 @@ impl Repository {
             }
 
             fn read(&self, path: &str) -> Option<Arc<Vec<u8>>> {
+                if self.worktree
+                    && let Ok(data) = self.backend.worktree_file(path)
+                {
+                    return Some(data);
+                }
                 let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
                 let entry = self.entries(folder).into_iter().find(|e| {
                     e.name == name
@@ -1301,6 +1337,7 @@ impl Repository {
         let tree = Tree {
             backend: self.backend.as_ref(),
             commit,
+            worktree,
             folders: Default::default(),
         };
         crate::vectordrawable::picture(path.trim_matches('/'), xml, &tree, fallback, dark)
