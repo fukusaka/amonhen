@@ -270,6 +270,8 @@ export type HistoryHostMessage =
   | { type: 'selection'; token: number; view?: SelectionView; error?: string; choices?: DiffChoices }
   /** コミットの中の画像の前と後（足した・消したものは片方。読めなければ `error`） */
   | { type: 'commitImage'; oid: string; path: string; before?: ImageBlob; after?: ImageBlob; error?: string }
+  /** コミットの中のファイルのプレビュー（最初の親から。変更の欄の差分の代わり） */
+  | { type: 'commitPreview'; oid: string; path: string; choice: PreviewChoice; view: PreviewView }
   /** コミットの木のフォルダ `path` の中身（「すべてのファイル」） */
   | { type: 'treeEntries'; oid: string; path: string; entries: TreeEntry[]; error?: string }
   /** コミットのファイル `path` の中身（「すべてのファイル」） */
@@ -403,6 +405,8 @@ export type HistoryWebviewMessage =
   | { type: 'openTreeFile'; oid: string; path: string; line?: number }
   /** コミットの中の画像の前と後を求める（画像の差分） */
   | { type: 'commitImage'; oid: string; path: string }
+  /** コミットの中のファイルのプレビューを、見せ方 `choice` で求める（`colors`・`timeZone` は treeFile と同じ） */
+  | { type: 'commitPreview'; oid: string; path: string; choice: PreviewChoice; colors?: PictureColors; timeZone?: string }
   /** そのファイルの差分を、前後 `context` 行（all ならファイル全体）で求め直す（エンジンだけ） */
   | { type: 'fileContext'; oid: string; path: string; context: number | 'all' }
   /** 無視する空白を選び直す（出している詳細を読み直す。覚えない） */
