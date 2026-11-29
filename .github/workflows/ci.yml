@@ -373,6 +373,8 @@ jobs:
       contents: read # コミットを取ってくる
     with:
       mode: snapshot
+      # 正式版と同じく公証する（ブラウザで取っても開け、アプリの自動更新で入れたものが Gatekeeper に止められない）。
+      notarize: true
     # 環境 release の secret（署名と公証の鍵）は、呼ぶ側が inherit で渡さないと、呼ばれた build.yml の環境を指定した
     # ジョブでも空になる（2026-11-14 に外して、ad-hoc 署名・公証なしで配っていた）。
     secrets: inherit # zizmor: ignore[secrets-inherit]
@@ -460,4 +462,4 @@ jobs:
           gh release delete snapshot --yes --cleanup-tag || true
           gh release create snapshot "$ZIP" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip dist/amonhen-vscode-*.vsix --prerelease \
             --target "$GITHUB_SHA" --title "Snapshot $VERSION" \
-            --notes "The latest main ($VERSION), rebuilt whenever CI passes. Signed but not notarized: install it with \`scripts/install-app.sh snapshot\` (also \`install-engine.sh\` and \`install-vscode.sh\`), see the README."
+            --notes "The latest main ($VERSION), rebuilt whenever CI passes. Signed and notarized: install it with \`scripts/install-app.sh snapshot\` (also \`install-engine.sh\` and \`install-vscode.sh\`), see the README."
