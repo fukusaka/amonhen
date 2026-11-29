@@ -97,14 +97,16 @@ Developer ID の証明書は期限（いまは約 1 年）が来る前に作り�
 
 アプリは Sparkle で自分を更新し（`docs/design.md` の「自動更新（Sparkle 2）」）、更新にはどれも EdDSA の鍵で署名
 する。鍵の組は Sparkle の `generate_keys`（ビルドすると SwiftPM が `apps/macos/.build/artifacts` に置く）で 1 度だけ
-作る: 公開鍵を出し、秘密鍵はログインのキーチェーンに置く。秘密鍵は書き出して環境 `release` の secret に入れ、控えを
-安全な場所に取っておき（なくすと、入っているものを更新できなくなる）、公開鍵を `apps/macos/sparkle-public-key.txt`
-としてコミットする。
+作る: 公開鍵を出し、秘密鍵はログインのキーチェーンに置く。秘密鍵はリポジトリの外の一時ファイルに書き出して（コミット
+できないように）環境 `release` の secret に入れ、ファイルは消す。鍵はキーチェーンかほかの控えに残しておき（なくすと、
+入っているものを更新できなくなる）、公開鍵を `apps/macos/sparkle-public-key.txt` としてコミットする。
 
 ```sh
 apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys
-apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle-private-key
-gh secret set AMONHEN_SPARKLE_KEY --env release < sparkle-private-key
+key=$(mktemp)
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$key"
+gh secret set AMONHEN_SPARKLE_KEY --env release < "$key"
+rm -P "$key"
 apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -p > apps/macos/sparkle-public-key.txt
 ```
 
