@@ -1022,10 +1022,10 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
         })
       : undefined;
     const body = renderDiffBody(diff, { ...(choices && !all ? { widen: () => widen(file) } : {}), ...(lineContext ? { lineContext } : {}) });
-    // Markdown・SVG・VectorDrawable は、帯の切り替えで選んだ見せ方（既定はプレビュー。1 つのコミットだけ。SVG の絵の
-    // ほかはエンジンがあるとき）。プレビューは別に求める（アプリと同じ）
-    const kind = imagesFor ? previewKindOf(path) : undefined;
-    if (kind && (kind === 'svg' || choices !== undefined) && file.preview?.view?.kind !== 'none') {
+    // Markdown・SVG・VectorDrawable は、帯の切り替えで選んだ見せ方（既定はプレビュー。どの差分の欄でも。SVG の絵の
+    // ほかはエンジンがあるとき。なければ拡張ホストが none を返し、差分だけになる）。プレビューは別に求める（アプリと同じ）
+    const kind = previewKindOf(path);
+    if (kind && file.preview?.view?.kind !== 'none') {
       file.diff = diff;
       const choice = previewChoice(kind);
       const bar = el('div', 'preview-bar');
@@ -1044,8 +1044,8 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
       } else {
         file.section.replaceChildren(file.head, bar, renderPreview(view, path, onOpenPath));
       }
-    } else if (imagesFor && isImagePath(path) && !/\.svg$/i.test(path)) {
-      // 画像は前と後を比べる（1 つのコミットだけ）。画像は別に求める（アプリと同じ）
+    } else if (isImagePath(path.replace(/ — [0-9a-f]{7,40}$/, '')) && !/\.svg( — [0-9a-f]{7,40})?$/i.test(path)) {
+      // 画像は前と後を比べる（1 つのコミットも stash も、いくつも選んだ行の差分も）。画像は別に求める（アプリと同じ）
       const slot = file.image ?? el('div', 'empty', 'Loading the image…');
       if (!file.image) {
         file.image = slot;

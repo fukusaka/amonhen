@@ -10,6 +10,9 @@ test('previewable files are Markdown, SVG and .xml (VectorDrawable candidates)',
   assert.equal(previewKindOf('res/drawable/icon.xml'), 'drawable');
   assert.equal(previewKindOf('logo.png'), undefined);
   assert.equal(previewKindOf('main.rs'), undefined);
+  // とびとびに選んだコミットの差分では、名前に短い ID が付く
+  assert.equal(previewKindOf('README.md — 1a2b3c4d'), 'markdown');
+  assert.equal(previewKindOf('icon.svg — 1a2b3c4d'), 'svg');
 });
 
 test('the remembered choices default to the preview and drop values a kind does not have', () => {

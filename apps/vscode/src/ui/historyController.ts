@@ -113,6 +113,18 @@ function lowerBound(rows: readonly number[], row: number): number {
   return Math.min(lo, Math.max(0, rows.length - 1));
 }
 
+/** いくつも選んだ行の差分の選び方（コアの `Selection` の JSON） */
+type SelectionInfo =
+  | { kind: 'range'; base: string | null; tip: string; count: number }
+  | { kind: 'pair'; from: string; to: string }
+  | { kind: 'each'; ids: string[] };
+
+/** 差分の片側（コミットと、そこでのパス） */
+interface DiffSide {
+  at: string;
+  path: string;
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -209,7 +221,19 @@ export class HistoryController implements vscode.Disposable {
   /** 今の検索。`rows` は `history`（もとの History）の行 */
   private search: { query: string; history: unknown; rows: number[] } | undefined;
   /** いくつも選んでいる行（昇順）と、その差分。`token`・`pair` は頼まれたときのもの（空白を選び直したら読み直す） */
-  private selection: { key: string; token: number; rows: number[]; pair: PairMode; diffs: Map<string, FileDiff> } | undefined;
+  private selection:
+    | {
+        key: string;
+        token: number;
+        rows: number[];
+        pair: PairMode;
+        diffs: Map<string, FileDiff>;
+        /** 選び方（コアの `Selection`: range は base・tip、pair は from・to、each は ids）。プレビューの前と後 */
+        info?: SelectionInfo;
+        /** 並べたファイル（名前 → 前のパスと変わり方） */
+        files?: Map<string, { oldPath?: string | null; kind?: string | null }>;
+      }
+    | undefined;
   /** 差分で無視する空白（エンジンだけ。覚えない。選び直したら、出している詳細を読み直す） */
   private whitespace: DiffWhitespace = 'exact';
   /** コミット（か選択の key）の差分のファイルの並び（`commitDiff` の contexts はファイルの番号で頼む） */
@@ -533,6 +557,9 @@ export class HistoryController implements vscode.Disposable {
       if (request !== this.selectionRequest) return;
       const index = new Map<number, DiffLine>();
       current.diffs = splitCommitDiff(diff, index);
+      current.info = diff.json['selection'] as SelectionInfo | undefined;
+      const listedFiles = (diff.json['files'] as { path: string; oldPath?: string | null; kind?: string | null }[] | undefined) ?? [];
+      current.files = new Map(listedFiles.map((f) => [f.path, { oldPath: f.oldPath, kind: f.kind }]));
       this.rememberOrder(current.key, diff.json['files']);
       this.rememberMissing(current.key, diff);
       void this.loadSyntax(daemon.client, diff.json['view'], index, current.key, current.diffs);
@@ -1002,19 +1029,17 @@ export class HistoryController implements vscode.Disposable {
       return;
     }
     const repo = this.repo;
-    const details = this.details.get(oid);
-    const file = details?.files.find((f) => f.path === path);
-    if (!repo || !details || !file) return;
-    const parent = details.parents[0];
-    const read = async (rev: string): Promise<ImageBlob | undefined> => {
-      const data = (await repo.backend.object(rev))?.data;
+    const sides = repo && (await this.diffSides(oid, path));
+    if (!repo || !sides) return;
+    const read = async (side: DiffSide | undefined): Promise<ImageBlob | undefined> => {
+      const data = side && (await repo.backend.object(`${side.at}:${side.path}`))?.data;
       if (!data) return undefined;
       if (data.length > MAX_IMAGE_BYTES) throw new Error(`The image is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB`);
-      return { url: `data:${imageType(path)};base64,${data.toString('base64')}`, bytes: data.length };
+      return { url: `data:${imageType(sides.path)};base64,${data.toString('base64')}`, bytes: data.length };
     };
     try {
-      const before = file.status === 'A' || !parent ? undefined : await read(`${parent}:${file.origPath ?? file.path}`);
-      const after = file.status === 'D' ? undefined : await read(`${oid}:${file.path}`);
+      const before = await read(sides.before);
+      const after = await read(sides.after);
       this.post({ type: 'commitImage', oid, path, ...(before ? { before } : {}), ...(after ? { after } : {}) });
     } catch (err) {
       this.post({ type: 'commitImage', oid, path, error: errorMessage(err) });
@@ -1022,27 +1047,93 @@ export class HistoryController implements vscode.Disposable {
   }
 
   /**
+   * 詳細の欄に並べたファイル `name` の差分の前と後（コミットとパス。足したファイルの前・消したファイルの後はない）。
+   * `key` は 1 つのコミット（stash も。最初の親から）か、いくつも選んだ行の差分（続いた範囲は一番古いものの親から
+   * 一番新しいものまで、離れた 2 つは選んだ向き・分岐点から、とびとびはファイルごとにそのコミットの親から）。
+   * `path` は本当のパス（とびとびの名前の「— 短い ID」を除いたもの）
+   */
+  private async diffSides(key: string, name: string): Promise<{ path: string; before?: DiffSide; after?: DiffSide } | undefined> {
+    const repo = this.repo;
+    if (!repo) return undefined;
+    const selection = this.selection;
+    if (selection && key === selection.key) {
+      const info = selection.info;
+      const file = selection.files?.get(name);
+      if (!info || !file) return undefined;
+      let path = name;
+      let before: string | undefined;
+      let after: string | undefined;
+      switch (info.kind) {
+        case 'range':
+          before = info.base ?? undefined;
+          after = info.tip;
+          break;
+        case 'pair':
+          if (selection.pair === 'reverse') {
+            before = info.to;
+            after = info.from;
+          } else if (selection.pair === 'mergeBase') {
+            before = await repo.backend.mergeBase(info.from, info.to).catch(() => undefined);
+            after = info.to;
+          } else {
+            before = info.from;
+            after = info.to;
+          }
+          break;
+        case 'each': {
+          const at = name.lastIndexOf(' — ');
+          if (at < 0) return undefined;
+          path = name.slice(0, at);
+          const short = name.slice(at + 3);
+          after = info.ids.find((id) => id.startsWith(short));
+          const commit = after && (await repo.backend.object(after))?.data;
+          before = commit ? parseCommitObject(commit.toString('utf8')).parents[0] : undefined;
+          break;
+        }
+      }
+      return {
+        path,
+        ...(before && file.kind !== 'added' ? { before: { at: before, path: file.oldPath ?? path } } : {}),
+        ...(after && file.kind !== 'deleted' ? { after: { at: after, path } } : {}),
+      };
+    }
+    const details = this.details.get(key);
+    const file = details?.files.find((f) => f.path === name);
+    if (!details || !file) return undefined;
+    const parent = details.parents[0];
+    return {
+      path: name,
+      ...(file.status !== 'A' && parent ? { before: { at: parent, path: file.origPath ?? file.path } } : {}),
+      ...(file.status !== 'D' ? { after: { at: key, path: file.path } } : {}),
+    };
+  }
+
+  /**
    * コミットの中の Markdown・SVG・VectorDrawable のプレビュー（最初の親 → コミット）を送る（変更の欄の差分の代わり）。
    * SVG の絵は git だけで読むのでエンジンがなくても出す。Markdown の差分はエンジンで、図・数式・VectorDrawable の絵と
    * モバイルの確認は絵の手伝いで描く（VectorDrawable の前は親の資源で、後はこのコミットの資源で）
    */
-  private async sendCommitPreview(oid: string, path: string, choice: PreviewChoice, colors?: PictureColors, timeZone?: string): Promise<void> {
+  private async sendCommitPreview(oid: string, name: string, choice: PreviewChoice, colors?: PictureColors, timeZone?: string): Promise<void> {
     const repo = this.repo;
-    const details = this.details.get(oid);
-    const file = details?.files.find((f) => f.path === path);
-    const kind = previewKindOf(path);
-    if (!repo || !details || !file || !kind) return;
-    const send = (view: PreviewView) => this.post({ type: 'commitPreview', oid, path, choice, view });
+    const kind = previewKindOf(name);
+    const sides = repo && kind ? await this.diffSides(oid, name) : undefined;
+    if (!repo || !kind || !sides) return;
+    const send = (view: PreviewView) => this.post({ type: 'commitPreview', oid, path: name, choice, view });
     // partial clone で中身が手元になければ、git で読む（取りに行く）前に断る（「取ってくる」の帯で取るまで）
-    if (this.missing.get(oid)?.paths.has(path)) {
+    if (this.missing.get(oid)?.paths.has(name)) {
       send({ kind: 'text' });
       return;
     }
     const client = this.daemon?.client;
-    const parent = details.parents[0];
-    const read = async (rev: string) => (await repo.backend.object(rev))?.data;
-    const before = file.status === 'A' || !parent ? undefined : await read(`${parent}:${file.origPath ?? file.path}`);
-    const after = file.status === 'D' ? undefined : await read(`${oid}:${file.path}`);
+    // エンジンがなければ、SVG の絵のほかはプレビューにしない（差分だけ。帯の切り替えも出さない）
+    if (!client && kind !== 'svg') {
+      send({ kind: 'none' });
+      return;
+    }
+    const path = sides.path;
+    const read = async (side: DiffSide | undefined) => (side ? (await repo.backend.object(`${side.at}:${side.path}`))?.data : undefined);
+    const before = await read(sides.before);
+    const after = await read(sides.after);
     const sessions: Promise<RenderSession | undefined>[] = [];
     const renderAt = (at: string | undefined) => {
       let helper: Promise<RenderSession | undefined> | undefined;
@@ -1058,14 +1149,15 @@ export class HistoryController implements vscode.Disposable {
       };
     };
     try {
-      const at = file.status === 'D' ? parent : oid;
+      // 後の版の資源・絵（消したファイルは前の版の）
+      const at = (sides.after ?? sides.before)?.at;
       const view = await changedPreview(kind, choice, {
         client,
         repo,
         path,
         before,
         after,
-        renderBefore: renderAt(parent),
+        renderBefore: renderAt(sides.before?.at),
         renderAfter: renderAt(at),
         colors,
         settings: await pictureSettings(repo.root, timeZone),

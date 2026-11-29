@@ -238,6 +238,12 @@ export function createRangeDiffView(): View {
         case 'commitDiff':
           if (root.classList.contains('active')) details.showDiff(message.oid, message.path, message.diff);
           break;
+        case 'commitPreview':
+          if (root.classList.contains('active')) details.showPreview(message.oid, message.path, message.choice, message.view);
+          break;
+        case 'commitImage':
+          if (root.classList.contains('active')) details.showImage(message.oid, message.path, message.before, message.after, message.error);
+          break;
         case 'detailsExtras':
           if (root.classList.contains('active')) details.showExtras(message.extras);
           break;
