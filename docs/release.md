@@ -102,6 +102,24 @@ Recreate the Developer ID certificate before it expires (currently about 1 year)
 `AMONHEN_CERT_PASSWORD`. Without the secrets, builds are ad-hoc signed. Locally, passing a certificate name in
 `AMONHEN_SIGN_IDENTITY` signs with that certificate. The Windows and Linux engines are not signed (see below).
 
+### The update signing key (Sparkle)
+
+The app updates itself with Sparkle (see "Auto-update (Sparkle 2)" in `docs/design.md`), and every update is signed with
+an EdDSA key. Make the key pair once with Sparkle's `generate_keys` (SwiftPM puts it in `apps/macos/.build/artifacts`
+after a build): it prints the public key and keeps the private key in the login keychain. Export the private key into
+the `release` environment's secret, keep a backup of it somewhere safe (without it, installed copies can no longer be
+updated), and commit the public key as `apps/macos/sparkle-public-key.txt`.
+
+```sh
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle-private-key
+gh secret set AMONHEN_SPARKLE_KEY --env release < sparkle-private-key
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -p > apps/macos/sparkle-public-key.txt
+```
+
+Without the secret, the zip is not signed and the release is left out of the feed. Without the public key file, the app
+has no feed and does not check for updates.
+
 ## Windows engines are not signed
 
 The Windows engines are left unsigned for now. Checked in October 2026 with v0.2.5 and vscode-v0.2.3 on Windows 11 Pro:

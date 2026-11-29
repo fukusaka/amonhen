@@ -93,6 +93,24 @@ Developer ID の証明書は期限（いまは約 1 年）が来る前に作り�
 入れ替える。secret がなければ ad-hoc 署名で作る。手元では `AMONHEN_SIGN_IDENTITY` に証明書の名前を渡すと、同じ
 証明書で署名する。Windows・Linux のエンジンは署名していない（下を参照）。
 
+### 更新の署名の鍵（Sparkle）
+
+アプリは Sparkle で自分を更新し（`docs/design.md` の「自動更新（Sparkle 2）」）、更新にはどれも EdDSA の鍵で署名
+する。鍵の組は Sparkle の `generate_keys`（ビルドすると SwiftPM が `apps/macos/.build/artifacts` に置く）で 1 度だけ
+作る: 公開鍵を出し、秘密鍵はログインのキーチェーンに置く。秘密鍵は書き出して環境 `release` の secret に入れ、控えを
+安全な場所に取っておき（なくすと、入っているものを更新できなくなる）、公開鍵を `apps/macos/sparkle-public-key.txt`
+としてコミットする。
+
+```sh
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x sparkle-private-key
+gh secret set AMONHEN_SPARKLE_KEY --env release < sparkle-private-key
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -p > apps/macos/sparkle-public-key.txt
+```
+
+secret がなければ zip に署名せず、その版はフィードに載らない。公開鍵のファイルがなければ、アプリはフィードを持たず、
+更新を確かめない。
+
 ## Windows のエンジンは署名しない
 
 Windows のエンジンは、いまは署名しない。2026 年 10 月に v0.2.5 と vscode-v0.2.3 を Windows 11 Pro で確かめた:
