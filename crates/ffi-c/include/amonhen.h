@@ -1393,6 +1393,18 @@ AmonhenStacked *amonhen_selection_diff(const AmonhenRepo *repo_ptr,
 uint32_t amonhen_stacked_count(const AmonhenStacked *stacked);
 
 /**
+ * `file` 番目のファイルの、差分の前（`after` が false）か後の中身（`amonhen_blob_free` で解放する。画像の比較・
+ * 差分のプレビュー）。その側にない・まだ差分を取っていない・中身が手元にないなら NULL で、`len` は 0。
+ *
+ * # Safety
+ * `stacked` は有効、`len` は書ける領域であること。
+ */
+uint8_t *amonhen_stacked_blob(const AmonhenStacked *stacked,
+                              uint32_t file,
+                              bool after,
+                              uintptr_t *len);
+
+/**
  * partial clone で読む画面が取りに行かなかった中身（`amonhen_last_missing` の ID、`count` 個の 20 バイト）を、
  * 利用者が頼んだので取ってくる（まとめて 1 回で）。裏のスレッドで呼ぶ。取れなければ false（`amonhen_last_error`）。
  *

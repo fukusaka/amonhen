@@ -81,7 +81,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     /// 差分の代わりに出している画像の比較。
     private var imagePanel: ImageDiffPanel?
     /// Markdown・SVG・VectorDrawable のプレビュー（帯の切り替えと、差分の代わりに出す絵・整形した文）。
-    private let preview = WorkingPreview()
+    private let preview = FilePreview()
     /// 差分の代わりに出しているプレビュー。
     private var previewView: NSView?
     /// 開いているファイルを Quick Look の窓で見る。
@@ -1065,7 +1065,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         selectedKey = nil
         current = nil
         sideControl.isHidden = true
-        preview.configure(WorkingPreview.kind(path), changed: false)
+        preview.configure(FilePreview.kind(path), changed: false)
         isConflict = false
         unembed()
         removeImage()
@@ -1133,7 +1133,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         }
     }
 
-    /// 差分の代わりにプレビュー（`WorkingPreview`）を出す。描けなければ `fallback`（テキスト）。`keepScroll` なら、
+    /// 差分の代わりにプレビュー（`FilePreview`）を出す。描けなければ `fallback`（テキスト）。`keepScroll` なら、
     /// 同じファイルの整形した Markdown のスクロールの位置を保つ。
     private func showPreview(
         path: String, before: Data?, after: Data?, changed: Bool, request: Int, keepScroll: Bool, fallback: @escaping () -> Void
@@ -1143,7 +1143,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         let position = keepScroll && previewPath == path ? (previewView as? MarkdownView)?.scrollPosition : nil
         Task {
             let made = await preview.view(
-                path: path, before: before, after: after, changed: changed, repository: repository, appearance: appearance
+                path: path, before: before, after: after, changed: changed, source: FilePreview.workingCopySource(repository),
+                appearance: appearance
             ) { [weak self] in self?.view.window }
             guard request == self.request else { return }
             guard let made else { return fallback() }
@@ -1311,7 +1312,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         diffView.isConflictView = entry.isConflict
         // 見る側（Unstaged・Staged・All）はファイルを替えても同じ。
         let side = effectiveSide
-        preview.configure(entry.isConflict ? nil : WorkingPreview.kind(entry.item.path), changed: true)
+        preview.configure(entry.isConflict ? nil : FilePreview.kind(entry.item.path), changed: true)
         sideControl.isHidden = entry.isConflict || showsAllFiles
         sideControl.selectedSegment = diffSide.rawValue
         selectedKey = (entry.item.path, side == .staged)
