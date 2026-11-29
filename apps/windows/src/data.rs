@@ -1847,8 +1847,8 @@ enum Event {
     Search(u64, String, Result<Vec<u32>, String>),
     /// 一致したコミットだけの History（元の History の世代、作った History、その行の ref の印、元の一致）。
     Filtered(u64, Arc<HistorySnapshot>, Labels, Vec<u32>),
-    /// 署名の検証の結果（History の世代）。
-    Signatures(u64, Vec<(amonhen_model::Oid, Signature)>),
+    /// 署名の検証の結果（History の世代、署名の結果を捨てた回数）。
+    Signatures(u64, u64, Vec<(amonhen_model::Oid, Signature)>),
     /// History の行のチャンク（History の世代、チャンクの番号、読めた行か読めない理由）。
     Chunk(u64, u32, Result<Chunk, String>),
     /// すべてのファイルで開いたファイル（`want_file_at` の番号）の中身が、partial clone で手元にない（その中身）。
@@ -1929,6 +1929,8 @@ pub struct Data {
     pub ci: HashMap<amonhen_model::Oid, crate::github::Ci>,
     verifying: HashSet<amonhen_model::Oid>,
     unverified: Vec<amonhen_model::Oid>,
+    /// 署名の結果を捨てた回数（捨てる前に始めた検証の結果は使わない）。
+    signature_epoch: u64,
     /// 今の History の行の、worktree の HEAD の札（ref のラベルの前に出す）と、その元（コミット、札の文字、
     /// 書き込む先か）。
     pub worktree_labels: Labels,
@@ -2354,6 +2356,7 @@ impl Data {
             ci: HashMap::new(),
             verifying: HashSet::new(),
             unverified: Vec::new(),
+            signature_epoch: 0,
             worktree_labels: HashMap::new(),
             worktree_heads: Vec::new(),
             elsewhere: HashSet::new(),
@@ -2415,6 +2418,15 @@ impl Data {
     pub fn reload(&self) {
         let all = amonhen_watch::Changes::REFS.0 | amonhen_watch::Changes::CONFIG.0;
         let _ = self.changed_tx.send(all);
+    }
+
+    /// 画面が覚えていた署名の検証の結果を捨てる（見えている行は描くときに検証し直す。コアの分は呼ぶ側が先に
+    /// 捨てる。macOS 版の `HistoryViewController.forgetSignatures`）。
+    pub fn forget_signatures(&mut self) {
+        self.signature_epoch += 1;
+        self.signatures.clear();
+        self.verifying.clear();
+        self.unverified.clear();
     }
 
     /// 出す History を替える（行の番号が変わるので、行ごとのものは捨てる）。
@@ -3121,11 +3133,12 @@ impl Data {
                         changed = true;
                     }
                 }
-                Event::Signatures(generation, found) => {
-                    if self
-                        .history
-                        .as_ref()
-                        .is_some_and(|h| h.generation == generation)
+                Event::Signatures(generation, epoch, found) => {
+                    if epoch == self.signature_epoch
+                        && self
+                            .history
+                            .as_ref()
+                            .is_some_and(|h| h.generation == generation)
                     {
                         for (id, signature) in found {
                             self.verifying.remove(&id);
@@ -4011,7 +4024,7 @@ impl Data {
         let (Some(repo), Some(history)) = (self.repo.clone(), self.history.as_ref()) else {
             return;
         };
-        let generation = history.generation;
+        let (generation, epoch) = (history.generation, self.signature_epoch);
         let pending = std::mem::take(&mut self.unverified);
         self.verifying.extend(pending.iter().copied());
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
@@ -4030,7 +4043,7 @@ impl Data {
                     .zip(checks.iter())
                     .map(|(id, c)| (*id, Signature::of(c)))
                     .collect();
-                let _ = tx.send(Event::Signatures(generation, found));
+                let _ = tx.send(Event::Signatures(generation, epoch, found));
                 wake();
             }
         });
