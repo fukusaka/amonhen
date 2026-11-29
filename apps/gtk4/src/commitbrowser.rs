@@ -1,11 +1,11 @@
 //! History の右の列の「すべてのファイル」（macOS 版の `CommitFilesBrowser`）: その時点のリポジトリ全体の木
-//! （ツリーかリスト）と、開いたファイルの中身（右の列の幅いっぱい）。フォルダの中は開いたときに読む
-//! （`treeEntries`）。変更ファイルには種類の印、変更を含むフォルダには橙の点を付け、このコミットで消したファイルは
+//! （ツリーかリスト）と、開いたファイルの中身（右の列の幅いっぱい）。木全体は裏で 1 回で読み（`treePaths`。SSH
+//! 先でも往復が 1 回）、読み終えるまでツリーのフォルダは開いたときに読む（`treeEntries`）。変更ファイルには種類の印、変更を含むフォルダには橙の点を付け、このコミットで消したファイルは
 //! 赤の取り消し線で足す。中身は差分と同じ部品で、その時点のファイルとして見せる（`DiffWidget::set_file_mode`）。
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use amonhen_core::Repository;
@@ -31,6 +31,168 @@ struct Node {
     contains_changes: bool,
 }
 
+/// 木の中の 1 つ（名前・フォルダか・blob か木の ID）。
+struct Entry {
+    name: String,
+    is_dir: bool,
+    oid: Option<Oid>,
+}
+
+/// 裏で 1 回で読んだコミットの木全体（フォルダのパス → 中身。`treeEntries` と同じ順）。
+type WholeTree = Arc<HashMap<String, Vec<Entry>>>;
+
+/// `treeEntries`・`treePaths` の答えの `info.entries`。
+fn entries_of(response: &str) -> Vec<(String, bool, Option<Oid>)> {
+    let response: serde_json::Value = serde_json::from_str(response).unwrap_or_default();
+    response["info"]["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            (
+                e["name"].as_str().unwrap_or_default().to_owned(),
+                e["kind"] == "folder",
+                e["oid"].as_str().and_then(Oid::from_hex),
+            )
+        })
+        .collect()
+}
+
+/// コミット `commit` の木全体を読む（`treePaths`。SSH 先でも往復が 1 回）。読めなければ（`treePaths` を知らない
+/// 古いエンジン）、フォルダごとに読む。裏のスレッドで呼ぶ。
+fn read_whole_tree(repo: &Repository, commit: &Oid) -> HashMap<String, Vec<Entry>> {
+    let mut folders: HashMap<String, Vec<Entry>> = HashMap::new();
+    folders.insert(String::new(), Vec::new());
+    let request = serde_json::json!({ "op": "treePaths", "oid": commit.to_string() });
+    let response = repo.run_json(&request.to_string());
+    let ok = serde_json::from_str::<serde_json::Value>(&response)
+        .is_ok_and(|r| r["ok"] == true && r["info"]["entries"].is_array());
+    if ok {
+        for (path, is_dir, oid) in entries_of(&response) {
+            if is_dir {
+                folders.entry(path.clone()).or_default();
+            }
+            folders
+                .entry(parent_of(&path).to_owned())
+                .or_default()
+                .push(Entry {
+                    name: name_of(&path).to_owned(),
+                    is_dir,
+                    oid,
+                });
+        }
+        return folders;
+    }
+    let mut stack = vec![String::new()];
+    while let Some(folder) = stack.pop() {
+        let request = serde_json::json!({
+            "op": "treeEntries",
+            "oid": commit.to_string(),
+            "path": folder,
+        });
+        let entries = entries_of(&repo.run_json(&request.to_string()));
+        for (name, is_dir, _) in &entries {
+            if *is_dir {
+                stack.push(if folder.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{folder}/{name}")
+                });
+            }
+        }
+        folders.insert(
+            folder,
+            entries
+                .into_iter()
+                .map(|(name, is_dir, oid)| Entry { name, is_dir, oid })
+                .collect(),
+        );
+    }
+    folders
+}
+
+/// 読み終えた木を受け取るもの。
+type OnTree = Box<dyn FnOnce(WholeTree)>;
+
+/// 読んだ木の置き場（リポジトリとコミットごとに 1 つ）。Working Copy の「すべてのファイル」は status が変わるたびに
+/// 作り直すので、HEAD が変わるまで使い回す。
+#[derive(Default)]
+pub struct TreeCache(RefCell<Option<((usize, Oid), TreeSlot)>>);
+
+enum TreeSlot {
+    Ready(WholeTree),
+    Loading(Vec<OnTree>),
+}
+
+impl TreeCache {
+    fn key(repo: &Arc<Repository>, commit: Oid) -> (usize, Oid) {
+        (Arc::as_ptr(repo) as usize, commit)
+    }
+
+    /// 読み終えていれば、その木。
+    fn ready(&self, repo: &Arc<Repository>, commit: Oid) -> Option<WholeTree> {
+        match &*self.0.borrow() {
+            Some((key, TreeSlot::Ready(tree))) if *key == Self::key(repo, commit) => {
+                Some(tree.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// 木を裏で読み、読み終えたら `done` を呼ぶ（読んでいる途中なら、それを待つ）。
+    fn load(
+        self: &Rc<Self>,
+        repo: &Arc<Repository>,
+        commit: Oid,
+        pending: &Rc<Cell<u32>>,
+        done: OnTree,
+    ) {
+        let key = Self::key(repo, commit);
+        {
+            let mut slot = self.0.borrow_mut();
+            match &mut *slot {
+                Some((k, TreeSlot::Loading(waiters))) if *k == key => {
+                    waiters.push(done);
+                    return;
+                }
+                Some((k, TreeSlot::Ready(tree))) if *k == key => {
+                    let tree = tree.clone();
+                    drop(slot);
+                    done(tree);
+                    return;
+                }
+                _ => *slot = Some((key, TreeSlot::Loading(vec![done]))),
+            }
+        }
+        pending.set(pending.get() + 1);
+        let (cache, pending, repo) = (self.clone(), pending.clone(), repo.clone());
+        glib::spawn_future_local(async move {
+            let folders = gio::spawn_blocking(move || read_whole_tree(&repo, &commit))
+                .await
+                .unwrap_or_default();
+            pending.set(pending.get() - 1);
+            let tree: WholeTree = Arc::new(folders);
+            let waiters = {
+                let mut slot = cache.0.borrow_mut();
+                match slot.take() {
+                    Some((k, TreeSlot::Loading(waiters))) if k == key => {
+                        *slot = Some((key, TreeSlot::Ready(tree.clone())));
+                        waiters
+                    }
+                    // 読んでいる間に別のコミットに替わった。
+                    other => {
+                        *slot = other;
+                        return;
+                    }
+                }
+            };
+            for done in waiters {
+                done(tree.clone());
+            }
+        });
+    }
+}
+
 /// 木を読む元（コミットと、その変更ファイル）。
 struct Tree {
     repo: Arc<Repository>,
@@ -41,8 +203,14 @@ struct Tree {
     changed_folders: HashSet<String>,
     /// このコミットで消したファイル（親のフォルダ → パス。木にはないので足して赤で出す）。
     deleted_files: HashMap<String, Vec<String>>,
+    /// 変更を含むフォルダの、親のフォルダごとのパス（フォルダを読むたびにすべてをなめない）。
+    changed_folders_by_parent: HashMap<String, Vec<String>>,
     /// コンフリクトのファイル（Working Copy の「すべてのファイル」だけ）。
     conflicts: HashSet<String>,
+    /// Working Copy の「すべてのファイル」か（木を読み終えるまで、HEAD の木のフォルダを 1 つずつ読まない）。
+    working: bool,
+    /// 裏で読んだ木全体（読み終えるまで None）。
+    whole: RefCell<Option<WholeTree>>,
 }
 
 fn parent_of(path: &str) -> &str {
@@ -71,7 +239,10 @@ impl Tree {
             changed_files: HashMap::new(),
             changed_folders: HashSet::new(),
             deleted_files: HashMap::new(),
+            changed_folders_by_parent: HashMap::new(),
             conflicts,
+            working,
+            whole: RefCell::default(),
         };
         for (i, change) in changes.iter().flat_map(|c| c.iter()).enumerate() {
             tree.changed_files.insert(change.path.clone(), i);
@@ -96,6 +267,14 @@ impl Tree {
                     .push(change.path.clone());
             }
         }
+        for folder in &tree.changed_folders {
+            if !folder.is_empty() {
+                tree.changed_folders_by_parent
+                    .entry(parent_of(folder).to_owned())
+                    .or_default()
+                    .push(folder.clone());
+            }
+        }
         tree
     }
 
@@ -104,30 +283,38 @@ impl Tree {
         Some((index, self.changes.as_ref()?.get(index)?))
     }
 
-    /// フォルダの中を読む（まだなら）。このコミットで消したファイルも足す。
+    /// フォルダの中を読む（まだなら）。このコミットで消したファイルも足す。木全体を読み終えていればそこから、
+    /// まだなら History ではそのフォルダだけを読み、Working Copy では変更だけを出す（読み終えたら作り直す）。
     fn load(&self, node: &Node) {
         if !node.is_dir || node.children.borrow().is_some() {
             return;
         }
-        let request = serde_json::json!({
-            "op": "treeEntries",
-            "oid": self.commit.to_string(),
-            "path": node.path,
-        });
-        let response: serde_json::Value =
-            serde_json::from_str(&self.repo.run_json(&request.to_string())).unwrap_or_default();
-        let mut children: Vec<Rc<Node>> = response["info"]["entries"]
-            .as_array()
+        let whole = self.whole.borrow().clone();
+        let entries: Vec<(String, bool, Option<Oid>)> = match &whole {
+            Some(whole) => whole
+                .get(&node.path)
+                .into_iter()
+                .flatten()
+                .map(|e| (e.name.clone(), e.is_dir, e.oid))
+                .collect(),
+            None if self.working => Vec::new(),
+            None => {
+                let request = serde_json::json!({
+                    "op": "treeEntries",
+                    "oid": self.commit.to_string(),
+                    "path": node.path,
+                });
+                entries_of(&self.repo.run_json(&request.to_string()))
+            }
+        };
+        let mut children: Vec<Rc<Node>> = entries
             .into_iter()
-            .flatten()
-            .map(|e| {
-                let name = e["name"].as_str().unwrap_or_default().to_owned();
+            .map(|(name, is_dir, oid)| {
                 let path = if node.path.is_empty() {
                     name.clone()
                 } else {
                     format!("{}/{name}", node.path)
                 };
-                let is_dir = e["kind"] == "folder";
                 let kind = self.change(&path).map(|(_, c)| c.kind);
                 let contains_changes =
                     kind.is_some() || (is_dir && self.changed_folders.contains(&path));
@@ -136,7 +323,7 @@ impl Tree {
                     name,
                     path,
                     is_dir,
-                    oid: e["oid"].as_str().and_then(Oid::from_hex),
+                    oid,
                     children: RefCell::new(None),
                     kind,
                     conflict,
@@ -160,12 +347,32 @@ impl Tree {
             }));
         }
         // 消したフォルダ（このコミットで中のファイルをすべて消した）も、変更を含むフォルダとして足す。
-        let names: HashSet<String> = children.iter().map(|c| c.name.clone()).collect();
-        for folder in &self.changed_folders {
-            if !folder.is_empty()
-                && parent_of(folder) == node.path
-                && !names.contains(name_of(folder))
-            {
+        let mut names: HashSet<String> = children.iter().map(|c| c.name.clone()).collect();
+        // 木を読み終える前の Working Copy では、足したファイルと HEAD のファイルを区別できないので、変えたファイルも
+        // ここで足す（読み終えたら作り直す）。
+        if whole.is_none() && self.working {
+            for path in self.changed_files.keys() {
+                if parent_of(path) == node.path && names.insert(name_of(path).to_owned()) {
+                    children.push(Rc::new(Node {
+                        name: name_of(path).to_owned(),
+                        path: path.clone(),
+                        is_dir: false,
+                        oid: None,
+                        children: RefCell::new(None),
+                        kind: self.change(path).map(|(_, c)| c.kind),
+                        conflict: self.conflicts.contains(path),
+                        contains_changes: true,
+                    }));
+                }
+            }
+        }
+        for folder in self
+            .changed_folders_by_parent
+            .get(&node.path)
+            .into_iter()
+            .flatten()
+        {
+            if !names.contains(name_of(folder)) {
                 children.push(Rc::new(Node {
                     name: name_of(folder).to_owned(),
                     path: folder.clone(),
@@ -178,9 +385,8 @@ impl Tree {
                 }));
             }
         }
-        children.sort_by(|a, b| {
-            (!a.is_dir, a.name.to_lowercase()).cmp(&(!b.is_dir, b.name.to_lowercase()))
-        });
+        // 比べるたびに小文字にしない。
+        children.sort_by_cached_key(|c| (!c.is_dir, c.name.to_lowercase()));
         node.children.replace(Some(children));
     }
 
@@ -282,7 +488,11 @@ pub struct Browser {
     pub root: gtk::Box,
     tree: Rc<Tree>,
     top: Rc<Node>,
+    /// ツリーのいちばん上の並び（木全体を読み終えたら作り直す）。
+    roots: gio::ListStore,
     model: gtk::TreeListModel,
+    /// 木全体を読み終えたらすべてのフォルダを開く（読み終える前に頼まれた）。
+    pending_expand_all: Cell<bool>,
     flat_store: gio::ListStore,
     selection: gtk::SingleSelection,
     /// リストで見せているか（行の書き方でも使う）。
@@ -338,12 +548,23 @@ impl Browser {
         flat: bool,
         pending: Rc<Cell<u32>>,
     ) -> Rc<Self> {
-        Self::build(repo, commit, changes, HashSet::new(), flat, pending, false)
+        Self::build(
+            repo,
+            commit,
+            changes,
+            HashSet::new(),
+            flat,
+            pending,
+            false,
+            Rc::default(),
+        )
     }
 
     /// Working Copy の「すべてのファイル」の木（HEAD の木に作業ツリーの変更を重ねる。足したファイルも出す）。
     /// ファイルを開くと、中身の欄を出さずに `open` を呼ぶ。コンフリクトのファイル `conflicts` には、変更の一覧と
-    /// 同じ印を付ける（macOS 版の `WorkingTreeFiles.reload` は一覧の印の関数を使う）。
+    /// 同じ印を付ける（macOS 版の `WorkingTreeFiles.reload` は一覧の印の関数を使う）。HEAD の木は `cache` に置き、
+    /// 作り直しても HEAD が変わるまで読み直さない。
+    #[allow(clippy::too_many_arguments)]
     pub fn new_working(
         repo: Arc<Repository>,
         head: Oid,
@@ -351,6 +572,7 @@ impl Browser {
         conflicts: HashSet<String>,
         flat: bool,
         pending: Rc<Cell<u32>>,
+        cache: Rc<TreeCache>,
         open: impl Fn(&str) + 'static,
     ) -> Rc<Self> {
         let this = Self::build(
@@ -361,11 +583,13 @@ impl Browser {
             flat,
             pending,
             true,
+            cache,
         );
         this.on_open_file.replace(Some(Rc::new(open)));
         this
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build(
         repo: Arc<Repository>,
         commit: Oid,
@@ -374,8 +598,12 @@ impl Browser {
         flat: bool,
         pending: Rc<Cell<u32>>,
         working: bool,
+        cache: Rc<TreeCache>,
     ) -> Rc<Self> {
-        let tree = Rc::new(Tree::new(repo, commit, changes, conflicts, working));
+        let tree = Rc::new(Tree::new(repo.clone(), commit, changes, conflicts, working));
+        let ready = cache.ready(&repo, commit);
+        let loaded = ready.is_some();
+        tree.whole.replace(ready);
         let top = Rc::new(Node {
             name: String::new(),
             path: String::new(),
@@ -392,7 +620,7 @@ impl Browser {
             roots.append(&object(child));
         }
         let t = tree.clone();
-        let model = gtk::TreeListModel::new(roots, false, false, move |item| {
+        let model = gtk::TreeListModel::new(roots.clone(), false, false, move |item| {
             let node = node_of(item)?;
             if !node.is_dir {
                 return None;
@@ -593,7 +821,9 @@ impl Browser {
             root,
             tree,
             top,
+            roots,
             model,
+            pending_expand_all: Cell::new(false),
             flat_store,
             selection,
             flat: flat_flag,
@@ -630,6 +860,19 @@ impl Browser {
         });
         this.expand_changed();
         this.set_flat(flat);
+        if !loaded {
+            let weak = Rc::downgrade(&this);
+            cache.load(
+                &repo,
+                commit,
+                &this.pending,
+                Box::new(move |whole| {
+                    if let Some(this) = Weak::upgrade(&weak) {
+                        this.tree_loaded(whole);
+                    }
+                }),
+            );
+        }
         let weak = Rc::downgrade(&this);
         list.connect_activate(move |list, position| {
             let Some(this) = weak.upgrade() else { return };
@@ -787,34 +1030,85 @@ impl Browser {
         self.on_folders_change.replace(Some(Rc::new(f)));
     }
 
-    /// リストで見せる（読んだフォルダのファイルをすべてパスで並べる）か、ツリーで見せる。
+    /// 木全体を読み終えた: Working Copy なら木を作り直し（開いていたフォルダと選んでいたファイルは保つ）、リストなら
+    /// 並べ直す。
+    fn tree_loaded(&self, whole: WholeTree) {
+        self.tree.whole.replace(Some(whole));
+        let selected = self.selected_path();
+        if self.tree.working {
+            let expanded = self.expanded_paths();
+            self.top.children.replace(None);
+            self.tree.load(&self.top);
+            let objects: Vec<glib::BoxedAnyObject> = self
+                .top
+                .children
+                .borrow()
+                .iter()
+                .flatten()
+                .map(object)
+                .collect();
+            self.roots.splice(0, self.roots.n_items(), &objects);
+            if !self.flat.get() {
+                self.restore(&expanded, None);
+                self.expand_changed();
+            }
+        }
+        if self.flat.get() {
+            self.fill_flat();
+        }
+        if self.pending_expand_all.replace(false) {
+            self.set_all_folders(true);
+        }
+        self.restore(&HashSet::new(), selected.as_deref());
+    }
+
+    /// 選んでいるファイルのパス。
+    fn selected_path(&self) -> Option<String> {
+        let item = self.selection.selected_item()?;
+        let item = item
+            .downcast_ref::<gtk::TreeListRow>()
+            .and_then(|r| r.item())
+            .unwrap_or(item);
+        node_of(&item).filter(|n| !n.is_dir).map(|n| n.path.clone())
+    }
+
+    /// リストで見せる（読んだフォルダのファイルをすべてパスで並べる）か、ツリーで見せる。木全体を読み終える前なら、
+    /// 読み終えてから並べ直す（フォルダごとに読んで待たない。SSH 先では 1 つごとに往復になる）。
     pub fn set_flat(&self, flat: bool) {
         if flat == self.flat.get() {
             return;
         }
         self.flat.set(flat);
         if flat {
-            self.tree.load_all(&self.top);
-            let mut files = Vec::new();
-            let mut stack = vec![self.top.clone()];
-            while let Some(node) = stack.pop() {
-                for child in node.children.borrow().iter().flatten() {
-                    if child.is_dir {
-                        stack.push(child.clone());
-                    } else {
-                        files.push(child.clone());
-                    }
-                }
-            }
-            files.sort_by_key(|n| n.path.to_lowercase());
-            self.flat_store.remove_all();
-            let objects: Vec<glib::BoxedAnyObject> = files.iter().map(object).collect();
-            self.flat_store.extend_from_slice(&objects);
+            self.fill_flat();
             self.selection.set_model(Some(&self.flat_store));
         } else {
             self.selection.set_model(Some(&self.model));
             self.expand_changed();
         }
+    }
+
+    /// リストの並びを作る（木全体を読み終えていれば、すべてのフォルダを読んで）。
+    fn fill_flat(&self) {
+        if self.tree.whole.borrow().is_some() {
+            self.tree.load_all(&self.top);
+        }
+        let mut files = Vec::new();
+        let mut stack = vec![self.top.clone()];
+        while let Some(node) = stack.pop() {
+            for child in node.children.borrow().iter().flatten() {
+                if child.is_dir {
+                    stack.push(child.clone());
+                } else {
+                    files.push(child.clone());
+                }
+            }
+        }
+        // 比べるたびに小文字にしない（数万のファイルでは並べ替えに時間がかかる）。
+        files.sort_by_cached_key(|n| n.path.to_lowercase());
+        let objects: Vec<glib::BoxedAnyObject> = files.iter().map(object).collect();
+        self.flat_store
+            .splice(0, self.flat_store.n_items(), &objects);
     }
 
     /// 変更を含むフォルダを開く（中を読みながら）。
@@ -886,6 +1180,11 @@ impl Browser {
     /// すべてのフォルダを開く・畳む（開くときは、中を読む）。
     pub fn set_all_folders(&self, expanded: bool) {
         if self.flat.get() {
+            return;
+        }
+        if expanded && self.tree.whole.borrow().is_none() {
+            // 木全体を読み終えてから開く（フォルダごとに読んで待たない）。
+            self.pending_expand_all.set(true);
             return;
         }
         if expanded {

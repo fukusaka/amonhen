@@ -19,6 +19,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use amonhen_model::Result;
 
@@ -336,14 +337,26 @@ fn session_refused(stderr: &str) -> bool {
     stderr.contains("Session open refused") || stderr.contains("mux_client_request_session")
 }
 
+/// 調べる・置くなどの短いコマンドの ssh を待つ上限。ssh が終わらないことがある（Windows で、SSH のセッションの中から
+/// 起動した ssh は、標準出力がパイプだと、SSH 先のコマンドが終わっても終わらない）。待ち続けると、共有の daemon と、
+/// それを待つ CLI・アプリが黙って止まる。エンジンを送る・リポジトリを探すなど、長くかかりうるものには付けない。
+const SHORT_COMMAND_LIMIT: Duration = Duration::from_secs(60);
+
 /// SSH 先で sh の `script` を実行し、標準出力を返す。`input` は標準入力に流す。
 fn run(ssh: &str, target: &Target, script: &str, input: Option<&[u8]>) -> Result<String> {
-    run_command(ssh, target, &in_sh(script), input)
+    run_command(ssh, target, &in_sh(script), input, None)
 }
 
-/// SSH 先で `command` を（既定のシェルが）実行し、標準出力を返す。
-fn run_command(ssh: &str, target: &Target, command: &str, input: Option<&[u8]>) -> Result<String> {
-    run_detailed(ssh, target, command, input).map_err(RunError::into_error)
+/// SSH 先で `command` を（既定のシェルが）実行し、標準出力を返す。`limit` を過ぎても ssh が終わらなければ、止めて
+/// 失敗にする。
+fn run_command(
+    ssh: &str,
+    target: &Target,
+    command: &str,
+    input: Option<&[u8]>,
+    limit: Option<Duration>,
+) -> Result<String> {
+    run_detailed(ssh, target, command, input, limit).map_err(RunError::into_error)
 }
 
 /// `run_command` の、失敗したのが SSH 先のコマンドか（ssh はつながったか）がわかる形。使い回しの接続がセッションを
@@ -353,9 +366,10 @@ fn run_detailed(
     target: &Target,
     command: &str,
     input: Option<&[u8]>,
+    limit: Option<Duration>,
 ) -> std::result::Result<String, RunError> {
-    match run_on(ssh, target, command, input, true) {
-        Err(RunError::Refused) => run_on(ssh, target, command, input, false),
+    match run_on(ssh, target, command, input, true, limit) {
+        Err(RunError::Refused) => run_on(ssh, target, command, input, false, limit),
         result => result,
     }
 }
@@ -388,6 +402,7 @@ fn run_on(
     command: &str,
     input: Option<&[u8]>,
     share: bool,
+    limit: Option<Duration>,
 ) -> std::result::Result<String, RunError> {
     let mut child = amonhen_model::process::command(ssh)
         .args(base_args(target, share))
@@ -406,7 +421,16 @@ fn run_on(
         let data = data.to_vec();
         std::thread::spawn(move || stdin.write_all(&data));
     }
-    let out = child.wait_with_output()?;
+    let Some(out) = wait_within(child, limit)? else {
+        return Err(RunError::Other(
+            tr!(
+                "ssh to {host} didn’t finish in {seconds} seconds",
+                host = target.destination,
+                seconds = limit.map_or(0, |l| l.as_secs())
+            )
+            .into(),
+        ));
+    };
     if !out.status.success() {
         let message = String::from_utf8_lossy(&out.stderr).trim().to_owned();
         if share && session_refused(&message) {
@@ -426,6 +450,50 @@ fn run_on(
         });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// `child` が終わるのを `limit` まで待ち、標準出力と標準エラーを集める（`wait_with_output` と同じ）。`limit` を
+/// 過ぎたら止めて None。止めた後は出力を待たない（ssh が残した子が、パイプを開いたままのことがある）。
+fn wait_within(
+    mut child: std::process::Child,
+    limit: Option<Duration>,
+) -> std::io::Result<Option<std::process::Output>> {
+    let Some(limit) = limit else {
+        return child.wait_with_output().map(Some);
+    };
+    fn drain<R: std::io::Read + Send + 'static>(
+        pipe: Option<R>,
+    ) -> Option<std::thread::JoinHandle<Vec<u8>>> {
+        pipe.map(|mut pipe| {
+            std::thread::spawn(move || {
+                let mut data = Vec::new();
+                let _ = pipe.read_to_end(&mut data);
+                data
+            })
+        })
+    }
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let collect = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
+        h.map(|h| h.join().unwrap_or_default()).unwrap_or_default()
+    };
+    Ok(Some(std::process::Output {
+        status,
+        stdout: collect(stdout),
+        stderr: collect(stderr),
+    }))
 }
 
 /// SSH 先のエンジンの置き場所（手元の置き場所と同じ形）。
@@ -593,7 +661,13 @@ pub fn find_repositories(
             }
             let path = windows_host::engine_path(&target.path);
             words.push(&path);
-            run_command(ssh, target, &shell.command(&engine.path, &words)?, None)?
+            run_command(
+                ssh,
+                target,
+                &shell.command(&engine.path, &words)?,
+                None,
+                None,
+            )?
         }
         None => {
             let excludes: String = excludes
@@ -696,6 +770,7 @@ fn prepare(
                 KEEP_DAYS,
             )),
             None,
+            Some(SHORT_COMMAND_LIMIT),
         )
     };
     let (probe, windows) = if known_windows(&key) {
@@ -711,6 +786,7 @@ fn prepare(
                 ),
             )),
             None,
+            Some(SHORT_COMMAND_LIMIT),
         ) {
             Ok(probe) => (probe, false),
             // つながったのに sh が動かなければ、Windows かもしれない。Windows でもなければ、sh での失敗を伝える。
@@ -865,6 +941,7 @@ fn push_windows(
         target,
         &windows_host::encoded(&windows_host::mkdir_script(dir)),
         None,
+        Some(SHORT_COMMAND_LIMIT),
     )?;
     let tmp = format!("amonhen.tmp.{}", std::process::id());
     let mut args = vec!["-q".to_owned(), "-S".into(), ssh.to_owned()];
@@ -912,6 +989,7 @@ fn push_windows(
             BUILD_FILE,
         )),
         None,
+        Some(SHORT_COMMAND_LIMIT),
     )?;
     if got.trim() != digest {
         let _ = run_command(
@@ -919,6 +997,7 @@ fn push_windows(
             target,
             &windows_host::encoded(&windows_host::remove_script(dir)),
             None,
+            Some(SHORT_COMMAND_LIMIT),
         );
         return Err(tr!(
             "The engine sent to the SSH host ({host}) doesn’t match (sent {sent}, SSH host {got})",
@@ -1049,6 +1128,41 @@ mod host_options_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 何を渡されても `script` を実行する ssh の代わり。
+    #[cfg(unix)]
+    fn fake_ssh(dir: &std::path::Path, script: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("ssh");
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.display().to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn short_commands_give_up_when_ssh_does_not_finish() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = Target::parse("ssh://host/repo").unwrap();
+        // 出力は届くのに終わらない ssh（Windows で SSH のセッションの中から起動したときのように）。
+        let stuck = fake_ssh(dir.path(), "echo hi; sleep 30");
+        let started = Instant::now();
+        let err = run_command(&stuck, &target, "x", None, Some(Duration::from_millis(500)))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(err.contains("host"), "{err}");
+        // 終わるものは、上限があっても今までどおり出力を返す。
+        let quick = fake_ssh(dir.path(), "echo hi");
+        assert_eq!(
+            run_command(&quick, &target, "x", None, Some(Duration::from_secs(10))).unwrap(),
+            "hi\n"
+        );
+    }
 
     #[test]
     fn control_path_fits_a_unix_socket() {

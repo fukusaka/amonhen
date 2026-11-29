@@ -77,7 +77,9 @@ gh attestation verify Amon-Hen-0.2.0.zip --repo fukusaka/amonhen
 
 環境 `release` の secret に Developer ID Application の証明書と App Store Connect の API キーがあれば、アプリと
 macOS のエンジンを Developer ID で署名し、Apple の公証に出す（アプリには結果を綴じ込む）。ブラウザで取っても
-そのまま開ける。正式版・snapshot・拡張の正式版に同梱するエンジンのどれも公証に出す。
+そのまま開ける。正式版・snapshot・拡張の正式版に同梱するエンジンのどれも公証に出す。`scripts/notarize.sh` は提出ごとに
+結果が Accepted かを確かめ、違えば Apple の記録を出して組み立てを止める（単体のエンジンは結果を綴じ込まないので、
+ほかでは気づけない）。
 
 ```sh
 base64 -i DeveloperID.p12 | gh secret set AMONHEN_CERT_P12 --env release

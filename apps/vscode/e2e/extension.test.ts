@@ -2743,6 +2743,17 @@ async function workingAllFilesFlow(): Promise<void> {
     );
     assert.deepEqual(folderChildren('allfiles/new', [], overlay).map((n) => [n.path, n.mark?.letter]), [['allfiles/new/u.txt', 'U']]);
 
+    // リスト: HEAD の木全体を 1 回で読む（名前は根からのパス、フォルダの中身は親の後）
+    const pathsAt = posted.length;
+    await wc.handle({ type: 'wcTreePaths' });
+    const paths = await waitPosted('wcTreePaths', pathsAt, () => true);
+    assert.equal(paths.head, head);
+    assert.equal(paths.error, undefined);
+    const wholeNames = paths.entries.map((e) => e.name);
+    for (const name of ['allfiles', 'allfiles/changed.txt', 'allfiles/kept.txt']) assert.ok(wholeNames.includes(name), JSON.stringify(wholeNames));
+    assert.ok(wholeNames.indexOf('allfiles') < wholeNames.indexOf('allfiles/kept.txt'));
+    assert.equal(paths.entries.find((e) => e.name === 'allfiles')?.kind, 'folder');
+
     // 変えていないファイル: HEAD の中身だけ（HEAD で変えた行にも印を付けない）
     mark = posted.length;
     await wc.handle({ type: 'wcTreeOpen', path: 'allfiles/kept.txt' });
@@ -3392,6 +3403,12 @@ async function historySelectionFlow(): Promise<void> {
     await panel.history.handle({ type: 'treeEntries', oid: s4oid, path: '' });
     const top = await waitPosted('treeEntries', listed, (m) => m.oid === s4oid && m.path === '');
     assert.ok(top.entries.some((e) => e.name === 's4.txt' && e.kind === 'file'), JSON.stringify(top.entries));
+    // リストは木全体を 1 回で読む
+    const pathsAt = posted.length;
+    await panel.history.handle({ type: 'treePaths', oid: s4oid });
+    const paths = await waitPosted('treePaths', pathsAt, (m) => m.oid === s4oid);
+    assert.equal(paths.error, undefined);
+    assert.ok(paths.entries.some((e) => e.name === 's4.txt' && e.kind === 'file'), JSON.stringify(paths.entries));
     const opened = posted.length;
     await panel.history.handle({ type: 'treeFile', oid: s4oid, path: 's4.txt' });
     const file = await waitPosted('treeFile', opened, (m) => m.oid === s4oid && m.path === 's4.txt');
@@ -5003,7 +5020,7 @@ suite('Amon Hen in VSCode', () => {
     assert.equal((await waitPosted('rows', at, (m) => m.total !== undefined)).total, total);
     // 構文の誤りは件数の欄に出す
     at = posted.length;
-    await panel.history.handle({ type: 'search', query: 'after:yesterday-ish', matchingOnly: false, selected: 0 });
+    await panel.history.handle({ type: 'search', query: 'after:someday', matchingOnly: false, selected: 0 });
     assert.ok((await waitPosted('search', at, (m) => !m.state.searching)).state.error);
     await panel.history.handle({ type: 'search', query: '', matchingOnly: false, selected: 0 });
   });

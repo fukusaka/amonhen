@@ -85,6 +85,11 @@ export type WorkingCopyHostMessage =
     } & WorkingCopyLook)
   /** All Files の木の、HEAD のフォルダ path の中身（error は読めなかったわけ） */
   | { type: 'wcTreeEntries'; head: string | undefined; path: string; entries: TreeEntry[]; error?: string }
+  /**
+   * All Files のリストのための、HEAD の木のすべてのもの（`name` は根からのパス）。`error` なら読めなかった
+   * （`treePaths` を知らないエンジン）ので、フォルダごとに求め直す
+   */
+  | { type: 'wcTreePaths'; head: string | undefined; entries: TreeEntry[]; error?: string }
   /** All Files で開いた、HEAD から変えていないファイルの中身（テキスト・画像・バイナリ・読めなかったわけ） */
   | { type: 'wcTreeFile'; path: string; view: FileView }
   /**
@@ -209,6 +214,8 @@ export type WorkingCopyWebviewMessage =
   | { type: 'wcContent'; allFiles: boolean }
   /** All Files の木で、HEAD のフォルダ path の中身を求める */
   | { type: 'wcTreeEntries'; path: string }
+  /** All Files のリストのために、HEAD の木のすべてのものを 1 回で求める（SSH 先でも往復が 1 回） */
+  | { type: 'wcTreePaths' }
   /**
    * All Files でファイルを開いた: 変えたファイルはファイル全体の HEAD → 作業ツリーの差分（行も stage できる）、
    * コンフリクトは一覧で選んだときと同じ、変えていないファイルは中身

@@ -352,6 +352,7 @@ export class MainPanel implements vscode.Disposable {
       case 'wcResolve':
       case 'wcContent':
       case 'wcTreeEntries':
+      case 'wcTreePaths':
       case 'wcTreeOpen':
       case 'wcColors':
         await this.workingCopy.handle(message);

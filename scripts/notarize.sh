@@ -21,9 +21,24 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 echo "$AMONHEN_NOTARY_KEY" | base64 --decode > "$work/key.p8"
+notary() {
+    xcrun notarytool "$@" --key "$work/key.p8" --key-id "$AMONHEN_NOTARY_KEY_ID" --issuer "$AMONHEN_NOTARY_ISSUER"
+}
+# 公証に出して結果を待つ（submit <ファイル> [<表示の名前>]）。終わり方には頼らず結果を見て、Accepted でなければ Apple の記録（どこが通らなかったか）を
+# 出して止める（アプリは綴じ込みで気づけるが、単体のエンジンは綴じ込まないので、ここで見ないと通らなくても配ってしまう）。
 submit() {
-    xcrun notarytool submit "$1" --key "$work/key.p8" --key-id "$AMONHEN_NOTARY_KEY_ID" \
-        --issuer "$AMONHEN_NOTARY_ISSUER" --wait --timeout 30m
+    result=$(notary submit "$1" --wait --timeout 30m --output-format json) || {
+        echo "$result" >&2
+        exit 1
+    }
+    id=$(printf '%s' "$result" | plutil -extract id raw -o - - 2>/dev/null || true)
+    status=$(printf '%s' "$result" | plutil -extract status raw -o - - 2>/dev/null || true)
+    echo "公証: ${2:-$(basename "$1")} は ${status:-不明}（${id:-ID なし}）"
+    if [ "$status" != Accepted ]; then
+        echo "$result" >&2
+        if [ -n "$id" ]; then notary log "$id" >&2 || true; fi
+        exit 1
+    fi
 }
 if [ -n "$app" ]; then
     submit "$zip"
@@ -34,6 +49,6 @@ if [ -n "$app" ]; then
 fi
 for binary in "$@"; do
     ditto -c -k "$binary" "$work/engine.zip"
-    submit "$work/engine.zip"
+    submit "$work/engine.zip" "$(basename "$binary")"
     rm -f "$work/engine.zip"
 done

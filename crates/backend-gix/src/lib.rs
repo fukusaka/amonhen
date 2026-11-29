@@ -46,11 +46,11 @@ impl GixBackend {
             multiplier: 2.0,
             minimum: 4096,
         };
-        let mut trust = gix::sec::trust::Mapping::<gix::open::Options>::default();
-        trust.full = trust.full.object_store_slots(slots);
-        trust.reduced = trust.reduced.object_store_slots(slots);
-        let repo =
-            gix::ThreadSafeRepository::discover_opts(path.as_ref(), Default::default(), trust)?;
+        let repo = gix::ThreadSafeRepository::discover_opts(
+            path.as_ref(),
+            Default::default(),
+            |opts, _| opts.object_store_slots(slots),
+        )?;
         let git = repo.work_dir().map(amonhen_backend_cli::Git::new);
         Ok(Self {
             repo,
@@ -1065,6 +1065,53 @@ impl GitBackend for GixBackend {
         }
         entries.sort_by_cached_key(|e| (e.kind != K::Folder, e.name.to_lowercase()));
         Ok(entries)
+    }
+
+    fn tree_paths(&self, commit: &Oid) -> Result<Vec<amonhen_model::TreeEntry>> {
+        use amonhen_model::{TreeEntry, TreeEntryKind as K};
+        use gix::object::tree::EntryKind;
+        let repo = self.repo.to_thread_local();
+        let root = repo
+            .find_commit(gix::ObjectId::from_bytes_or_panic(&commit.0))?
+            .tree_id()?
+            .detach();
+        let mut out = Vec::new();
+        // フォルダは中身の木の ID でたどる（パスで引き直さない）。
+        let mut folders = vec![(String::new(), root)];
+        while let Some((folder, id)) = folders.pop() {
+            let tree = repo.find_object(id)?.into_tree();
+            let mut entries = Vec::new();
+            for entry in tree.iter() {
+                let entry = entry?;
+                let kind = match entry.mode().kind() {
+                    EntryKind::Tree => K::Folder,
+                    EntryKind::Blob => K::File,
+                    EntryKind::BlobExecutable => K::Executable,
+                    EntryKind::Link => K::Link,
+                    EntryKind::Commit => K::Submodule,
+                };
+                let name = entry.filename().to_string();
+                let path = if folder.is_empty() {
+                    name
+                } else {
+                    format!("{folder}/{name}")
+                };
+                if kind == K::Folder {
+                    folders.push((path.clone(), entry.oid().to_owned()));
+                }
+                entries.push(TreeEntry {
+                    name: path,
+                    kind,
+                    oid: to_oid(entry.oid())?,
+                });
+            }
+            entries.sort_by_cached_key(|e| {
+                let name = e.name.rsplit('/').next().unwrap_or(&e.name).to_lowercase();
+                (e.kind != K::Folder, name)
+            });
+            out.extend(entries);
+        }
+        Ok(out)
     }
 
     fn diff_attributes(&self, paths: &[&str]) -> Result<Vec<amonhen_model::DiffAttributes>> {

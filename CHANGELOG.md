@@ -9,6 +9,17 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Fixed
+
+- Opening a repository on an SSH host no longer waits forever when ssh doesn't exit after checking the host (seen with
+  `amonhen` run over ssh on Windows): it fails after 60 seconds and says so.
+
+### [0.2.18] - 2026-11-30
+
+Releases are signed with Developer ID and notarized again (0.2.11 to 0.2.17 were not), and snapshots are now notarized
+too. Working Copy and History preview Markdown, SVG and Android VectorDrawable files before and after, and Verify
+Signatures Again rechecks signatures after a key changes outside the app.
+
 #### Added
 
 - Verify Signatures Again (View, and Refresh's ▾) checks the visible signatures again, for when a key was added or its
@@ -26,6 +37,7 @@ becomes the GitHub Release notes.
 - The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
   Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
   Workspace.
+- Updated gitoxide (gix) to 0.91; building from source now needs Rust 1.95.
 
 #### Fixed
 
@@ -37,6 +49,8 @@ becomes the GitHub Release notes.
   function calls are colored.
 - Diffs of commits selected one by one in History are colored again.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
+- Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS, GTK4, Windows).
+- Compare with Previous Version opened from Working Copy no longer quits the app (Windows).
 
 ### [0.2.17] - 2026-11-29
 
@@ -1506,7 +1520,11 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.2.13] - 2026-11-30
+
+The bundled macOS engine is signed with Developer ID and notarized again (0.2.7 to 0.2.12 were not). With the engine,
+Working Copy and the main view preview Markdown, SVG and Android VectorDrawable files, and the sidebar follows the
+app's order.
 
 #### Added
 
@@ -1520,9 +1538,6 @@ First release.
 
 - Show Stash opens the stash in the main view (with Apply, Pop, Drop and Branch…); Open Changes on a stash still opens
   VSCode's multi-file diff.
-
-#### Changed
-
 - The sidebar follows the app's order: Stashes right after Working Copy, History and Conflicts, then Tags, Branches,
   Remotes, Subtrees and Submodules.
 
@@ -1531,6 +1546,8 @@ First release.
 - The bundled macOS engine is signed with Developer ID and notarized again; it was ad-hoc signed and not notarized
   from 0.2.7 to 0.2.12.
 - History colors the syntax of a file when you come back to a commit after looking at many others.
+- All Files as a list (History, and Working Copy with the engine) reads the tree in one request instead of one per
+  folder (over Remote-SSH, each folder was a round trip).
 
 ### [0.2.12] - 2026-11-29
 
