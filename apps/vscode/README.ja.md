@@ -16,7 +16,7 @@ VSCode 上で快適に Git を操作するための自分用の拡張。Marketpl
 
 | 項目 | 内容 |
 | --- | --- |
-| タイトルのボタン | Fetch…（すべてのリモートから取得）、Pull…（現在のブランチに upstream を取り込む）、Push…（upstream へ。現在のブランチに upstream が無ければ、ボタンは Publish Branch… になり、リモートとそこでの名前を選んで送り、upstream にする）、Undo…（何を戻すかを見せて確かめる）、Select Repository（いくつも開いているとき）、絞り込み（Filter Branches, Remotes and Tags…。絞り込んでいる間は Clear Filter）。`⋯` の中に Switch Branch…、New Branch…、Open Amon Hen、Refresh、Rebuild History（エンジンがあるとき）、Show Daemon、Stash Changes…、Force Push…、Undo History…（Undo できる操作を新しい順に並べ、選んだものとその後のものを戻す）、Save Repository as Bundle… と Fetch from Bundle…（エンジンがあるとき）、Clone from Bundle… |
+| タイトルのボタン | Fetch…（すべてのリモートから取得）、Pull…（現在のブランチに upstream を取り込む）、Push…（upstream へ。現在のブランチに upstream が無ければ、ボタンは Publish Branch… になり、リモートとそこでの名前を選んで送り、upstream にする）、Undo…（何を戻すかを見せて確かめる）、Select Repository（いくつも開いているとき）、絞り込み（Filter Branches, Remotes and Tags…。絞り込んでいる間は Clear Filter）。`⋯` の中に Switch Branch…、New Branch…、Open Amon Hen、Refresh、Rebuild History（エンジンがあるとき）、Verify Signatures Again（VSCode の外で鍵を足したり信用度を変えたりした後に）、Show Daemon、Stash Changes…、Force Push…、Undo History…（Undo できる操作を新しい順に並べ、選んだものとその後のものを戻す）、Save Repository as Bundle… と Fetch from Bundle…（エンジンがあるとき）、Clone from Bundle… |
 | Working Copy | 変更の数。選ぶとメインビューに Working Copy を出す。worktree が 2 つ以上あれば、その下に並べる |
 | History | 現在のブランチ。選ぶとメインビューに History を出す |
 | Conflicts | コンフリクトがある間だけ、数を添えて出す。選ぶと最初のファイルをマージエディタで開く |

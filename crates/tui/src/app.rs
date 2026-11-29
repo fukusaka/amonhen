@@ -3953,6 +3953,19 @@ impl App {
             self.toggle_wrap();
             return;
         }
+        if id == "verify-signatures-again" {
+            // コアと画面が覚えていた署名の検証の結果を捨て、見えているものを検証し直す（アプリの
+            // `verifySignaturesAgain`）。検証は捨てた後に頼む（同じ順に動く操作の列に積む）。
+            self.send(Request::Run {
+                name: "forgetSignatures",
+                command: json!({"op": "forgetSignatures"}),
+            });
+            self.history.forget_signatures();
+            // タグの署名は ref を読み直した後に確かめ直す。
+            self.tag_signature_names.clear();
+            self.refresh();
+            return;
+        }
         if id == "rebuild-history" {
             self.rebuild_next = true;
             self.notice = Some(tr!("Rebuilding History…"));
@@ -5032,6 +5045,16 @@ impl App {
             if let Err(error) = result {
                 self.error = Some(error);
             }
+            return;
+        }
+        if name == "forgetSignatures" {
+            if let Err(error) = result {
+                self.error = Some(error);
+            }
+            // 詳細の署名も、捨てた後に読み直す。
+            self.details.reload();
+            self.verify_signatures();
+            self.dirty = true;
             return;
         }
         if name == "signatureCheck" {

@@ -15,6 +15,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "show-history",
     "refresh",
     "rebuild-history",
+    "verify-signatures-again",
     "go-to-head",
     "go-to-parent",
     "go-to-child",
