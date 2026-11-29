@@ -1,7 +1,8 @@
 name: CI
 
 # テストが通ったら、main への push では snapshot という pre-release を作り直す（テストが落ちたコミットは配らない。
-# main が先に進んでいたら、先のコミットの CI に任せる）。
+# main が先に進んでいたら、先のコミットの CI に任せる）。アプリとエンジンの版を上げたコミットでは、snapshot の代わりに
+# 正式版をコンパイルしておく（署名と公証は、タグの release.yml が承認のあとで）。
 # 試験は同じ中身（tree）につき 1 回: PR の CI が試した中身がそのまま main に入ったら、main では流さない
 # （scripts/ci-tested-tree.sh）。
 on:
@@ -399,6 +400,7 @@ jobs:
   # snapshot は main の先頭のコミットだけ作る。snapshot-publish は先に進んだ main のものを載せないので、古いコミットの
   # snapshot は作っても捨てるだけで、macOS のランナー（同時に 5 つまで）を 2 つ長く取る。取り消すと、そのコミットの
   # CI が通らなかったことになる（scripts/require-ci.sh）ので、試験が通った時点で main が先に進んでいたら飛ばす。
+  # アプリとエンジンの版を上げたコミットなら（scripts/ci-release-commit.sh）、snapshot の代わりに正式版をコンパイルする。
   # 試験は、同じ中身を試してあれば飛ばす（skipped）ので、落ちたもの・取り消したものがないかで決める。
   snapshot-head:
     name: Snapshot head
@@ -408,10 +410,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read # main の先頭を読む
+      contents: read # main の先頭とタグを読む
     outputs:
       latest: ${{ steps.head.outputs.latest }}
+      release: ${{ steps.release.outputs.release }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 1 つ前のコミットの版と比べる（scripts/ci-release-commit.sh）。
+          fetch-depth: 2
+          persist-credentials: false
+      - id: release
+        run: scripts/ci-release-commit.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -429,11 +441,12 @@ jobs:
   snapshot-build:
     name: Snapshot build
     needs: snapshot-head
-    if: needs.snapshot-head.outputs.latest == 'true'
+    if: needs.snapshot-head.outputs.latest == 'true' && needs.snapshot-head.outputs.release != 'true'
     # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read # コミットを取ってくる
+      actions: read # build.yml の package が成果物を取ってくる
     with:
       mode: snapshot
       # 正式版と同じく公証する（ブラウザで取っても開け、アプリの自動更新で入れたものが Gatekeeper に止められない）。
@@ -441,6 +454,24 @@ jobs:
     # 環境 release の secret（署名と公証の鍵）は、呼ぶ側が inherit で渡さないと、呼ばれた build.yml の環境を指定した
     # ジョブでも空になる（2026-11-14 に外して、ad-hoc 署名・公証なしで配っていた）。
     secrets: inherit # zizmor: ignore[secrets-inherit]
+
+  # 版を上げたコミットでは、正式版をコンパイルだけして、成果物（stable-*）に残す。署名の鍵は使わない（secret を
+  # 渡さない）。組み立てて署名・公証するのは、このコミットに v<版> のタグを打ったときの release.yml（承認のあと）。
+  # タグを打つ前に main が先に進んでも作る（タグはこのコミットに打つので）。
+  release-build:
+    name: Release build
+    needs: snapshot-head
+    if: needs.snapshot-head.outputs.release == 'true'
+    # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
+    uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read # コミットを取ってくる
+      actions: read # build.yml の package（ここでは流さない）が求める
+    with:
+      mode: stable
+      package: false
+      # タグを打つまで残す。切れたら、release.yml がコンパイルからやり直す。
+      retention-days: 30
 
   # VSCode 拡張（apps/vscode）に、いま作ったエンジンを同梱して .vsix にする。npm の依存を動かすので、鍵も書き込みの
   # 権限も持たせない。配るものを作るので、npm のキャッシュは使わない。

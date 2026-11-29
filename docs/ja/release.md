@@ -10,8 +10,12 @@
   Linux x86_64・Linux aarch64）と zip（Windows x86_64・aarch64）を Release に載せる。タグは `Cargo.toml` の
   `workspace.package.version` と一致させ、タグのコミットで CI が通っていて、`CHANGELOG.md` にその版の節があること
   （見出しのすぐ下に短い要約の段落を書く。要約が、CHANGELOG 全体へのリンクと一緒に Release の説明になる）。
-  確かめが通ると、作って署名する前に、環境 `release-approval` の承認を待つ（承認者がワークフローの実行の画面で
+  確かめが通ると、署名して載せる前に、環境 `release-approval` の承認を待つ（承認者がワークフローの実行の画面で
   承認する）。`vscode-v*` のタグも同じ。snapshot は待たない。
+- タグではコンパイルし直さない: main のコミットが `workspace.package.version` を上げると（その版のタグがまだなければ）、
+  main の CI が snapshot の代わりに正式版を署名せずにコンパイルし（`scripts/ci-release-commit.sh`）、タグのワーク
+  フローは承認のあとで、それを組み立てて署名・公証する。タグは版を上げたコミットに打つ。ほかのコミットに打つか、
+  30 日を過ぎるとコンパイルからやり直す。
 - 試験は tree（コミットのファイルの中身）ごとに 1 回。PR の CI は PR を main に merge した結果を試し、その tree に
   印を付ける。main に入った merge のコミットの tree が同じなら（そのあと main が動いていなければ）、または試してある
   1 つ前のコミットとの違いが文書だけなら、main の CI は試験を飛ばして通す（`scripts/ci-tested-tree.sh`）。CodeQL は
@@ -24,7 +28,7 @@
   （`scripts/package-gtk4.sh`）。アプリは macOS で並べてコンパイルし（`scripts/compile-app.sh`）、最後に
   組み立てて署名する（`scripts/package-app.sh`）。手元では `scripts/build-app.sh` が同じことをまとめて行う。
 - VSCode 拡張は `vscode-v*` のタグで、エンジンを同梱した .vsix を載せる（下の「[VSCode 拡張](#vscode-拡張)」を参照）。
-- main の CI（`ci.yml`）が通るたびに、そのコミットがまだ main の先頭なら（先に進んでいたら先のコミットの CI に任せる）、そのコミットで `snapshot` という pre-release を作り直す（アプリ・エンジン・拡張。
+- main の CI（`ci.yml`）が通るたびに、そのコミットがまだ main の先頭なら（先に進んでいたら先のコミットの CI に任せる。版を上げたコミットでは、上の正式版をコンパイルする）、そのコミットで `snapshot` という pre-release を作り直す（アプリ・エンジン・拡張。
   バージョンは `<次の patch>-snapshot.<コミット数>+<sha>`。版を上げてからタグを打つまでは `<版>-snapshot.…` で、snapshot は
   そのあとの正式版より必ず古くなる）。Windows のエンジンは macOS のビルドと並んで作り、最後の
   仕事で同梱して載せる。
@@ -41,8 +45,10 @@
 
 snapshot は次の patch（版を上げてからタグを打つまでは、その版）の pre-release 扱いなので、正式版を入れると snapshot より新しいと判定される。
 
-正式版の `.vsix` に同梱するエンジンは、拡張をエンジンとは別に出すので snapshot のモードで作る（`vscode-release.yml`）。
+正式版の `.vsix` に同梱するエンジンは、拡張をエンジンとは別に出すので snapshot のモードで作る。
 版は snapshot のものになるが、macOS のものは Developer ID で署名し、公証にも出す。
+`vscode-release.yml` は、タグのコミットの snapshot に main の CI が作ったものを使い、ないとき（main が先に進んでいた、
+7 日を過ぎて成果物が切れた）だけ作り直す。
 `.vsix` には、エンジンの OS と CPU ごとの絵の手伝い `amonhen-render`（`dist/render`。エンジンと一緒に作って確かめ、macOS のものは同じく署名して公証に出す）も同梱する。アプリとエンジンの tar.gz・zip には入れない。
 
 正式版を出す手順:
