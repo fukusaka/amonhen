@@ -832,13 +832,15 @@ impl DiffView {
 
     #[cfg(feature = "syntax")]
     fn part_syntax(&self, part: &Part, out: &mut Vec<SyntaxSpan>) {
-        // 言語は名前と中身（shebang、`.h` の C++ らしさ）で決める。消したファイルは古い側の中身で。
+        // 言語は名前と中身（shebang、`.h` の C++ らしさ）で決める。消したファイルは古い側の中身で。とびとびに選んだ
+        // コミットでは、見出しが「パス — 短い ID」なので、パスだけを見る。
+        let path = part.path.split(" — ").next().unwrap_or(&part.path);
         let sample = if part.new.is_empty() {
             &part.old
         } else {
             &part.new
         };
-        if amonhen_syntax::Language::detect(&part.path, sample).is_none()
+        if amonhen_syntax::Language::detect(path, sample).is_none()
             || is_binary(&part.old)
             || is_binary(&part.new)
         {
@@ -847,7 +849,7 @@ impl DiffView {
         let uses = |side: Source| part.sources.iter().any(|(s, _)| *s == side);
         let tokens = |side: Source, data: &[u8]| {
             if uses(side) {
-                amonhen_syntax::highlight(&part.path, data)
+                amonhen_syntax::highlight(path, data)
             } else {
                 Vec::new()
             }
@@ -1496,6 +1498,9 @@ mod tests {
         let added = on(row(DiffRow::ADDED, 3));
         assert!(added.contains(&(0, 3, SyntaxSpan::TYPE)), "{added:?}");
         assert!(added.contains(&(8, 11, SyntaxSpan::STRING)), "{added:?}");
+        // とびとびに選んだコミットの見出し（「パス — 短い ID」）でも、パスの拡張子で色を付ける。
+        let each = DiffView::new(&d, &FrontendProfile::MACOS).with_path("x.c — 0123abcd");
+        assert_eq!(each.syntax().len(), spans.len());
         let plain = DiffView::new(&d, &FrontendProfile::MACOS).with_path("notes.txt");
         assert!(
             plain.syntax().is_empty(),
