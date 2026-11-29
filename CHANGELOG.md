@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- A long formatted Markdown file in History scrolls to its end again instead of stopping at the height of the window
+  (macOS).
+
 ### [0.2.18] - 2026-11-30
 
 Releases are signed with Developer ID and notarized again (0.2.11 to 0.2.17 were not), and snapshots are now notarized
