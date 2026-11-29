@@ -2521,7 +2521,18 @@ impl Renderer {
             .and_then(|v| v.get(&file).copied())
             .unwrap_or_default();
         let switch = commit.panel_switch(file);
-        let layout = image::layout(top, width, mode, switch.as_ref().map_or(0, |s| s.0.len()));
+        let renderer = commit.panel_pictures(file).and_then(|p| p.renderer);
+        let layout = image::layout(
+            top,
+            width,
+            mode,
+            switch.as_ref().map_or(0, |s| s.0.len()),
+            if renderer.is_some() {
+                image::RENDERERS.len()
+            } else {
+                0
+            },
+        );
         // 絵の下の添え書き（VectorDrawable の引けなかった色、モバイルで見る SVG の崩れる機能）。
         let notes: Vec<String> = commit
             .panel_pictures(file)
@@ -2587,6 +2598,18 @@ impl Renderer {
         // プレビューの見せ方の切り替え（Diff・Picture・Mobile。選んでいるものはアクセントの色）。
         if let Some((items, current)) = &switch {
             self.draw_switch(&layout.switch[..layout.switches], items, *current)?;
+        }
+        // モバイルで見る部品の切り替え（Working Copy・macOS 版と同じ並び）。
+        if let Some(renderer) = renderer {
+            let items: Vec<(String, String)> = image::RENDERERS
+                .iter()
+                .map(|(_, name)| ((*name).to_owned(), String::new()))
+                .collect();
+            let current = image::RENDERERS
+                .iter()
+                .position(|(t, _)| *t == renderer)
+                .unwrap_or(0);
+            self.draw_switch(&layout.renderer[..layout.renderers], &items, current)?;
         }
         // スワイプ・オニオンスキンの位置のスライダー。
         if let Some(slider) = layout.slider {
