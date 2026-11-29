@@ -8,7 +8,7 @@
 
 軽快に応える Git の GUI。欲しいものを自分の手で。
 
-![Amon Hen で開いたこのリポジトリ。History と、v0.2.0 のリリースのコミットの詳細・差分](docs/images/history.png)
+![Amon Hen で開いたこのリポジトリ。History と、v0.2.17 のリリースのコミットの詳細・差分](docs/images/history.png)
 
 ## できること
 

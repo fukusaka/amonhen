@@ -8,7 +8,7 @@
 
 A quick, responsive Git GUI. What I want, built by hand.
 
-![This repository in Amon Hen: History, the details of the v0.2.0 release commit and its diff](docs/images/history.png)
+![This repository in Amon Hen: History, the details of the v0.2.17 release commit and its diff](docs/images/history.png)
 
 ## Features
 
