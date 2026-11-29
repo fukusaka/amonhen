@@ -1069,6 +1069,9 @@ export function createHistoryView(): View {
       case 'treeFile':
         details.showTreeFile(message.oid, message.path, message.view);
         return;
+      case 'commitPreview':
+        details.showPreview(message.oid, message.path, message.choice, message.view);
+        break;
       case 'commitImage':
         details.showImage(message.oid, message.path, message.before, message.after, message.error);
         return;

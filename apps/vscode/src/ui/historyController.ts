@@ -21,6 +21,8 @@ import type {
   HistoryHostMessage,
   ImageBlob,
   PictureColors,
+  PreviewChoice,
+  PreviewView,
   TreeEntry,
   ViewLine,
   HistoryWebviewMessage,
@@ -59,7 +61,8 @@ import type { Repository, Section } from '../state/repository.ts';
 import { askBeforeOpen, openCommitChanges, openCommitFile } from './commitChanges.ts';
 import { gitUri } from './uri.ts';
 import type { PictureSettings } from '../history/pictureSettings.ts';
-import { addPictures, imageType, MAX_IMAGE_BYTES, pictureSettings } from './filePreview.ts';
+import { previewKindOf } from '../history/previewKind.ts';
+import { addPictures, changedPreview, imageType, MAX_IMAGE_BYTES, pictureSettings } from './filePreview.ts';
 import { onDidChangeSignatureConfig } from './signatureConfig.ts';
 import { showError } from './stageCommands.ts';
 
@@ -397,6 +400,13 @@ export class HistoryController implements vscode.Disposable {
         break;
       case 'commitImage':
         await this.sendCommitImage(message.oid, message.path).catch(showError);
+        break;
+      case 'commitPreview':
+        await this.sendCommitPreview(message.oid, message.path, message.choice, message.colors, message.timeZone).catch((err: unknown) => {
+          // 読めなければ差分で見せる（帯の切り替えは残す）
+          this.post({ type: 'commitPreview', oid: message.oid, path: message.path, choice: message.choice, view: { kind: 'text' } });
+          showError(err);
+        });
         break;
       case 'fileContext':
         await this.sendFileContext(message.oid, message.path, message.context).catch(showError);
@@ -998,6 +1008,62 @@ export class HistoryController implements vscode.Disposable {
       this.post({ type: 'commitImage', oid, path, ...(before ? { before } : {}), ...(after ? { after } : {}) });
     } catch (err) {
       this.post({ type: 'commitImage', oid, path, error: errorMessage(err) });
+    }
+  }
+
+  /**
+   * コミットの中の Markdown・SVG・VectorDrawable のプレビュー（最初の親 → コミット）を送る（変更の欄の差分の代わり）。
+   * SVG の絵は git だけで読むのでエンジンがなくても出す。Markdown の差分はエンジンで、図・数式・VectorDrawable の絵と
+   * モバイルの確認は絵の手伝いで描く（VectorDrawable の前は親の資源で、後はこのコミットの資源で）
+   */
+  private async sendCommitPreview(oid: string, path: string, choice: PreviewChoice, colors?: PictureColors, timeZone?: string): Promise<void> {
+    const repo = this.repo;
+    const details = this.details.get(oid);
+    const file = details?.files.find((f) => f.path === path);
+    const kind = previewKindOf(path);
+    if (!repo || !details || !file || !kind) return;
+    const send = (view: PreviewView) => this.post({ type: 'commitPreview', oid, path, choice, view });
+    // partial clone で中身が手元になければ、git で読む（取りに行く）前に断る（「取ってくる」の帯で取るまで）
+    if (this.missing.get(oid)?.paths.has(path)) {
+      send({ kind: 'text' });
+      return;
+    }
+    const client = this.daemon?.client;
+    const parent = details.parents[0];
+    const read = async (rev: string) => (await repo.backend.object(rev))?.data;
+    const before = file.status === 'A' || !parent ? undefined : await read(`${parent}:${file.origPath ?? file.path}`);
+    const after = file.status === 'D' ? undefined : await read(`${oid}:${file.path}`);
+    const sessions: Promise<RenderSession | undefined>[] = [];
+    const renderAt = (at: string | undefined) => {
+      let helper: Promise<RenderSession | undefined> | undefined;
+      return async (op: string, fields: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        if (!client || !at) throw new Error('No drawing helper');
+        if (!helper) {
+          helper = this.startRender(client, repo, at);
+          sessions.push(helper);
+        }
+        const session = await helper;
+        if (!session) throw new Error('No drawing helper');
+        return session.request(op, fields);
+      };
+    };
+    try {
+      const at = file.status === 'D' ? parent : oid;
+      const view = await changedPreview(kind, choice, {
+        client,
+        repo,
+        path,
+        before,
+        after,
+        renderBefore: renderAt(parent),
+        renderAfter: renderAt(at),
+        colors,
+        settings: await pictureSettings(repo.root, timeZone),
+        readImage: async (target) => (client && at ? this.commitFile(client, repo, at, target) : undefined),
+      });
+      send(view);
+    } finally {
+      for (const helper of sessions) void helper.then((session) => session?.close());
     }
   }
 
