@@ -199,6 +199,26 @@ pub trait GitBackend: Send + Sync {
         Err(crate::tr!("Can’t read the tree here").into())
     }
 
+    /// `commit` の木のすべてのもの（フォルダも、`name` は根からのパス）。フォルダの中身は親の後に、それぞれ
+    /// `tree_entries` と同じ順。Working Copy の「すべてのファイル」をリストで見せるのに、フォルダごとに読まずに
+    /// 1 回で読む（SSH 先では往復が 1 回）。既定は `tree_entries` でたどる。
+    fn tree_paths(&self, commit: &Oid) -> Result<Vec<crate::TreeEntry>> {
+        let mut out = Vec::new();
+        let mut folders = vec![String::new()];
+        while let Some(folder) = folders.pop() {
+            for mut entry in self.tree_entries(commit, &folder)? {
+                if !folder.is_empty() {
+                    entry.name = format!("{folder}/{}", entry.name);
+                }
+                if entry.kind == crate::TreeEntryKind::Folder {
+                    folders.push(entry.name.clone());
+                }
+                out.push(entry);
+            }
+        }
+        Ok(out)
+    }
+
     /// `paths` の変更（追加・削除を含む）を index に入れる。
     fn stage(&self, paths: &[&str]) -> Result<()>;
 

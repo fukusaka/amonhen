@@ -548,6 +548,10 @@ impl GitBackend for RemoteBackend {
             .call(&Request::TreeEntries(*commit, path.to_owned()))
     }
 
+    fn tree_paths(&self, commit: &Oid) -> Result<Vec<amonhen_model::TreeEntry>> {
+        self.conn.call(&Request::TreePaths(*commit))
+    }
+
     fn stage(&self, paths: &[&str]) -> Result<()> {
         self.conn.call(&Request::Stage(owned(paths)))
     }

@@ -727,6 +727,12 @@ pub enum Command {
         #[serde(default)]
         path: String,
     },
+    /// コミット `oid` の木のすべてのもの（`info.entries`、`treeEntries` と同じ形で `name` は根からのパス。フォルダの
+    /// 中身は親の後）。Working Copy の「すべてのファイル」をリストで見せるのに、フォルダごとに読まずに 1 回で読む
+    /// （SSH 先では往復が 1 回）。
+    TreePaths {
+        oid: String,
+    },
     /// コミット `oid` のファイル `path` を見せるのに要る中身のうち、partial clone で手元にないもの（`info.missing`、
     /// 取りには行かない）。History の「すべてのファイル」は、空でなければ中身もプレビューも出さずに「取ってくる」を
     /// 出し、押されたら `fetchContents` で取る。
@@ -1296,6 +1302,26 @@ fn outcome_name(o: Outcome) -> &'static str {
 }
 
 /// 命令の JSON の `op`（Activity に出す名前）。
+/// `treeEntries`・`treePaths` の `info.entries` の形（name・kind・oid）。
+fn tree_entries_json(entries: Vec<amonhen_model::TreeEntry>) -> Vec<serde_json::Value> {
+    entries
+        .into_iter()
+        .map(|e| {
+            serde_json::json!({
+                "name": e.name,
+                "kind": match e.kind {
+                    amonhen_model::TreeEntryKind::Folder => "folder",
+                    amonhen_model::TreeEntryKind::File => "file",
+                    amonhen_model::TreeEntryKind::Executable => "executable",
+                    amonhen_model::TreeEntryKind::Link => "link",
+                    amonhen_model::TreeEntryKind::Submodule => "submodule",
+                },
+                "oid": e.oid.to_string(),
+            })
+        })
+        .collect()
+}
+
 fn op_name(json: &str) -> String {
     serde_json::from_str::<serde_json::Value>(json)
         .ok()
@@ -5220,25 +5246,17 @@ impl Repository {
             Command::TreeEntries { oid: o, path } => {
                 let path = path.trim_matches('/');
                 let entries = self.backend().tree_entries(&oid(&o)?, path)?;
-                let entries: Vec<_> = entries
-                    .into_iter()
-                    .map(|e| {
-                        serde_json::json!({
-                            "name": e.name,
-                            "kind": match e.kind {
-                                amonhen_model::TreeEntryKind::Folder => "folder",
-                                amonhen_model::TreeEntryKind::File => "file",
-                                amonhen_model::TreeEntryKind::Executable => "executable",
-                                amonhen_model::TreeEntryKind::Link => "link",
-                                amonhen_model::TreeEntryKind::Submodule => "submodule",
-                            },
-                            "oid": e.oid.to_string(),
-                        })
-                    })
-                    .collect();
                 Ok(Response {
                     ok: true,
-                    info: Some(serde_json::json!({ "entries": entries })),
+                    info: Some(serde_json::json!({ "entries": tree_entries_json(entries) })),
+                    ..Default::default()
+                })
+            }
+            Command::TreePaths { oid: o } => {
+                let entries = self.backend().tree_paths(&oid(&o)?)?;
+                Ok(Response {
+                    ok: true,
+                    info: Some(serde_json::json!({ "entries": tree_entries_json(entries) })),
                     ..Default::default()
                 })
             }
@@ -6073,6 +6091,45 @@ mod tests {
             &format!(r#"{{"op":"treeEntries","oid":"{head}","path":"nothing"}}"#),
         );
         assert_eq!(missing["ok"], false);
+    }
+
+    #[test]
+    fn tree_paths_list_the_whole_tree_with_paths_from_the_root() {
+        let (tmp, repo) = setup();
+        let dir = tmp.path();
+        std::fs::create_dir_all(dir.join("src/old")).unwrap();
+        std::fs::write(dir.join("src/b.rs"), "b").unwrap();
+        std::fs::write(dir.join("src/A.rs"), "a").unwrap();
+        std::fs::write(dir.join("src/old/x.rs"), "x").unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "second"]);
+        let head = git(dir, &["rev-parse", "HEAD"]);
+        let all = run(&repo, &format!(r#"{{"op":"treePaths","oid":"{head}"}}"#));
+        let entries = all["info"]["entries"].as_array().unwrap();
+        let names: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|e| (e["name"].as_str().unwrap(), e["kind"].as_str().unwrap()))
+            .collect();
+        // フォルダの中身は親の後に、それぞれフォルダを先に名前の順。
+        assert_eq!(
+            names,
+            [
+                ("src", "folder"),
+                ("a.txt", "file"),
+                ("src/old", "folder"),
+                ("src/A.rs", "file"),
+                ("src/b.rs", "file"),
+                ("src/old/x.rs", "file"),
+            ]
+        );
+        let x = entries
+            .iter()
+            .find(|e| e["name"] == "src/old/x.rs")
+            .unwrap();
+        assert_eq!(
+            x["oid"].as_str().unwrap(),
+            git(dir, &["rev-parse", &format!("{head}:src/old/x.rs")])
+        );
     }
 
     /// 何を渡されても G を返し、呼ばれた回数を数える検証。
