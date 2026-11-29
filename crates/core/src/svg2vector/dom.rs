@@ -59,6 +59,7 @@ impl Dom {
             let options = roxmltree::ParsingOptions {
                 allow_dtd: true,
                 nodes_limit: u32::MAX,
+                ..Default::default()
             };
             match roxmltree::Document::parse_with_options(&text, options) {
                 Ok(doc) => return Ok(Dom::build(&doc, &injected)),
