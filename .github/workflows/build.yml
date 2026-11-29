@@ -197,6 +197,7 @@ jobs:
       contents: read # コミットを取ってくる
     env:
       MODE: ${{ inputs.mode }}
+      NOTARIZE: ${{ inputs.notarize }}
       AMONHEN_CERT_P12: ${{ secrets.AMONHEN_CERT_P12 }}
       AMONHEN_CERT_PASSWORD: ${{ secrets.AMONHEN_CERT_PASSWORD }}
       AMONHEN_CERT_NAME: ${{ secrets.AMONHEN_CERT_NAME }}
@@ -232,6 +233,19 @@ jobs:
           pattern: gtk-*
           merge-multiple: true
           path: dist
+      # 配るものは Developer ID で署名し、notarize なら公証する。鍵が読めなければ、ad-hoc や公証なしで黙って作らずに止める。
+      - name: 署名と公証の鍵があるか
+        run: |
+          missing=
+          names="AMONHEN_CERT_P12 AMONHEN_CERT_PASSWORD AMONHEN_CERT_NAME"
+          [ "$NOTARIZE" = true ] && names="$names AMONHEN_NOTARY_KEY AMONHEN_NOTARY_KEY_ID AMONHEN_NOTARY_ISSUER"
+          for name in $names; do
+            [ -n "$(printenv "$name" || true)" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::the release environment's secrets are empty here:$missing"
+            exit 1
+          fi
       - run: scripts/import-signing-certificate.sh
       # VSCode 拡張の絵の手伝いの macOS のもの（アプリには入れない）。
       - run: |
