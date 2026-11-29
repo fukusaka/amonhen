@@ -331,6 +331,9 @@ pub struct Layout {
     /// プレビューの見せ方の切り替え（History の変更の差分の SVG・VectorDrawable。`switches` 個）。
     pub switch: [Rect; 3],
     pub switches: usize,
+    /// モバイルで見る SVG の部品の切り替え（Android・iOS・Flutter・React Native。`renderers` 個）。
+    pub renderer: [Rect; 4],
+    pub renderers: usize,
     /// スワイプ・オニオンスキンの位置のスライダー（そのときだけ）。
     pub slider: Option<Rect>,
     /// 倍率（押すと 100% と合わせるを切り替える）・縮める・広げる・合わせる。
@@ -344,11 +347,12 @@ pub struct Layout {
     pub caption: Rect,
 }
 
-/// プレビューの見せ方の切り替えの 1 つの幅。
+/// プレビューの見せ方の切り替えの 1 つの幅と、モバイルで見る部品の切り替えの 1 つの幅。
 pub const SWITCH_WIDTH: f32 = 64.0;
+pub const RENDERER_WIDTH: f32 = 96.0;
 
 /// 幅 `width`・上端 `top` の欄の置き方。`switches` はプレビューの見せ方の切り替えの数（なければ 0）。
-pub fn layout(top: f32, width: f32, mode: Mode, switches: usize) -> Layout {
+pub fn layout(top: f32, width: f32, mode: Mode, switches: usize, renderers: usize) -> Layout {
     let height = PANEL_LINES as f32 * crate::render::DIFF_ROW_HEIGHT;
     let bar_y = top + 8.0;
     let mut x = MARGIN;
@@ -368,15 +372,6 @@ pub fn layout(top: f32, width: f32, mode: Mode, switches: usize) -> Layout {
         };
         x += w;
     }
-    let mut switch = [Rect::default(); 3];
-    for (i, r) in switch.iter_mut().enumerate().take(switches.min(3)) {
-        *r = Rect {
-            x: x + 10.0 + SWITCH_WIDTH * i as f32,
-            y: bar_y,
-            w: SWITCH_WIDTH,
-            h: BAR_HEIGHT - 4.0,
-        };
-    }
     let right = width - MARGIN;
     let button = |x: f32, w: f32| Rect {
         x,
@@ -395,21 +390,42 @@ pub fn layout(top: f32, width: f32, mode: Mode, switches: usize) -> Layout {
         w: 160.0,
         h: BAR_HEIGHT - 4.0,
     });
-    // 切り替えが右の部品にかかるほど狭ければ、帯の下の段に（絵の枠はその分下げる）。
-    let mut canvas_top = bar_y + BAR_HEIGHT + 4.0;
-    let limit = slider.map_or(checker.x, |s| s.x) - 8.0;
-    if switches > 0 && switch[switches.min(3) - 1].x + SWITCH_WIDTH > limit {
-        for (i, r) in switch.iter_mut().enumerate().take(switches.min(3)) {
-            r.x = MARGIN + SWITCH_WIDTH * i as f32;
-            r.y = bar_y + BAR_HEIGHT;
+    // 見せ方の切り替えと、モバイルで見る部品の切り替えを、比べ方のボタンの後ろに続けて並べる。右の部品に
+    // かかるほど狭ければ、帯の下の段に（絵の枠はその分下げる）。
+    let mut rows = 1;
+    let mut cursor = (x + 10.0, bar_y);
+    let mut limit = slider.map_or(checker.x, |s| s.x) - 8.0;
+    let mut place = |count: usize, w: f32, out: &mut [Rect]| {
+        if count == 0 {
+            return;
         }
-        canvas_top += BAR_HEIGHT;
-    }
+        if cursor.0 + w * count as f32 > limit {
+            rows += 1;
+            cursor = (MARGIN, bar_y + BAR_HEIGHT * (rows - 1) as f32);
+            limit = width - MARGIN;
+        }
+        for (i, r) in out.iter_mut().enumerate().take(count) {
+            *r = Rect {
+                x: cursor.0 + w * i as f32,
+                y: cursor.1,
+                w,
+                h: BAR_HEIGHT - 4.0,
+            };
+        }
+        cursor.0 += w * count as f32 + 10.0;
+    };
+    let mut switch = [Rect::default(); 3];
+    place(switches.min(3), SWITCH_WIDTH, &mut switch);
+    let mut renderer = [Rect::default(); 4];
+    place(renderers.min(4), RENDERER_WIDTH, &mut renderer);
+    let canvas_top = bar_y + BAR_HEIGHT * rows as f32 + 4.0;
     let caption_top = top + height - CAPTION_HEIGHT - 6.0;
     Layout {
         modes,
         switch,
         switches: switches.min(3),
+        renderer,
+        renderers: renderers.min(4),
         slider,
         zoom_label,
         checker,
@@ -431,6 +447,14 @@ pub fn layout(top: f32, width: f32, mode: Mode, switches: usize) -> Layout {
     }
 }
 
+/// モバイルで見る部品（切り替えの並び）と、その名前。
+pub const RENDERERS: [(amonhen_core::svglint::Target, &str); 4] = [
+    (amonhen_core::svglint::Target::Android, "Android"),
+    (amonhen_core::svglint::Target::Ios, "iOS"),
+    (amonhen_core::svglint::Target::Flutter, "Flutter"),
+    (amonhen_core::svglint::Target::ReactNative, "React Native"),
+];
+
 /// 整形した Markdown の欄の、上の帯の見せ方の切り替え（右に寄せる。`switches` 個）。
 pub fn markdown_switch(top: f32, width: f32, switches: usize) -> Vec<Rect> {
     let right = width - MARGIN;
@@ -446,7 +470,7 @@ pub fn markdown_switch(top: f32, width: f32, switches: usize) -> Vec<Rect> {
 
 /// すべてのファイルで開いた画像の置き方（欄いっぱい。比べ方のボタンとスライダーはない）。
 pub fn single_layout(width: f32, height: f32) -> Layout {
-    let mut layout = layout(0.0, width, Mode::TwoUp, 0);
+    let mut layout = layout(0.0, width, Mode::TwoUp, 0, 0);
     layout.modes = [Rect::default(); 4];
     layout.caption.y = height - CAPTION_HEIGHT - 6.0;
     layout.canvas.h = (layout.caption.y - layout.canvas.y - 4.0).max(0.0);
@@ -567,6 +591,8 @@ pub enum Hit {
     Mode(Mode),
     /// プレビューの見せ方の切り替えの `n` 番目（`wcpreview::switch_items` の並び）。
     Switch(usize),
+    /// モバイルで見る部品の切り替えの `n` 番目（`RENDERERS` の並び）。
+    Renderer(usize),
     /// スライダーか、重ねた絵（スワイプ・オニオンスキンの位置。0〜1）。
     Position(f32),
     ZoomActual,
@@ -599,6 +625,12 @@ pub fn hit(
         .position(|r| r.contains(x, y))
     {
         return Some(Hit::Switch(i));
+    }
+    if let Some(i) = layout.renderer[..layout.renderers]
+        .iter()
+        .position(|r| r.contains(x, y))
+    {
+        return Some(Hit::Renderer(i));
     }
     for (r, hit) in [
         (layout.zoom_label, Hit::ZoomActual),
