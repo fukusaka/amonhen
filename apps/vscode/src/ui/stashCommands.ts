@@ -5,6 +5,7 @@ import { confirmOperation } from './confirm.ts';
 import { daemonFor } from '../daemon/connection.ts';
 import { parseCommitObject } from '../git/commitObject.ts';
 import { stashBranch } from '../git/stash.ts';
+import type { Stash } from '../git/refs.ts';
 import type { RepositoryManager } from '../state/manager.ts';
 import type { Repository } from '../state/repository.ts';
 import { runEngine } from './engine.ts';
@@ -14,7 +15,10 @@ import { showError } from './stageCommands.ts';
 
 type StashNode = Extract<Node, { kind: 'stash' }>;
 
-export function registerStashCommands(manager: RepositoryManager): vscode.Disposable {
+/**
+ * `show` は stash をメインビューの stash の画面に出す（コミットと同じ詳細の欄で。アプリの Stashes と同じ）
+ */
+export function registerStashCommands(manager: RepositoryManager, show: (stash: Stash) => void): vscode.Disposable {
   // op は失敗の見出しにする操作（failureTitle）
   const withRepo = (fn: (repo: Repository) => Promise<void>, op?: string) => async () => {
     const repo = manager.current;
@@ -83,7 +87,9 @@ export function registerStashCommands(manager: RepositoryManager): vscode.Dispos
         await repo.undo.recordStashDrop(node.stash.name, node.stash.oid, node.stash.subject);
       }
     }),
-    onStash('amonhen.stash.show', (repo, node) => showStash(repo, node)),
+    onStash('amonhen.stash.show', async (_repo, node) => show(node.stash)),
+    // VSCode の複数ファイルの差分エディタで開く（前からの見せ方。行の右クリック）
+    onStash('amonhen.stash.openChanges', (repo, node) => showStash(repo, node)),
     // アプリの Stashes の行の Copy Name（stash@{0}）
     vscode.commands.registerCommand('amonhen.stash.copyName', async (node?: Node) => {
       if (node?.kind !== 'stash') return;

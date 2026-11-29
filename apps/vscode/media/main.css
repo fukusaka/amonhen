@@ -4028,3 +4028,10 @@ body.monospace-message .details-head pre.body {
 .wc-tree-body {
   min-width: 0;
 }
+
+/* stash の画面: 詳細の欄を幅いっぱいに */
+.view.stash > aside.details {
+  flex: 1;
+  width: auto;
+  min-height: 0;
+}

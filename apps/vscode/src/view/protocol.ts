@@ -11,7 +11,7 @@ import type { SettingsHostMessage, SettingsWebviewMessage } from '../settings/pr
 import type { WorkingCopyHostMessage, WorkingCopyWebviewMessage } from '../workingCopy/protocol.ts';
 
 /** メインビューに出す画面 */
-export type ViewName = 'workingCopy' | 'history' | 'reflog' | 'rangeDiff' | 'fileHistory' | 'blame' | 'settings' | 'daemon';
+export type ViewName = 'workingCopy' | 'history' | 'reflog' | 'rangeDiff' | 'fileHistory' | 'blame' | 'settings' | 'daemon' | 'stash';
 
 /** ドラッグしたもの。tag とリモートブランチは local でない */
 export interface DragSource {
@@ -37,6 +37,8 @@ export type HostMessage =
   | DaemonHostMessage
   /** 指定した画面に切り替える */
   | { type: 'show'; view: ViewName }
+  /** stash の画面に出す stash（null なら消えた） */
+  | { type: 'stashShow'; stash: { name: string; oid: string; subject: string } | null }
   /** 長い行を折り返すか（設定 `amonhen.wrapLongLines`。すべての差分とファイルの中身） */
   | { type: 'wrapLines'; wrap: boolean }
   /** 設定「Files to open together」（`amonhen.diff.filesToOpenTogether`）: コミットを選んだら先頭から開くファイルの数 */
@@ -65,6 +67,8 @@ export type WebviewMessage =
   | DaemonWebviewMessage
   /** Webview の準備ができた */
   | { type: 'ready' }
+  /** stash の画面の Apply・Pop・Drop・Branch…（サイドバーの行と同じ操作） */
+  | { type: 'stashAction'; action: 'apply' | 'pop' | 'drop' | 'branch'; oid: string }
   /** 画面を切り替えた */
   | { type: 'view'; view: ViewName }
   /** 差分の帯の ↩︎: 長い行の折り返しを切り替える */
