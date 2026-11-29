@@ -46,11 +46,11 @@ impl GixBackend {
             multiplier: 2.0,
             minimum: 4096,
         };
-        let mut trust = gix::sec::trust::Mapping::<gix::open::Options>::default();
-        trust.full = trust.full.object_store_slots(slots);
-        trust.reduced = trust.reduced.object_store_slots(slots);
-        let repo =
-            gix::ThreadSafeRepository::discover_opts(path.as_ref(), Default::default(), trust)?;
+        let repo = gix::ThreadSafeRepository::discover_opts(
+            path.as_ref(),
+            Default::default(),
+            |opts, _| opts.object_store_slots(slots),
+        )?;
         let git = repo.work_dir().map(amonhen_backend_cli::Git::new);
         Ok(Self {
             repo,

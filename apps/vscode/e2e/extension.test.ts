@@ -5003,7 +5003,7 @@ suite('Amon Hen in VSCode', () => {
     assert.equal((await waitPosted('rows', at, (m) => m.total !== undefined)).total, total);
     // 構文の誤りは件数の欄に出す
     at = posted.length;
-    await panel.history.handle({ type: 'search', query: 'after:yesterday-ish', matchingOnly: false, selected: 0 });
+    await panel.history.handle({ type: 'search', query: 'after:someday', matchingOnly: false, selected: 0 });
     assert.ok((await waitPosted('search', at, (m) => !m.state.searching)).state.error);
     await panel.history.handle({ type: 'search', query: '', matchingOnly: false, selected: 0 });
   });

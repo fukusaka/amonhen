@@ -24,6 +24,7 @@ becomes the GitHub Release notes.
 - The sidebar lists Tags, Branches, Remotes, Subtrees and Submodules in that order, and Pull Requests moves into
   Workspace, above Settings (macOS, GTK4, Windows). The TUI follows the same order, with the stashes folded into
   Workspace.
+- Updated gitoxide (gix) to 0.91; building from source now needs Rust 1.95.
 
 #### Fixed
 
@@ -35,7 +36,7 @@ becomes the GitHub Release notes.
   function calls are colored.
 - Diffs of commits selected one by one in History are colored again.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
-- Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS, Windows).
+- Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS, GTK4, Windows).
 
 ### [0.2.17] - 2026-11-29
 
