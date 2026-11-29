@@ -86,8 +86,8 @@ owner as its required reviewer) before the build that reads them starts.
 
 If the `release` environment's secrets hold a Developer ID Application certificate and an App Store Connect API key,
 the app and the macOS engine are signed with Developer ID and submitted to Apple for notarization (the result is stapled
-to the app). Even when downloaded with a browser, it opens as is. Only stable releases are notarized; snapshots are
-signed but not notarized (they are installed with `scripts/install-app.sh`, which attaches no quarantine mark).
+to the app). Even when downloaded with a browser, it opens as is. Stable releases, snapshots and the engine bundled in
+stable extension releases are all notarized.
 
 ```sh
 base64 -i DeveloperID.p12 | gh secret set AMONHEN_CERT_P12 --env release
