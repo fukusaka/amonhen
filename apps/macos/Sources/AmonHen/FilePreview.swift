@@ -1,12 +1,20 @@
 import AmonhenKit
 import AppKit
 
-/// Working Copy のファイルのプレビュー: History の「すべてのファイル」と同じ見せ方（整形した Markdown・SVG の絵と
-/// モバイル・VectorDrawable の絵）に、変えたファイルの差分のプレビューを足したもの。変えた Markdown は後を整形して
-/// 変わったブロックに印を付け、変えた SVG・VectorDrawable・Markdown の中の図は前後の絵を画像と同じ 4 つで比べる。
-/// 帯の切り替え（Diff と Preview など）の選びは覚える（`UserDefaults`）。
+/// プレビューが読む中身: Markdown の中の画像（リポジトリの根からのパス）と、VectorDrawable の絵（中身、前の版か、
+/// 引けない色、暗い外観か）。Working Copy は作業ツリーと HEAD から、History はそのコミットと親から読む。
+struct PreviewSource: Sendable {
+    let image: @Sendable (String) -> Data?
+    let drawable: @Sendable (_ path: String, _ data: Data, _ before: Bool, _ fallback: String, _ dark: Bool) -> VectorDrawablePicture?
+}
+
+/// ファイルのプレビュー（Working Copy と History の Changes）: History の「すべてのファイル」と同じ見せ方（整形した
+/// Markdown・SVG の絵とモバイル・VectorDrawable の絵）に、変えたファイルの差分のプレビューを足したもの。変えた
+/// Markdown は後を整形して変わったブロックに印を付け、変えた SVG・VectorDrawable・Markdown の中の図は前後の絵を
+/// 画像と同じ 4 つで比べる。切り替え（Diff と Preview など）の選びは種類ごとに覚える（`UserDefaults`、Working Copy と
+/// History で共通）。
 @MainActor
-final class WorkingPreview {
+final class FilePreview {
     enum Kind { case markdown, svg, drawable }
     enum SVGView: Int { case text, picture, mobile }
 
@@ -92,6 +100,16 @@ final class WorkingPreview {
         control.isHidden = false
     }
 
+    /// `kind` の覚えた選びがテキスト（差分・中身）か（History の Changes で、欄を出すかを決める）。
+    static func wantsText(_ kind: Kind) -> Bool {
+        let defaults = UserDefaults.standard
+        return switch kind {
+        case .markdown: defaults.string(forKey: markdownKey) == "diff"
+        case .drawable: defaults.string(forKey: drawableKey) == "diff"
+        case .svg: defaults.string(forKey: svgKey) == "text"
+        }
+    }
+
     /// 今の選びでは、プレビューでなくテキスト（差分・中身）を見せるか。
     var wantsText: Bool {
         switch kind {
@@ -128,27 +146,37 @@ final class WorkingPreview {
     /// ファイルなら nil）、`changed` は差分のプレビューにするか。描けなければ nil（テキストで見せる）。`window` は
     /// Markdown の中の図を比べるシートを出す窓。
     func view(
-        path: String, before: Data?, after: Data?, changed: Bool, repository: Repository,
+        path: String, before: Data?, after: Data?, changed: Bool, source: PreviewSource,
         appearance: NSAppearance, window: @escaping () -> NSWindow?
     ) async -> NSView? {
         switch kind {
-        case .markdown: return await markdown(path: path, before: before, after: after, changed: changed, repository: repository, window: window)
+        case .markdown: return await markdown(path: path, before: before, after: after, changed: changed, source: source, window: window)
         case .svg: return await svg(before: before, after: after, changed: changed)
         case .drawable:
-            return await drawable(
-                path: path, before: before, after: after, changed: changed, repository: repository, appearance: appearance)
+            return await drawable(path: path, before: before, after: after, changed: changed, source: source, appearance: appearance)
         case nil: return nil
         }
     }
 
+    /// Working Copy の読む元: 画像は作業ツリーから、VectorDrawable の前は HEAD の資源、後は作業ツリーの資源で描く。
+    static func workingCopySource(_ repository: Repository) -> PreviewSource {
+        PreviewSource(
+            image: { repository.worktreeFile($0) },
+            drawable: { path, data, before, fallback, dark in
+                guard let head = (try? repository.resolveCommit("HEAD")).flatMap({ Data(hex: $0) }) else { return nil }
+                return before
+                    ? try? repository.vectorDrawable(commit: head, path: path, data: data, fallback: fallback, dark: dark)
+                    : try? repository.vectorDrawableInWorktree(head: head, path: path, data: data, fallback: fallback, dark: dark)
+            })
+    }
+
     private func markdown(
-        path: String, before: Data?, after: Data?, changed: Bool, repository: Repository, window: @escaping () -> NSWindow?
+        path: String, before: Data?, after: Data?, changed: Bool, source: PreviewSource, window: @escaping () -> NSWindow?
     ) async -> NSView? {
         let old = String(decoding: before ?? Data(), as: UTF8.self)
         let new = String(decoding: after ?? Data(), as: UTF8.self)
         let gitHub = self.gitHub, zone = Settings.ganttZone
-        // 画像・図の中の画像は作業ツリーから（なければ HEAD から読めないので出さない）。
-        let read: @Sendable (String) -> Data? = { repository.worktreeFile($0) }
+        let read = source.image
         let image: (String) -> NSImage? = { link in
             guard !link.contains("://"), let target = MarkdownView.resolve(link, from: path) else { return nil }
             return read(target).flatMap(NSImage.init(data:))
@@ -234,7 +262,7 @@ final class WorkingPreview {
     }
 
     private func drawable(
-        path: String, before: Data?, after: Data?, changed: Bool, repository: Repository, appearance: NSAppearance
+        path: String, before: Data?, after: Data?, changed: Bool, source: PreviewSource, appearance: NSAppearance
     ) async -> NSView? {
         guard let shown = after ?? before, Repository.isVectorDrawable(path: path, data: shown) else { return nil }
         // 引けない色は今の外観の文字の色で、暗い外観なら values-night などを先に引く。
@@ -242,15 +270,8 @@ final class WorkingPreview {
         appearance.performAsCurrentDrawingAppearance { fallback = DiagramPicture.hex(.labelColor) }
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let pictures = await Task.detached(priority: .userInitiated) { [fallback] () -> (VectorDrawablePicture?, VectorDrawablePicture?) in
-            guard let head = (try? repository.resolveCommit("HEAD")).flatMap({ Data(hex: $0) }) else { return (nil, nil) }
-            // 前は HEAD の資源（色・参照した drawable）で、今は作業ツリーの資源で描く。
-            let old = changed ? before.flatMap {
-                try? repository.vectorDrawable(commit: head, path: path, data: $0, fallback: fallback, dark: dark)
-            } : nil
-            let new = after.flatMap {
-                try? repository.vectorDrawableInWorktree(head: head, path: path, data: $0, fallback: fallback, dark: dark)
-            }
-            return (old, new)
+            (changed ? before.flatMap { source.drawable(path, $0, true, fallback, dark) } : nil,
+             after.flatMap { source.drawable(path, $0, false, fallback, dark) })
         }.value
         let (old, new) = pictures
         let oldImage = old.flatMap { NSImage(data: $0.svg) }, newImage = new.flatMap { NSImage(data: $0.svg) }
@@ -267,6 +288,76 @@ final class WorkingPreview {
             self?.onModeChange?(mode)
         }
         return panel
+    }
+}
+
+/// History の Changes の、ファイルの見出しの下に差分の代わりに出すプレビューの欄。上に切り替え、下にプレビュー
+/// （整形した Markdown は中身の高さまで伸ばし、絵は画像の比較と同じ高さ）。
+@MainActor
+final class PreviewPanel: NSView {
+    let preview = FilePreview()
+    private let bar = NSStackView()
+    private let loading = NSTextField(labelWithString: L("Loading the diff…"))
+    private var content: NSView?
+    private var fittedWidth: CGFloat = 0
+    private static let barHeight: CGFloat = 30
+    private static let pictureHeight: CGFloat = 300
+    /// 高さが変わった（差分の行の位置を直す）。
+    var onHeightChange: (() -> Void)?
+
+    init(kind: FilePreview.Kind) {
+        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.barHeight + 60))
+        preview.configure(kind, changed: true)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        for v in [spacer, preview.control] { bar.addArrangedSubview(v) }
+        bar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        loading.textColor = .secondaryLabelColor
+        for v in [bar, loading] as [NSView] { addSubview(v) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// プレビューを読む。描けなければ `fallback`（テキストの差分に戻す）。
+    func load(
+        path: String, before: Data?, after: Data?, source: PreviewSource, window: @escaping () -> NSWindow?,
+        fallback: @escaping () -> Void
+    ) {
+        let appearance = effectiveAppearance
+        Task {
+            guard let made = await preview.view(
+                path: path, before: before, after: after, changed: true, source: source, appearance: appearance, window: window)
+            else { return fallback() }
+            loading.removeFromSuperview()
+            (made as? MarkdownView)?.fitsContent = true
+            content = made
+            addSubview(made)
+            fittedWidth = 0
+            needsLayout = true
+            if !(made is MarkdownView) { setHeight(Self.barHeight + Self.pictureHeight) }
+        }
+    }
+
+    private func setHeight(_ height: CGFloat) {
+        guard abs(frame.height - height) > 0.5 else { return }
+        frame.size.height = height
+        onHeightChange?()
+    }
+
+    override func layout() {
+        super.layout()
+        let barHeight = Self.barHeight
+        bar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
+        let rest = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - barHeight)
+        loading.sizeToFit()
+        loading.frame.origin = NSPoint(x: 16, y: rest.midY - loading.frame.height / 2)
+        content?.frame = rest
+        // 整形した Markdown は、幅が変わったら中身の高さに合わせ直す。
+        if let markdown = content as? MarkdownView, bounds.width > 0, abs(bounds.width - fittedWidth) > 0.5 {
+            fittedWidth = bounds.width
+            setHeight(barHeight + markdown.contentHeight(width: bounds.width))
+        }
     }
 }
 

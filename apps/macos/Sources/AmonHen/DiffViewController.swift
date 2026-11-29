@@ -230,6 +230,12 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
         }
     }
 
+    /// 欄の高さが変わった（整形した Markdown を読み終えた・幅が変わった）: 後ろの行の位置を直す。
+    func panelsResized() {
+        rebuildExtra()
+        positionPanels()
+    }
+
     func setPanels(_ panels: [Int: NSView]) {
         for v in filePanels.values { v.removeFromSuperview() }
         filePanels = panels
@@ -2334,7 +2340,8 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     fileprivate var imageMode: ImageDiffPanel.Mode = .twoUp
     /// 帯の表示の設定のメニュー。
     fileprivate var viewOptions: NSMenu?
-    fileprivate var svgAsText: Set<Int> = []
+    /// プレビューを描けなかったファイル（VectorDrawable でない XML など。テキストの差分で見せる）。
+    fileprivate var previewFailed: Set<Int> = []
     fileprivate var filesBrowser: CommitFilesBrowser?
     fileprivate let viewSwitch = NSSegmentedControl(labels: [L("Changes"), L("All Files")], trackingMode: .selectOne, target: nil, action: nil)
     fileprivate let barTotals = NSTextField(labelWithString: "")
@@ -2345,7 +2352,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     /// 行を比べるときに無視する空白（帯のポップアップ）。覚えない。
     fileprivate var whitespace = WhitespacePopUp.initial
     /// 空白の扱いを変えて読み直すとき、開いていたファイルなどを戻す。
-    fileprivate var restoreAfterReload: (open: Set<Int>, whole: Set<Int>, contexts: [Int: Int], svg: Set<Int>, folders: Set<String>, top: Int?)?
+    fileprivate var restoreAfterReload: (open: Set<Int>, whole: Set<Int>, contexts: [Int: Int], folders: Set<String>, top: Int?)?
     /// 表示中の Push の「送る変更すべて」（空白の扱いを変えて読み直すため）。
     private var shownRange: (base: Data, tip: Data, title: String, lines: [String])?
     fileprivate let treeSwitch: NSSegmentedControl = {
@@ -2812,7 +2819,6 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         for file in restore.whole where file < count {
             if (try? stacked.setContext(file, .max, in: repository)) != nil { wholeFiles.insert(file) }
         }
-        svgAsText = restore.svg.filter { $0 < count }
         collapsedFolders = restore.folders
         openFiles = open
         reshowStacked(keepScroll: false)
@@ -2823,7 +2829,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     fileprivate func setWhitespace(_ mode: DiffWhitespace) {
         guard mode != whitespace else { return }
         whitespace = mode
-        restoreAfterReload = (openFiles, wholeFiles, contexts, svgAsText, collapsedFolders, diffView.visibleTopFile)
+        restoreAfterReload = (openFiles, wholeFiles, contexts, collapsedFolders, diffView.visibleTopFile)
         if let (rows, history, pair) = shownSelection {
             show(selection: rows, in: history, pair: pair)
         } else if let range = shownRange {
@@ -3385,7 +3391,7 @@ extension CommitDetailViewController {
     /// 超えるファイルは畳んだまま）。残りは見出しだけ。
     fileprivate func showInline(_ stacked: StackedDiff) {
         openFiles = []
-        svgAsText = []
+        previewFailed = []
         wholeFiles = []
         contexts = [:]
         collapsedFolders = []
@@ -3457,11 +3463,15 @@ extension CommitDetailViewController {
     /// 開いている・畳んでいるファイル、ツリー、画像の欄から、差分の表示を作り直す。
     fileprivate func reshowStacked(keepScroll: Bool) {
         guard let stacked else { return }
-        let images = Set((0..<stacked.count).filter { ImageDiffPanel.isImage(path(of: $0)) })
+        // 画像は比較の欄、Markdown・SVG・VectorDrawable は覚えた選びがプレビューならプレビューの欄にする。
+        let images = Set((0..<stacked.count).filter { ImageDiffPanel.isImage(path(of: $0)) && !ImageDiffPanel.isSVG(path(of: $0)) })
+        let previews = Set((0..<stacked.count).filter { file in
+            FilePreview.kind(path(of: file)).map { !FilePreview.wantsText($0) } ?? false
+        }).subtracting(previewFailed)
         let tree = treeLayout(count: stacked.count)
         let hidden = tree?.hidden ?? []
         // 中身が手元にない画像は、絵の欄を作らない（帯で取ってくるまで）。
-        let panelFiles = openFiles.intersection(images).subtracting(svgAsText).subtracting(hidden).subtracting(missingFiles)
+        let panelFiles = openFiles.intersection(images.union(previews)).subtracting(hidden).subtracting(missingFiles)
         collapsed = (0..<stacked.count).map { !openFiles.contains($0) || panelFiles.contains($0) || hidden.contains($0) }
         diffView.openOverride = panelFiles
         diffView.show(stacked.view(collapsed: collapsed), keepScroll: keepScroll)
@@ -3469,7 +3479,9 @@ extension CommitDetailViewController {
         diffView.fileTitles = tree?.titles ?? renameTitles(count: stacked.count)
         diffView.setFolders(tree?.groups ?? [:], hidden: hidden)
         var panels: [Int: NSView] = [:]
-        for file in panelFiles { if let panel = makeImagePanel(file) { panels[file] = panel } }
+        for file in panelFiles {
+            if let panel = previews.contains(file) ? makePreviewPanel(file) : makeImagePanel(file) { panels[file] = panel }
+        }
         diffView.setPanels(panels)
         updateBar()
     }
@@ -3561,16 +3573,60 @@ extension CommitDetailViewController {
         let panel = ImageDiffPanel(
             before: item.kind == .added ? nil : changes.blob(at: file, after: false),
             after: item.kind == .deleted ? nil : changes.blob(at: file, after: true),
-            svg: ImageDiffPanel.isSVG(item.path), mode: imageMode, position: 0.5)
+            svg: false, mode: imageMode, position: 0.5)
         panel.frame.size.height = 300
         panel.onModeChange = { [weak self] mode in self?.imageMode = mode }
-        panel.onShowText = { [weak self] in
+        return panel
+    }
+
+    /// Markdown・SVG・VectorDrawable の差分のプレビューの欄（Working Copy と同じ見せ方。切り替えの選びも共通）。
+    fileprivate func makePreviewPanel(_ file: Int) -> NSView? {
+        guard let changes, file < changes.items.count, let kind = FilePreview.kind(changes.items[file].path) else { return nil }
+        let item = changes.items[file]
+        let panel = PreviewPanel(kind: kind)
+        panel.preview.gitHub = extras?.originUrl.flatMap { GitHubRepository(remoteURL: $0) }?.webURL.absoluteString
+        panel.preview.imageMode = imageMode
+        panel.preview.onModeChange = { [weak self] mode in self?.imageMode = mode }
+        panel.preview.onChange = { [weak self] in
             guard let self else { return }
+            // テキストにしたら差分を読む。
             load([file])
-            svgAsText.insert(file)
+            reshowStacked(keepScroll: true)
+        }
+        panel.onHeightChange = { [weak self] in self?.diffView.panelsResized() }
+        panel.load(
+            path: item.path, before: item.kind == .added ? nil : changes.blob(at: file, after: false),
+            after: item.kind == .deleted ? nil : changes.blob(at: file, after: true), source: previewSource(),
+            window: { [weak self] in self?.view.window }
+        ) { [weak self] in
+            guard let self else { return }
+            previewFailed.insert(file)
+            load([file])
             reshowStacked(keepScroll: true)
         }
         return panel
+    }
+
+    /// History の差分のプレビューが読む元: 画像はこのコミットの中から（変えたファイルは変更後）、VectorDrawable の
+    /// 前は親の資源、後はこのコミットの資源で描く。
+    fileprivate func previewSource() -> PreviewSource {
+        let repository = self.repository, changes = self.changes, commit = commitHex
+        let changed = Dictionary((changes?.items ?? []).enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
+        return PreviewSource(
+            image: { path in
+                if let index = changed[path] { return changes?.blob(at: index, after: true) }
+                guard let commit else { return nil }
+                let folder = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
+                guard let entry = (try? repository.treeEntries(commit: commit, path: folder))?.first(where: { $0.name == name })
+                else { return nil }
+                return repository.blob(oid: entry.oid)
+            },
+            drawable: { path, data, before, fallback, dark in
+                guard let commit,
+                      let id = (before ? (try? repository.resolveCommit(commit + "^")) : commit).flatMap({ Data(hex: $0) })
+                else { return nil }
+                return try? repository.vectorDrawable(commit: id, path: path, data: data, fallback: fallback, dark: dark)
+            })
     }
 
     /// 帯の部品を、今の見せ方で効くものだけにする（すべてのファイルでは差分にしか効かないものを隠す、フォルダの
