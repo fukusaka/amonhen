@@ -106,18 +106,19 @@ Recreate the Developer ID certificate before it expires (currently about 1 year)
 
 The app updates itself with Sparkle (see "Auto-update (Sparkle 2)" in `docs/design.md`), and every update is signed with
 an EdDSA key. Make the key pair once with Sparkle's `generate_keys` (SwiftPM puts it in `apps/macos/.build/artifacts`
-after a build): it prints the public key and keeps the private key in the login keychain. Export the private key into
+after a build): it prints the public key and keeps the private key in the login keychain, under the account `amonhen`
+(Sparkle's default `ed25519` is shared by every app that signs with Sparkle on the Mac). Export the private key into
 the `release` environment's secret through a temporary file outside the repository (so it cannot be committed) and
 delete the file, keep the key in the keychain or another backup (without it, installed copies can no longer be
 updated), and commit the public key as `apps/macos/sparkle-public-key.txt`.
 
 ```sh
-apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys --account amonhen
 dir=$(mktemp -d)
-apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$dir/key"
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys --account amonhen -x "$dir/key"
 gh secret set AMONHEN_SPARKLE_KEY --env release < "$dir/key"
 rm -rf "$dir"
-apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys -p > apps/macos/sparkle-public-key.txt
+apps/macos/.build/artifacts/sparkle/Sparkle/bin/generate_keys --account amonhen -p > apps/macos/sparkle-public-key.txt
 ```
 
 Without the secret, the zip is not signed and the release is left out of the feed. Without the public key file, the app
