@@ -48,8 +48,9 @@ enum Made {
 
 /// プレビューの材料を裏で作るのに要るもの（`Inner::preview_input`）。
 struct PreviewInput {
-    /// 出しているコミット（stash・複数のコミットでは None。Markdown の画像と VectorDrawable の資源の元）。
-    commit: Option<Oid>,
+    /// 差分の前と後のコミット（Markdown の画像と VectorDrawable の資源の元）。とびとびのコミットの差分では None
+    /// （ファイルの見出しの短い ID から引く）。
+    sides: Option<Sides>,
     github: Option<String>,
     /// 変えたファイルの変更後の blob（パスごと。消したものは None）。
     changed: Arc<HashMap<String, Option<Oid>>>,
@@ -59,19 +60,31 @@ struct PreviewInput {
 }
 
 impl PreviewInput {
-    /// `path` のプレビューの材料（`before`・`after` は前と後の中身）。描けなければ None。裏のスレッドで呼ぶ。
+    /// 見出し `name` のファイルのプレビューの材料（`before`・`after` は前と後の中身）。描けなければ None。裏の
+    /// スレッドで呼ぶ。
     fn make(
         &self,
         repo: &Arc<Repository>,
-        path: &str,
+        name: &str,
         before: Option<&Vec<u8>>,
         after: Option<&Vec<u8>>,
     ) -> Option<Made> {
         use filepreview::Kind;
+        let path = path_of(name);
+        // 前と後のコミット。とびとびのコミットの差分では、見出しの「パス — 短い ID」のコミットとその親。
+        let sides = self.sides.or_else(|| {
+            let (_, short) = name.split_once(" — ")?;
+            let request = serde_json::json!({ "op": "resolveCommit", "rev": short });
+            let reply: serde_json::Value =
+                serde_json::from_str(&repo.run_json(&request.to_string())).ok()?;
+            let id = reply["text"].as_str().and_then(Oid::from_hex)?;
+            Some((parent_of(repo, &id), id))
+        });
+        let commit = sides.map(|(_, new)| new);
         match filepreview::kind(path)? {
             Kind::Markdown => {
-                // 画像はこのコミットの中のもの（変えたファイルは変更後）。
-                let (repo, commit, changed) = (repo.clone(), self.commit, self.changed.clone());
+                // 画像は後のコミットの中のもの（変えたファイルは変更後）。
+                let (repo, changed) = (repo.clone(), self.changed.clone());
                 let read: filepreview::Read = Arc::new(move |p: &str| {
                     let id = match changed.get(p) {
                         Some(id) => (*id)?,
@@ -95,13 +108,13 @@ impl PreviewInput {
             Kind::Svg => Some(Made::Picture),
             Kind::Drawable => {
                 let shown = after.or(before)?;
-                let commit = self.commit?;
+                let (parent, commit) = sides?;
                 if !amonhen_core::vectordrawable::is_vector_drawable(path, shown) {
                     return None;
                 }
                 let (fallback, dark) = self.colors;
-                // 前は親の資源で、後はこのコミットの資源で描く。
-                let parent = parent_of(repo, &commit);
+                // 前は前のコミットの資源で（なければ後のもの）、後は後のコミットの資源で描く。
+                let parent = parent.or(Some(commit));
                 let old = before.zip(parent).and_then(|(d, parent)| {
                     repo.vector_drawable(&parent, path, d, Some(fallback), dark)
                         .ok()
@@ -150,9 +163,26 @@ pub struct Prepared {
     generated: Vec<bool>,
     /// コミットの変更ファイル（変更の種類ともとのパス。`source` の並びと同じ）。複数のコミットの差分では None。
     changes: Option<Arc<Vec<FileChange>>>,
+    /// 差分の前と後のコミット（プレビューの画像と VectorDrawable の資源の元。前はなければ None）。
+    sides: Option<Sides>,
 }
 
+/// 差分の前と後のコミット（前は根のコミットの親などでなければ None）。
+pub type Sides = (Option<Oid>, Oid);
+
 impl Prepared {
+    /// 差分の前と後のコミット（`Sides`）を添える。
+    pub fn with_sides(mut self, sides: Sides) -> Self {
+        self.sides = Some(sides);
+        self
+    }
+
+    /// コミット `id`（stash も）の差分の前と後: 最初の親と `id`。裏のスレッドで呼ぶ。
+    pub fn with_commit(self, repo: &Repository, id: Oid) -> Self {
+        let parent = parent_of(repo, &id);
+        self.with_sides((parent, id))
+    }
+
     /// `stacked` を、すべてのファイルを畳んだ表示にする。裏のスレッドで呼ぶ。`repo` はまだ取っていない差分を取る
     /// リポジトリ。
     pub fn new(
@@ -171,6 +201,7 @@ impl Prepared {
             names,
             generated,
             changes,
+            sides: None,
         }
     }
 
@@ -187,7 +218,7 @@ impl Prepared {
             return Err(tr!("No commit selected"));
         };
         let changes = repo.commit_changes(id).map_err(|e| e.to_string())?;
-        Self::from_changes(repo.clone(), changes, whitespace)
+        Self::from_changes(repo.clone(), changes, whitespace).map(|p| p.with_commit(repo, *id))
     }
 
     /// コミットの変更ファイル `changes` から作る（Stashes・Reflog・Range Diff の詳細も）。裏のスレッドで呼ぶ。
@@ -332,6 +363,8 @@ struct St {
     panel_sizes: HashMap<usize, (Option<f32>, bool)>,
     /// 「すべてのファイル」を出しているか。
     files_mode: bool,
+    /// 差分の前と後のコミット（プレビューの画像と VectorDrawable の資源の元）。
+    sides: Option<Sides>,
 }
 
 /// 上の帯の部品。
@@ -1013,6 +1046,7 @@ impl Inner {
             names,
             generated,
             changes,
+            sides,
         } = prepared;
         this.generation.set(this.generation.get() + 1);
         Inner::drop_browser(this);
@@ -1027,6 +1061,7 @@ impl Inner {
                 names,
                 generated,
                 changes,
+                sides: sides.filter(|_| source.repo.is_some()),
                 ..St::default()
             };
         }
@@ -1305,7 +1340,7 @@ impl Inner {
                     let change = Inner::change(&st, f);
                     (
                         f,
-                        Inner::path(&st, f),
+                        st.names.get(f).cloned().unwrap_or_default(),
                         change.as_ref().and_then(|c| c.old_id),
                         change.as_ref().and_then(|c| c.new_id),
                     )
@@ -1333,17 +1368,32 @@ impl Inner {
                     }
                 }
                 let view = View::build(&stacked, &c);
-                drop(stacked);
                 type Bytes = Option<Arc<Vec<u8>>>;
-                let blobs: Vec<(usize, Bytes, Bytes, Option<Made>)> = blobs
+                // 変更ファイルの blob がない差分（いくつかのコミットの差分）は、差分の前と後の中身から。
+                let contents: Vec<(usize, String, Bytes, Bytes)> = blobs
                     .into_iter()
                     .map(|(file, path, old, new)| {
                         let read = |id: Option<Oid>| {
                             id.and_then(|id| s.repo.as_ref().and_then(|r| r.blob(&id).ok()))
                         };
-                        let (old, new) = (read(old), read(new));
+                        let (mut old, mut new) = (read(old), read(new));
+                        if old.is_none()
+                            && new.is_none()
+                            && let Some((_, d)) = stacked.files.get(file)
+                        {
+                            let side = |b: &[u8]| (!b.is_empty()).then(|| Arc::new(b.to_vec()));
+                            old = side(&d.old);
+                            new = side(&d.new);
+                        }
+                        (file, path, old, new)
+                    })
+                    .collect();
+                drop(stacked);
+                let blobs: Vec<(usize, Bytes, Bytes, Option<Made>)> = contents
+                    .into_iter()
+                    .map(|(file, name, old, new)| {
                         let made = s.repo.as_ref().and_then(|repo| {
-                            preview_input.make(repo, &path, old.as_deref(), new.as_deref())
+                            preview_input.make(repo, &name, old.as_deref(), new.as_deref())
                         });
                         (file, old, new, made)
                     })
@@ -1524,7 +1574,7 @@ impl Inner {
             .map(|c| (c.path.clone(), c.new_id))
             .collect();
         PreviewInput {
-            commit: st.commit,
+            sides: st.sides,
             github: this.github.borrow().clone(),
             changed: Arc::new(changed),
             renderer: filepreview::renderer(),

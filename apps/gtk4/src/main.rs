@@ -3485,7 +3485,22 @@ impl Loader {
                     amonhen_core::Selection::Pair { .. } => "pair",
                     amonhen_core::Selection::Each(_) => "each",
                 };
-                Ok::<_, String>((kind, commitfiles::Prepared::new(stacked, Some(repo), None)))
+                // プレビューの画像と VectorDrawable の資源を読む、差分の前と後のコミット（とびとびならファイルごと）。
+                let sides = match selection {
+                    amonhen_core::Selection::Range { base, tip, .. } => Some((base, tip)),
+                    amonhen_core::Selection::Pair { from, to } => Some(match pair {
+                        PairMode::Reverse => (Some(to), from),
+                        PairMode::MergeBase => (None, to),
+                        _ => (Some(from), to),
+                    }),
+                    amonhen_core::Selection::Each(_) => None,
+                };
+                let prepared = commitfiles::Prepared::new(stacked, Some(repo), None);
+                let prepared = match sides {
+                    Some(sides) => prepared.with_sides(sides),
+                    None => prepared,
+                };
+                Ok::<_, String>((kind, prepared))
             })
             .await;
             this.pending.set(this.pending.get() - 1);
