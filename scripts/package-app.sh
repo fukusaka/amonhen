@@ -162,6 +162,12 @@ scripts/notarize.sh "$app" "$zip" dist/engine/amonhen-darwin-aarch64 >&2
 # 秘密鍵がなければ署名を空にする（フィードには載らない）。
 signature=
 if [ -n "${AMONHEN_SPARKLE_KEY:-}" ]; then
+    # 秘密鍵がアプリに入れた公開鍵と対でなければ、アプリは更新を受け付けない。署名する前に確かめて止める。
+    derived=$(printf '%s' "$AMONHEN_SPARKLE_KEY" | swift scripts/sparkle-public-key.swift)
+    if [ "$derived" != "$public_key" ]; then
+        echo "AMONHEN_SPARKLE_KEY does not match apps/macos/sparkle-public-key.txt" >&2
+        exit 1
+    fi
     chmod 755 "$sparkle/Sparkle/sign_update"
     signature=$(printf '%s' "$AMONHEN_SPARKLE_KEY" | "$sparkle/Sparkle/sign_update" --ed-key-file - -p "$zip")
 fi
