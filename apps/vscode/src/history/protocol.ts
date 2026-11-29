@@ -141,6 +141,32 @@ export interface SvgCheckView {
   previews: Record<string, MobilePreview>;
 }
 
+/**
+ * プレビューのあるファイルの種類（Working Copy と History の変更）。Markdown は拡張子、SVG は `.svg`、VectorDrawable は
+ * 根が `<vector>`・`<animated-vector>` の `.xml`
+ */
+export type PreviewKind = 'markdown' | 'svg' | 'drawable';
+
+/**
+ * 種類ごとの見せ方の選び（帯の切り替え。覚える）。`text` は差分（変えていないファイルなら中身の文字）、Markdown の
+ * `preview` は整形、SVG・VectorDrawable の `picture` は絵、SVG の `mobile` はモバイルの確認。既定はプレビュー
+ */
+export type PreviewChoice = 'text' | 'preview' | 'picture' | 'mobile';
+export type PreviewChoices = Record<PreviewKind, PreviewChoice>;
+
+/**
+ * 変えたファイルのプレビュー（前と後から作る）。Markdown は差分のプレビュー（`entries` はコアの
+ * `markdown::diff::Marked` の配列）、SVG・VectorDrawable の絵は前後の比較（足した・消したファイルは片方）、SVG の
+ * モバイルは後の版の確認。`text` は文字の差分で見せる（選んでいる・描けない。帯の切り替えは出す）、`none` は
+ * プレビューのないファイル（VectorDrawable でない `.xml`。差分だけ）
+ */
+export type PreviewView =
+  | { kind: 'markdown'; entries: unknown[]; mathScale?: number }
+  | { kind: 'pictures'; before?: ImageBlob; after?: ImageBlob; unit?: string; notes?: string[] }
+  | { kind: 'mobile'; image: ImageBlob; check: SvgCheckView }
+  | { kind: 'text' }
+  | { kind: 'none' };
+
 /** 「すべてのファイル」で開いたファイル */
 export type FileView =
   | {

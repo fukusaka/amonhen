@@ -58,9 +58,10 @@ import {
 import { el, post, type View } from './api.ts';
 import { lineKey, renderDiffBody, whitespaceSelect, wrapButton } from './diffView.ts';
 import { gapRow, layoutGapRows } from './gapRow.ts';
-import type { DiffWhitespace, FileView, ImageBlob, TreeEntry } from '../history/protocol.ts';
+import type { DiffWhitespace, FileView, ImageBlob, PreviewChoice, PreviewKind, PreviewView, TreeEntry } from '../history/protocol.ts';
 import { flatOrder, folderChildren, statusOverlay, type StatusOverlay, type TreeNode } from '../workingCopy/treeFiles.ts';
-import { renderLines, zoomableImage } from './allFiles.ts';
+import { drawablePicture, localTimeZone, pictureColors, renderLines, renderMarkdown, renderSvgCheck, setMathScale, zoomableImage } from './allFiles.ts';
+import { previewChoice, previewSwitch, renderPreview } from './preview.ts';
 import { renderImageDiff } from './imageDiff.ts';
 
 const GROUPS: { group: ChangeGroup; title: string }[] = [
@@ -339,10 +340,33 @@ export function createWorkingCopyView(): View {
   let overlay: StatusOverlay = statusOverlay([]);
   /** All Files で開いた、変えていないファイルの中身 */
   let treeView: { path: string; view: FileView } | undefined;
-  /** 変えた画像の比べる欄（差分の代わりに出す） */
+  /**
+   * 変えた画像の比べる欄（差分の代わりに出す）。preview があれば Markdown・SVG・VectorDrawable のプレビュー（帯の
+   * 切り替えで選んだもの）
+   */
   let image:
-    | { path: string; group: ChangeGroup; side: DiffSide; svg: boolean; before?: ImageBlob; after?: ImageBlob; error?: string }
+    | {
+        path: string;
+        group: ChangeGroup;
+        side: DiffSide;
+        before?: ImageBlob;
+        after?: ImageBlob;
+        error?: string;
+        preview?: { kind: PreviewKind; choice: PreviewChoice; view: PreviewView };
+      }
     | undefined;
+  /** 差分で見ている、プレビューのあるファイルの種類（帯に切り替えを出す） */
+  let diffPreview: PreviewKind | undefined;
+  /** 出しているプレビューのファイルと、送った位置（読み直しても同じ所を見せる） */
+  let previewScroll: { path: string; kind: PreviewKind; top: number } | undefined;
+
+  // 図・数式・VectorDrawable の絵に当てる画面の色を伝える（開いたとき・テーマを変えたとき）
+  const sendColors = () => {
+    const timeZone = localTimeZone();
+    post({ type: 'wcColors', colors: pictureColors(), ...(timeZone ? { timeZone } : {}) });
+  };
+  sendColors();
+  new MutationObserver(sendColors).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   // ---- ファイル一覧 ----
 
@@ -1083,12 +1107,16 @@ export function createWorkingCopyView(): View {
     // ボタンの列を次の段に送る前にパスに残す幅。短いパスには、その長さの分だけ取る（上限は main.css の 8em）
     label.style.flexBasis = `min(${[...path].length}ch, 8em)`;
     head.append(label);
+    // Markdown・SVG・VectorDrawable の見せ方（Diff | Preview など。選びは覚える。アプリと同じ）
+    const kind = image?.path === path ? image.preview?.kind : diff?.path === path ? diffPreview : undefined;
+    if (kind && group !== 'conflicts') head.append(previewSwitch(kind, true, image?.preview?.choice ?? previewChoice(kind)));
     // All Files では見る側を出さない（いつも HEAD → 作業ツリー。アプリと同じ）
     if (engine && group !== 'conflicts' && content !== 'all') head.append(sideBand());
     if (lineEndings?.notable) {
       head.append(lineEndingsBadge(lineEndings));
     }
-    if (whitespace && group !== 'conflicts') {
+    // 絵・プレビューには空白の扱いがない
+    if (whitespace && group !== 'conflicts' && image?.path !== path) {
       head.append(whitespaceSelect(whitespace, (w) => post({ type: 'wcWhitespace', whitespace: w })));
     }
     head.append(wrapButton());
@@ -1097,6 +1125,8 @@ export function createWorkingCopyView(): View {
 
   function renderDiff(): void {
     diffPane.classList.remove('wc-file-view');
+    // 送った位置を持ち越すのは、同じファイルのプレビューを出し直すときだけ
+    if (!(image?.preview && previewScroll?.path === image.path && previewScroll.kind === image.preview.kind)) previewScroll = undefined;
     if (content === 'all' && treeView) {
       renderTreeView(treeView);
       return;
@@ -1240,17 +1270,52 @@ export function createWorkingCopyView(): View {
     actions.append(open);
   }
 
-  /** 変えた画像を、History と同じ比べる欄で（並べる・スワイプ・オニオンスキン・違うピクセル。SVG は Show as Text も） */
+  /**
+   * 変えた画像を、History と同じ比べる欄で（並べる・スワイプ・オニオンスキン・違うピクセル）。Markdown・SVG・
+   * VectorDrawable は選んだ見せ方のプレビュー
+   */
   function renderImage(i: NonNullable<typeof image>): void {
     const head = diffHead(i.path, i.group);
     const actions = el('span', 'actions');
     fileActions(i.path, i.side, actions);
     head.append(actions);
-    const shown = i.error
-      ? el('div', 'empty', `Can’t read the image: ${i.error}`)
-      : renderImageDiff(i.before, i.after, i.svg ? { onShowText: () => post({ type: 'wcShowText', path: i.path }) } : {});
+    if (i.preview) {
+      // 読み直し（ファイルを書き換えた）なら、同じ所を見せる
+      const keep = previewScroll ? diffPane.scrollTop : 0;
+      diffPane.classList.remove('bar-style');
+      const shown = renderPreview(i.preview.view, i.path, openLinked);
+      diffPane.replaceChildren(head, shown);
+      previewScroll = { path: i.path, kind: i.preview.kind, top: keep };
+      diffPane.scrollTop = keep;
+      // 図・絵は読み終えてから高さが決まるので、読み終えたらもう一度
+      if (keep > 0) {
+        const images = [...shown.querySelectorAll('img')].map((img) => img.decode().catch(() => undefined));
+        void Promise.all(images).then(() => {
+          if (previewScroll?.path === i.path && shown.isConnected) diffPane.scrollTop = keep;
+        });
+      }
+      return;
+    }
+    const shown = i.error ? el('div', 'empty', `Can’t read the image: ${i.error}`) : renderImageDiff(i.before, i.after);
     diffPane.classList.remove('bar-style');
     diffPane.replaceChildren(head, shown);
+  }
+
+  /**
+   * 整形した Markdown の中のリポジトリのファイルへのリンク: 変更の一覧にあればそれを選び、なければ All Files で開く
+   * （アプリと同じ）
+   */
+  function openLinked(path: string): void {
+    const row = content === 'changes' ? listed.find((r) => r.path === path) : undefined;
+    if (row) {
+      select(row);
+      return;
+    }
+    if (content !== 'all') setContent('all');
+    if (content !== 'all') return;
+    revealInTree(path);
+    treeCursor = path;
+    openTree(path);
   }
 
   /** All Files で開いた、変えていないファイルの中身（構文の色つきのテキスト・1 枚の絵。アプリと同じ） */
@@ -1269,9 +1334,35 @@ export function createWorkingCopyView(): View {
     }
     let shown: HTMLElement;
     switch (t.view.kind) {
-      case 'text':
-        shown = renderLines(t.view.lines);
+      case 'text': {
+        const view = t.view;
+        // Markdown・SVG・VectorDrawable は History の「すべてのファイル」と同じ見せ方も（Text | Preview など。選びは
+        // 変えたファイルと同じく覚える。アプリと同じ）
+        const kind: PreviewKind | undefined = view.markdown ? 'markdown' : view.svg ? 'svg' : view.drawable ? 'drawable' : undefined;
+        const body = el('div', 'wc-tree-body');
+        const show = (choice: PreviewChoice) => {
+          let part: HTMLElement;
+          if (choice === 'preview' && view.markdown) {
+            setMathScale(view.mathScale);
+            part = renderMarkdown(view.markdown, t.path, openLinked);
+          } else if (choice === 'picture' && view.svg) part = zoomableImage(view.svg.image);
+          else if (choice === 'mobile' && view.svg?.check) part = renderSvgCheck(view.svg.image, view.svg.check);
+          else if (choice === 'picture' && view.drawable) part = drawablePicture(view.drawable.image, view.drawable.notes);
+          else part = renderLines(view.lines);
+          body.replaceChildren(part);
+        };
+        if (kind) {
+          // モバイルの確認ができなかった SVG は、選びが Mobile でも絵で
+          const chosen = previewChoice(kind);
+          const current = chosen === 'mobile' && !view.svg?.check ? 'picture' : chosen;
+          head.insertBefore(previewSwitch(kind, false, current, show), head.children[1] ?? null);
+          show(current);
+        } else {
+          show('text');
+        }
+        shown = body;
         break;
+      }
       case 'image':
         shown = zoomableImage(t.view.image);
         break;
@@ -2399,6 +2490,23 @@ export function createWorkingCopyView(): View {
         treeView = { path: m.path, view: m.view };
         renderDiff();
         break;
+      case 'wcPreview': {
+        stack = undefined;
+        stackActive = undefined;
+        picked = new Set();
+        anchor = undefined;
+        diff = undefined;
+        diffNote = undefined;
+        diffError = undefined;
+        treeView = undefined;
+        diffGroup = m.group;
+        image = { path: m.path, group: m.group, side: m.side, preview: { kind: m.kind, choice: m.choice, view: m.view } };
+        if (content !== 'all') side = m.side;
+        followShown(m.path, m.group);
+        renderFiles();
+        renderDiff();
+        break;
+      }
       case 'wcImage': {
         stack = undefined;
         stackActive = undefined;
@@ -2460,6 +2568,7 @@ export function createWorkingCopyView(): View {
         diffError = undefined;
         diffNote = undefined;
         diff = m.diff;
+        diffPreview = m.preview;
         diffGroup = m.group;
         whitespace = m.whitespace;
         gapOpen = m.open ?? [];
