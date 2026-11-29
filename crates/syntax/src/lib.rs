@@ -175,7 +175,7 @@ impl Language {
                 let mut config = HighlightConfiguration::new(
                     language.into(),
                     format!("{self:?}"),
-                    &query,
+                    &without_colorless_captures(&query),
                     "",
                     "",
                 )
@@ -252,11 +252,9 @@ impl Language {
                 tree_sitter_rust::LANGUAGE,
                 tree_sitter_rust::HIGHLIGHTS_QUERY,
             ),
-            // コメントは `@comment @spell` で、同じノードに付いた印は最後のものが採られる。色のない `@spell` を
-            // 外さないと、`//` のコメントに色が付かない。
-            Self::Swift => (
+            Self::Swift => one(
                 tree_sitter_swift::LANGUAGE,
-                tree_sitter_swift::HIGHLIGHTS_QUERY.replace(" @spell", ""),
+                tree_sitter_swift::HIGHLIGHTS_QUERY,
             ),
             Self::Toml => one(
                 tree_sitter_toml_ng::LANGUAGE,
@@ -286,6 +284,88 @@ impl Language {
             ),
         }
     }
+}
+
+/// `name` のキャプチャに色があるか（`NAMES` のどれかの部分をすべて含むか。tree-sitter-highlight の割り当てと同じ）。
+fn has_color(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    NAMES
+        .iter()
+        .any(|(n, _)| n.split('.').all(|p| parts.contains(&p)))
+}
+
+/// 色のないキャプチャ（`@variable`・`@spell`・`@punctuation.bracket` など）を外したクエリ。tree-sitter-highlight は、
+/// 同じノードに付いたキャプチャのうち最後のもの（後のパターン、同じパターンなら後の印）を採るので、色のない印が
+/// 後にあると、前のパターンが付けた色が消える（Swift の `(comment) @comment @spell`、C++ の後ろにつないだ C の
+/// `(identifier) @variable`）。述語（`#match?` など）で使う印は、外すとクエリが読めないので残す。
+fn without_colorless_captures(query: &str) -> String {
+    // 文字列（`"..."`）と行コメント（`;` から行末）を飛ばしながら、`@name` を順に渡す。
+    fn scan(query: &str, mut on_capture: impl FnMut(usize, &str, bool)) {
+        let bytes = query.as_bytes();
+        let (mut i, mut depth, mut predicate_depth) = (0, 0usize, None::<usize>);
+        while i < bytes.len() {
+            match bytes[i] {
+                b';' => {
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                }
+                b'"' => {
+                    i += 1;
+                    while i < bytes.len() && bytes[i] != b'"' {
+                        i += if bytes[i] == b'\\' { 2 } else { 1 };
+                    }
+                    i += 1;
+                }
+                b'(' => {
+                    depth += 1;
+                    if predicate_depth.is_none() && bytes.get(i + 1) == Some(&b'#') {
+                        predicate_depth = Some(depth);
+                    }
+                    i += 1;
+                }
+                b')' => {
+                    if predicate_depth == Some(depth) {
+                        predicate_depth = None;
+                    }
+                    depth = depth.saturating_sub(1);
+                    i += 1;
+                }
+                b'@' => {
+                    let start = i;
+                    i += 1;
+                    while i < bytes.len()
+                        && (bytes[i].is_ascii_alphanumeric()
+                            || matches!(bytes[i], b'_' | b'.' | b'-'))
+                    {
+                        i += 1;
+                    }
+                    on_capture(start, &query[start + 1..i], predicate_depth.is_some());
+                }
+                _ => i += 1,
+            }
+        }
+    }
+    let mut in_predicates = std::collections::HashSet::new();
+    scan(query, |_, name, predicate| {
+        if predicate {
+            in_predicates.insert(name.to_owned());
+        }
+    });
+    let mut removed = Vec::new();
+    scan(query, |at, name, predicate| {
+        if !predicate && !has_color(name) && !in_predicates.contains(name) {
+            removed.push(at..at + 1 + name.len());
+        }
+    });
+    let mut out = String::with_capacity(query.len());
+    let mut last = 0;
+    for r in removed {
+        out.push_str(&query[last..r.start]);
+        last = r.end;
+    }
+    out.push_str(&query[last..]);
+    out
 }
 
 /// `.h` の中身が C++ らしいか（C にはない書き方が、先頭の 64 KB にあるか）。
@@ -426,6 +506,20 @@ mod tests {
         assert!(k.contains(&("// trailing", S::COMMENT)), "{k:?}");
         assert!(k.contains(&("// line", S::COMMENT)), "{k:?}");
         assert!(k.contains(&("/// doc", S::COMMENT)), "{k:?}");
+    }
+
+    #[test]
+    fn colorless_captures_do_not_hide_earlier_colors() {
+        // C++ の後ろにつないだ C のクエリの `(identifier) @variable` が、C++ の関数の色を消していた。
+        let k = kinds("a.cpp", "int f() { return std::g(1); }\n");
+        assert!(k.contains(&("g", S::FUNCTION)), "{k:?}");
+        let q = without_colorless_captures(
+            "; @spell in a comment\n(a) @comment @spell\n((b) @x @string (#match? @x \"@y\"))\n",
+        );
+        assert_eq!(
+            q,
+            "; @spell in a comment\n(a) @comment \n((b) @x @string (#match? @x \"@y\"))\n"
+        );
     }
 
     #[test]

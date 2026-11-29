@@ -12,6 +12,9 @@ becomes the GitHub Release notes.
 #### Fixed
 
 - Swift `//` comments get the comment color in diffs, file views and blame.
+- Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
+  function calls are colored.
+- Diffs of commits selected one by one in History are colored again.
 
 ### [0.2.17] - 2026-11-29
 
