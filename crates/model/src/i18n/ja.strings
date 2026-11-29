@@ -2408,6 +2408,8 @@
 "Back to the files" = "ファイルの一覧に戻る";
 "Show This Change" = "この変更を見る";
 "Open this file at the commit in a preview" = "この時点のファイルをプレビューで開く";
+"Open this file in a preview" = "このファイルをプレビューで開く";
+"Compare this diagram before and after" = "この図の前と後を比べる";
 "Preview" = "プレビュー";
 "Zoom Out" = "縮小";
 "Zoom In" = "拡大";

@@ -30,6 +30,7 @@ mod difffind;
 mod editor;
 mod environment;
 mod filepicker;
+mod filepreview;
 mod filetools;
 mod github;
 mod graph;
