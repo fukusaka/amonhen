@@ -1,5 +1,6 @@
 //! History の右の列の「すべてのファイル」（macOS 版の `CommitFilesBrowser`、GTK4 版の `commitbrowser.rs`）: その
-//! 時点のリポジトリ全体の木（ツリーかリスト）。フォルダの中は開いたときに読む（`treeEntries`）。変更ファイルには
+//! 時点のリポジトリ全体の木（ツリーかリスト）。木全体は裏で 1 回で読み（`treePaths`。SSH 先でも往復が 1 回、
+//! `read_whole_tree`）、読み終えるまでツリーのフォルダは開いたときに読む（`treeEntries`）。変更ファイルには
 //! 種類の印、変更を含むフォルダには橙の点を付け、このコミットで消したファイルは赤で足す。ファイルを押すと、その
 //! 時点の中身（コミットで変えた行に印）を差分の欄に出し、上にパスの帯（戻る・この変更を見る）を出す。
 
@@ -16,6 +17,83 @@ fn parent_of(path: &str) -> &str {
 
 fn name_of(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, n)| n)
+}
+
+/// 木の中の 1 つ（名前とフォルダか）。
+pub struct Entry {
+    name: String,
+    is_dir: bool,
+}
+
+/// 裏で 1 回で読んだコミットの木全体（フォルダのパス → 中身。`treeEntries` と同じ順）。
+pub type WholeTree = Arc<HashMap<String, Vec<Entry>>>;
+
+/// `treeEntries`・`treePaths` の答えの `info.entries`（名前かパスと、フォルダか）。
+fn entries_of(response: &str) -> Vec<(String, bool)> {
+    let response: serde_json::Value = serde_json::from_str(response).unwrap_or_default();
+    response["info"]["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            (
+                e["name"].as_str().unwrap_or_default().to_owned(),
+                e["kind"] == "folder",
+            )
+        })
+        .collect()
+}
+
+/// コミット `commit` の木全体を読む（`treePaths`。SSH 先でも往復が 1 回）。読めなければ（`treePaths` を知らない
+/// 古いエンジン）、フォルダごとに読む。裏のスレッドで呼ぶ。
+pub fn read_whole_tree(repo: &Repository, commit: &Oid) -> HashMap<String, Vec<Entry>> {
+    let mut folders: HashMap<String, Vec<Entry>> = HashMap::new();
+    folders.insert(String::new(), Vec::new());
+    let request = serde_json::json!({ "op": "treePaths", "oid": commit.to_string() });
+    let response = repo.run_json(&request.to_string());
+    let ok = serde_json::from_str::<serde_json::Value>(&response)
+        .is_ok_and(|r| r["ok"] == true && r["info"]["entries"].is_array());
+    if ok {
+        for (path, is_dir) in entries_of(&response) {
+            if is_dir {
+                folders.entry(path.clone()).or_default();
+            }
+            folders
+                .entry(parent_of(&path).to_owned())
+                .or_default()
+                .push(Entry {
+                    name: name_of(&path).to_owned(),
+                    is_dir,
+                });
+        }
+        return folders;
+    }
+    let mut stack = vec![String::new()];
+    while let Some(folder) = stack.pop() {
+        let request = serde_json::json!({
+            "op": "treeEntries",
+            "oid": commit.to_string(),
+            "path": folder,
+        });
+        let entries = entries_of(&repo.run_json(&request.to_string()));
+        for (name, is_dir) in &entries {
+            if *is_dir {
+                stack.push(if folder.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{folder}/{name}")
+                });
+            }
+        }
+        folders.insert(
+            folder,
+            entries
+                .into_iter()
+                .map(|(name, is_dir)| Entry { name, is_dir })
+                .collect(),
+        );
+    }
+    folders
 }
 
 /// 木の 1 つ（フォルダかファイル）。
@@ -48,6 +126,14 @@ pub struct Browser {
     changed: HashMap<String, usize>,
     changed_folders: HashSet<String>,
     deleted: HashMap<String, Vec<String>>,
+    /// 変更を含むフォルダの、親のフォルダごとのパス（フォルダを読むたびにすべてをなめない）。
+    changed_folders_by_parent: HashMap<String, Vec<String>>,
+    /// Working Copy の「すべてのファイル」か（木を読み終えるまで、HEAD の木のフォルダを 1 つずつ読まない）。
+    working: bool,
+    /// 裏で読んだ木全体（読み終えるまで None。`set_tree`）。
+    whole: Option<WholeTree>,
+    /// 木全体を読み終えたらすべてのフォルダを開く（読み終える前に頼まれた）。
+    pending_expand_all: bool,
     /// 読んだフォルダの中身（フォルダのパス → 子。根は ""）。
     children: HashMap<String, Vec<Node>>,
     pub expanded: HashSet<String>,
@@ -111,6 +197,13 @@ impl Browser {
                     .push(c.path.clone());
             }
         }
+        let mut changed_folders_by_parent: HashMap<String, Vec<String>> = HashMap::new();
+        for f in changed_folders.iter().filter(|f| !f.is_empty()) {
+            changed_folders_by_parent
+                .entry(parent_of(f).to_owned())
+                .or_default()
+                .push(f.clone());
+        }
         let mut browser = Self {
             repo,
             commit,
@@ -119,6 +212,10 @@ impl Browser {
             changed,
             changed_folders,
             deleted,
+            changed_folders_by_parent,
+            working,
+            whole: None,
+            pending_expand_all: false,
             children: HashMap::new(),
             expanded: HashSet::new(),
             open: None,
@@ -133,6 +230,26 @@ impl Browser {
         browser
     }
 
+    /// 木を読む元のリポジトリ。
+    pub fn repo(&self) -> &Arc<Repository> {
+        &self.repo
+    }
+
+    /// 木全体をまだ読み終えていないか。
+    pub fn needs_tree(&self) -> bool {
+        self.whole.is_none()
+    }
+
+    /// 裏で読んだ木全体を使う（読んだフォルダは読み直す）。読み終える前に頼まれていれば、すべてのフォルダを開く。
+    /// 一覧は呼ぶ側が `refresh` で作り直す。
+    pub fn set_tree(&mut self, whole: WholeTree) {
+        self.whole = Some(whole);
+        self.children.clear();
+        if std::mem::take(&mut self.pending_expand_all) {
+            self.set_all(true);
+        }
+    }
+
     /// `path` の変更（このコミットで変えたファイルなら）。
     pub fn change_of(&self, path: &str) -> Option<&FileChange> {
         self.changes.get(*self.changed.get(path)?)
@@ -143,30 +260,37 @@ impl Browser {
         self.changed.get(path).copied()
     }
 
-    /// フォルダの中を読む（まだなら）。このコミットで消したファイル・フォルダも足す。
+    /// フォルダの中を読む（まだなら）。このコミットで消したファイル・フォルダも足す。木全体を読み終えていれば
+    /// そこから、まだなら History ではそのフォルダだけを読み、Working Copy では変更だけを出す（読み終えたら作り直す）。
     fn load(&mut self, folder: &str) {
         if self.children.contains_key(folder) {
             return;
         }
-        let request = serde_json::json!({
-            "op": "treeEntries",
-            "oid": self.commit.to_string(),
-            "path": folder,
-        });
-        let response: serde_json::Value =
-            serde_json::from_str(&self.repo.run_json(&request.to_string())).unwrap_or_default();
-        let mut nodes: Vec<Node> = response["info"]["entries"]
-            .as_array()
+        let entries: Vec<(String, bool)> = match &self.whole {
+            Some(whole) => whole
+                .get(folder)
+                .into_iter()
+                .flatten()
+                .map(|e| (e.name.clone(), e.is_dir))
+                .collect(),
+            None if self.working => Vec::new(),
+            None => {
+                let request = serde_json::json!({
+                    "op": "treeEntries",
+                    "oid": self.commit.to_string(),
+                    "path": folder,
+                });
+                entries_of(&self.repo.run_json(&request.to_string()))
+            }
+        };
+        let mut nodes: Vec<Node> = entries
             .into_iter()
-            .flatten()
-            .map(|e| {
-                let name = e["name"].as_str().unwrap_or_default().to_owned();
+            .map(|(name, is_dir)| {
                 let path = if folder.is_empty() {
                     name.clone()
                 } else {
                     format!("{folder}/{name}")
                 };
-                let is_dir = e["kind"] == "folder";
                 let kind = self.change_of(&path).map(|c| c.kind);
                 let contains_changes =
                     kind.is_some() || (is_dir && self.changed_folders.contains(&path));
@@ -192,9 +316,30 @@ impl Browser {
             });
         }
         // 消したフォルダ（このコミットで中のファイルをすべて消した）も、変更を含むフォルダとして足す。
-        let names: HashSet<String> = nodes.iter().map(|n| n.name.clone()).collect();
-        for f in &self.changed_folders {
-            if !f.is_empty() && parent_of(f) == folder && !names.contains(name_of(f)) {
+        let mut names: HashSet<String> = nodes.iter().map(|n| n.name.clone()).collect();
+        // 木を読み終える前の Working Copy では、足したファイルと HEAD のファイルを区別できないので、変えたファイルも
+        // ここで足す（読み終えたら作り直す）。
+        if self.whole.is_none() && self.working {
+            for path in self.changed.keys() {
+                if parent_of(path) == folder && names.insert(name_of(path).to_owned()) {
+                    nodes.push(Node {
+                        name: name_of(path).to_owned(),
+                        path: path.clone(),
+                        is_dir: false,
+                        kind: self.change_of(path).map(|c| c.kind),
+                        conflict: self.conflicts.contains(path),
+                        contains_changes: true,
+                    });
+                }
+            }
+        }
+        for f in self
+            .changed_folders_by_parent
+            .get(folder)
+            .into_iter()
+            .flatten()
+        {
+            if !names.contains(name_of(f)) {
                 nodes.push(Node {
                     name: name_of(f).to_owned(),
                     path: f.clone(),
@@ -205,9 +350,8 @@ impl Browser {
                 });
             }
         }
-        nodes.sort_by(|a, b| {
-            (!a.is_dir, a.name.to_lowercase()).cmp(&(!b.is_dir, b.name.to_lowercase()))
-        });
+        // 比べるたびに小文字にしない。
+        nodes.sort_by_cached_key(|n| (!n.is_dir, n.name.to_lowercase()));
         self.children.insert(folder.to_owned(), nodes);
     }
 
@@ -216,14 +360,20 @@ impl Browser {
         self.rows = self.make_rows(flat);
     }
 
-    /// 一覧の行: 木なら開いているフォルダの中まで、リストならすべてのファイル（パスの順）。
+    /// 一覧の行: 木なら開いているフォルダの中まで、リストならすべてのファイル（パスの順）。木全体を読み終える前の
+    /// リストは、読んだフォルダのファイルだけ（フォルダごとに読んで待たない。SSH 先では 1 つごとに往復になる）。
     fn make_rows(&mut self, flat: bool) -> Vec<Row> {
         let mut out = Vec::new();
         if flat {
             let mut stack = vec![String::new()];
             while let Some(folder) = stack.pop() {
-                self.load(&folder);
-                for node in self.children[&folder].clone() {
+                if self.whole.is_some() || self.working || folder.is_empty() {
+                    self.load(&folder);
+                }
+                let Some(children) = self.children.get(&folder) else {
+                    continue;
+                };
+                for node in children.clone() {
                     if node.is_dir {
                         stack.push(node.path.clone());
                     } else {
@@ -231,7 +381,8 @@ impl Browser {
                     }
                 }
             }
-            out.sort_by_key(|r| r.node.path.to_lowercase());
+            // 比べるたびに小文字にしない（数万のファイルでは並べ替えに時間がかかる）。
+            out.sort_by_cached_key(|r| r.node.path.to_lowercase());
             return out;
         }
         self.walk("", 0, &mut out);
@@ -262,8 +413,13 @@ impl Browser {
         !self.expanded.is_empty()
     }
 
-    /// すべてのフォルダを開く（中を読みながら）・畳む。
+    /// すべてのフォルダを開く（中を読みながら）・畳む。木全体を読み終える前なら、読み終えてから開く。
     pub fn set_all(&mut self, expanded: bool) {
+        self.pending_expand_all = false;
+        if expanded && self.whole.is_none() {
+            self.pending_expand_all = true;
+            return;
+        }
         self.expanded.clear();
         if !expanded {
             return;
