@@ -104,9 +104,12 @@ pub struct Sidebar {
     /// 決める）。
     groups: Value,
     now: i64,
-    /// 開いている Branches のまとまり（`inactive`・`archived`。初めは畳んでいる）。
+    /// 開いている Branches のまとまり（`inactive`・`archived`。初めは畳んでいる）と、畳んでいる Stashes。
     open_groups: Vec<&'static str>,
 }
+
+/// Workspace の Stashes のまとまり（`open_groups` にあれば畳んでいる。ほかのまとまりと逆）。
+const STASHES_GROUP: &str = "stashes";
 
 /// Inactive とみなす日数（最後のコミットからこれだけ経ったブランチ。アプリと同じ）。
 const STALE_DAYS: i64 = 90;
@@ -180,7 +183,7 @@ impl Sidebar {
             .any(|b| b["name"] == name && b["archived"] == true)
     }
 
-    /// 選んでいる行が Branches のまとまりなら、開く・畳む。
+    /// 選んでいる行が Branches・Stashes のまとまりなら、開く・畳む。
     pub fn toggle_group(&mut self) -> bool {
         let Some(Row::Group { key, .. }) = self.rows.get(self.selected) else {
             return false;
@@ -442,18 +445,10 @@ impl Sidebar {
         if self.conflicts > 0 {
             rows.push(Row::Conflicts);
         }
-        rows.extend([Row::History, Row::Reflog]);
-        if self.range_diff {
-            rows.push(Row::RangeDiff);
-        }
-        for (kind, title) in [
-            ("branch", tr!("Branches")),
-            ("remote", tr!("Remotes")),
-            ("tag", tr!("Tags")),
-            ("stash", tr!("Stashes")),
-            ("submodule", tr!("Submodules")),
-        ] {
-            let mut of_kind = refs["entries"]
+        rows.push(Row::History);
+        // 種類ごとの ref の行（絞り込みの語を含むものだけ）。
+        let of_kind = |kind: &'static str| -> Vec<Row> {
+            refs["entries"]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -478,20 +473,60 @@ impl Sidebar {
                         behind: e["behind"].as_u64().unwrap_or(0),
                     })
                 })
-                .peekable();
-            if of_kind.peek().is_some() {
-                let mut rows_of_kind: Vec<Row> = of_kind.collect();
-                if kind == "branch" {
-                    rows_of_kind = self.arrange_branches(rows_of_kind, head);
-                }
-                // stash は数も（アプリの Stashes の行と同じ）。
-                let count = match kind {
-                    "stash" => rows_of_kind.len(),
-                    _ => 0,
-                };
-                rows.push(Row::Header(title, count));
-                rows.extend(rows_of_kind);
+                .collect()
+        };
+        // stash は Workspace の中の、開く・畳むまとまりに（アプリの Stashes の行と同じく数を添える。初めは開いて
+        // いて、絞り込み中はいつも開く）。
+        let stashes = of_kind("stash");
+        if !stashes.is_empty() {
+            let open = !self.filter.is_empty() || !self.open_groups.contains(&STASHES_GROUP);
+            rows.push(Row::Group {
+                key: STASHES_GROUP,
+                title: tr!("Stashes"),
+                count: stashes.len(),
+                open,
+            });
+            if open {
+                rows.extend(stashes.into_iter().map(|row| match row {
+                    Row::Ref {
+                        kind,
+                        name,
+                        label,
+                        target,
+                        current,
+                        ahead,
+                        behind,
+                    } => Row::Ref {
+                        kind,
+                        name,
+                        label: format!("  {label}"),
+                        target,
+                        current,
+                        ahead,
+                        behind,
+                    },
+                    row => row,
+                }));
             }
+        }
+        rows.push(Row::Reflog);
+        if self.range_diff {
+            rows.push(Row::RangeDiff);
+        }
+        for (kind, title) in [
+            ("tag", tr!("Tags")),
+            ("branch", tr!("Branches")),
+            ("remote", tr!("Remotes")),
+        ] {
+            let mut rows_of_kind = of_kind(kind);
+            if rows_of_kind.is_empty() {
+                continue;
+            }
+            if kind == "branch" {
+                rows_of_kind = self.arrange_branches(rows_of_kind, head);
+            }
+            rows.push(Row::Header(title, 0));
+            rows.extend(rows_of_kind);
         }
         // worktree は、2 つ以上あるときだけ並べる（フォルダの名前と、そこのブランチ）。
         let worktrees: Vec<&Value> = refs["worktrees"].as_array().into_iter().flatten().collect();
@@ -564,6 +599,11 @@ impl Sidebar {
                 rows.push(Row::Header(tr!("Subtrees"), 0));
                 rows.extend(of_kind);
             }
+        }
+        let submodules = of_kind("submodule");
+        if !submodules.is_empty() {
+            rows.push(Row::Header(tr!("Submodules"), 0));
+            rows.extend(submodules);
         }
         self.rows = rows;
         self.selected = selected
@@ -1019,22 +1059,65 @@ mod tests {
     fn selection_skips_headers() {
         let mut sidebar = sidebar();
         assert_eq!(sidebar.picked(), Some(Picked::History));
-        // History の次は Reflog、その次は Branches の見出しを飛ばして main。
+        // History の次は Reflog、その次は Tags の見出しを飛ばして v1、Branches の見出しを飛ばして main。
         assert!(sidebar.move_selection(2));
-        assert_eq!(sidebar.picked(), Some(Picked::Commit("aa".to_owned())));
-        sidebar.move_selection(2);
         assert_eq!(sidebar.picked(), Some(Picked::Commit("cc".to_owned())));
+        sidebar.move_selection(1);
+        assert_eq!(sidebar.picked(), Some(Picked::Commit("aa".to_owned())));
+        sidebar.move_selection(1);
+        assert_eq!(sidebar.picked(), Some(Picked::Commit("bb".to_owned())));
         // 端では止まる。
         assert!(!sidebar.move_selection(1));
         sidebar.move_selection(-10);
         assert_eq!(sidebar.picked(), Some(Picked::Changes));
     }
 
+    /// 並びはアプリと同じ: Workspace（stash は History の下のまとまり）/ Tags / Branches / Remotes / Subtrees /
+    /// Submodules。Stashes は Enter で畳める
+    #[test]
+    fn sections_follow_the_app_order() {
+        let mut sidebar = Sidebar::default();
+        sidebar.set_height(40);
+        sidebar.set_refs(&json!({
+            "headBranch": "main",
+            "entries": [
+                {"kind": "submodule", "name": "lib", "target": "ff"},
+                {"kind": "stash", "name": "stash@{0}", "detail": "WIP", "target": "ee"},
+                {"kind": "remote", "name": "origin/main", "target": "dd"},
+                {"kind": "branch", "name": "main", "target": "aa"},
+                {"kind": "tag", "name": "v1", "target": "cc"},
+            ],
+        }));
+        let keys = |s: &Sidebar| -> Vec<String> {
+            s.rows
+                .iter()
+                .map(|r| match r {
+                    Row::Header(title, _) => format!("# {title}"),
+                    row => row.key().unwrap_or_default(),
+                })
+                .collect()
+        };
+        let shown = keys(&sidebar);
+        let at = |k: &str| shown.iter().position(|s| s.contains(k)).expect(k);
+        assert!(at("view:history") < at("group:stashes"));
+        assert!(at("group:stashes") < at("stash@{0}"));
+        assert!(at("stash@{0}") < at("view:reflog"));
+        assert!(at("view:reflog") < at("# Tags"));
+        assert!(at("# Tags") < at("# Branches"));
+        assert!(at("# Branches") < at("# Remotes"));
+        assert!(at("# Remotes") < at("# Submodules"));
+        assert!(!shown.iter().any(|s| s == "# Stashes"));
+        // Stashes を畳むと stash の行は消える。
+        sidebar.selected = at("group:stashes");
+        assert!(sidebar.toggle_group());
+        assert!(!keys(&sidebar).iter().any(|s| s.contains("stash@{0}")));
+    }
+
     /// ref を読み直しても、同じ名前の行を選び続ける
     #[test]
     fn selection_survives_a_reload() {
         let mut sidebar = sidebar();
-        sidebar.move_selection(3);
+        sidebar.move_selection(4);
         assert_eq!(sidebar.picked(), Some(Picked::Commit("bb".to_owned())));
         sidebar.set_refs(&json!({
             "headBranch": "main",
