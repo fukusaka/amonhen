@@ -1475,7 +1475,7 @@ First release.
 
 ## VSCode extension
 
-### [0.2.11] - 2026-11-29
+### [0.2.12] - 2026-11-29
 
 Working Copy is laid out as the app's, and with the engine it gains All Files, Unstaged, Staged or All, folded
 unchanged lines, line staging and stacked diffs. In a partial clone, missing contents are fetched only when asked.
