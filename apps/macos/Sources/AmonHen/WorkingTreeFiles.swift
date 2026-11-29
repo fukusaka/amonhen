@@ -37,11 +37,18 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
     /// 開いたファイルを差分に出す。
     var onOpen: ((String) -> Void)?
     var layout: Layout = .tree {
+        // 開いていたフォルダと選んでいたファイルは、替える前の形で読む（替えた後に読むと、行は古い形のまま、
+        // 中身は新しい形で引くので、配列の外を読む）。
+        willSet {
+            if newValue != layout { keptState = (expandedPaths(), selectedPath) }
+        }
         didSet {
             guard layout != oldValue else { return }
             reloadKeepingState()
         }
     }
+    /// `layout` を替える前に読んだ、開いていたフォルダと選んでいたファイル。
+    private var keptState: (expanded: Set<String>, selected: String?)?
 
     init(repository: Repository) {
         self.repository = repository
@@ -90,8 +97,8 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
     }
 
     private func reloadKeepingState() {
-        let expanded = expandedPaths()
-        let selected = selectedPath
+        let (expanded, selected) = keptState ?? (expandedPaths(), selectedPath)
+        keptState = nil
         root = Node(name: "", path: "", isDirectory: true)
         flatCache = nil
         if layout != .tree { loadAll() }

@@ -74,13 +74,16 @@ export type Node =
   /** 変更のない worktree をまとめる行 */
   | { kind: 'cleanWorktrees'; worktrees: Worktree[] };
 
+/**
+ * 節の並び（アプリと同じ）。Stashes はアプリでは Workspace の行なので、Working Copy・History・Conflicts のすぐ下に
+ */
 const SECTION_LABELS: Record<RefSection, string> = {
+  stashes: 'Stashes',
+  tags: 'Tags',
   branches: 'Branches',
   remotes: 'Remotes',
-  tags: 'Tags',
-  stashes: 'Stashes',
-  submodules: 'Submodules',
   subtrees: 'Subtrees',
+  submodules: 'Submodules',
 };
 
 const LAZY: ReadonlySet<RefSection> = new Set<LazySection>(['tags', 'stashes', 'submodules']);

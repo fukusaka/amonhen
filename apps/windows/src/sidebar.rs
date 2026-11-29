@@ -494,76 +494,63 @@ pub fn nodes(
     if range_diff {
         workspace.push(icon_node("page:range-diff", "range-diff", "Range Diff"));
     }
-    // いつも Workspace の最後に出す（GTK4 版と同じ）。
+    // Pull Requests のほかは、いつも Workspace の最後に出す（GTK4 版と同じ）。
     workspace.push(icon_node("page:reflog", "reflog", "Reflog"));
-    let mut out = vec![group("workspace", "Workspace", workspace).expanded(true)];
-
-    let locals: Vec<&RefEntry> = of(RefKind::Local).collect();
-    let branches = branch_rows(&locals, head, groups);
-    if !branches.is_empty() {
-        out.push(group("branches", "Branches", branches).expanded(true));
-    }
-    // Pull Requests は Branches の後に（開いているものがあるときだけ。絞り込み中は出さない。GTK4 版と同じ）。
+    // Pull Requests は Workspace の最後に、開けるまとまりで（開いているものがあるときだけ。絞り込み中は出さない。
+    // macOS 版・GTK4 版は Settings の上）。
     if words.is_empty() && !pull_requests.is_empty() {
-        let rows = pull_requests.iter().map(|pr| {
-            let key = format!("pr:{}", pr.number);
-            set_tooltip(&key, vec![pr.tooltip()]);
-            // 右端の印: draft と CI（通った 緑・落ちた 赤・走っている 橙。押すとチェックの一覧）。件名は細ければ
-            // … で切る。
-            let mut marks = Vec::new();
-            if pr.is_draft {
-                marks.push(RowMark {
-                    mark: None,
-                    icon: Icon::Text("draft".to_owned()),
-                    color: None,
-                    tip: String::new(),
-                });
-            }
-            let ci = pr.ci();
-            let ci_mark = match ci {
-                crate::github::Ci::Passing => Some(("ci-passed", "#2b9a45")),
-                crate::github::Ci::Failing => Some(("ci-failed", "#d03333")),
-                crate::github::Ci::Pending => Some(("ci-running", "#d96b10")),
-                crate::github::Ci::None => None,
-            };
-            if let Some((name, color)) = ci_mark {
-                marks.push(RowMark {
-                    mark: Some(Mark::Checks),
-                    icon: Icon::Shared(name),
-                    color: Some(color.to_owned()),
-                    tip: ci.label().to_owned(),
-                });
-            }
-            row_node(
-                key,
-                Some("pull-request"),
-                false,
-                format!("#{} {}", pr.number, pr.title),
-                marks,
+        let rows: Vec<TreeNode> = pull_requests
+            .iter()
+            .map(|pr| {
+                let key = format!("pr:{}", pr.number);
+                set_tooltip(&key, vec![pr.tooltip()]);
+                // 右端の印: draft と CI（通った 緑・落ちた 赤・走っている 橙。押すとチェックの一覧）。件名は細ければ
+                // … で切る。
+                let mut marks = Vec::new();
+                if pr.is_draft {
+                    marks.push(RowMark {
+                        mark: None,
+                        icon: Icon::Text("draft".to_owned()),
+                        color: None,
+                        tip: String::new(),
+                    });
+                }
+                let ci = pr.ci();
+                let ci_mark = match ci {
+                    crate::github::Ci::Passing => Some(("ci-passed", "#2b9a45")),
+                    crate::github::Ci::Failing => Some(("ci-failed", "#d03333")),
+                    crate::github::Ci::Pending => Some(("ci-running", "#d96b10")),
+                    crate::github::Ci::None => None,
+                };
+                if let Some((name, color)) = ci_mark {
+                    marks.push(RowMark {
+                        mark: Some(Mark::Checks),
+                        icon: Icon::Shared(name),
+                        color: Some(color.to_owned()),
+                        tip: ci.label().to_owned(),
+                    });
+                }
+                row_node(
+                    key,
+                    Some("pull-request"),
+                    false,
+                    format!("#{} {}", pr.number, pr.title),
+                    marks,
+                )
+            })
+            .collect();
+        let count = rows.len();
+        workspace.push(
+            icon_node(
+                "folder:pull-requests",
+                "pull-request",
+                format!("Pull Requests  {count}"),
             )
-        });
-        out.push(group("pull-requests", "Pull Requests", rows).expanded(true));
+            .children(rows)
+            .expanded(true),
+        );
     }
-
-    // リモートごとにまとめる（origin/feature/x → origin の下の feature/x。その下はフォルダにしない）。
-    let mut by_remote: Vec<(&str, Vec<TreeNode>)> = Vec::new();
-    for e in of(RefKind::Remote) {
-        let (remote, branch) = e.name.split_once('/').unwrap_or((&e.name, &e.name));
-        let node = icon_node(ref_key(e), "branch", branch);
-        match by_remote.iter_mut().find(|(r, _)| *r == remote) {
-            Some((_, nodes)) => nodes.push(node),
-            None => by_remote.push((remote, vec![node])),
-        }
-    }
-    by_remote.sort_by(|a, b| a.0.cmp(b.0));
-    if !by_remote.is_empty() {
-        let remotes = by_remote.into_iter().map(|(remote, nodes)| {
-            icon_node(format!("folder:remotes/{remote}"), "remote", remote)
-                .children(nodes)
-                .expanded(EXPAND.with(|e| e.get()))
-        });
-        out.push(group("remotes", "Remotes", remotes).expanded(true));
-    }
+    let mut out = vec![group("workspace", "Workspace", workspace).expanded(true)];
 
     // タグも `v1/x` のような名前はフォルダにまとめる。
     let mut tags = Tree::default();
@@ -607,20 +594,30 @@ pub fn nodes(
         out.push(group("tags", "Tags", tags));
     }
 
-    let submodules: Vec<TreeNode> = of(RefKind::Submodule)
-        .map(|e| {
-            set_tooltip(&ref_key(e), submodule_tooltip(submodule_states, &e.name));
-            row_node(
-                ref_key(e),
-                Some("submodule"),
-                false,
-                e.name.as_str(),
-                submodule_marks(submodule_states, &e.name),
-            )
-        })
-        .collect();
-    if !submodules.is_empty() {
-        out.push(group("submodules", "Submodules", submodules));
+    let locals: Vec<&RefEntry> = of(RefKind::Local).collect();
+    let branches = branch_rows(&locals, head, groups);
+    if !branches.is_empty() {
+        out.push(group("branches", "Branches", branches).expanded(true));
+    }
+
+    // リモートごとにまとめる（origin/feature/x → origin の下の feature/x。その下はフォルダにしない）。
+    let mut by_remote: Vec<(&str, Vec<TreeNode>)> = Vec::new();
+    for e in of(RefKind::Remote) {
+        let (remote, branch) = e.name.split_once('/').unwrap_or((&e.name, &e.name));
+        let node = icon_node(ref_key(e), "branch", branch);
+        match by_remote.iter_mut().find(|(r, _)| *r == remote) {
+            Some((_, nodes)) => nodes.push(node),
+            None => by_remote.push((remote, vec![node])),
+        }
+    }
+    by_remote.sort_by(|a, b| a.0.cmp(b.0));
+    if !by_remote.is_empty() {
+        let remotes = by_remote.into_iter().map(|(remote, nodes)| {
+            icon_node(format!("folder:remotes/{remote}"), "remote", remote)
+                .children(nodes)
+                .expanded(EXPAND.with(|e| e.get()))
+        });
+        out.push(group("remotes", "Remotes", remotes).expanded(true));
     }
 
     // subtree（取り込んだフォルダ。GTK4 版と同じく、Pull の squash の記録があれば印）。
@@ -648,6 +645,23 @@ pub fn nodes(
     if !subtrees.is_empty() {
         out.push(group("subtrees", "Subtrees", subtrees));
     }
+
+    let submodules: Vec<TreeNode> = of(RefKind::Submodule)
+        .map(|e| {
+            set_tooltip(&ref_key(e), submodule_tooltip(submodule_states, &e.name));
+            row_node(
+                ref_key(e),
+                Some("submodule"),
+                false,
+                e.name.as_str(),
+                submodule_marks(submodule_states, &e.name),
+            )
+        })
+        .collect();
+    if !submodules.is_empty() {
+        out.push(group("submodules", "Submodules", submodules));
+    }
+
     out
 }
 
