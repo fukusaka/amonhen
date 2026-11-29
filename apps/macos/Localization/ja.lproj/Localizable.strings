@@ -959,6 +959,10 @@
 /* MainMenu.swift */
 "Help" = "ヘルプ";
 "About Amon Hen" = "Amon Hen について";
+"Check for Updates…" = "アップデートを確認…";
+"Updates" = "アップデート";
+"Check for updates automatically" = "アップデートを自動で確認";
+"Download and install updates automatically" = "アップデートを自動でダウンロードしてインストール";
 "Settings…" = "設定…";
 "Services" = "サービス";
 "Hide Amon Hen" = "Amon Hen を隠す";

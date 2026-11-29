@@ -13,6 +13,8 @@ becomes the GitHub Release notes.
 
 - Verify Signatures Again (View, and Refresh's ▾) checks the visible signatures again, for when a key was added or its
   trust changed outside the app and a signature still shows No key (macOS, GTK4, Windows, TUI).
+- The macOS app updates itself with Sparkle: Check for Updates… in the app menu, and automatic checks and installs in
+  General settings.
 
 #### Changed
 
