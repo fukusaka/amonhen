@@ -427,6 +427,8 @@ jobs:
       # ビルドの由来の証明（artifact attestations）。gh attestation verify で確かめられる。
       id-token: write # 証明に署名する
       attestations: write # 証明を載せる
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -443,7 +445,8 @@ jobs:
             dist/*.zip
             dist/amonhen-*.tar.gz
             dist/amonhen-vscode-*.vsix
-      - env:
+      - id: publish
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ZIP: ${{ needs.snapshot-build.outputs.zip }}
@@ -455,6 +458,22 @@ jobs:
             exit 0
           fi
           gh release delete snapshot --yes --cleanup-tag || true
-          gh release create snapshot "$ZIP" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip dist/amonhen-vscode-*.vsix --prerelease \
+          gh release create snapshot "$ZIP" "$ZIP.sparkle" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip dist/amonhen-vscode-*.vsix --prerelease \
             --target "$GITHUB_SHA" --title "Snapshot $VERSION" \
             --notes "The latest main ($VERSION), rebuilt whenever CI passes. Signed but not notarized: install it with \`scripts/install-app.sh snapshot\` (also \`install-engine.sh\` and \`install-vscode.sh\`), see the README."
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+  # snapshot のアプリの自動更新のフィード（appcast-snapshot.xml）を、載せたばかりの snapshot に直す（pages.yml）。
+  snapshot-site:
+    name: Snapshot update feed
+    needs: snapshot-publish
+    if: needs.snapshot-publish.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # pages.yml を動かす
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref main
