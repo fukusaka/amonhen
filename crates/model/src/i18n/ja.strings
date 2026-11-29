@@ -149,6 +149,7 @@
 "No SSH destination" = "SSH の接続先がありません";
 "No engine (amonhen) for the SSH host ({platform}) in {dir}, and the SSH host has none of this build" = "{dir} に SSH 先（{platform}）に合うエンジン（amonhen）がなく、SSH 先にもこのビルドのものがありません";
 "Error on the SSH host ({host}): {message}" = "SSH 先（{host}）でエラー: {message}";
+"ssh to {host} didn’t finish in {seconds} seconds" = "{host} への ssh が {seconds} 秒たっても終わりません";
 "specified" = "指定したもの";
 "installed on the SSH host" = "SSH 先に入っているもの";
 "sent earlier" = "前に送ったもの";
