@@ -1037,8 +1037,43 @@ fn build_tab(
     pages.add_named(&range_diff.root, Some(rangediff::PAGE));
     let sidebar = Rc::new(Sidebar::new());
     sidebar.set_location(&text);
-    // 署名を検証する側（Settings > SSH Hosts）か、検証の設定（`gpg.*`）が変わった: コアと画面が覚えていた結果を
-    // 捨て、見えているものを検証し直す（macOS 版の `signatureCheckChanged`）。
+    // コアと画面が覚えていた署名の検証の結果を捨て、見えているものを検証し直す（macOS 版の
+    // `verifySignaturesAgain`）。検証の設定を変えたときと、Verify Signatures Again で。
+    let reverify_signatures: Rc<dyn Fn()> = {
+        let (v, d, s) = (
+            view.downgrade(),
+            Rc::downgrade(&details),
+            Rc::downgrade(&sidebar),
+        );
+        Rc::new(move || {
+            let (Some(view), Some(details), Some(sidebar)) =
+                (v.upgrade(), d.upgrade(), s.upgrade())
+            else {
+                return;
+            };
+            let Some((repo, _)) = view.current() else {
+                return;
+            };
+            repo.forget_signatures();
+            view.forget_signatures();
+            sidebar.forget_signatures();
+            // 詳細の署名は、時間のかかる分を読み直して出し直す。
+            let Some(oid) = details.oid() else { return };
+            let Some(id) = amonhen_model::Oid::from_hex(&oid) else {
+                return;
+            };
+            glib::spawn_future_local(async move {
+                let extras = gio::spawn_blocking(move || repo.commit_extras(&id)).await;
+                if let Ok(Ok(extras)) = extras
+                    && details.oid().as_deref() == Some(oid.as_str())
+                {
+                    details.show_extras(&extras);
+                }
+            });
+        })
+    };
+    // 署名を検証する側（Settings > SSH Hosts）か、検証の設定（`gpg.*`）が変わった: 検証し直す（macOS 版の
+    // `signatureCheckChanged`）。
     {
         let (v, d, s, location) = (
             view.downgrade(),
@@ -1047,13 +1082,14 @@ fn build_tab(
             text.clone(),
         );
         let (st, rd) = (Rc::downgrade(&stashes), Rc::downgrade(&range_diff));
+        let reverify = reverify_signatures.clone();
         // History の表がある間だけ見る（閉じたタブの分を残さない）。
         settings::connect_changed_while(&view, move |key| {
             if key != sshhosts::SIGNATURE_BY_HOST && key != settings::SIGNATURE_CONFIG {
                 return;
             }
             let (v, d, s, location) = (v.clone(), d.clone(), s.clone(), location.clone());
-            let (st, rd) = (st.clone(), rd.clone());
+            let (st, rd, reverify) = (st.clone(), rd.clone(), reverify.clone());
             // 写し（`sshhosts::load`）は設定を書いた後に作り直すので、それを待つ。
             glib::idle_add_local_once(move || {
                 let (Some(view), Some(details), Some(sidebar)) =
@@ -1065,9 +1101,6 @@ fn build_tab(
                     return;
                 };
                 sshhosts::apply_signature_check(&repo, &location);
-                // 設定はほかのリポジトリや Settings > Git・SSH Hosts で書いたかもしれない（コアが捨てるのは書いた
-                // リポジトリの分だけ）ので、このリポジトリのコアの分もここで捨てる。
-                repo.forget_signatures();
                 details.set_location(&location);
                 if let Some(stashes) = st.upgrade() {
                     stashes.set_location(&location);
@@ -1077,21 +1110,9 @@ fn build_tab(
                 }
                 // タグの署名の吹き出しの「Checked on」も（macOS 版の `updateSignaturePlace`）。
                 sidebar.set_location(&location);
-                view.forget_signatures();
-                sidebar.forget_signatures();
-                // 詳細の署名は、時間のかかる分を読み直して出し直す。
-                let Some(oid) = details.oid() else { return };
-                let Some(id) = amonhen_model::Oid::from_hex(&oid) else {
-                    return;
-                };
-                glib::spawn_future_local(async move {
-                    let extras = gio::spawn_blocking(move || repo.commit_extras(&id)).await;
-                    if let Ok(Ok(extras)) = extras
-                        && details.oid().as_deref() == Some(oid.as_str())
-                    {
-                        details.show_extras(&extras);
-                    }
-                });
+                // 設定はほかのリポジトリや Settings > Git・SSH Hosts で書いたかもしれない（コアが捨てるのは書いた
+                // リポジトリの分だけ）ので、このリポジトリのコアの分もここで捨てる。
+                reverify();
             });
         });
     }
@@ -1976,6 +1997,7 @@ fn build_tab(
         refs: refs.clone(),
         reload: reload.clone(),
         refreshed,
+        reverify_signatures,
         open: open_at,
         go_to,
         range_diff: range_diff_opener.clone(),

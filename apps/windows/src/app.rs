@@ -3158,6 +3158,16 @@ impl Root {
                 }
             }
             Message::Failed(e) => self.error = Some(e),
+            // Verify Signatures Again（View）: コアと画面が覚えていた署名の検証の結果を捨て、見えているものを検証
+            // し直す（macOS 版の `verifySignaturesAgain`）。アプリの外で鍵を足しても知らせは来ないので、手で。
+            Message::Command(id) if id == "verify-signatures-again" => {
+                if let Some(repo) = self.repo.clone() {
+                    repo.forget_signatures();
+                    // タグの署名は、タグのリモートの様子を読んだ後に確かめ直す。
+                    load_tag_remotes(repo, context);
+                }
+                self.with_history(|h| h.command(&id));
+            }
             Message::Command(id) if id == "undo" => self.undo(context),
             Message::Command(id) if id == "pull" => {
                 self.pull();
@@ -22552,6 +22562,7 @@ impl HistoryView {
         match id {
             "refresh" => s.data.reload(),
             "rebuild-history" => s.data.rebuild(),
+            "verify-signatures-again" => s.data.forget_signatures(),
             "go-to-head" => {
                 if let Some(head) = s.data.refs.as_ref().and_then(|r| r.refs.head) {
                     self.select_commit(&head);

@@ -87,6 +87,7 @@ enum Commands {
     static let showReflog = Command(CommandTable.showReflog, action: #selector(RepositoryWindow.showReflog(_:)))
     static let refresh = Command(CommandTable.refresh, action: #selector(RepositoryWindow.refreshRepository(_:)))
     static let rebuildHistory = Command(CommandTable.rebuildHistory, action: #selector(RepositoryWindow.rebuildHistory(_:)))
+    static let verifySignaturesAgain = Command(CommandTable.verifySignaturesAgain, action: #selector(RepositoryWindow.verifySignaturesAgain(_:)))
     static let showSidebar = Command(CommandTable.showSidebar, action: #selector(NSSplitViewController.toggleSidebar(_:)))
     static let wrapLongLines = Command(CommandTable.wrapLongLines, action: #selector(AppDelegate.toggleWrapLongLines(_:)))
     static let filterBranches = Command(CommandTable.filterBranches, action: #selector(RepositoryWindow.filterBranches(_:)))
@@ -147,6 +148,7 @@ enum Commands {
         showReflog,
         refresh,
         rebuildHistory,
+        verifySignaturesAgain,
         showSidebar,
         wrapLongLines,
         filterBranches,

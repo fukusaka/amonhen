@@ -201,6 +201,10 @@ pub static COMMANDS: &[Command] = &[
     command("rebuild-history", "Rebuild History")
         .localized()
         .tip("Discard the History cache and rebuild it from scratch (over the shared daemon, the daemon’s too)"),
+    // アプリの外で鍵を足したり信用度を変えたりしても知らせは来ないので、手で検証し直す（Refresh より重いので分ける）。
+    command("verify-signatures-again", "Verify Signatures Again")
+        .localized()
+        .tip("Forget the signature results and verify the visible signatures again (after adding a key or changing its trust outside Amon Hen)"),
     // GNOME では F9 がサイドバー（Ctrl+Alt+S は Stash とぶつかる）。
     command("show-sidebar", "Show Sidebar")
         .localized()
@@ -291,7 +295,10 @@ pub static SECTIONS: &[Section] = &[
             "show-reflog",
         ],
     ),
-    section(Menu::View, &["refresh", "rebuild-history"]),
+    section(
+        Menu::View,
+        &["refresh", "rebuild-history", "verify-signatures-again"],
+    ),
     section(Menu::View, &["show-sidebar", "wrap-long-lines"]),
     section(
         Menu::Navigate,
