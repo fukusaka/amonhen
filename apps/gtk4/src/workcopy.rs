@@ -255,6 +255,8 @@ struct Inner {
     preview_off: RefCell<Option<String>>,
     /// すべてのファイルの木の HEAD（コミットして HEAD が動いたら作り直す）。
     browser_head: Cell<Option<Oid>>,
+    /// すべてのファイルの HEAD の木（裏で 1 回で読み、HEAD が変わるまで使い回す）。
+    browser_tree: Rc<crate::commitbrowser::TreeCache>,
     /// 一覧で 2 つ以上選んだときに並べている差分。
     multi: RefCell<Option<Multi>>,
     /// ファイルと見る側ごとの、変更のない所（隙間）の開き方（隙間の番号 → 上・下から見せる行数）。覚えない。
@@ -797,6 +799,7 @@ impl WorkingCopy {
             list_area: list_area.clone(),
             tree_open: RefCell::default(),
             browser_head: Cell::default(),
+            browser_tree: Rc::default(),
             image_mode: Cell::default(),
             preview_switch,
             preview_button,
@@ -3043,6 +3046,7 @@ impl Inner {
             conflicts,
             this.layout.get() != Layout::Tree,
             this.pending.clone(),
+            this.browser_tree.clone(),
             move |path| {
                 if let Some(this) = weak.upgrade() {
                     Inner::open_tree_file(&this, head, path);
