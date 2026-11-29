@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Amon Hen — 軽快に応える Git の GUI</title>
-<meta name="description" content="軽快に応える Git の GUI。作者が自分で毎日使うために設計しました。macOS・Linux・VSCode・コマンドラインで。">
+<meta name="description" content="軽快に応える Git の GUI。作者が毎日使うために作りました。macOS・Linux・VSCode・コマンドラインに対応。">
 <meta property="og:title" content="Amon Hen">
 <meta property="og:description" content="軽快に応える Git の GUI。">
 <meta property="og:image" content="https://fukusaka.github.io/amonhen/images/banner.png">
@@ -31,7 +31,7 @@
   <img class="icon" src="../images/icon.png" alt="" width="112" height="112">
   <h1>Amon Hen</h1>
   <p class="tagline">軽快に応える Git の GUI。</p>
-  <p class="sub">作者が自分で毎日使うために設計した Git クライアントです。</p>
+  <p class="sub">作者が毎日使うために作った Git クライアントです。</p>
 
   <div class="get">
     <div class="choice" data-os="mac">
@@ -47,7 +47,7 @@
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
         Linux 版をダウンロード
       </a>
-      <p class="meta">バージョン {{VERSION}} · GTK4 のアプリ（初期版） · x86_64 · <a href="#download">arm64</a></p>
+      <p class="meta">バージョン {{VERSION}} · GTK4 版・開発初期 · x86_64 · <a href="#download">arm64</a></p>
       <div class="oneliner"><code>tar xzf amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz &amp;&amp; amonhen-gtk-linux-x86_64/install.sh</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
     </div>
     <div class="choice" data-os="windows">
@@ -55,10 +55,10 @@
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
         VSCode 拡張をダウンロード
       </a>
-      <p class="meta">バージョン {{VSCODE_VERSION}} · VSCode 1.120 以降 · Windows のアプリは準備中</p>
+      <p class="meta">バージョン {{VSCODE_VERSION}} · VSCode 1.120 以降 · Windows 版アプリは準備中</p>
       <div class="oneliner"><code>code --install-extension amonhen-{{VSCODE_VERSION}}.vsix</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
     </div>
-    <p class="more"><a href="#download">ほかの OS・ほかのダウンロード</a></p>
+    <p class="more"><a href="#download">ほかの OS 向けのダウンロード</a></p>
   </div>
 
   <figure class="shot">
@@ -69,7 +69,7 @@
 
 <ul class="points">
   <li><h3>止まらない</h3><p>もたつきで手が止まることがありません。</p></li>
-  <li><h3>怖くない</h3><p>rebase や merge の前に、した後のグラフを絵で見せます。やってしまっても、たいていは元に戻せます。</p></li>
+  <li><h3>怖くない</h3><p>rebase や merge の前に、結果のグラフを図で確かめられます。失敗しても、たいていの操作は元に戻せます。</p></li>
 </ul>
 
 <section class="arch" aria-label="アプリの組み立て">
@@ -97,44 +97,44 @@
 </section>
 
 <section class="features">
-  <h2>Git でしたいことが、すぐ手の届くところに</h2>
+  <h2>Git の操作が、ひととおり揃っています</h2>
   <ul>
-    <li><h3>行ごとのコミット</h3><p>コミットに入れる行だけを選べます。いらない変更は捨てられます。</p></li>
-    <li><h3>形を変えられる履歴</h3><p>ブランチのグラフを、作者・メッセージ・ファイルで探せます。コミットをドラッグして、並べ替え・squash・削除ができます。</p></li>
-    <li><h3>マージエディタ</h3><p>両側と結果を見比べながらコンフリクトを解消します。コンフリクトのマーカーがないファイルでも。</p></li>
-    <li><h3>Blame と File History</h3><p>各行を誰がいつ変えたか、そのファイルに触れたコミットすべてを、ワンクリックで。</p></li>
-    <li><h3>Stash・reflog・Range Diff</h3><p>stash の中身を見て、reflog でさかのぼり、ブランチの 2 つの版を比べられます。</p></li>
-    <li><h3>プレビュー</h3><p>どのコミットのファイルも見られます。画像・SVG、図や数式の入った Markdown も、ネイティブで描きます。</p></li>
-    <li><h3>パッチ・アーカイブ・bundle</h3><p>コミットをパッチに書き出し、メールのパッチを当て、ファイルを zip や tar.gz に、git が clone できる bundle にも。</p></li>
-    <li><h3>署名</h3><p>コミットとタグの署名が正しいかを示します。GPG や SSH での署名は Settings で設定できます。</p></li>
-    <li><h3>worktree と submodule</h3><p>worktree・submodule・subtree にそれぞれの場所があり、端末に行かずに扱えます。</p></li>
-    <li><h3>大きなリポジトリ</h3><p>History はキャッシュからすぐに開きます。partial clone では、聞かずに取ってくることはありません。</p></li>
-    <li><h3>SSH 先も手元と同じ</h3><p>ほかのマシンのリポジトリも、手元と同じように扱えます。git はそのマシンで動きます。</p></li>
-    <li><h3>コマンドと VSCode</h3><p>同じことを、<code>amonhen</code> コマンドと VSCode 拡張からもできます。</p></li>
+    <li><h3>行ごとのコミット</h3><p>コミットする変更を 1 行単位で選べます。不要な変更はその場で破棄できます。</p></li>
+    <li><h3>履歴の編集</h3><p>作者・メッセージ・ファイルで履歴を検索できます。コミットはドラッグで並べ替え、squash、削除ができます。</p></li>
+    <li><h3>マージエディタ</h3><p>両側と結果を並べて見ながらコンフリクトを解消できます。マーカーが残っていないファイルにも対応します。</p></li>
+    <li><h3>Blame と File History</h3><p>各行を最後に誰がいつ変えたか、そのファイルを変えたコミットの一覧を、すぐに確認できます。</p></li>
+    <li><h3>Stash・reflog・Range Diff</h3><p>stash の中身を確認したり、reflog をたどったり、ブランチの新旧 2 つの版を比べたりできます。</p></li>
+    <li><h3>プレビュー</h3><p>どのコミット時点のファイルも表示できます。画像や SVG、図や数式を含む Markdown もネイティブに描画します。</p></li>
+    <li><h3>パッチ・アーカイブ・bundle</h3><p>コミットのパッチへの書き出し、メールで届いたパッチの適用、zip・tar.gz への書き出し、clone できる bundle の作成に対応します。</p></li>
+    <li><h3>署名</h3><p>コミットとタグの署名を検証して表示します。GPG・SSH での署名も設定画面から有効にできます。</p></li>
+    <li><h3>worktree と submodule</h3><p>worktree・submodule・subtree も、ターミナルを開かずに扱えます。</p></li>
+    <li><h3>大きなリポジトリ</h3><p>履歴はキャッシュからすぐに表示します。partial clone のリポジトリで、確認なしにデータを取得することはありません。</p></li>
+    <li><h3>リモートもローカルと同じ</h3><p>SSH 先のリポジトリも、ローカルと同じように扱えます。git はリモート側で動きます。</p></li>
+    <li><h3>コマンドと VSCode</h3><p>同じ機能を、<code>amonhen</code> コマンドと VSCode 拡張からも使えます。</p></li>
   </ul>
 </section>
 
-<p class="note">まだ作っている途中です。予告なく変わることがあります。大事なリポジトリはバックアップを取ってください。</p>
+<p class="note">開発中のソフトウェアです。予告なく仕様が変わることがあります。大切なリポジトリはバックアップを取ってからお使いください。</p>
 
 <section class="downloads" id="download">
   <h2>ダウンロード</h2>
   <div class="dl">
     <section>
-      <h3>Mac のアプリ</h3>
+      <h3>Mac 版</h3>
       <p class="req">macOS 14.4 以降、Apple シリコン · v{{VERSION}}</p>
       <ul>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">Amon-Hen-{{VERSION}}.zip</a></li>
       </ul>
-      <p class="how">展開して Amon Hen.app をアプリケーションフォルダに移します。<code>amonhen</code> コマンドも一緒に入ります。</p>
+      <p class="how">展開した Amon Hen.app をアプリケーションフォルダに移してください。<code>amonhen</code> コマンドも一緒にインストールされます。</p>
     </section>
     <section>
-      <h3>Linux のアプリ（GTK4、初期版）</h3>
+      <h3>Linux 版（GTK4・開発初期）</h3>
       <p class="req">GTK 4.14 以降（Ubuntu 24.04、Debian 13 以降） · v{{VERSION}}</p>
       <ul>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">x86_64</a></li>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
       </ul>
-      <p class="how">展開して、中の <code>install.sh</code> を動かします。<code>~/.local</code> に入ります。</p>
+      <p class="how">展開して、中の <code>install.sh</code> を実行してください。<code>~/.local</code> にインストールされます。</p>
     </section>
     <section>
       <h3>VSCode 拡張</h3>
@@ -142,25 +142,25 @@
       <ul>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">amonhen-{{VSCODE_VERSION}}.vsix</a></li>
       </ul>
-      <p class="how"><code>code --install-extension</code> で入れます。エンジンを含み、Remote-SSH でも使えます。</p>
+      <p class="how"><code>code --install-extension</code> でインストールします。エンジンを同梱しており、Remote-SSH でも使えます。</p>
     </section>
     <section>
       <h3>コマンドライン</h3>
-      <p class="req"><code>amonhen</code> コマンドだけ · v{{VERSION}}</p>
+      <p class="req"><code>amonhen</code> コマンド単体 · v{{VERSION}}</p>
       <ul>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-darwin-aarch64.tar.gz">macOS（Apple シリコン）</a></li>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
         <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-aarch64.zip">arm64</a></li>
       </ul>
-      <p class="how">展開して <code>amonhen install</code> を動かします。</p>
+      <p class="how">展開して <code>amonhen install</code> を実行してください。</p>
     </section>
   </div>
   <p class="links">
-    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/install.md">インストールの手引きと、一行で入れるスクリプト</a>
+    <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/install.md">インストール手順（ワンライナーのスクリプトもあります）</a>
     <a href="https://github.com/fukusaka/amonhen/releases/tag/snapshot">開発版（snapshot）</a>
     <a href="https://github.com/fukusaka/amonhen/releases">すべてのリリース</a>
   </p>
-  <p class="note">どのアプリも <code>git</code> 2.23 以降が要ります。</p>
+  <p class="note">どのアプリにも <code>git</code> 2.23 以降が必要です。</p>
 </section>
 </main>
 
