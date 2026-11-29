@@ -138,6 +138,8 @@ pub struct History {
     signatures: HashMap<Oid, (char, Color)>,
     /// 検証を頼んで、答えを待っているコミット。
     verifying: Vec<Oid>,
+    /// 答えを待っている検証は、結果を捨てる前に頼んだもの（届いたら使わない）。
+    stale_verifying: bool,
     window: Option<Window>,
     loading: bool,
     /// 一番上に見えている行。
@@ -571,8 +573,19 @@ impl History {
         (!self.verifying.is_empty()).then(|| self.verifying.iter().map(Oid::to_string).collect())
     }
 
+    /// 覚えていた署名の検証の結果を捨てる（Verify Signatures Again）。答えを待っている検証は、届いたら捨てる。
+    pub fn forget_signatures(&mut self) {
+        self.signatures.clear();
+        self.stale_verifying = !self.verifying.is_empty();
+        self.generation += 1;
+    }
+
     /// 検証の答え（`verifySignatures` の checks、頼んだ順）。読めなければ None で、「?」の印にする。
     pub fn set_signatures(&mut self, checks: Option<&Value>) {
+        if std::mem::take(&mut self.stale_verifying) {
+            self.verifying.clear();
+            return;
+        }
         for (i, id) in std::mem::take(&mut self.verifying).into_iter().enumerate() {
             let status = checks.and_then(|c| c[i]["status"].as_str()).unwrap_or("");
             self.signatures
