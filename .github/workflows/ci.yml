@@ -373,6 +373,9 @@ jobs:
       contents: read # コミットを取ってくる
     with:
       mode: snapshot
+    # 環境 release の secret（署名と公証の鍵）は、呼ぶ側が inherit で渡さないと、呼ばれた build.yml の環境を指定した
+    # ジョブでも空になる（2026-11-14 に外して、ad-hoc 署名・公証なしで配っていた）。
+    secrets: inherit # zizmor: ignore[secrets-inherit]
 
   # VSCode 拡張（apps/vscode）に、いま作ったエンジンを同梱して .vsix にする。npm の依存を動かすので、鍵も書き込みの
   # 権限も持たせない。配るものを作るので、npm のキャッシュは使わない。

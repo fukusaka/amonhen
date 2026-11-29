@@ -22,6 +22,8 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- Releases are signed with Developer ID and notarized again, and snapshots are signed with Developer ID again: from
+  0.2.11 to 0.2.17 they were ad-hoc signed and not notarized.
 - Swift `//` comments get the comment color in diffs, file views and blame.
 - Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
   function calls are colored.
@@ -1510,6 +1512,8 @@ First release.
 
 #### Fixed
 
+- The bundled macOS engine is signed with Developer ID and notarized again; it was ad-hoc signed and not notarized
+  from 0.2.7 to 0.2.12.
 - History colors the syntax of a file when you come back to a commit after looking at many others.
 
 ### [0.2.12] - 2026-11-29
