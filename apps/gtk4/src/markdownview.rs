@@ -13,6 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use amonhen_core::markdown::diff::{Change, Marked};
 use amonhen_core::markdown::{Align, Block, Run};
 use amonhen_model::tr;
 use gtk::prelude::*;
@@ -37,6 +38,13 @@ const PX_PER_PT: f64 = 96.0 / 72.0;
 
 /// リンクを押したとき（リポジトリの中のファイルのパス）。
 pub type OnOpenPath = Rc<dyn Fn(String)>;
+/// 差分のプレビューで、変えた図を押したとき（前と後の図のブロック）。
+pub type OnCompare = Rc<dyn Fn(&Block, &Block)>;
+
+/// 差分のプレビューの印の色（足した・変えた・消した。libadwaita の緑・青・赤）。
+const ADDED: gdk::RGBA = gdk::RGBA::new(0.18, 0.76, 0.49, 1.0);
+const CHANGED: gdk::RGBA = gdk::RGBA::new(0.21, 0.52, 0.89, 1.0);
+const REMOVED: gdk::RGBA = gdk::RGBA::new(0.88, 0.11, 0.14, 1.0);
 
 /// Markdown のファイル `from` からの相対パス `link` を、リポジトリの根からのパスにする（`../` も解く。macOS 版の
 /// `resolve`）。外の URL・空なら None。
@@ -579,6 +587,101 @@ struct Doc {
     on_open: OnOpenPath,
     /// 検索の帯（組み直したら探し直す）。
     find: RefCell<std::rc::Weak<crate::markdownfind::MarkdownFind>>,
+    /// 差分のプレビューなら、一番外のブロックごとの変わり方と、変えたブロックの前のもの（`blocks` と同じ並び）。
+    marks: Vec<(Change, Option<Block>)>,
+    /// 差分のプレビューで、変えた図を押したとき。
+    on_compare: Option<OnCompare>,
+}
+
+/// 差分のプレビューの枠（左の太い線と薄い地）を描く TextView。枠は文字の位置（始まりと終わり）と変わり方。
+mod framed {
+    use std::cell::RefCell;
+
+    use amonhen_core::markdown::diff::Change;
+    use gtk::subclass::prelude::*;
+    use gtk::{gdk, glib, graphene, prelude::*};
+
+    mod imp {
+        use super::*;
+
+        #[derive(Default)]
+        pub struct FramedText {
+            pub frames: RefCell<Vec<(i32, i32, Change)>>,
+        }
+
+        #[glib::object_subclass]
+        impl ObjectSubclass for FramedText {
+            const NAME: &'static str = "AmonhenFramedText";
+            type Type = super::FramedText;
+            type ParentType = gtk::TextView;
+        }
+
+        impl ObjectImpl for FramedText {}
+        impl WidgetImpl for FramedText {}
+
+        impl TextViewImpl for FramedText {
+            fn snapshot_layer(&self, layer: gtk::TextViewLayer, snapshot: gtk::Snapshot) {
+                self.parent_snapshot_layer(layer, snapshot.clone());
+                let frames = self.frames.borrow();
+                if frames.is_empty() {
+                    return;
+                }
+                let text = self.obj();
+                let buffer = text.buffer();
+                let visible = text.visible_rect();
+                let (left, width) = (visible.x() as f32 + 8.0, visible.width() as f32 - 16.0);
+                let last = buffer.end_iter().offset();
+                for &(start, end, change) in frames.iter() {
+                    let color = match change {
+                        Change::Added => super::super::ADDED,
+                        Change::Changed => super::super::CHANGED,
+                        Change::Removed => super::super::REMOVED,
+                        Change::Same => continue,
+                    };
+                    let (top, _) = text.line_yrange(&buffer.iter_at_offset(start.min(last)));
+                    let end = buffer.iter_at_offset((end - 1).clamp(start, last));
+                    let (y, h) = text.line_yrange(&end);
+                    // 続いた枠が 1 つに見えないよう、下を少し空ける。
+                    let height = (y + h - top) as f32 - 6.0;
+                    if height <= 0.0 {
+                        continue;
+                    }
+                    if layer == gtk::TextViewLayer::BelowText {
+                        let tint = gdk::RGBA::new(color.red(), color.green(), color.blue(), 0.08);
+                        snapshot.append_color(
+                            &tint,
+                            &graphene::Rect::new(left, top as f32, width, height),
+                        );
+                    } else {
+                        snapshot.append_color(
+                            &color,
+                            &graphene::Rect::new(left, top as f32, 3.0, height),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    glib::wrapper! {
+        pub struct FramedText(ObjectSubclass<imp::FramedText>)
+            @extends gtk::TextView, gtk::Widget,
+            @implements gtk::Accessible, gtk::AccessibleText, gtk::Buildable, gtk::ConstraintTarget, gtk::Scrollable;
+    }
+
+    impl Default for FramedText {
+        fn default() -> Self {
+            glib::Object::new()
+        }
+    }
+
+    impl FramedText {
+        /// 枠を替えて描き直す。
+        pub fn set_frames(&self, frames: Vec<(i32, i32, Change)>) {
+            self.imp().frames.replace(frames);
+            self.queue_draw();
+        }
+    }
 }
 
 /// 整形表示を作る（スクロールする欄）。`path` は Markdown のファイル、`images` は画像の場所 → 読んだ絵（この
@@ -589,7 +692,69 @@ pub fn view(
     images: &HashMap<String, gdk::Texture>,
     on_open: OnOpenPath,
 ) -> gtk::Widget {
-    let text = gtk::TextView::new();
+    make(
+        blocks.to_vec(),
+        Vec::new(),
+        path,
+        images,
+        on_open,
+        None,
+        false,
+    )
+}
+
+/// 差分のプレビュー（Working Copy・History の変更）: 後の文書を整形し、足した・変えたブロックに緑・青の枠を、消した
+/// ブロックは消した場所に赤の枠と取り消し線で残す。変えた図は押すと `on_compare`（前と後の図）。`fit` なら中で
+/// スクロールせず、中身の高さで場所を取る（History の変更の欄）。
+pub fn diff_view(
+    marked: &[Marked],
+    path: &str,
+    images: &HashMap<String, gdk::Texture>,
+    on_open: OnOpenPath,
+    on_compare: OnCompare,
+    fit: bool,
+) -> gtk::Widget {
+    let blocks = marked.iter().map(|m| m.block.clone()).collect();
+    let marks = marked
+        .iter()
+        .map(|m| (m.change, m.before.clone()))
+        .collect();
+    make(blocks, marks, path, images, on_open, Some(on_compare), fit)
+}
+
+/// 整形表示の縦のスクロールの位置（`view`・`diff_view` が作ったもの。読み直しても位置を保つ）。
+pub fn scroll_position(widget: &gtk::Widget) -> Option<f64> {
+    let scrolled = widget.first_child().and_downcast::<gtk::ScrolledWindow>()?;
+    Some(scrolled.vadjustment().value())
+}
+
+/// 整形表示を縦の位置 `value` まで送る（文字の高さが決まってから）。
+pub fn set_scroll_position(widget: &gtk::Widget, value: f64) {
+    let Some(scrolled) = widget.first_child().and_downcast::<gtk::ScrolledWindow>() else {
+        return;
+    };
+    let adjustment = scrolled.vadjustment();
+    // 組み立てた文字の高さは後で決まるので、少し待ってから（大きな文書で 1 回では届かないことがある）。
+    for delay in [0u64, 100, 300] {
+        let adjustment = adjustment.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
+            adjustment.set_value(value)
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make(
+    blocks: Vec<Block>,
+    marks: Vec<(Change, Option<Block>)>,
+    path: &str,
+    images: &HashMap<String, gdk::Texture>,
+    on_open: OnOpenPath,
+    on_compare: Option<OnCompare>,
+    fit: bool,
+) -> gtk::Widget {
+    let framed = framed::FramedText::default();
+    let text: gtk::TextView = framed.clone().upcast();
     text.set_editable(false);
     text.set_cursor_visible(false);
     text.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -598,9 +763,9 @@ pub fn view(
     text.set_top_margin(20);
     text.set_bottom_margin(20);
     let doc = Rc::new(Doc {
-        blocks: blocks.to_vec(),
+        open: RefCell::new(initially_open(&blocks)),
+        blocks,
         images: images.clone(),
-        open: RefCell::new(initially_open(blocks)),
         links: RefCell::default(),
         dark: Cell::new(false),
         tables: RefCell::default(),
@@ -608,6 +773,8 @@ pub fn view(
         from: path.to_owned(),
         on_open,
         find: RefCell::default(),
+        marks,
+        on_compare,
     });
     build(&doc, &text);
     // リンクを押す（文字を選んでいるときは押したことにしない）。
@@ -638,7 +805,7 @@ pub fn view(
     }
     text.add_controller(motion);
     // `<picture>` の画像は外観で選ぶので、外観が変わったら組み直す。
-    if has_pictures(blocks) {
+    if has_pictures(&doc.blocks) {
         let style = adw::StyleManager::default();
         let (weak, doc) = (text.downgrade(), doc.clone());
         let id = style.connect_dark_notify(move |style| {
@@ -658,8 +825,12 @@ pub fn view(
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&text)
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
+        .vexpand(!fit)
         .build();
+    if fit {
+        // 中でスクロールしない（History の変更の欄は中身の高さで場所を取る。ホイールは差分のスクロールへ）。
+        scrolled.set_vscrollbar_policy(gtk::PolicyType::Never);
+    }
     // 欄の幅が変わったら、表を広げ直す（横の adjustment の page-size は欄の幅）。
     {
         let (weak, doc) = (text.downgrade(), doc.clone());
@@ -675,7 +846,7 @@ pub fn view(
     }
     // 検索の帯（差分の帯と同じく下に）。
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    root.set_vexpand(true);
+    root.set_vexpand(!fit);
     root.append(&scrolled);
     let find = crate::markdownfind::MarkdownFind::new(&text, &root);
     root.append(find.bar());
@@ -694,12 +865,43 @@ fn build(doc: &Rc<Doc>, text: &gtk::TextView) {
     buffer.set_text("");
     let open = doc.open.borrow().clone();
     let builder = Builder::new(text, &doc.images, dark, open);
-    builder.blocks(&doc.blocks, &Ctx::default());
+    let mut frames = Vec::new();
+    if doc.marks.is_empty() {
+        builder.blocks(&doc.blocks, &Ctx::default());
+    } else {
+        for (block, (change, before)) in doc.blocks.iter().zip(&doc.marks) {
+            let start = builder.offset();
+            let diagrams = builder.diagrams.borrow().len();
+            builder.block(block, &Ctx::default());
+            if *change == Change::Same {
+                continue;
+            }
+            frames.push((start, builder.offset(), *change));
+            if *change == Change::Removed {
+                builder.apply(start, &[builder.removed()]);
+            }
+            // 変えた図は、押すと前と後を比べる。
+            let picture = builder.diagrams.borrow().get(diagrams).cloned();
+            if let (Change::Changed, Some(before @ Block::Diagram { .. }), Some(picture)) =
+                (change, before, picture)
+                && let Some(on_compare) = &doc.on_compare
+            {
+                compare_on_click(&picture, before.clone(), block.clone(), on_compare.clone());
+            }
+        }
+    }
+    // 消したブロックの色と取り消し線は、リンクなどの色より強く。
+    if let Some(tag) = buffer.tag_table().lookup("removed-block") {
+        tag.set_priority(buffer.tag_table().size() - 1);
+    }
     // 末尾の余分な改行を落とす。
     let mut end = buffer.end_iter();
     let mut before = end;
     if before.backward_char() && before.char() == '\n' {
         buffer.delete(&mut before, &mut end);
+    }
+    if let Some(framed) = text.downcast_ref::<framed::FramedText>() {
+        framed.set_frames(frames);
     }
     *doc.links.borrow_mut() = builder.links.take();
     *doc.tables.borrow_mut() = builder
@@ -741,6 +943,15 @@ fn build(doc: &Rc<Doc>, text: &gtk::TextView) {
         });
         widget.add_controller(click);
     }
+}
+
+/// 変えた図 `picture` を押したら、前と後の図を比べる（`on_compare`）。
+fn compare_on_click(picture: &gtk::Picture, before: Block, after: Block, on_compare: OnCompare) {
+    picture.set_tooltip_text(Some(&tr!("Compare this diagram before and after")));
+    picture.set_cursor_from_name(Some("pointer"));
+    let click = gtk::GestureClick::new();
+    click.connect_released(move |_, _, _, _| on_compare(&before, &after));
+    picture.add_controller(click);
 }
 
 /// 表を欄の幅に広げる（macOS 版の幅 100% の表と同じ。列は収まれば 1 行で、収まらないときだけ折り返す）。
@@ -896,6 +1107,8 @@ struct Builder<'a> {
     /// 開いている `<details>` の番号と、次の `<details>` の番号（閉じたものの中のものも数える）。
     open: HashSet<usize>,
     details: Cell<usize>,
+    /// 組み立てた図の絵（並びの順。差分のプレビューで、変えた図を押せるようにする）。
+    diagrams: RefCell<Vec<gtk::Picture>>,
 }
 
 impl<'a> Builder<'a> {
@@ -918,7 +1131,17 @@ impl<'a> Builder<'a> {
             dark,
             open,
             details: Cell::new(0),
+            diagrams: RefCell::default(),
         }
+    }
+
+    /// 消したブロックの飾り（薄い文字と赤の取り消し線）。
+    fn removed(&self) -> gtk::TextTag {
+        self.tag("removed-block", |t| {
+            t.set_foreground_rgba(Some(&DIM));
+            t.set_strikethrough(true);
+            t.set_strikethrough_rgba(Some(&REMOVED));
+        })
     }
 
     /// 文字の間に部品を埋め込む。
@@ -1269,6 +1492,7 @@ impl<'a> Builder<'a> {
                 let mut end = self.buffer.end_iter();
                 let anchor = self.buffer.create_child_anchor(&mut end);
                 self.view.add_child_at_anchor(&picture, &anchor);
+                self.diagrams.borrow_mut().push(picture);
                 self.insert("\n", &[]);
                 self.paragraph(start, ctx, 0, 12);
                 // 近いもので描いた図には、そのことを絵の下に添える

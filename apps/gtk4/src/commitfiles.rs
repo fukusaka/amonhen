@@ -25,8 +25,120 @@ use gtk::{gio, glib};
 use crate::aiactions::CurrentRepo;
 use crate::commitbrowser::Browser;
 use crate::diff::{Decor, DiffWidget, FileInfo, Folder, Source, View};
+use crate::filepreview;
 use crate::imagediff;
 use crate::menu::{self, Item};
+
+/// SVG のモバイル向けの確認の欄の高さ（絵と一覧を並べるので、ほかの欄より高く）。
+const MOBILE_HEIGHT: f32 = 520.0;
+/// プレビューの欄の上の、見せ方の切り替えの行の高さ。
+const SWITCH_HEIGHT: f32 = 34.0;
+
+/// プレビューの欄の中身（裏で作ったもの）。
+enum Made {
+    Markdown(filepreview::MarkdownDoc),
+    Mobile(filepreview::Mobile),
+    Picture,
+    Drawable(
+        Option<amonhen_core::vectordrawable::Picture>,
+        Option<amonhen_core::vectordrawable::Picture>,
+        usize,
+    ),
+}
+
+/// プレビューの材料を裏で作るのに要るもの（`Inner::preview_input`）。
+struct PreviewInput {
+    /// 差分の前と後のコミット（Markdown の画像と VectorDrawable の資源の元）。とびとびのコミットの差分では None
+    /// （ファイルの見出しの短い ID から引く）。
+    sides: Option<Sides>,
+    github: Option<String>,
+    /// 変えたファイルの変更後の blob（パスごと。消したものは None）。
+    changed: Arc<HashMap<String, Option<Oid>>>,
+    renderer: amonhen_core::svglint::Target,
+    /// VectorDrawable の引けない色と、暗い外観か。
+    colors: (&'static str, bool),
+}
+
+impl PreviewInput {
+    /// 見出し `name` のファイルのプレビューの材料（`before`・`after` は前と後の中身）。描けなければ None。裏の
+    /// スレッドで呼ぶ。
+    fn make(
+        &self,
+        repo: &Arc<Repository>,
+        name: &str,
+        before: Option<&Vec<u8>>,
+        after: Option<&Vec<u8>>,
+    ) -> Option<Made> {
+        use filepreview::Kind;
+        let path = path_of(name);
+        // 前と後のコミット。とびとびのコミットの差分では、見出しの「パス — 短い ID」のコミットとその親。
+        let sides = self.sides.or_else(|| {
+            let (_, short) = name.split_once(" — ")?;
+            let request = serde_json::json!({ "op": "resolveCommit", "rev": short });
+            let reply: serde_json::Value =
+                serde_json::from_str(&repo.run_json(&request.to_string())).ok()?;
+            let id = reply["text"].as_str().and_then(Oid::from_hex)?;
+            Some((parent_of(repo, &id), id))
+        });
+        let commit = sides.map(|(_, new)| new);
+        match filepreview::kind(path)? {
+            Kind::Markdown => {
+                // 画像は後のコミットの中のもの（変えたファイルは変更後）。
+                let (repo, changed) = (repo.clone(), self.changed.clone());
+                let read: filepreview::Read = Arc::new(move |p: &str| {
+                    let id = match changed.get(p) {
+                        Some(id) => (*id)?,
+                        None => return commit.and_then(|c| repo.file_at(&c, p).ok()),
+                    };
+                    repo.blob(&id).ok()
+                });
+                Some(Made::Markdown(filepreview::load_markdown(
+                    path,
+                    before.map(|v| v.as_slice()),
+                    after.map(|v| v.as_slice()),
+                    true,
+                    self.github.as_deref(),
+                    read,
+                )))
+            }
+            Kind::Svg if filepreview::svg_mobile() => Some(Made::Mobile(filepreview::mobile_data(
+                after?,
+                self.renderer,
+            ))),
+            Kind::Svg => Some(Made::Picture),
+            Kind::Drawable => {
+                let shown = after.or(before)?;
+                let (parent, commit) = sides?;
+                if !amonhen_core::vectordrawable::is_vector_drawable(path, shown) {
+                    return None;
+                }
+                let (fallback, dark) = self.colors;
+                // 前は前のコミットの資源で（なければ後のもの）、後は後のコミットの資源で描く。
+                let parent = parent.or(Some(commit));
+                let old = before.zip(parent).and_then(|(d, parent)| {
+                    repo.vector_drawable(&parent, path, d, Some(fallback), dark)
+                        .ok()
+                });
+                let new = after.and_then(|d| {
+                    repo.vector_drawable(&commit, path, d, Some(fallback), dark)
+                        .ok()
+                });
+                if old.is_none() && new.is_none() {
+                    return None;
+                }
+                Some(Made::Drawable(old, new, shown.len()))
+            }
+        }
+    }
+}
+
+/// `commit` の最初の親（根のコミットなら None）。裏のスレッドで呼ぶ。
+fn parent_of(repo: &Repository, commit: &Oid) -> Option<Oid> {
+    let request = serde_json::json!({ "op": "resolveCommit", "rev": format!("{commit}^") });
+    let reply: serde_json::Value =
+        serde_json::from_str(&repo.run_json(&request.to_string())).ok()?;
+    reply["text"].as_str().and_then(Oid::from_hex)
+}
 
 /// 変更がこの行数を超えるファイルは、最初は畳む（macOS 版の `collapseAbove`）。
 const COLLAPSE_ABOVE: u32 = 1000;
@@ -51,9 +163,26 @@ pub struct Prepared {
     generated: Vec<bool>,
     /// コミットの変更ファイル（変更の種類ともとのパス。`source` の並びと同じ）。複数のコミットの差分では None。
     changes: Option<Arc<Vec<FileChange>>>,
+    /// 差分の前と後のコミット（プレビューの画像と VectorDrawable の資源の元。前はなければ None）。
+    sides: Option<Sides>,
 }
 
+/// 差分の前と後のコミット（前は根のコミットの親などでなければ None）。
+pub type Sides = (Option<Oid>, Oid);
+
 impl Prepared {
+    /// 差分の前と後のコミット（`Sides`）を添える。
+    pub fn with_sides(mut self, sides: Sides) -> Self {
+        self.sides = Some(sides);
+        self
+    }
+
+    /// コミット `id`（stash も）の差分の前と後: 最初の親と `id`。裏のスレッドで呼ぶ。
+    pub fn with_commit(self, repo: &Repository, id: Oid) -> Self {
+        let parent = parent_of(repo, &id);
+        self.with_sides((parent, id))
+    }
+
     /// `stacked` を、すべてのファイルを畳んだ表示にする。裏のスレッドで呼ぶ。`repo` はまだ取っていない差分を取る
     /// リポジトリ。
     pub fn new(
@@ -72,6 +201,7 @@ impl Prepared {
             names,
             generated,
             changes,
+            sides: None,
         }
     }
 
@@ -88,7 +218,7 @@ impl Prepared {
             return Err(tr!("No commit selected"));
         };
         let changes = repo.commit_changes(id).map_err(|e| e.to_string())?;
-        Self::from_changes(repo.clone(), changes, whitespace)
+        Self::from_changes(repo.clone(), changes, whitespace).map(|p| p.with_commit(repo, *id))
     }
 
     /// コミットの変更ファイル `changes` から作る（Stashes・Reflog・Range Diff の詳細も）。裏のスレッドで呼ぶ。
@@ -197,7 +327,7 @@ struct Restore {
     open: HashSet<usize>,
     whole: HashSet<usize>,
     contexts: HashMap<usize, u32>,
-    svg_text: HashSet<usize>,
+    text_files: HashSet<usize>,
     collapsed_folders: HashSet<String>,
     /// 見えていた一番上のファイル。
     top: Option<usize>,
@@ -223,14 +353,18 @@ struct St {
     /// ファイル全体を出しているファイルと、前後の行を広げたファイルの行数。
     whole: HashSet<usize>,
     contexts: HashMap<usize, u32>,
-    /// SVG をテキストで見るファイル。
-    svg_text: HashSet<usize>,
+    /// プレビューを描けなかった（テキストの差分で見る）ファイル。
+    text_files: HashSet<usize>,
     /// 木で畳んだフォルダ。
     collapsed_folders: HashSet<String>,
-    /// 画像の欄（ファイルの番号 → 部品。開き直しても比べ方とスワイプの位置を保つ）。
+    /// 画像・プレビューの欄（ファイルの番号 → 部品。開き直しても比べ方とスワイプの位置を保つ）。
     panels: HashMap<usize, gtk::Widget>,
+    /// 欄の高さ（None なら `PANEL_HEIGHT`）と、中身の高さに合わせるか（整形した Markdown）。
+    panel_sizes: HashMap<usize, (Option<f32>, bool)>,
     /// 「すべてのファイル」を出しているか。
     files_mode: bool,
+    /// 差分の前と後のコミット（プレビューの画像と VectorDrawable の資源の元）。
+    sides: Option<Sides>,
 }
 
 /// 上の帯の部品。
@@ -744,6 +878,15 @@ impl Inner {
         find: &gtk::Button,
         options: &gtk::Button,
     ) {
+        // プレビューの見せ方を選び直したら（Working Copy でも）、欄を作り直す。
+        let weak = Rc::downgrade(this);
+        crate::settings::connect_changed_while(&this.root, move |key| {
+            if filepreview::is_choice_key(key)
+                && let Some(this) = weak.upgrade()
+            {
+                Inner::rebuild_previews(&this);
+            }
+        });
         // 見出しを押す: その場で開く・畳む。
         let weak = Rc::downgrade(this);
         this.diff.connect_toggle_file(move |file| {
@@ -903,6 +1046,7 @@ impl Inner {
             names,
             generated,
             changes,
+            sides,
         } = prepared;
         this.generation.set(this.generation.get() + 1);
         Inner::drop_browser(this);
@@ -917,6 +1061,7 @@ impl Inner {
                 names,
                 generated,
                 changes,
+                sides: sides.filter(|_| source.repo.is_some()),
                 ..St::default()
             };
         }
@@ -986,7 +1131,7 @@ impl Inner {
                 open: st.open.clone(),
                 whole: st.whole.clone(),
                 contexts: st.contexts.clone(),
-                svg_text: st.svg_text.clone(),
+                text_files: st.text_files.clone(),
                 collapsed_folders: st.collapsed_folders.clone(),
                 top: this.diff.visible_top_file(),
             })
@@ -1007,7 +1152,7 @@ impl Inner {
             open,
             whole,
             contexts,
-            svg_text,
+            text_files,
             collapsed_folders,
             top,
             ..
@@ -1039,7 +1184,7 @@ impl Inner {
             st.open = open.into_iter().filter(|&f| f < count).collect();
             st.whole = whole.into_iter().filter(|&f| f < count).collect();
             st.contexts = contexts.into_iter().filter(|(f, _)| *f < count).collect();
-            st.svg_text = svg_text.into_iter().filter(|&f| f < count).collect();
+            st.text_files = text_files.into_iter().filter(|&f| f < count).collect();
             st.collapsed_folders = collapsed_folders;
             ops
         };
@@ -1176,8 +1321,8 @@ impl Inner {
                 .copied()
                 .filter(|&f| {
                     // 中身が手元にない画像は、絵の欄を作らない（帯で取ってくるまで）。
-                    imagediff::is_image(&Inner::path(&st, f))
-                        && !st.svg_text.contains(&f)
+                    Inner::has_panel(&Inner::path(&st, f))
+                        && !st.text_files.contains(&f)
                         && !hidden.contains(&f)
                         && !st.infos.get(f).is_some_and(|i| i.missing)
                 })
@@ -1187,13 +1332,15 @@ impl Inner {
                 .collect();
             // まだ部品のない画像の欄の、前と後の blob。
             st.panels.retain(|f, _| panel_files.contains(f));
-            let blobs: Vec<(usize, Option<Oid>, Option<Oid>)> = panel_files
+            st.panel_sizes.retain(|f, _| panel_files.contains(f));
+            let blobs: Vec<(usize, String, Option<Oid>, Option<Oid>)> = panel_files
                 .iter()
                 .filter(|f| !st.panels.contains_key(f))
                 .map(|&f| {
                     let change = Inner::change(&st, f);
                     (
                         f,
+                        st.names.get(f).cloned().unwrap_or_default(),
                         change.as_ref().and_then(|c| c.old_id),
                         change.as_ref().and_then(|c| c.new_id),
                     )
@@ -1201,6 +1348,7 @@ impl Inner {
                 .collect();
             (source, collapsed, panel_files, blobs)
         };
+        let preview_input = Inner::preview_input(this);
         let generation = this.generation.get() + 1;
         this.generation.set(generation);
         this.pending.set(this.pending.get() + 1);
@@ -1220,15 +1368,34 @@ impl Inner {
                     }
                 }
                 let view = View::build(&stacked, &c);
-                drop(stacked);
                 type Bytes = Option<Arc<Vec<u8>>>;
-                let blobs: Vec<(usize, Bytes, Bytes)> = blobs
+                // 変更ファイルの blob がない差分（いくつかのコミットの差分）は、差分の前と後の中身から。
+                let contents: Vec<(usize, String, Bytes, Bytes)> = blobs
                     .into_iter()
-                    .map(|(file, old, new)| {
+                    .map(|(file, path, old, new)| {
                         let read = |id: Option<Oid>| {
                             id.and_then(|id| s.repo.as_ref().and_then(|r| r.blob(&id).ok()))
                         };
-                        (file, read(old), read(new))
+                        let (mut old, mut new) = (read(old), read(new));
+                        if old.is_none()
+                            && new.is_none()
+                            && let Some((_, d)) = stacked.files.get(file)
+                        {
+                            let side = |b: &[u8]| (!b.is_empty()).then(|| Arc::new(b.to_vec()));
+                            old = side(&d.old);
+                            new = side(&d.new);
+                        }
+                        (file, path, old, new)
+                    })
+                    .collect();
+                drop(stacked);
+                let blobs: Vec<(usize, Bytes, Bytes, Option<Made>)> = contents
+                    .into_iter()
+                    .map(|(file, name, old, new)| {
+                        let made = s.repo.as_ref().and_then(|repo| {
+                            preview_input.make(repo, &name, old.as_deref(), new.as_deref())
+                        });
+                        (file, old, new, made)
                     })
                     .collect();
                 (view, failed, blobs)
@@ -1246,17 +1413,34 @@ impl Inner {
             let infos = view.file_infos();
             let mut panel_files = panel_files;
             panel_files.retain(|&f| !infos.get(f).is_some_and(|i| i.missing));
-            for (file, old, new) in blobs {
+            let mut failed_previews = Vec::new();
+            for (file, old, new, made) in blobs {
                 if !panel_files.contains(&file) {
                     continue;
                 }
-                let panel = Inner::image_panel(
-                    &this,
-                    file,
-                    old.as_ref().map(|d| d.as_slice()),
-                    new.as_ref().map(|d| d.as_slice()),
-                );
-                this.st.borrow_mut().panels.insert(file, panel);
+                let path = Inner::path(&this.st.borrow(), file);
+                let old = old.as_ref().map(|d| d.as_slice());
+                let new = new.as_ref().map(|d| d.as_slice());
+                let (panel, size) = if filepreview::kind(&path).is_some() {
+                    match Inner::preview_panel(&this, &path, old, new, made) {
+                        Some(made) => made,
+                        None => {
+                            failed_previews.push(file);
+                            continue;
+                        }
+                    }
+                } else {
+                    (Inner::image_panel(&this, old, new), (None, false))
+                };
+                let mut st = this.st.borrow_mut();
+                st.panels.insert(file, panel);
+                st.panel_sizes.insert(file, size);
+            }
+            // 描けなかったプレビュー（VectorDrawable でない XML など）は、テキストの差分で出し直す。
+            if !failed_previews.is_empty() {
+                let ops = Inner::load_ops(&this, &failed_previews);
+                this.st.borrow_mut().text_files.extend(failed_previews);
+                return Inner::reshow(&this, keep_scroll, ops, then);
             }
             this.st.borrow_mut().infos = infos;
             let panels: HashMap<usize, gtk::Widget> = this
@@ -1267,7 +1451,18 @@ impl Inner {
                 .filter(|(f, _)| panel_files.contains(f))
                 .map(|(f, w)| (*f, w.clone()))
                 .collect();
-            let decor = Inner::decor(&this, &panel_files, panels);
+            let mut decor = Inner::decor(&this, &panel_files, panels);
+            for (file, (height, fit)) in this.st.borrow().panel_sizes.iter() {
+                if !panel_files.contains(file) {
+                    continue;
+                }
+                if let Some(height) = height {
+                    decor.panel_heights.insert(*file, *height);
+                }
+                if *fit {
+                    decor.fit_panels.insert(*file);
+                }
+            }
             this.diff
                 .show_stacked(source, view, collapsed, decor, keep_scroll);
             // 開いたファイルの中身が手元になかった（partial clone）なら、取りに行かずに帯で聞く。
@@ -1339,28 +1534,183 @@ impl Inner {
         }));
     }
 
-    /// 画像の比べる欄。
-    fn image_panel(
-        this: &Rc<Self>,
-        file: usize,
-        before: Option<&[u8]>,
-        after: Option<&[u8]>,
-    ) -> gtk::Widget {
-        let svg = imagediff::is_svg(&Inner::path(&this.st.borrow(), file));
+    /// 見出しの下に欄を出すファイルか（画像と、見せ方がテキストでない Markdown・SVG・VectorDrawable）。
+    fn has_panel(path: &str) -> bool {
+        match filepreview::kind(path) {
+            Some(kind) => !filepreview::wants_text(kind),
+            None => imagediff::is_image(path),
+        }
+    }
+
+    /// 比べ方を覚える知らせ先。
+    fn on_mode(this: &Rc<Self>) -> Rc<dyn Fn(imagediff::Mode)> {
         let weak = Rc::downgrade(this);
-        let on_mode: Rc<dyn Fn(imagediff::Mode)> = Rc::new(move |mode| {
+        Rc::new(move |mode| {
             if let Some(this) = weak.upgrade() {
                 this.image_mode.set(mode);
             }
-        });
-        let weak = Rc::downgrade(this);
-        let on_text: Rc<dyn Fn()> = Rc::new(move || {
-            let Some(this) = weak.upgrade() else { return };
-            let ops = Inner::load_ops(&this, &[file]);
-            this.st.borrow_mut().svg_text.insert(file);
-            Inner::reshow(&this, true, ops, None);
-        });
-        imagediff::panel(before, after, svg, this.image_mode.get(), on_mode, on_text)
+        })
+    }
+
+    /// 画像の比べる欄。
+    fn image_panel(this: &Rc<Self>, before: Option<&[u8]>, after: Option<&[u8]>) -> gtk::Widget {
+        imagediff::panel(
+            before,
+            after,
+            false,
+            this.image_mode.get(),
+            Inner::on_mode(this),
+            Rc::new(|| {}),
+        )
+    }
+
+    /// プレビューの材料を裏で作るのに要るもの（出しているコミットと GitHub のページ、変えたファイルの blob）。
+    fn preview_input(this: &Rc<Self>) -> PreviewInput {
+        let st = this.st.borrow();
+        let changed = st
+            .changes
+            .iter()
+            .flat_map(|c| c.iter())
+            .map(|c| (c.path.clone(), c.new_id))
+            .collect();
+        PreviewInput {
+            sides: st.sides,
+            github: this.github.borrow().clone(),
+            changed: Arc::new(changed),
+            renderer: filepreview::renderer(),
+            colors: filepreview::drawable_colors(),
+        }
+    }
+
+    /// Markdown・SVG・VectorDrawable の欄（上の右端に見せ方の切り替え）と、その高さ。描けなければ None（テキストの
+    /// 差分で見せる）。
+    fn preview_panel(
+        this: &Rc<Self>,
+        path: &str,
+        before: Option<&[u8]>,
+        after: Option<&[u8]>,
+        made: Option<Made>,
+    ) -> Option<(gtk::Widget, (Option<f32>, bool))> {
+        let kind = filepreview::kind(path)?;
+        let mode = this.image_mode.get();
+        let (content, size): (gtk::Widget, (Option<f32>, bool)) = match made? {
+            Made::Markdown(doc) => {
+                let weak = Rc::downgrade(this);
+                let on_open: crate::markdownview::OnOpenPath = Rc::new(move |target| {
+                    if let Some(this) = weak.upgrade() {
+                        Inner::open_linked(&this, &target);
+                    }
+                });
+                (
+                    filepreview::markdown_view(doc, path, on_open, true),
+                    (None, true),
+                )
+            }
+            Made::Mobile(mobile) => {
+                let weak = Rc::downgrade(this);
+                let panel = filepreview::mobile_panel(
+                    after?,
+                    &mobile,
+                    Rc::new(move || {
+                        if let Some(this) = weak.upgrade() {
+                            Inner::rebuild_previews(&this);
+                        }
+                    }),
+                    None,
+                )?;
+                (panel, (Some(MOBILE_HEIGHT), false))
+            }
+            Made::Picture => (
+                filepreview::picture_panel(
+                    before,
+                    after,
+                    true,
+                    mode,
+                    Inner::on_mode(this),
+                    true,
+                    None,
+                )?,
+                (Some(crate::diff::PANEL_HEIGHT), false),
+            ),
+            Made::Drawable(old, new, bytes) => (
+                filepreview::drawable_panel(
+                    old.as_ref(),
+                    new.as_ref(),
+                    true,
+                    bytes,
+                    mode,
+                    Inner::on_mode(this),
+                    true,
+                    None,
+                )?,
+                (Some(crate::diff::PANEL_HEIGHT), false),
+            ),
+        };
+        // 見せ方の切り替えは欄の右上に（選び直すと、設定が変わった知らせで欄を作り直す）。
+        let switch = filepreview::switch(kind, true, Rc::new(|| {}));
+        switch.set_halign(gtk::Align::End);
+        switch.set_margin_top(6);
+        switch.set_margin_end(12);
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        column.append(&switch);
+        content.set_vexpand(true);
+        column.append(&content);
+        column.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let size = match size {
+            (Some(h), fit) => (Some(h + SWITCH_HEIGHT), fit),
+            other => other,
+        };
+        Some((column.upcast(), size))
+    }
+
+    /// プレビューの欄をすべて作り直す（見せ方を選び直した・モバイルの部品を替えた）。テキストにした種類のファイルは
+    /// 差分を取り直す。
+    fn rebuild_previews(this: &Rc<Self>) {
+        let files: Vec<usize> = {
+            let mut st = this.st.borrow_mut();
+            let previews: Vec<usize> = st
+                .panels
+                .keys()
+                .copied()
+                .filter(|&f| filepreview::kind(&Inner::path(&st, f)).is_some())
+                .collect();
+            for f in &previews {
+                st.panels.remove(f);
+                st.panel_sizes.remove(f);
+            }
+            st.text_files.clear();
+            st.open
+                .iter()
+                .copied()
+                .filter(|&f| filepreview::kind(&Inner::path(&st, f)).is_some())
+                .collect()
+        };
+        let ops = Inner::load_ops(this, &files);
+        Inner::reshow(this, true, ops, None);
+    }
+
+    /// 整形した Markdown の中のリンクのファイルを開く: 変えたファイルならその見出しへ（開いていなければ開く）、
+    /// ほかはすべてのファイルで開く（開けなければエラー音）。
+    fn open_linked(this: &Rc<Self>, path: &str) {
+        let found = {
+            let st = this.st.borrow();
+            (0..st.names.len()).find(|&f| Inner::path(&st, f) == path)
+        };
+        if let Some(file) = found {
+            if !this.st.borrow().open.contains(&file) {
+                Inner::toggle_open(this, file);
+            }
+            this.diff.scroll_to_file(file);
+            return;
+        }
+        let can = this.st.borrow().commit.is_some();
+        if !can {
+            return this.diff.error_bell();
+        }
+        Inner::set_files_mode(this, true);
+        if let Some(browser) = this.browser.borrow().clone() {
+            browser.open(path, None);
+        }
     }
 
     /// まだ差分を取っていないファイルを取る（`reshow` に渡す）。
@@ -1859,6 +2209,17 @@ impl Inner {
                 Inner::toggle_whole_file(&this, file);
             }
         }));
+        // テキストで見ている Markdown・SVG・VectorDrawable は、プレビューに戻せる（欄の右上の切り替えと同じ設定）。
+        if let Some(kind) = filepreview::kind(&path).filter(|k| filepreview::wants_text(*k)) {
+            let title = if kind == filepreview::Kind::Markdown {
+                tr!("Show Preview")
+            } else {
+                tr!("Show Picture")
+            };
+            items.push(menu::action(title, move || {
+                filepreview::set_choice(kind, 1)
+            }));
+        }
         if at_commit {
             let w = Rc::downgrade(this);
             items.push(menu::action(tr!("Open File at This Commit"), move || {
