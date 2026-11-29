@@ -52,13 +52,8 @@ code {
 .hero .tagline { margin: 0; font-size: 22px; color: var(--text); }
 .hero .sub { margin: 8px auto 0; max-width: 560px; color: var(--muted); }
 
-/* 入手のボタン。OS ごとに 1 つを見せる（main.js が html[data-os] を決める。JS がなければ Mac） */
+/* 入手のボタン（Mac） */
 .get { margin-top: 32px; }
-.get .choice { display: none; }
-html:not([data-os]) .get .choice[data-os="mac"],
-html[data-os="mac"] .get .choice[data-os="mac"],
-html[data-os="linux"] .get .choice[data-os="linux"],
-html[data-os="windows"] .get .choice[data-os="windows"] { display: block; }
 
 .button {
   display: inline-flex;
@@ -246,4 +241,11 @@ footer a { color: var(--muted); margin-right: 16px; }
   text-align: left;
 }
 .warning svg { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--star); }
-.get .hint { margin: 14px 0 -8px; color: var(--muted); font-size: 13px; }
+
+/* ダウンロードを置かない OS の短い紹介 */
+.others { margin: 24px 0 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
+.others h3 { margin: 0 0 8px; font-size: 17px; }
+.others ul { margin: 0; padding: 0; list-style: none; }
+.others li { display: grid; grid-template-columns: 8.5em 1fr; gap: 8px; padding: 4px 0; color: var(--muted); font-size: 14px; }
+.others strong { color: var(--text); font-weight: 600; }
+@media (max-width: 600px) { .others li { grid-template-columns: 1fr; gap: 0; } }

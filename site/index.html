@@ -35,7 +35,7 @@
 
   <p class="warning" role="note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 18.5 17H1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 8v4.2M10 14.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>This software is in development, and its behavior may change without notice. Back up repositories that matter before you use it.</span></p>
   <div class="get">
-    <div class="choice" data-os="mac">
+    <div class="choice">
       <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
         Download for Mac
@@ -43,24 +43,7 @@
       <p class="meta">Version {{VERSION}} · macOS 14.4 or later · Apple silicon</p>
       <div class="oneliner"><code>curl -fsSL https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-app.sh | sh -s -- stable</code><button class="copy" type="button" data-done="Copied">Copy</button></div>
     </div>
-    <div class="choice" data-os="linux">
-      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
-        Download for Linux
-      </a>
-      <p class="meta">Version {{VERSION}} · GTK4, early development · x86_64 · <a href="#download">arm64</a></p>
-      <div class="oneliner"><code>curl -fsSL https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz | tar xz &amp;&amp; amonhen-gtk-linux-x86_64/install.sh</code><button class="copy" type="button" data-done="Copied">Copy</button></div>
-    </div>
-    <div class="choice" data-os="windows">
-      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
-        Download the VSCode extension
-      </a>
-      <p class="meta">Version {{VSCODE_VERSION}} · VSCode 1.120 or later · the Windows app is on its way</p>
-      <p class="hint">After downloading, in PowerShell:</p>
-      <div class="oneliner"><code>code --install-extension "$HOME\Downloads\amonhen-{{VSCODE_VERSION}}.vsix"</code><button class="copy" type="button" data-done="Copied">Copy</button></div>
-    </div>
-    <p class="more"><a href="#download">Downloads for other platforms</a></p>
+    <p class="more"><a href="#download">Other downloads</a></p>
   </div>
 
   <figure class="shot">
@@ -129,15 +112,6 @@
       <p class="how">Move the unzipped Amon Hen.app into Applications. The first time it opens, it sets up the <code>amonhen</code> command in <code>~/.local/bin</code>.</p>
     </section>
     <section>
-      <h3>For Linux (GTK4, early development)</h3>
-      <p class="req">GTK 4.14 or later (Ubuntu 24.04, Debian 13 or later) · v{{VERSION}}</p>
-      <ul>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">x86_64</a></li>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
-      </ul>
-      <p class="how">Unpack it and run <code>install.sh</code> inside. It installs into <code>~/.local</code>. GTK and libadwaita are not included: install them if missing (<code>sudo apt install libgtk-4-1 libadwaita-1-0</code> on Ubuntu).</p>
-    </section>
-    <section>
       <h3>VSCode extension</h3>
       <p class="req">VSCode 1.120 or later, on macOS, Linux or Windows · v{{VSCODE_VERSION}}</p>
       <ul>
@@ -145,16 +119,14 @@
       </ul>
       <p class="how">Install it with <code>code --install-extension</code>. The engine is bundled, and Remote-SSH works too.</p>
     </section>
-    <section>
-      <h3>Command line</h3>
-      <p class="req">The <code>amonhen</code> command on its own · v{{VERSION}}</p>
-      <ul>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-darwin-aarch64.tar.gz">macOS (Apple silicon)</a></li>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-aarch64.zip">arm64</a></li>
-      </ul>
-      <p class="how">Unpack it and run <code>./amonhen install</code>, which adds <code>~/.local/bin/amonhen</code>. On Windows, run <code>.\amonhen.exe install</code> and add <code>%LOCALAPPDATA%\amonhen\bin</code> to your <code>PATH</code>.</p>
-    </section>
+  </div>
+  <div class="others">
+    <h3>Other platforms</h3>
+    <ul>
+      <li><strong>Linux</strong>A GTK4 app, in early development.</li>
+      <li><strong>Windows</strong>A native app is in the works. For now, use the VSCode extension.</li>
+      <li><strong>Command line</strong>The <code>amonhen</code> command, for macOS, Linux and Windows.</li>
+    </ul>
   </div>
   <p class="links">
     <a href="https://github.com/fukusaka/amonhen/blob/main/docs/install.md">Installation guide (one-line installer scripts included)</a>

@@ -35,7 +35,7 @@
 
   <p class="warning" role="note"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 18.5 17H1.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 8v4.2M10 14.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>開発中のソフトウェアです。予告なく仕様が変わることがあります。大切なリポジトリはバックアップを取ってからお使いください。</span></p>
   <div class="get">
-    <div class="choice" data-os="mac">
+    <div class="choice">
       <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/Amon-Hen-{{VERSION}}.zip">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
         Mac 版をダウンロード
@@ -43,24 +43,7 @@
       <p class="meta">バージョン {{VERSION}} · macOS 14.4 以降 · Apple シリコン</p>
       <div class="oneliner"><code>curl -fsSL https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-app.sh | sh -s -- stable</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
     </div>
-    <div class="choice" data-os="linux">
-      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
-        Linux 版をダウンロード
-      </a>
-      <p class="meta">バージョン {{VERSION}} · GTK4 版・開発初期 · x86_64 · <a href="#download">arm64</a></p>
-      <div class="oneliner"><code>curl -fsSL https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz | tar xz &amp;&amp; amonhen-gtk-linux-x86_64/install.sh</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
-    </div>
-    <div class="choice" data-os="windows">
-      <a class="button" href="https://github.com/fukusaka/amonhen/releases/download/vscode-v{{VSCODE_VERSION}}/amonhen-{{VSCODE_VERSION}}.vsix">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>
-        VSCode 拡張をダウンロード
-      </a>
-      <p class="meta">バージョン {{VSCODE_VERSION}} · VSCode 1.120 以降 · Windows 版アプリは準備中</p>
-      <p class="hint">ダウンロードしたら、PowerShell で：</p>
-      <div class="oneliner"><code>code --install-extension "$HOME\Downloads\amonhen-{{VSCODE_VERSION}}.vsix"</code><button class="copy" type="button" data-done="コピーしました">コピー</button></div>
-    </div>
-    <p class="more"><a href="#download">ほかの OS 向けのダウンロード</a></p>
+    <p class="more"><a href="#download">ほかのダウンロード</a></p>
   </div>
 
   <figure class="shot">
@@ -129,15 +112,6 @@
       <p class="how">展開した Amon Hen.app をアプリケーションフォルダに移してください。最初に開いたときに、<code>amonhen</code> コマンドが <code>~/.local/bin</code> に置かれます。</p>
     </section>
     <section>
-      <h3>Linux 版（GTK4・開発初期）</h3>
-      <p class="req">GTK 4.14 以降（Ubuntu 24.04、Debian 13 以降） · v{{VERSION}}</p>
-      <ul>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-x86_64.tar.gz">x86_64</a></li>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-gtk-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
-      </ul>
-      <p class="how">展開して、中の <code>install.sh</code> を実行してください。<code>~/.local</code> にインストールされます。GTK と libadwaita は含まれないので、なければ入れてください（Ubuntu なら <code>sudo apt install libgtk-4-1 libadwaita-1-0</code>）。</p>
-    </section>
-    <section>
       <h3>VSCode 拡張</h3>
       <p class="req">VSCode 1.120 以降、macOS・Linux・Windows · v{{VSCODE_VERSION}}</p>
       <ul>
@@ -145,16 +119,14 @@
       </ul>
       <p class="how"><code>code --install-extension</code> でインストールします。エンジンを同梱しており、Remote-SSH でも使えます。</p>
     </section>
-    <section>
-      <h3>コマンドライン</h3>
-      <p class="req"><code>amonhen</code> コマンド単体 · v{{VERSION}}</p>
-      <ul>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-darwin-aarch64.tar.gz">macOS（Apple シリコン）</a></li>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-x86_64.tar.gz">Linux x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-linux-aarch64.tar.gz">arm64</a></li>
-        <li><a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-x86_64.zip">Windows x86_64</a> · <a href="https://github.com/fukusaka/amonhen/releases/download/v{{VERSION}}/amonhen-{{VERSION}}-windows-aarch64.zip">arm64</a></li>
-      </ul>
-      <p class="how">展開して <code>./amonhen install</code> を実行してください。<code>~/.local/bin/amonhen</code> が置かれます。Windows では <code>.\amonhen.exe install</code> を実行し、<code>%LOCALAPPDATA%\amonhen\bin</code> を <code>PATH</code> に足してください。</p>
-    </section>
+  </div>
+  <div class="others">
+    <h3>ほかの OS</h3>
+    <ul>
+      <li><strong>Linux</strong>GTK4 版のアプリ。開発の初期段階です。</li>
+      <li><strong>Windows</strong>ネイティブ版を開発中です。今は VSCode 拡張で使えます。</li>
+      <li><strong>コマンドライン</strong><code>amonhen</code> コマンド。macOS・Linux・Windows に対応しています。</li>
+    </ul>
   </div>
   <p class="links">
     <a href="https://github.com/fukusaka/amonhen/blob/main/docs/ja/install.md">インストール手順（ワンライナーのスクリプトもあります）</a>
