@@ -13,6 +13,8 @@ becomes the GitHub Release notes.
 
 - Opening a repository on an SSH host no longer waits forever when ssh doesn't exit after checking the host (seen with
   `amonhen` run over ssh on Windows): it fails after 60 seconds and says so.
+- A long formatted Markdown file in History scrolls to its end again instead of stopping at the height of the window
+  (macOS).
 
 ### [0.2.18] - 2026-11-30
 
