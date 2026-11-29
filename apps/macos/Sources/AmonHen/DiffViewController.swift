@@ -2342,6 +2342,9 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     fileprivate var viewOptions: NSMenu?
     /// プレビューを描けなかったファイル（VectorDrawable でない XML など。テキストの差分で見せる）。
     fileprivate var previewFailed: Set<Int> = []
+    /// 差分の前と後のコミット（History の差分のプレビューが画像・資源を読む。rev の文字で、`^` も使う）。コミット・
+    /// stash は親とそのもの、複数のコミットは一番古いものの親と一番新しいもの、範囲はその両端。
+    fileprivate var previewRevs: (before: String?, after: String?) = (nil, nil)
     fileprivate var filesBrowser: CommitFilesBrowser?
     fileprivate let viewSwitch = NSSegmentedControl(labels: [L("Changes"), L("All Files")], trackingMode: .selectOne, target: nil, action: nil)
     fileprivate let barTotals = NSTextField(labelWithString: "")
@@ -2588,6 +2591,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         let repository = self.repository
         let hex = commit.map { String(format: "%02x", $0) }.joined()
         commitHex = stash ? nil : hex
+        previewRevs = (hex + "^", hex)
         selectedAt = CACurrentMediaTime()
         // ファイルの差分の読み込みとは別の番号で、古い結果を捨てる。
         headerRequest += 1
@@ -2692,6 +2696,9 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
                 return
             }
             let ids = rows.sorted().compactMap { history.commitID(row: $0) }
+            let hexes = ids.map { $0.map { String(format: "%02x", $0) }.joined() }
+            // 上の行ほど新しい: 一番新しいものと、一番古いものの親。
+            previewRevs = (hexes.last.map { $0 + "^" }, hexes.first)
             showStacked(stacked, key: ids.map { $0.map { String(format: "%02x", $0) }.joined() }.joined(separator: ",") + "|\(pair.rawValue)")
         }
     }
@@ -2732,6 +2739,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
                 return
             }
             let hex = { (d: Data) in d.map { String(format: "%02x", $0) }.joined() }
+            previewRevs = (hex(base), hex(tip))
             showStacked(stacked, key: hex(base) + ".." + hex(tip))
         }
     }
@@ -3567,13 +3575,22 @@ extension CommitDetailViewController {
         diffView.revealFileHeader(file)
     }
 
+    /// `file` 番目のファイルの差分の前（`after` が false）か後の中身。コミット・stash はその変更から、複数のコミット・
+    /// 範囲は並べた差分から読む（その側にないなら nil）。
+    fileprivate func fileBlob(_ file: Int, after: Bool) -> Data? {
+        if let changes, file < changes.items.count {
+            let kind = changes.items[file].kind
+            if after ? kind == .deleted : kind == .added { return nil }
+            return changes.blob(at: file, after: after)
+        }
+        return stacked?.blob(file, after: after)
+    }
+
     fileprivate func makeImagePanel(_ file: Int) -> NSView? {
-        guard let changes, file < changes.items.count else { return nil }
-        let item = changes.items[file]
+        guard let stacked, file < stacked.count else { return nil }
+        load([file])
         let panel = ImageDiffPanel(
-            before: item.kind == .added ? nil : changes.blob(at: file, after: false),
-            after: item.kind == .deleted ? nil : changes.blob(at: file, after: true),
-            svg: false, mode: imageMode, position: 0.5)
+            before: fileBlob(file, after: false), after: fileBlob(file, after: true), svg: false, mode: imageMode, position: 0.5)
         panel.frame.size.height = 300
         panel.onModeChange = { [weak self] mode in self?.imageMode = mode }
         return panel
@@ -3581,8 +3598,9 @@ extension CommitDetailViewController {
 
     /// Markdown・SVG・VectorDrawable の差分のプレビューの欄（Working Copy と同じ見せ方。切り替えの選びも共通）。
     fileprivate func makePreviewPanel(_ file: Int) -> NSView? {
-        guard let changes, file < changes.items.count, let kind = FilePreview.kind(changes.items[file].path) else { return nil }
-        let item = changes.items[file]
+        guard let stacked, file < stacked.count, let kind = FilePreview.kind(path(of: file)) else { return nil }
+        // まだ差分を取っていないファイル（ファイルの多いコミット）は、前後の中身を読むために取る。
+        load([file])
         let panel = PreviewPanel(kind: kind)
         panel.preview.gitHub = extras?.originUrl.flatMap { GitHubRepository(remoteURL: $0) }?.webURL.absoluteString
         panel.preview.imageMode = imageMode
@@ -3595,8 +3613,8 @@ extension CommitDetailViewController {
         }
         panel.onHeightChange = { [weak self] in self?.diffView.panelsResized() }
         panel.load(
-            path: item.path, before: item.kind == .added ? nil : changes.blob(at: file, after: false),
-            after: item.kind == .deleted ? nil : changes.blob(at: file, after: true), source: previewSource(),
+            path: path(of: file), before: fileBlob(file, after: false), after: fileBlob(file, after: true),
+            source: previewSource(),
             window: { [weak self] in self?.view.window }
         ) { [weak self] in
             guard let self else { return }
@@ -3607,24 +3625,29 @@ extension CommitDetailViewController {
         return panel
     }
 
-    /// History の差分のプレビューが読む元: 画像はこのコミットの中から（変えたファイルは変更後）、VectorDrawable の
-    /// 前は親の資源、後はこのコミットの資源で描く。
+    /// History の差分のプレビューが読む元: 画像は差分の後のコミットの中から（変えたファイルは変更後）、VectorDrawable の
+    /// 前は前のコミットの資源、後は後のコミットの資源で描く。
     fileprivate func previewSource() -> PreviewSource {
-        let repository = self.repository, changes = self.changes, commit = commitHex
-        let changed = Dictionary((changes?.items ?? []).enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let repository = self.repository, revs = previewRevs
+        let count = stacked?.count ?? 0
+        // 変えた画像は差分の後の中身から（Markdown の中の画像）。
+        let changed = Dictionary((0..<count).compactMap { file -> (String, Data)? in
+            let path = path(of: file)
+            guard ImageDiffPanel.isImage(path), let data = fileBlob(file, after: true) else { return nil }
+            return (path, data)
+        }, uniquingKeysWith: { a, _ in a })
+        let resolved = { (rev: String?) -> String? in rev.flatMap { try? repository.resolveCommit($0) } }
         return PreviewSource(
             image: { path in
-                if let index = changed[path] { return changes?.blob(at: index, after: true) }
-                guard let commit else { return nil }
+                if let data = changed[path] { return data }
+                guard let commit = resolved(revs.after) else { return nil }
                 let folder = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
                 guard let entry = (try? repository.treeEntries(commit: commit, path: folder))?.first(where: { $0.name == name })
                 else { return nil }
                 return repository.blob(oid: entry.oid)
             },
             drawable: { path, data, before, fallback, dark in
-                guard let commit,
-                      let id = (before ? (try? repository.resolveCommit(commit + "^")) : commit).flatMap({ Data(hex: $0) })
-                else { return nil }
+                guard let id = resolved(before ? revs.before : revs.after).flatMap({ Data(hex: $0) }) else { return nil }
                 return try? repository.vectorDrawable(commit: id, path: path, data: data, fallback: fallback, dark: dark)
             })
     }

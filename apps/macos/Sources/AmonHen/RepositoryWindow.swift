@@ -1608,9 +1608,11 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         // --select-first・--select-row N で、その行を選んで表の中ほどに出す（履歴の途中の見た目を確かめる）。--snapshot
         // がなくても効く（本物のウィンドウを画面キャプチャで撮るとき）。
         let selectFirst = CommandLine.arguments.contains("--select-first")
-        let selectRow = AppDelegate.option("--select-row").flatMap(Int.init) ?? (selectFirst ? 0 : nil)
+        // --select-rows 0,1 で、いくつかの行を選んだ形（選んだコミットの差分）。
+        let selectRows = AppDelegate.option("--select-rows")?.split(separator: ",").compactMap { Int($0) }
+        let selectRow = AppDelegate.option("--select-row").flatMap(Int.init) ?? (selectFirst ? 0 : nil) ?? selectRows?.first
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            if let selectRow { history.select(row: selectRow) }
+            if let selectRows { history.select(rows: selectRows) } else if let selectRow { history.select(row: selectRow) }
         }
         if let output = AppDelegate.option("--snapshot") {
             let wait = selectRow != nil || CommandLine.arguments.contains("--working-copy") || CommandLine.arguments.contains("--stashes")
