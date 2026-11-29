@@ -1511,7 +1511,11 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.2.13] - 2026-11-30
+
+The bundled macOS engine is signed with Developer ID and notarized again (0.2.7 to 0.2.12 were not). With the engine,
+Working Copy and the main view preview Markdown, SVG and Android VectorDrawable files, and the sidebar follows the
+app's order.
 
 #### Added
 
@@ -1525,9 +1529,6 @@ First release.
 
 - Show Stash opens the stash in the main view (with Apply, Pop, Drop and Branch…); Open Changes on a stash still opens
   VSCode's multi-file diff.
-
-#### Changed
-
 - The sidebar follows the app's order: Stashes right after Working Copy, History and Conflicts, then Tags, Branches,
   Remotes, Subtrees and Submodules.
 
