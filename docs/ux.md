@@ -62,7 +62,10 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   says it was not checked. Pushing, deleting and replacing ask first, naming the tags.
 - Workspace holds the rows that switch the main view. Stashes, after History (and Conflicts), appears only when there
   are stashes, with a count, and opens the Stashes view (section 5a); the stashes themselves are listed there, not in
-  the sidebar. Range Diff appears after it only while a range diff is open (section 5d). Reflog, always last, opens the Reflog view (section 5b).
+  the sidebar. Range Diff appears after it only while a range diff is open (section 5d). Reflog opens the Reflog view (section 5b).
+  Pull Requests comes next, only while there are open pull requests, as a row that opens to list them, and Settings is
+  always last.
+- After Workspace, the groups are Tags, Branches, Remotes, Subtrees and Submodules, in that order.
 - Pull Requests and Worktrees appear only when there is something to show.
 
 ## 1. Multiple repositories: tabs and separate windows
@@ -334,7 +337,7 @@ Reference: Fork (the Fetch, Pull, Push, Stash, Pop row), Tower (buttons with a m
 | Stash | Stash | The Stash sheet: a message (optional), All changes or Only the staged changes (git 2.35), Keep the staged changes in the working tree (`--keep-index`), Include untracked files. Stash… on Working Copy files stashes only those | — |
 | | Pop | Confirm, naming the stash and its message, then pop the latest | — (apply or pop a chosen one in Stashes) |
 | Status | Activity | Number of running operations and a spinner. Click to open Activity | — |
-| | Refresh | Reload History, branches and Working Copy (⌘R) | Rebuild History (discard the History cache and build it again; over the shared daemon, the daemon's too) |
+| | Refresh | Reload History, branches and Working Copy (⌘R) | Rebuild History (discard the History cache and build it again; over the shared daemon, the daemon's too), Verify Signatures Again (forget the signature results and verify the visible ones again, after adding a key or changing its trust outside the app) |
 | | Undo | Confirm, naming the operation and what it puts back (HEAD and branches, files, a stash or a branch name), then revert it; a deleted branch comes back with its settings (upstream, archived, favorite) | — (the operation log in Activity) |
 | Search | Search field (`NSSearchToolbarItem`) | Search History (Edit > Find in History…, ⌘⇧F) | Puts in a prefix: Search by Author (`author:`), Search by Committer (`committer:`), Search by Commit ID (`commit:`), Search by Subject (`subject:`), Search by Message (`message:`), Search by Path (`path:`), Search by Contents (`contents:`, pickaxe), Committed After (`after:`), Committed Before (`before:`) |
 
@@ -347,7 +350,7 @@ Reference: Fork (the Fetch, Pull, Push, Stash, Pop row), Tower (buttons with a m
 - Deleting branches and dropping a stash ask first (both can be undone). Branches with commits that are in
   neither the current branch nor their upstream list them in the sheet and need Delete Anyway (git's `-D`), one
   branch or several.
-- No ▾ menus on the operations (only Refresh has one, for Rebuild History): one click on an icon must never send or rewrite anything. Operations that talk to a remote or move HEAD, a branch or the working tree (Fetch, Pull, Push, Checkout, Merge, Rebase, Cherry-pick, Revert, Pop, Undo) open a sheet that says what will happen; ↩ runs it, so the keyboard costs one extra key. Refresh and automatic fetching run at once. The menu shortcuts (⌃⌘L, ⌃⌘P) open the same sheets; Commit and Push does not ask again, unless there is no upstream or the upstream has moved on. One operation shows one sheet: what used to be a second dialog (Pull from a diverged Push, the upstream for a Pull, the pull request after its push) happens in or right after that sheet.
+- No ▾ menus on the operations (only Refresh has one, for Rebuild History and Verify Signatures Again): one click on an icon must never send or rewrite anything. Operations that talk to a remote or move HEAD, a branch or the working tree (Fetch, Pull, Push, Checkout, Merge, Rebase, Cherry-pick, Revert, Pop, Undo) open a sheet that says what will happen; ↩ runs it, so the keyboard costs one extra key. Refresh and automatic fetching run at once. The menu shortcuts (⌃⌘L, ⌃⌘P) open the same sheets; Commit and Push does not ask again, unless there is no upstream or the upstream has moved on. One operation shows one sheet: what used to be a second dialog (Pull from a diverged Push, the upstream for a Pull, the pull request after its push) happens in or right after that sheet.
 - One name in one place: while the toolbar shows the search field, History hides its own (the match count, previous,
   next and "matching only" stay in History); while it shows Branch, the window subtitle leaves the branch out.
 - The History search: `after:` and `before:` keep the commits made after or before a date (git's `--after` and
@@ -878,7 +881,7 @@ Make every operation available from the menus. Shortcuts do not follow other cli
 | Amon Hen | About Amon Hen; Settings… ⌘,; Services ▸; Hide Amon Hen ⌘H, Hide Others ⌥⌘H, Show All; Quit Amon Hen ⌘Q |
 | File | New Tab ⌘T, New Window ⌘N, Open… ⌘O, Quick Open… ⌘⇧O, Clone… ⌃⌘C, Open Recent ▸; Close ⌘W |
 | Edit | Undo ⌘Z, Redo ⌘⇧Z (text edits and settings pages, not git operations); Cut, Copy, Paste, Select All; Find… ⌘F, Find Next ⌘G, Find Previous ⌘⇧G, Find in History… ⌘⇧F |
-| View | Working Copy ⌘1, History ⌘2, Stashes ⌘4, Reflog ⌘5; Refresh ⌘R, Rebuild History; Show Sidebar ⌃⌘S, Show Tab Bar ⌘⇧T; History's display menu: Order (Date Order, Topological Order), Items (Branches and Tags, Author, Date, Commit ID, Signature, CI Status), One Line per Commit, Highlight Ancestors, Fold All Merged Commits, Show All Merged Commits, and Commit Details (Monospaced Commit Message, Show Avatars, All Files in One Diff, Changed Files as Tree) |
+| View | Working Copy ⌘1, History ⌘2, Stashes ⌘4, Reflog ⌘5; Refresh ⌘R, Rebuild History, Verify Signatures Again; Show Sidebar ⌃⌘S, Show Tab Bar ⌘⇧T; History's display menu: Order (Date Order, Topological Order), Items (Branches and Tags, Author, Date, Commit ID, Signature, CI Status), One Line per Commit, Highlight Ancestors, Fold All Merged Commits, Show All Merged Commits, and Commit Details (Monospaced Commit Message, Show Avatars, All Files in One Diff, Changed Files as Tree) |
 | Navigate | Switch Branch… ⌘⇧B, Filter Branches… ⌥⌘F, Go to HEAD ⌘⇧H, Go to Parent ⌥⌘↓, Go to Child ⌥⌘↑ |
 | Repository | Fetch… ⌃⌘F, Pull… ⌃⌘L, Push… ⌃⌘P (Publish… when the branch has no upstream), Force Push…; New Branch… ⌥⌘B, New Orphan Branch… (no history: empty as `git switch --orphan`, or keeping the current files staged as `git checkout --orphan`), Rename Branch…, Set Upstream…, Clean Up Branches… (one sheet with the branches merged into the default branch, merged by a pull request on GitHub, or whose upstream is gone, under a heading per reason; the last are left unchecked; also from the Branches heading's menu; one Undo), New Tag… ⌥⌘T; New Worktree…, Prune Worktrees, Add Remote…, Add Submodule…, Update Submodules…, Add Subtree…; Merge… ⌥⌘M, Rebase… ⌥⌘R, Compare with Previous Version, Apply Patch…, Save Repository as Bundle…, Fetch from Bundle…; Continue, Skip, Abort; Stash… ⌥⌘S, Pop… ⌥⌘⇧S, Delete Ignored Files… (lists what `git clean -X` would remove, folders as one entry, and deletes them behind a red button); Undo… ⌥⌘Z (Undo <operation>… when there is one); Repository Settings ⌘;; Create Pull Request…, Open on GitHub; Open in Terminal, Open in Editor, Show in Finder |
 | Commit | Commit ⌘↩, Commit and Push ⌘⇧↩ (Commit and Publish… without an upstream), Stage All; Save as Patch…, Export Archive… |
@@ -908,8 +911,8 @@ Make every operation available from the menus. Shortcuts do not follow other cli
   operation succeeds. GTK4 uses an action bar for the same.
 - Everything the menu bar has can also be reached inside the window, so the GTK4 front end can have the same
   window without a menu bar: the toolbar's sidebar toggle, ≡ (More: Quick Open, New Worktree, Prune Worktrees,
-  Create Pull Request, Open on GitHub, Open in Terminal, Open in Editor, Show in Finder, Rebuild History, Repository Settings,
-  Activity, Settings; the same list as GTK4's primary menu), Refresh ▾ (Rebuild History), History's bar (Go to
+  Create Pull Request, Open on GitHub, Open in Terminal, Open in Editor, Show in Finder, Rebuild History, Verify Signatures Again, Repository Settings,
+  Activity, Settings; the same list as GTK4's primary menu), Refresh ▾ (Rebuild History, Verify Signatures Again), History's bar (Go to
   HEAD, the display menu) and the find button above a commit's diff.
 - Undo for git operations lives in Repository > Undo (⌥⌘Z), separate from Edit's ⌘Z (undoing text). So that ⌘Z never unexpectedly reverts a git operation.
 

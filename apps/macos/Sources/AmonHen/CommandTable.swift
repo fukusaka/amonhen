@@ -145,6 +145,9 @@ enum CommandTable {
     static let rebuildHistory = Entry(
         id: "rebuild-history", title: "Rebuild History", localized: true, key: "", modifiers: [.command],
         toolTip: "Discard the History cache and rebuild it from scratch (over the shared daemon, the daemon’s too)", app: false)
+    static let verifySignaturesAgain = Entry(
+        id: "verify-signatures-again", title: "Verify Signatures Again", localized: true, key: "", modifiers: [.command],
+        toolTip: "Forget the signature results and verify the visible signatures again (after adding a key or changing its trust outside Amon Hen)", app: false)
     static let showSidebar = Entry(
         id: "show-sidebar", title: "Show Sidebar", localized: true, key: "s", modifiers: [.command, .control],
         toolTip: nil, app: false)
@@ -194,7 +197,7 @@ enum CommandTable {
     /// メニューの区切り（上から）。
     static let viewMenu: [[Entry]] = [
         [showWorkingCopy, showHistory, showStashes, showReflog],
-        [refresh, rebuildHistory],
+        [refresh, rebuildHistory, verifySignaturesAgain],
         [showSidebar, wrapLongLines],
     ]
     static let navigateMenu: [[Entry]] = [

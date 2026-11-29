@@ -43,6 +43,9 @@ pub struct Parts {
     pub reload: Rc<dyn Fn()>,
     /// Refresh を見張りに知らせる（Events の行と mailmap の確かめ）。
     pub refreshed: Rc<dyn Fn()>,
+    /// 覚えていた署名の検証の結果を捨てて検証し直す（Verify Signatures Again。アプリの外で鍵を足しても知らせは
+    /// 来ない）。
+    pub reverify_signatures: Rc<dyn Fn()>,
     /// リポジトリを開く（この窓のタブか、新しい窓に）。
     pub open: crate::repobrowser::Open,
     /// History でそのコミットを選ぶ。
@@ -597,6 +600,10 @@ fn handlers() -> Vec<(&'static str, Handler)> {
                         repo.rebuild_history().map(|_| ())
                     });
             }),
+        ),
+        (
+            "verify-signatures-again",
+            Box::new(|p| (p.reverify_signatures)()),
         ),
         ("repository-settings", Box::new(repository_settings)),
         ("open-in-terminal", Box::new(open_in_terminal)),

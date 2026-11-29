@@ -860,17 +860,7 @@ export class HistoryController implements vscode.Disposable {
       this.mergedTagInfo.set(oid, i['mergedTags'] as never);
       if (this.mergedTagInfo.size > DETAILS_CACHE) this.mergedTagInfo.delete(this.mergedTagInfo.keys().next().value!);
     }
-    const index = new Map<number, DiffLine>();
-    const split = splitCommitDiff(diff, index);
-    this.rememberOrder(oid, diff.json['files']);
-    const missingFiles = this.rememberMissing(oid, diff);
-    for (const [path, d] of split) {
-      this.diffs.set(`${oid}:${path}`, d);
-    }
-    void this.loadSyntax(client, diff.json['view'], index, oid, split);
-    while (this.diffs.size > DIFF_CACHE) {
-      this.diffs.delete(this.diffs.keys().next().value!);
-    }
+    const missingFiles = this.keepCommitDiffs(client, oid, diff);
     return {
       oid,
       parents: i['parents'] as string[],
@@ -1380,6 +1370,24 @@ export class HistoryController implements vscode.Disposable {
     }
   }
 
+  /**
+   * `commitDiff` の答えの全ファイルの差分を覚え、構文の色を後から頼む。手元にないファイル（partial clone）を返す
+   */
+  private keepCommitDiffs(client: DaemonClient, oid: string, diff: Reply): string[] {
+    const index = new Map<number, DiffLine>();
+    const split = splitCommitDiff(diff, index);
+    this.rememberOrder(oid, diff.json['files']);
+    const missingFiles = this.rememberMissing(oid, diff);
+    for (const [path, d] of split) {
+      this.diffs.set(`${oid}:${path}`, d);
+    }
+    void this.loadSyntax(client, diff.json['view'], index, oid, split);
+    while (this.diffs.size > DIFF_CACHE) {
+      this.diffs.delete(this.diffs.keys().next().value!);
+    }
+    return missingFiles;
+  }
+
   /** そのファイルの差分を、前後 `context` 行（all ならファイル全体）で読み直して送る（エンジンだけ） */
   private async sendFileContext(oid: string, path: string, context: number | 'all'): Promise<void> {
     const daemon = this.daemon;
@@ -1418,6 +1426,16 @@ export class HistoryController implements vscode.Disposable {
     let diff = this.diffs.get(key);
     // partial clone で中身が手元にないファイルは、git で読む（取りに行く）代わりに空の差分（Webview が帯で聞く）
     if (!diff && this.missing.get(oid)?.paths.has(path)) diff = { path, version: 'missing', hunks: [] };
+    // 詳細は覚えていても、差分はほかのコミットを見ている間に忘れていることがある。エンジンで読み直す（git で読むと
+    // 構文の色が付かない）
+    const daemon = this.daemon;
+    if (!diff && daemon) {
+      const reply = await daemon.client.call({ op: 'commitDiff', id: oid, ...this.whitespaceArg() }).catch(() => undefined);
+      if (reply) {
+        this.keepCommitDiffs(daemon.client, oid, reply);
+        diff = this.diffs.get(key);
+      }
+    }
     if (!diff) {
       const parent = details.parents[0];
       const object = async (rev: string) => (await repo.backend.object(rev))?.data;
