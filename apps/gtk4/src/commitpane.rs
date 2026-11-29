@@ -261,7 +261,8 @@ impl CommitPane {
                     .changes_between(base.as_ref(), &tip)
                     .map_err(|e| e.to_string())?;
                 let count = changes.len();
-                Prepared::from_changes(repo, changes, whitespace).map(|p| (count, p))
+                Prepared::from_changes(repo, changes, whitespace)
+                    .map(|p| (count, p.with_sides((base, tip))))
             })
             .await;
             this.pending.set(this.pending.get() - 1);
@@ -367,7 +368,9 @@ impl CommitPane {
                     repo.commit_changes(&id)
                 }
                 .map_err(|e| e.to_string())?;
-                Prepared::from_changes(repo, changes, whitespace)
+                // stash も、前は最初の親（stash した時の HEAD）、後は stash のコミット（作業ツリーの様子）。
+                Prepared::from_changes(repo.clone(), changes, whitespace)
+                    .map(|p| p.with_commit(&repo, id))
             })
             .await;
             this.pending.set(this.pending.get() - 1);
