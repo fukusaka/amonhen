@@ -95,6 +95,14 @@ public final class StackedDiff: @unchecked Sendable {
 
     public var count: Int { Int(amonhen_stacked_count(raw)) }
 
+    /// `file` 番目のファイルの、差分の前（`after` が false）か後の中身。その側にない・まだ差分を取っていないなら nil。
+    public func blob(_ file: Int, after: Bool) -> Data? {
+        var length: UInt = 0
+        guard let bytes = amonhen_stacked_blob(raw, UInt32(file), after, &length) else { return nil }
+        defer { amonhen_blob_free(bytes, length) }
+        return Data(bytes: bytes, count: Int(length))
+    }
+
     /// `file` 番目のファイルの差分を、前後 `context` 行で取り直す（`UInt32.max` ならファイル全体）。まだ差分を
     /// 取っていないファイル（ファイルの多いコミット）なら、ここで取る。表示は `view(collapsed:)` で作り直す。
     /// 表示を作っている間に呼ばないこと（裏のスレッドで呼ぶなら、終わるまで `view` を呼ばない）。

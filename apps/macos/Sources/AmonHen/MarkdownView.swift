@@ -9,7 +9,14 @@ import CAmonhen
 /// （```` ```math ````・`$$…$$`・`$…$`）はコアが描いた SVG を、文字の色を当てて絵にする（文中の式は基線にそろえる）。
 /// ⌘F で、見えている文字（`<kbd>` の文字も）を探す。帯は差分・ファイルの検索と同じ形。絵と閉じた `<details>` の中は探さない。
 final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
-    private let scroll = NSScrollView()
+    private let scroll = MarkdownScrollView()
+    /// 中身の高さに合わせて置く（History の差分の中の欄）: 自分ではスクロールせず、ホイールを外の差分に渡す。
+    var fitsContent = false {
+        didSet {
+            scroll.passesWheel = fitsContent
+            scroll.hasVerticalScroller = !fitsContent
+        }
+    }
     /// 文字の欄（試験も中の文字を読む）。
     let text: MarkdownTextView
     /// 文字の置き場（TextKit 1 では文字の置き場が NSLayoutManager を持ち、NSTextView は持たないので、ここで持つ）。
@@ -115,6 +122,21 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         scroll.reflectScrolledClipView(scroll.contentView)
         // `<details>` を開け閉めしたら、見えている文字が変わる。
         if isFindBarVisible { updateMatches(scrollToCurrent: false) }
+    }
+
+    /// 幅 `width` で組んだときの中身の高さ（`fitsContent` の欄の高さ）。
+    func contentHeight(width: CGFloat) -> CGFloat {
+        text.frame.size.width = width
+        fitAttachments()
+        guard let manager = text.layoutManager, let container = text.textContainer else { return 0 }
+        manager.ensureLayout(for: container)
+        let height = ceil(manager.usedRect(for: container).height + text.textContainerInset.height * 2)
+        // 文字の欄も中身の高さにする（欄の中ではスクロールしないので、見える所だけでなくすべてを描く）。
+        text.setFrameSize(NSSize(width: width, height: height))
+        // 欄を伸ばした分も描き直す（最初に置いた小さな高さの分だけ描いたままにしない）。
+        text.needsDisplay = true
+        scroll.contentView.needsDisplay = true
+        return height
     }
 
     /// スクロールの位置（読み直したときに保つ）。
@@ -349,6 +371,14 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
 
 /// Markdown の図の絵。形は pele の SVG のまま持ち、色は描くたびに、そのときの外観・構文の色のテーマ・設定の
 /// 「図の配色」で当てる（当てた絵は配色ごとに覚える）。テーマを変えても組み直さず、描き直すだけでよい。
+/// 整形した Markdown のスクロール。`passesWheel` なら、ホイールを外（History の差分）に渡す。
+final class MarkdownScrollView: NSScrollView {
+    var passesWheel = false
+    override func scrollWheel(with event: NSEvent) {
+        if passesWheel { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+    }
+}
+
 final class DiagramPicture {
     private let svg: String
     /// 図の中で指定したテーマ（設定より先）。

@@ -795,6 +795,11 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     /// `row` を選び、表の中ほどに見えるようにする。
+    /// いくつかの行を選ぶ（`--select-rows` の確認用）。
+    func select(rows: [Int]) {
+        tableView.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+    }
+
     func select(row: Int) {
         tableView.selectRowIndexes([row], byExtendingSelection: false)
         scrollToCenter(row: row)

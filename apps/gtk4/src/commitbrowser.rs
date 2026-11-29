@@ -278,99 +278,6 @@ fn tree_blob(repo: &Repository, commit: &Oid, path: &str) -> Option<Oid> {
         .and_then(Oid::from_hex)
 }
 
-/// モバイルで見る部品の並び（切り替えのボタンの順）と、ボタンの名前。
-const RENDERERS: [(amonhen_core::svglint::Target, &str); 4] = [
-    (amonhen_core::svglint::Target::Android, "Android"),
-    (amonhen_core::svglint::Target::Ios, "iOS"),
-    (amonhen_core::svglint::Target::Flutter, "Flutter"),
-    (amonhen_core::svglint::Target::ReactNative, "React Native"),
-];
-
-/// 最初にモバイルで見る部品。ふだんは Android で、確かめる用（`--snapshot`）に
-/// `AMH_MOBILE_RENDERER=android|ios|flutter|reactNative` で変えられる（macOS 版の `AMHMobileRenderer`）。
-fn initial_renderer() -> amonhen_core::svglint::Target {
-    let key = std::env::var("AMH_MOBILE_RENDERER").unwrap_or_default();
-    RENDERERS
-        .iter()
-        .map(|(t, _)| *t)
-        .find(|t| t.key() == key)
-        .unwrap_or(amonhen_core::svglint::Target::Android)
-}
-
-/// モバイル向けの描画部品ごとの、崩れる機能の一覧（macOS 版の `mobileNotes`）。
-/// 上に、見ている部品の取り込みが読めなかった理由・警告（`preview`）を置く。
-fn mobile_notes(
-    issues: &[amonhen_core::svglint::Issue],
-    preview: &amonhen_core::svgmobile::Preview,
-) -> gtk::Widget {
-    use amonhen_core::svglint::Target;
-    let label = gtk::Label::new(None);
-    label.set_xalign(0.0);
-    label.set_yalign(0.0);
-    label.set_wrap(true);
-    label.set_selectable(true);
-    label.set_margin_top(4);
-    let esc = |s: &str| glib::markup_escape_text(s).to_string();
-    let mut head = String::new();
-    if let Some(error) = &preview.error {
-        head += &format!("<b><span foreground=\"#d33\">{}</span></b>\n", esc(error));
-    }
-    if !preview.messages.is_empty() {
-        head += &format!(
-            "<b>{}</b>\n",
-            esc(&tr!("What {name} reports", name = preview.title))
-        );
-        for message in &preview.messages {
-            head += &format!(
-                "    <span font_family=\"monospace\" size=\"small\" alpha=\"60%\">{}</span>\n",
-                esc(message)
-            );
-        }
-    }
-    if !head.is_empty() {
-        head.push('\n');
-    }
-    let mut out = String::new();
-    if issues.is_empty() {
-        out += &esc(&tr!(
-            "Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg."
-        ));
-    } else {
-        for target in [
-            Target::Android,
-            Target::Ios,
-            Target::Flutter,
-            Target::ReactNative,
-        ] {
-            if !out.is_empty() {
-                out.push('\n');
-            }
-            out += &format!("<b>{}</b>", esc(target.name()));
-            let own: Vec<_> = issues
-                .iter()
-                .filter(|i| i.targets.contains(&target))
-                .collect();
-            if own.is_empty() {
-                out += &format!("\n    {}", esc(&tr!("Nothing known to break")));
-            }
-            for issue in own {
-                let count = if issue.count > 1 {
-                    format!(" ×{}", issue.count)
-                } else {
-                    String::new()
-                };
-                out += &format!(
-                    "\n    <span font_family=\"monospace\" size=\"small\" alpha=\"60%\">{}{count}</span>  {}",
-                    esc(&issue.feature),
-                    esc(&issue.message)
-                );
-            }
-        }
-    }
-    label.set_markup(&(head + &out));
-    label.upcast()
-}
-
 pub struct Browser {
     pub root: gtk::Box,
     tree: Rc<Tree>,
@@ -699,7 +606,7 @@ impl Browser {
             image_holder,
             svg_switch,
             svg_buttons,
-            renderer: Cell::new(initial_renderer()),
+            renderer: Cell::new(crate::filepreview::initial_renderer()),
             markdown_switch,
             markdown_buttons,
             // 確かめる用（`--snapshot`）に `AMH_MARKDOWN_VIEW=text` でテキストから（macOS 版の `AMHMarkdownView`）。
@@ -1059,25 +966,12 @@ impl Browser {
     /// モバイルで見る部品の切り替え（比べる欄の帯の左端に置く。帯にまとめるとファイルの帯が狭くなり、ファイルの
     /// 名前が読めなくなるため。macOS 版と同じ）。選び直すと開き直す。
     fn renderer_switch(self: &Rc<Self>) -> gtk::Widget {
-        let switch = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        switch.add_css_class("linked");
-        switch.add_css_class("small-pushes");
-        switch.set_valign(gtk::Align::Center);
-        let mut first: Option<gtk::ToggleButton> = None;
-        for (target, title) in RENDERERS {
-            let button = gtk::ToggleButton::with_label(title);
-            button.set_tooltip_text(Some(&tr!(
-                "How the SVG looks on {name}",
-                name = target.name()
-            )));
-            if let Some(first) = &first {
-                button.set_group(Some(first));
-            }
-            button.set_active(target == self.renderer.get());
-            let weak = Rc::downgrade(self);
-            button.connect_toggled(move |b| {
+        let weak = Rc::downgrade(self);
+        crate::filepreview::renderer_switch(
+            self.renderer.get(),
+            Rc::new(move |target| {
                 let Some(this) = weak.upgrade() else { return };
-                if !b.is_active() || this.renderer.get() == target {
+                if this.renderer.get() == target {
                     return;
                 }
                 this.renderer.set(target);
@@ -1085,11 +979,8 @@ impl Browser {
                 if let Some(path) = path {
                     this.open(&path, None);
                 }
-            });
-            switch.append(&button);
-            first.get_or_insert(button);
-        }
-        switch.upcast()
+            }),
+        )
     }
 
     /// Markdown を整形して出す（中身・画像は裏で読む。画像はこのコミットの中のものだけ）。
@@ -1383,7 +1274,7 @@ impl Browser {
                             preview.svg.as_deref().unwrap_or_default(),
                             (tr!("Original"), preview.title.clone()),
                             caption,
-                            Some(mobile_notes(&issues, &preview)),
+                            Some(crate::filepreview::mobile_notes(&issues, &preview)),
                             Some(this.renderer_switch()),
                         ))
                     }
