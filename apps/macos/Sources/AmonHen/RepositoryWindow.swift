@@ -1134,8 +1134,14 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     /// 分だけ）ので、この窓のコアの分もここで捨てる。
     @objc private func signatureCheckChanged() {
         repository.setLocalSignatureCheck(Settings.sshHost(of: location).map(Settings.checkSignaturesLocally(on:)) ?? Settings.checkRemoteSignaturesLocally)
-        repository.forgetSignatures()
         updateSignaturePlace()
+        verifySignaturesAgain(nil)
+    }
+
+    /// Verify Signatures Again（Refresh の ▾）: コアと画面が覚えていた署名の検証の結果を捨て、見えているものを
+    /// 検証し直す。アプリの外で鍵を足したり信用度を変えたりしても知らせは来ないので、手で。
+    @objc func verifySignaturesAgain(_ sender: Any?) {
+        repository.forgetSignatures()
         history.forgetSignatures()
         sidebar.forgetSignatures()
         detail.reloadSignature()
