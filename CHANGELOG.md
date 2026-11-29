@@ -1475,7 +1475,10 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.2.11] - 2026-11-29
+
+Working Copy is laid out as the app's, and with the engine it gains All Files, Unstaged, Staged or All, folded
+unchanged lines, line staging and stacked diffs. In a partial clone, missing contents are fetched only when asked.
 
 #### Added
 
@@ -1492,7 +1495,6 @@ First release.
   change bar; All marks staged lines with filled bars.
 - With the engine, selecting several files in Working Copy stacks their diffs, and History opens a commit's first files;
   both go up to the new `amonhen.diff.filesToOpenTogether` (20 at first).
-
 - The sidebar's icons are an icon font, so they take the theme's icon color, high contrast and the selected row's
   color like VSCode's own icons.
 - In a partial clone, the main view's commit diffs and All Files no longer fetch missing file contents by
