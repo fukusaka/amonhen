@@ -29,7 +29,7 @@ fi
 rm -rf "$out"
 mkdir -p "$out"
 cp -R "$root/site/." "$out/"
-for page in $(find "$out" -name '*.html'); do
+find "$out" -name '*.html' | while IFS= read -r page; do
   sed -e "s/{{VERSION}}/$version/g" -e "s/{{VSCODE_VERSION}}/$vscode/g" "$page" > "$page.tmp"
   mv "$page.tmp" "$page"
 done
