@@ -514,7 +514,7 @@ pub fn install(side: &gtk::Box, row: &gtk::Box, given: Given) {
         .upcast(),
     );
     buttons.insert("activity", crate::activity::toolbar_button().upcast());
-    // Refresh: 押せば読み直し、▾ で History を作り直す（macOS 版と同じ）。
+    // Refresh: 押せば読み直し、▾ で History を作り直すか、署名を検証し直す（macOS 版と同じ）。
     let refresh = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     refresh.add_css_class("linked");
     let reload = icon_button(
@@ -530,6 +530,14 @@ pub fn install(side: &gtk::Box, row: &gtk::Box, given: Given) {
         "win.rebuild-history",
         Some(&tr!(
             "Discard the History cache and rebuild it from scratch (over the shared daemon, the daemon’s too)"
+        )),
+    );
+    crate::menu::append_with_tip(
+        &more,
+        &tr!("Verify Signatures Again"),
+        "win.verify-signatures-again",
+        Some(&tr!(
+            "Forget the signature results and verify the visible signatures again (after adding a key or changing its trust outside Amon Hen)"
         )),
     );
     let arrow = gtk::MenuButton::builder()

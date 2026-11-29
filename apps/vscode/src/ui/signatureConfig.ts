@@ -8,6 +8,11 @@ const emitter = new vscode.EventEmitter<void>();
 
 export const onDidChangeSignatureConfig = emitter.event;
 
+/** Verify Signatures Again（アプリの Refresh の ▾）: 鍵や信用度を外で変えたので、検証し直してもらう */
+export function signaturesShouldBeVerifiedAgain(): void {
+  emitter.fire();
+}
+
 /** 書いた設定のキーが検証に関わるなら知らせる */
 export function signatureConfigWritten(keys: readonly string[]): void {
   if (keys.some((k) => k.toLowerCase().startsWith('gpg.'))) emitter.fire();

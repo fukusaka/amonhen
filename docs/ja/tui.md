@@ -119,7 +119,7 @@
 `terminal.integrated.macOptionClickForcesSelection` を入れたときだけ Option、Terminal.app は ⌘R で取り込みを切る）。既定で取り込み、切るキーと設定を持つ。
 - コンフリクト: 一覧にし、ファイルごとのコンフリクトを出し（`conflict`）、アプリにあるコンフリクトごと・ファイルごとの選択を使えるようにする（コアは `resolveConflict` と `takeSide` として出している）。3 ペインのエディタは作らない。`e` でファイルをエディタで開く。
 - シートの前と後の絵（rebase・merge・reset）は、同じグラフのセルで描く（動きはなし）。後の段階。
-- 一時停止（`Ctrl-z`）と端末の大きさの変更では、画面を戻して描き直す。`Ctrl-l` は、端末を消して画面のすべてを書き直す（中身は読み直さない）。ほかのものが上に書いて乱れたときのため。`Ctrl-r` は Working Copy・ref・History を読み直す（アプリの Refresh）。命令の一覧の Rebuild History は、先に History のキャッシュを捨てて作り直す。panic のときは、端末を戻してから出す。
+- 一時停止（`Ctrl-z`）と端末の大きさの変更では、画面を戻して描き直す。`Ctrl-l` は、端末を消して画面のすべてを書き直す（中身は読み直さない）。ほかのものが上に書いて乱れたときのため。`Ctrl-r` は Working Copy・ref・History を読み直す（アプリの Refresh）。命令の一覧の Rebuild History は、先に History のキャッシュを捨てて作り直す。命令の一覧の Verify Signatures Again は、覚えていた署名の結果を捨て、見えているものを検証し直す（Amon Hen の外で鍵を足したり信用度を変えたりした後に）。panic のときは、端末を戻してから出す。
 
 ## 速さ
 
