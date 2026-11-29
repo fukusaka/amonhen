@@ -72,6 +72,24 @@
   <li><h3>Nothing to fear</h3><p>Before a rebase or merge, a drawing shows the graph as it will be. And if you do slip, most things can be undone.</p></li>
 </ul>
 
+<section class="arch" aria-label="How the apps fit together">
+  <h2>One engine behind every app</h2>
+  <div class="fronts">
+    <div class="box">Mac app</div>
+    <div class="box">Linux app</div>
+    <div class="box">VSCode extension</div>
+    <div class="box">Command line</div>
+  </div>
+  <svg class="join" viewBox="0 0 400 36" preserveAspectRatio="none" aria-hidden="true"><path d="M50 0V18H350V0M200 18V36" vector-effect="non-scaling-stroke"/></svg><div class="down" aria-hidden="true">↓</div>
+  <div class="box engine"><strong>Amon Hen engine</strong><span>History, diffs, operations and Undo, the same in every app</span></div>
+  <svg class="join" viewBox="0 0 400 36" preserveAspectRatio="none" aria-hidden="true"><path d="M200 0V18M100 36V18H300V36" vector-effect="non-scaling-stroke"/></svg><div class="down" aria-hidden="true">↓</div>
+  <div class="repos">
+    <div class="box repo"><strong>Repository on this machine</strong><span>Read directly; changes are made with your git</span></div>
+    <div class="box repo"><strong>Repository on another machine</strong><span>Over SSH, the engine runs there, next to its git</span></div>
+  </div>
+  <p class="caption">So every app works the same way, and a repository over SSH works like one on your machine.</p>
+</section>
+
 <section class="features">
   <h2>Everything you do with Git, close at hand</h2>
   <ul>
