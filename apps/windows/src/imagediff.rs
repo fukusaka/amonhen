@@ -328,8 +328,9 @@ impl Rect {
 /// 欄の置き方: 帯の比べ方のボタン・スライダー・拡大縮小のボタン、絵の枠、下の説明。
 pub struct Layout {
     pub modes: [Rect; 4],
-    /// SVG の「テキストで見る」（SVG のときだけ）。
-    pub text: Option<Rect>,
+    /// プレビューの見せ方の切り替え（History の変更の差分の SVG・VectorDrawable。`switches` 個）。
+    pub switch: [Rect; 3],
+    pub switches: usize,
     /// スワイプ・オニオンスキンの位置のスライダー（そのときだけ）。
     pub slider: Option<Rect>,
     /// 倍率（押すと 100% と合わせるを切り替える）・縮める・広げる・合わせる。
@@ -343,8 +344,11 @@ pub struct Layout {
     pub caption: Rect,
 }
 
-/// 幅 `width`・上端 `top` の欄の置き方。
-pub fn layout(top: f32, width: f32, mode: Mode, svg: bool) -> Layout {
+/// プレビューの見せ方の切り替えの 1 つの幅。
+pub const SWITCH_WIDTH: f32 = 64.0;
+
+/// 幅 `width`・上端 `top` の欄の置き方。`switches` はプレビューの見せ方の切り替えの数（なければ 0）。
+pub fn layout(top: f32, width: f32, mode: Mode, switches: usize) -> Layout {
     let height = PANEL_LINES as f32 * crate::render::DIFF_ROW_HEIGHT;
     let bar_y = top + 8.0;
     let mut x = MARGIN;
@@ -364,12 +368,15 @@ pub fn layout(top: f32, width: f32, mode: Mode, svg: bool) -> Layout {
         };
         x += w;
     }
-    let text = svg.then_some(Rect {
-        x: x + 10.0,
-        y: bar_y,
-        w: 28.0,
-        h: BAR_HEIGHT - 4.0,
-    });
+    let mut switch = [Rect::default(); 3];
+    for (i, r) in switch.iter_mut().enumerate().take(switches.min(3)) {
+        *r = Rect {
+            x: x + 10.0 + SWITCH_WIDTH * i as f32,
+            y: bar_y,
+            w: SWITCH_WIDTH,
+            h: BAR_HEIGHT - 4.0,
+        };
+    }
     let right = width - MARGIN;
     let button = |x: f32, w: f32| Rect {
         x,
@@ -388,11 +395,21 @@ pub fn layout(top: f32, width: f32, mode: Mode, svg: bool) -> Layout {
         w: 160.0,
         h: BAR_HEIGHT - 4.0,
     });
-    let canvas_top = bar_y + BAR_HEIGHT + 4.0;
+    // 切り替えが右の部品にかかるほど狭ければ、帯の下の段に（絵の枠はその分下げる）。
+    let mut canvas_top = bar_y + BAR_HEIGHT + 4.0;
+    let limit = slider.map_or(checker.x, |s| s.x) - 8.0;
+    if switches > 0 && switch[switches.min(3) - 1].x + SWITCH_WIDTH > limit {
+        for (i, r) in switch.iter_mut().enumerate().take(switches.min(3)) {
+            r.x = MARGIN + SWITCH_WIDTH * i as f32;
+            r.y = bar_y + BAR_HEIGHT;
+        }
+        canvas_top += BAR_HEIGHT;
+    }
     let caption_top = top + height - CAPTION_HEIGHT - 6.0;
     Layout {
         modes,
-        text,
+        switch,
+        switches: switches.min(3),
         slider,
         zoom_label,
         checker,
@@ -414,9 +431,22 @@ pub fn layout(top: f32, width: f32, mode: Mode, svg: bool) -> Layout {
     }
 }
 
+/// 整形した Markdown の欄の、上の帯の見せ方の切り替え（右に寄せる。`switches` 個）。
+pub fn markdown_switch(top: f32, width: f32, switches: usize) -> Vec<Rect> {
+    let right = width - MARGIN;
+    (0..switches)
+        .map(|i| Rect {
+            x: right - SWITCH_WIDTH * (switches - i) as f32,
+            y: top + 8.0,
+            w: SWITCH_WIDTH,
+            h: BAR_HEIGHT - 4.0,
+        })
+        .collect()
+}
+
 /// すべてのファイルで開いた画像の置き方（欄いっぱい。比べ方のボタンとスライダーはない）。
 pub fn single_layout(width: f32, height: f32) -> Layout {
-    let mut layout = layout(0.0, width, Mode::TwoUp, false);
+    let mut layout = layout(0.0, width, Mode::TwoUp, 0);
     layout.modes = [Rect::default(); 4];
     layout.caption.y = height - CAPTION_HEIGHT - 6.0;
     layout.canvas.h = (layout.caption.y - layout.canvas.y - 4.0).max(0.0);
@@ -535,8 +565,8 @@ pub fn zoom_text(view: &View) -> String {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Mode(Mode),
-    /// SVG をテキストの差分で見る。
-    ShowText,
+    /// プレビューの見せ方の切り替えの `n` 番目（`wcpreview::switch_items` の並び）。
+    Switch(usize),
     /// スライダーか、重ねた絵（スワイプ・オニオンスキンの位置。0〜1）。
     Position(f32),
     ZoomActual,
@@ -564,8 +594,11 @@ pub fn hit(
             return Some(Hit::Mode(Mode::ALL[i]));
         }
     }
-    if layout.text.is_some_and(|r| r.contains(x, y)) {
-        return Some(Hit::ShowText);
+    if let Some(i) = layout.switch[..layout.switches]
+        .iter()
+        .position(|r| r.contains(x, y))
+    {
+        return Some(Hit::Switch(i));
     }
     for (r, hit) in [
         (layout.zoom_label, Hit::ZoomActual),

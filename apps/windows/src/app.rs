@@ -279,6 +279,14 @@ struct RootInput {
     titles: u64,
 }
 
+/// 整形した Markdown の中で押したもの（`file:パス`・`compare:番号`）を、前のタブで扱う。
+fn markdown_action(target: &str) {
+    let target = target.to_owned();
+    with_history(|h| {
+        h.sender.send(Message::MarkdownAction(target));
+    });
+}
+
 /// 前のタブの History で `f` を呼ぶ（窓の入力の処理から。入力を受けるのは前のタブだけ）。
 /// メッセージの中のコミット ID のリンク（`APP_LINK_PREFIX` の `rev:`）を押したら、前に出ている窓の History で
 /// そのコミットへ（macOS 版の `amonhen-rev:`）。Markdown の上付き・下付きもここで当てる。窓はどれも同じ UI の
@@ -290,8 +298,12 @@ fn install_app_links() {
             with_history(|h| {
                 h.sender.send(Message::GoToRev(rev));
             });
+        } else {
+            markdown_action(target);
         }
     });
+    // 整形した Markdown の中のリポジトリのファイルへのリンク（`file:`）と、差分のプレビューの変えた図（`compare:`）。
+    crate::markdownview::set_action_handler(markdown_action);
     // Markdown の `<kbd>`: 文の中に置く枠付きの札（GitHub のキーの札と同じく、地・枠・角の丸み・等幅の字）。
     // 文の中の画像（Markdown の段落の途中の画像。読んだ画像を一時ファイルに書いたもの）も、ここで部品にする。
     windows_reactor::set_inline_handler(|run| match &run.inline {
@@ -372,6 +384,155 @@ fn with_history(f: impl FnOnce(&mut HistoryView)) {
     if let Some(view) = HISTORY.with(|h| h.borrow().clone()) {
         f(&mut view.borrow_mut());
     }
+}
+
+/// History の変更の差分に重ねた、整形した Markdown の欄の中身（差分の番号・ファイル・部品・今の上端）と、
+/// 高さの変化の知らせ。差分をスクロールするたびに、欄の位置へ動かす（`place_markdown_panels`）。
+struct MarkdownPanel {
+    id: u64,
+    file: usize,
+    element: xaml::FrameworkElement,
+    top: Option<f64>,
+    _resized: Option<windows_core_reactor::EventRevoker>,
+}
+
+thread_local! {
+    static MARKDOWN_PANELS: RefCell<Vec<MarkdownPanel>> = const { RefCell::new(Vec::new()) };
+    /// 重ねた所の大きさの変化の知らせ（はみ出しを切る四角を合わせる）。
+    static MARKDOWN_LAYER_RESIZED: RefCell<Option<windows_core_reactor::EventRevoker>> =
+        const { RefCell::new(None) };
+}
+
+/// 重ねた所 `layer` の中だけに中身を見せる（差分の欄の上の帯・コミットの詳細へはみ出さない）。上に張り付く
+/// ファイルの見出しの 1 行も空ける。
+fn clip_markdown_layer(layer: &xaml::FrameworkElement) {
+    use windows_core_reactor::Interface;
+    let (Ok(width), Ok(height)) = (layer.ActualWidth(), layer.ActualHeight()) else {
+        return;
+    };
+    let top = f64::from(DIFF_ROW_HEIGHT);
+    let Ok(geometry) = xaml::RectangleGeometry::new() else {
+        return;
+    };
+    let _ = geometry.SetRect(xaml::Rect {
+        X: 0.0,
+        Y: top as f32,
+        Width: width.max(0.0) as f32,
+        Height: (height - top).max(0.0) as f32,
+    });
+    if let Ok(ui) = layer.cast::<xaml::UIElement>() {
+        let _ = ui.SetClip(&geometry);
+    }
+}
+
+/// History の変更の差分に重ねた Markdown の欄の中身を、今のスクロール `scroll_y` での欄の位置（上の帯の下）へ
+/// 動かす。
+fn place_markdown_panels(data: &crate::data::Data, scroll_y: f32, working_page: bool) {
+    if MARKDOWN_PANELS.with(|p| p.borrow().is_empty()) {
+        return;
+    }
+    let Some(content) = data.shown_content().filter(|_| !working_page) else {
+        return;
+    };
+    let mut starts: std::collections::HashMap<usize, usize> = Default::default();
+    let wanted: Vec<usize> = MARKDOWN_PANELS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|m| m.id == content.key)
+            .map(|m| m.file)
+            .collect()
+    });
+    for n in 0..content.line_count() {
+        if starts.len() == wanted.len() {
+            break;
+        }
+        if let Some(crate::data::DiffLine::Panel(file, 0)) = content.line(n)
+            && wanted.contains(&(file as usize))
+        {
+            starts.insert(file as usize, n);
+        }
+    }
+    let scroll = f64::from(scroll_y);
+    let row = f64::from(DIFF_ROW_HEIGHT);
+    MARKDOWN_PANELS.with(|p| {
+        for panel in p.borrow_mut().iter_mut() {
+            // 欄がなければ（畳んだ・別の差分）見えない所に。
+            let top = match starts.get(&panel.file).filter(|_| panel.id == content.key) {
+                Some(&n) => (n as f64 + f64::from(crate::data::MARKDOWN_BAR_LINES)) * row - scroll,
+                None => -100_000.0,
+            };
+            if panel.top != Some(top) {
+                panel.top = Some(top);
+                let _ = panel.element.SetMargin(xaml::Thickness {
+                    Left: 0.0,
+                    Top: top,
+                    Right: 0.0,
+                    Bottom: 0.0,
+                });
+            }
+        }
+    });
+}
+
+/// 重ねた Markdown の欄の中身の部品（`layer` の子、`files` の順）を覚え、高さが変わるたびに知らせる。
+fn watch_markdown_panels(layer: &windows_core_reactor::IInspectable, id: u64, files: &[usize]) {
+    use windows_core_reactor::Interface;
+    let Ok(parent) = layer.cast::<xaml::DependencyObject>() else {
+        return;
+    };
+    if let Ok(frame) = layer.cast::<xaml::FrameworkElement>() {
+        clip_markdown_layer(&frame);
+        let resized = frame
+            .SizeChanged(|sender, _| {
+                if let Some(frame) = sender
+                    .as_ref()
+                    .and_then(|s| s.cast::<xaml::FrameworkElement>().ok())
+                {
+                    clip_markdown_layer(&frame);
+                }
+            })
+            .ok();
+        MARKDOWN_LAYER_RESIZED.with(|r| *r.borrow_mut() = resized);
+    }
+    let mut panels = Vec::new();
+    for (i, &file) in files.iter().enumerate() {
+        let Some(element) = xaml::VisualTreeHelper::GetChild(&parent, i as i32)
+            .ok()
+            .and_then(|c| c.cast::<xaml::FrameworkElement>().ok())
+        else {
+            continue;
+        };
+        let send = move |element: &xaml::FrameworkElement| {
+            if let Ok(height) = element.ActualHeight()
+                && height > 0.0
+            {
+                with_history(|h| {
+                    h.sender
+                        .send(Message::MarkdownPanelHeight(id, file, height));
+                });
+            }
+        };
+        send(&element);
+        let resized = element
+            .SizeChanged(move |sender, _| {
+                if let Some(element) = sender
+                    .as_ref()
+                    .and_then(|s| s.cast::<xaml::FrameworkElement>().ok())
+                {
+                    send(&element);
+                }
+            })
+            .ok();
+        panels.push(MarkdownPanel {
+            id,
+            file,
+            element,
+            top: None,
+            _resized: resized,
+        });
+    }
+    MARKDOWN_PANELS.with(|p| *p.borrow_mut() = panels);
+    with_history(|h| h.place_markdown_panels());
 }
 
 thread_local! {
@@ -638,6 +799,8 @@ struct Root {
     diff_find_box: ElementRef<TextBox>,
     /// 整形した Markdown の根（帯の検索を、その中の文字に向ける）と、今の一致・一致の数。
     markdown_root: ElementRef<Grid>,
+    /// History の変更の差分に重ねる、整形した Markdown の欄の中身を並べる所。
+    markdown_layer: ElementRef<Grid>,
     markdown_find: (usize, usize),
     /// 整形した Markdown の本文の欄の今の幅（幅の割合の画像の基準。`MarkdownWidth` で変わる）。
     markdown_column: f64,
@@ -1662,6 +1825,17 @@ enum Message {
     AllFilesPreview,
     /// プレビューで開いた（開けなければ false。エラー音を鳴らす）。
     PreviewOpened(bool),
+    /// 整形した Markdown の中で押した（`file:パス` はリポジトリのファイルへのリンク、`compare:番号` は差分の
+    /// プレビューの変えた図）。
+    MarkdownAction(String),
+    /// History の変更の差分に重ねた Markdown の欄の中身の高さ（差分の番号・ファイル・高さ）。
+    MarkdownPanelHeight(u64, usize, f64),
+    /// Working Copy の帯で、プレビューの見せ方を選んだ（`wcpreview::switch_items` の番号。種類ごとに覚える）。
+    PreviewChoice(usize),
+    /// Working Copy で開いているファイルの今の中身を、アプリの外のプレビュー（既定のアプリ）で開く。
+    WorkingPreview,
+    /// Working Copy で図の前と後を比べるのをやめる（帯の「完了」）。
+    EndCompare,
     /// Settings > Theme: gantt の時間帯を選んだ（IANA の名前、空なら OS の時間帯）。
     SettingsGanttZone(String),
     /// Settings > Theme: 数式の大きさ・1 つのファイルで描く時間の上限を選んだ（選ぶ欄の番号）。
@@ -1949,6 +2123,7 @@ impl Component for Root {
             diff_find_opened: 0,
             diff_find_box: ElementRef::new(),
             markdown_root: ElementRef::new(),
+            markdown_layer: ElementRef::new(),
             markdown_find: (0, 0),
             markdown_column: crate::markdownview::column_width(f64::MAX),
             merge_result_box: ElementRef::new(),
@@ -3092,7 +3267,18 @@ impl Root {
             }
             Message::MobileRenderer(target) => {
                 self.with_history(|h| h.session.data.mobile_renderer = target);
-                self.reopen_file();
+                if self.page == Page::WorkingCopy {
+                    self.with_history(|h| {
+                        h.session.data.reload_working_file();
+                        // History の変更の差分も、同じ選びで出し直す。
+                        if h.session.data.preview_choices_changed() {
+                            h.session.renderer.forget_diff();
+                            h.diff.dirty = true;
+                        }
+                    });
+                } else {
+                    self.reopen_file();
+                }
             }
             Message::AllFilesRow(Some(index)) => {
                 let flat = !crate::prefs::bool(crate::prefs::HISTORY_FILE_TREE);
@@ -3140,6 +3326,80 @@ impl Root {
                 if !opened {
                     beep();
                 }
+            }
+            Message::MarkdownAction(target) => {
+                if let Some(path) = target.strip_prefix("file:") {
+                    self.open_linked_file(path.to_owned(), context);
+                } else if let Some((key, index)) = target
+                    .strip_prefix("compare:")
+                    .and_then(|t| t.split_once(':'))
+                    .and_then(|(k, i)| Some((k.parse::<u64>().ok()?, i.parse::<usize>().ok()?)))
+                {
+                    let mut shown = false;
+                    self.with_history(|h| {
+                        if h.working_page {
+                            shown = h.session.data.compare_working_diagram(index);
+                            if shown {
+                                h.diff_replaced();
+                            }
+                        } else {
+                            shown = h.session.data.compare_diagram(key, index);
+                            if shown {
+                                h.session.renderer.forget_diff();
+                                h.diff.dirty = true;
+                            }
+                        }
+                    });
+                    if !shown {
+                        beep();
+                    }
+                }
+            }
+            Message::EndCompare => self.with_history(|h| {
+                h.session.data.end_compare();
+                h.diff_replaced();
+            }),
+            Message::PreviewChoice(index) => {
+                if let Some((kind, _)) = self.working_preview_kind() {
+                    crate::wcpreview::Choices::choose(kind, index);
+                    self.with_history(|h| h.session.data.reload_working_file());
+                }
+            }
+            // 開いているファイルの今の中身（変えたファイルは見ている側の後の中身、消したなら前の中身。変えていない
+            // ファイルは作業ツリーの中身）をアプリの外で（macOS 版の Quick Look）。
+            Message::WorkingPreview => {
+                let path = match &self.working_browser {
+                    Some(browser) => browser.open.clone(),
+                    None if self.working_files.len() < 2 => self.working_file.clone(),
+                    None => None,
+                };
+                let (Some(repo), Some(path)) = (self.repo.clone(), path) else {
+                    return beep();
+                };
+                let mut data = None;
+                self.with_history(|h| {
+                    data = h
+                        .session
+                        .data
+                        .working
+                        .as_ref()
+                        .filter(|w| w.path == path && w.multi.is_none())
+                        .map(|w| {
+                            let file = &w.diff.file;
+                            if file.new.is_empty() {
+                                file.old.to_vec()
+                            } else {
+                                file.new.to_vec()
+                            }
+                        });
+                });
+                context.spawn_background(move |_| {
+                    let data = data
+                        .filter(|d| !d.is_empty())
+                        .or_else(|| repo.worktree_file(&path).ok().map(|d| d.to_vec()));
+                    let opened = data.is_some_and(|data| crate::preview::show(&data, &path));
+                    Message::PreviewOpened(opened)
+                });
             }
             Message::AllFilesShowChange => {
                 let index = self
@@ -3606,6 +3866,12 @@ impl Root {
                 let next = (now as i64 + i64::from(step)).rem_euclid(total as i64) as usize;
                 self.find_in_markdown(self.diff_find_query.clone(), next);
             }
+            Message::MarkdownPanelHeight(id, file, height) => self.with_history(|h| {
+                if h.session.data.set_markdown_height(id, file, height) {
+                    h.session.renderer.forget_diff();
+                    h.diff.dirty = true;
+                }
+            }),
             Message::MarkdownWidth(column) => {
                 if (column - self.markdown_column).abs() >= 1.0 {
                     self.markdown_column = column;
@@ -9938,9 +10204,10 @@ impl Root {
                                 Grid::new()
                                     .background(Brush::Solid(Color::transparent()))
                                     .element_ref(&self.diff_area)
-                                    .children(
-                                        (SwapChainPanel::new().element_ref(&self.diff_panel),),
-                                    )
+                                    .children((
+                                        SwapChainPanel::new().element_ref(&self.diff_panel),
+                                        self.markdown_panels(context),
+                                    ))
                                     .menu(Menu::new(
                                         self.diff_file_menu(),
                                         context.callback(Message::DiffFileMenu),
@@ -13866,6 +14133,21 @@ impl Root {
                 tr!("Collapse")
             },
         )];
+        // Markdown・SVG・VectorDrawable の見せ方（欄の上の切り替えと同じ。差分で見ているときに戻す所）。
+        if let Some(kind) = crate::wcpreview::kind(&file.path) {
+            let current = crate::wcpreview::Choices::remembered().index(kind);
+            for (i, (title, _)) in crate::wcpreview::switch_items(kind, true)
+                .into_iter()
+                .enumerate()
+            {
+                let mark = if i == current { "✓ " } else { "" };
+                items.push(MenuItem::item(
+                    format!("preview-choice:{i}"),
+                    format!("{mark}{title}"),
+                ));
+            }
+            items.push(MenuItem::separator("-preview"));
+        }
         // 前後の行をファイル全体にする・戻す（macOS 版の見出しの ⋯ と同じ）。
         let mark = if file.whole { "✓ " } else { "" };
         items.push(MenuItem::item(
@@ -14003,6 +14285,13 @@ impl Root {
         let Some(file) = self.diff_file.clone() else {
             return;
         };
+        if let Some(index) = key
+            .strip_prefix("preview-choice:")
+            .and_then(|i| i.parse::<usize>().ok())
+        {
+            self.with_history(|h| h.choose_preview(&file.path, index));
+            return;
+        }
         match key {
             "collapse" => self.with_history(|h| {
                 if h.session.data.toggle_file_index(file.index) {
@@ -18110,33 +18399,37 @@ impl Root {
         } else {
             self.working_browser = None;
             // 一覧を作り直したら、出していたファイルの行を選び直す（効き目は use_effect）。
-            self.working_tags = self
-                .working_file
-                .as_deref()
-                .and_then(|path| {
-                    let s = self.status.as_ref()?;
-                    let visible = crate::workcopy::visible(&s.status.entries, &self.working_filter);
-                    let rows = crate::workcopy::list_rows(
-                        &visible,
-                        self.working_layout,
-                        &self.working_collapsed,
-                        self.working_sections,
-                    );
-                    let mine = |row: &crate::workcopy::Row, side: bool| match row {
-                        crate::workcopy::Row::File { entry, section, .. } => {
-                            entry.path == path && (!side || *section == Some(self.working_side))
-                        }
-                        _ => false,
-                    };
-                    rows.iter()
-                        .find(|r| mine(r, true))
-                        .or_else(|| rows.iter().find(|r| mine(r, false)))
-                        .map(crate::workcopy::row_key)
-                })
-                .into_iter()
-                .collect();
+            self.working_tags = self.working_file_tags();
         }
         self.load_working_diff();
+    }
+
+    /// 一覧で選んでいるファイル（`working_file`）の行の鍵（見る側の節の行を先に）。
+    fn working_file_tags(&self) -> Vec<String> {
+        self.working_file
+            .as_deref()
+            .and_then(|path| {
+                let s = self.status.as_ref()?;
+                let visible = crate::workcopy::visible(&s.status.entries, &self.working_filter);
+                let rows = crate::workcopy::list_rows(
+                    &visible,
+                    self.working_layout,
+                    &self.working_collapsed,
+                    self.working_sections,
+                );
+                let mine = |row: &crate::workcopy::Row, side: bool| match row {
+                    crate::workcopy::Row::File { entry, section, .. } => {
+                        entry.path == path && (!side || *section == Some(self.working_side))
+                    }
+                    _ => false,
+                };
+                rows.iter()
+                    .find(|r| mine(r, true))
+                    .or_else(|| rows.iter().find(|r| mine(r, false)))
+                    .map(crate::workcopy::row_key)
+            })
+            .into_iter()
+            .collect()
     }
 
     /// すべてのファイルの木を、今の HEAD と status で作り直す（開いているフォルダは保つ。GTK4 版の
@@ -18589,10 +18882,121 @@ impl Root {
                         self.whitespace_picker(context),
                         self.wrap_button(context),
                         self.diff_find_button(context),
+                        self.working_preview_controls(context),
                         sides,
                         discard,
                     )),
             ))
+    }
+
+    /// Working Copy の帯の、プレビューの切り替え（Markdown は Diff・Preview、VectorDrawable は Diff・Picture、SVG は
+    /// Diff・Picture・Mobile。変えていないファイルは Diff の代わりに Text。macOS 版の `WorkingPreview.control`）と、
+    /// アプリの外で開くボタン（macOS 版の Quick Look）。図の前と後を比べている間は、その一言と「完了」。
+    /// SVG をモバイルで見ているときは、見る部品の切り替えも。
+    fn working_preview_controls(&self, context: &ViewContext<Self>) -> View {
+        use amonhen_core::svglint::Target;
+        let mut comparing = false;
+        self.with_history(|h| comparing = h.session.data.working_comparing);
+        if comparing {
+            return StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(6.0)
+                .margin(Thickness::new(6.0, 0.0, 6.0, 0.0))
+                .children((
+                    TextBlock::new()
+                        .text(tr!("Compare this diagram before and after"))
+                        .font_size(12.0)
+                        .opacity(0.7)
+                        .vertical_alignment(VerticalAlignment::Center),
+                    crate::small::button(tr!("Done"), |b| {
+                        b.on_click(context.callback(|()| Message::EndCompare))
+                    }),
+                ));
+        }
+        let shown = match &self.working_browser {
+            Some(browser) => browser.open.is_some(),
+            None => self.working_files.len() < 2 && self.working_file.is_some(),
+        };
+        let open: View = if shown {
+            crate::small::icon_button(crate::icons::icon("preview", 16.0), |b| {
+                b.style(ButtonStyle::Subtle)
+                    .on_click(context.callback(|()| Message::WorkingPreview))
+            })
+            .tooltip(tr!("Open this file in a preview"))
+        } else {
+            View::empty()
+        };
+        let Some((kind, changed)) = self.working_preview_kind() else {
+            return open;
+        };
+        let current = crate::wcpreview::Choices::remembered().index(kind);
+        let items = crate::wcpreview::switch_items(kind, changed);
+        let switch = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .children((View::keyed_fragment(items.into_iter().enumerate().map(
+                |(i, (title, tooltip))| {
+                    let on = i == current;
+                    (
+                        format!("{kind:?}{i}"),
+                        crate::small::toggle(title, on, |b| {
+                            // 今のものをもう一度押したときは何もしない。
+                            b.on_click(context.callback(move |()| {
+                                if on {
+                                    Message::DiffFilesToggled
+                                } else {
+                                    Message::PreviewChoice(i)
+                                }
+                            }))
+                        })
+                        .tooltip(tooltip),
+                    )
+                },
+            )),));
+        let mut renderer = None;
+        self.with_history(|h| {
+            if h.session
+                .data
+                .working_picture()
+                .is_some_and(|p| p.mobile.is_some())
+            {
+                renderer = Some(h.session.data.mobile_renderer);
+            }
+        });
+        let renderers: View = match renderer {
+            Some(current) => StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .children((View::keyed_fragment(
+                    [
+                        (Target::Android, "Android"),
+                        (Target::Ios, "iOS"),
+                        (Target::Flutter, "Flutter"),
+                        (Target::ReactNative, "React Native"),
+                    ]
+                    .into_iter()
+                    .map(|(target, title)| {
+                        let on = current == target;
+                        (
+                            target.key().to_owned(),
+                            crate::small::toggle(title, on, |b| {
+                                b.on_click(context.callback(move |()| {
+                                    if on {
+                                        Message::DiffFilesToggled
+                                    } else {
+                                        Message::MobileRenderer(target)
+                                    }
+                                }))
+                            })
+                            .tooltip(tr!("How the SVG looks on {name}", name = target.name())),
+                        )
+                    }),
+                ),)),
+            None => View::empty(),
+        };
+        StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(6.0)
+            .margin(Thickness::new(4.0, 0.0, 4.0, 0.0))
+            .children((switch, renderers, open))
     }
 
     /// partial clone で中身が手元にないときの帯（macOS 版の `MissingContentsBand`）: 「N 個のファイルの中身がまだ
@@ -18834,13 +19238,30 @@ impl Root {
     /// モバイルで見ている SVG の、崩れる機能の一覧（GTK4 版・macOS 版の `mobileNotes`）。上に、見ている部品の
     /// 取り込みが読めなかった理由・警告を置く。差分の欄の下に出す。
     fn svg_notes(&self) -> View {
-        if !self.files_mode || self.page == Page::WorkingCopy {
+        let working = self.page == Page::WorkingCopy;
+        if !self.files_mode && !working {
             return View::empty();
         }
         let mut check = None;
         let mut drawable_notes = Vec::new();
         self.with_history(|h| {
-            if let Some(f) = h.session.data.file_view.as_ref() {
+            let data = &h.session.data;
+            // Working Copy: モバイルで見ている SVG・すべてのファイルで開いた VectorDrawable の絵、変えた
+            // VectorDrawable の前と後の絵の添え書き。
+            if working {
+                if let Some(f) = data.working_picture() {
+                    check = f.mobile.clone();
+                    drawable_notes = f
+                        .drawable
+                        .as_ref()
+                        .map(|d| d.notes.clone())
+                        .unwrap_or_default();
+                } else if let Some(w) = data.working.as_ref().filter(|_| !data.working_comparing) {
+                    drawable_notes = w.notes.clone();
+                }
+                return;
+            }
+            if let Some(f) = data.file_view.as_ref() {
                 check = f.mobile.clone();
                 drawable_notes = f
                     .drawable
@@ -18984,10 +19405,13 @@ impl Root {
 
     /// すべてのファイルの木の一覧（ファイルを開いていないとき、差分の欄に重ねる）。
     fn files_list(&self, context: &mut ViewContext<Self>) -> View {
+        if self.page == Page::WorkingCopy {
+            return self.working_markdown_view(context);
+        }
         let Some(browser) = &self.browser else {
             return View::empty();
         };
-        if !self.files_mode || self.page == Page::WorkingCopy {
+        if !self.files_mode {
             return View::empty();
         }
         // 開いたファイルの中身が手元にない（partial clone）: 中身の代わりに知らせる（上の帯で取ってくる）。
@@ -19051,6 +19475,8 @@ impl Root {
                     &diagrams,
                     &images,
                     self.markdown_column,
+                    None,
+                    Some(path),
                 ),));
         }
         let flat = !crate::prefs::bool(crate::prefs::HISTORY_FILE_TREE);
@@ -19065,8 +19491,155 @@ impl Root {
             ))
     }
 
-    /// 整形した Markdown を出しているか（すべてのファイルで Markdown を開き、テキストにしていない）。
+    /// Working Copy の整形した Markdown（変えたファイルの差分のプレビュー、すべてのファイルで開いた変えていない
+    /// ファイル）を、差分の欄に重ねる（Preview を選んでいるとき。History のすべてのファイルと同じ部品）。
+    fn working_markdown_view(&self, context: &mut ViewContext<Self>) -> View {
+        if !crate::wcpreview::Choices::remembered().markdown
+            || self.working_preview_kind().map(|(k, _)| k) != Some(crate::wcpreview::Kind::Markdown)
+        {
+            return View::empty();
+        }
+        let mut shown = None;
+        self.with_history(|h| {
+            if let Some(f) = h.session.data.working_markdown() {
+                shown = Some((
+                    f.key,
+                    f.path.clone(),
+                    f.markdown.clone().unwrap_or_default(),
+                    f.diagrams.clone(),
+                    f.images.clone(),
+                    f.marks.clone(),
+                ));
+            }
+        });
+        let Some((key, path, parsed, diagrams, images, marks)) = shown else {
+            return View::empty();
+        };
+        if crate::markdownview::has_percent_images(&parsed) {
+            let root = self.markdown_root.clone();
+            context.use_effect("markdown-width", key, move || {
+                let _ = root.request_native_element(|result| {
+                    if let Ok(element) = result {
+                        watch_markdown_width(&element);
+                    }
+                });
+                Some(Box::new(|| {
+                    MARKDOWN_RESIZED.with(|r| *r.borrow_mut() = None)
+                }))
+            });
+        }
+        // 読み直しても同じ部品のまま中身だけ替わるので、スクロールの位置は保たれる（ファイルを替えたら作り直す）。
+        View::keyed_fragment([(
+            path.clone(),
+            Grid::new()
+                .element_ref(&self.markdown_root)
+                .background(Brush::Solid(crate::palette::background()))
+                .children((crate::markdownview::view(
+                    key,
+                    Some(&parsed),
+                    &diagrams,
+                    &images,
+                    self.markdown_column,
+                    marks.as_deref(),
+                    Some(&path),
+                ),)),
+        )])
+    }
+
+    /// History の変更の差分の、整形した Markdown の欄の中身（差分の欄の上に重ね、欄の位置へ動かす。macOS 版の
+    /// `PreviewPanel`）。中身の高さで欄の行の数が決まり、ホイールは外の差分に渡る（重ねた部品は差分の欄の子）。
+    fn markdown_panels(&self, context: &mut ViewContext<Self>) -> View {
+        if self.page == Page::WorkingCopy || self.files_mode {
+            return View::empty();
+        }
+        let mut id = 0;
+        let mut shown = Vec::new();
+        self.with_history(|h| {
+            let Some(commit) = h.session.data.commit.as_ref() else {
+                return;
+            };
+            id = commit.content().key;
+            let panels = commit
+                .content()
+                .tree
+                .map(|t| t.panels.clone())
+                .unwrap_or_default();
+            let mut files: Vec<usize> = commit
+                .previews
+                .iter()
+                .filter(|(f, p)| {
+                    panels.contains(f) && matches!(p, crate::data::FilePreview::Markdown(_))
+                })
+                .map(|(f, _)| *f)
+                .collect();
+            files.sort_unstable();
+            for file in files {
+                if let Some(crate::data::FilePreview::Markdown(f)) = commit.previews.get(&file) {
+                    shown.push((
+                        file,
+                        f.key,
+                        f.path.clone(),
+                        f.markdown.clone().unwrap_or_default(),
+                        f.diagrams.clone(),
+                        f.images.clone(),
+                        f.marks.clone(),
+                    ));
+                }
+            }
+        });
+        let files: Vec<usize> = shown.iter().map(|s| s.0).collect();
+        let layer = self.markdown_layer.clone();
+        let watched = files.clone();
+        context.use_effect("markdown-panels", (id, files.clone()), move || {
+            let _ = layer.request_native_element(move |result| {
+                if let Ok(element) = result {
+                    watch_markdown_panels(&element, id, &watched);
+                }
+            });
+            Some(Box::new(|| {
+                MARKDOWN_PANELS.with(|p| p.borrow_mut().clear())
+            }))
+        });
+        if shown.is_empty() {
+            return View::empty();
+        }
+        let column = self.markdown_column;
+        Grid::new()
+            .element_ref(&self.markdown_layer)
+            .children((View::keyed_fragment(shown.into_iter().map(
+                |(file, key, path, parsed, diagrams, images, marks)| {
+                    (
+                        format!("{id}:{file}"),
+                        Border::new()
+                            .vertical_alignment(VerticalAlignment::Top)
+                            // 位置は差分を描くたびに合わせる（それまでは見えない所に）。
+                            .margin(Thickness::new(0.0, -100_000.0, 0.0, 0.0))
+                            .background(Brush::Solid(crate::palette::background()))
+                            .content(crate::markdownview::body(
+                                key,
+                                Some(&parsed),
+                                &diagrams,
+                                &images,
+                                column,
+                                marks.as_deref(),
+                                Some(&path),
+                            )),
+                    )
+                },
+            )),))
+    }
+
+    /// 整形した Markdown を出しているか（すべてのファイルで Markdown を開き、テキストにしていない。Working Copy
+    /// では、整形した Markdown を重ねている）。
     fn markdown_shown(&self) -> bool {
+        if self.page == Page::WorkingCopy {
+            let mut shown = false;
+            self.with_history(|h| shown = h.session.data.working_markdown().is_some());
+            return shown
+                && crate::wcpreview::Choices::remembered().markdown
+                && self.working_preview_kind().map(|(k, _)| k)
+                    == Some(crate::wcpreview::Kind::Markdown);
+        }
         self.files_mode
             && self.page != Page::WorkingCopy
             && !self.markdown_text
@@ -19215,6 +19788,94 @@ impl Root {
                 h.session.data.refresh_commit_missing();
             }
         });
+    }
+
+    /// Working Copy で開いている、プレビューのあるファイルの種類と、変えたファイルか（帯の切り替えを出す。
+    /// いくつか並べている・コンフリクトのファイル・描けない `.xml` は None）。
+    fn working_preview_kind(&self) -> Option<(crate::wcpreview::Kind, bool)> {
+        use crate::wcpreview::Kind;
+        if self.page != Page::WorkingCopy {
+            return None;
+        }
+        let path = match &self.working_browser {
+            Some(browser) => browser.open.clone()?,
+            None if self.working_files.len() < 2 => self.working_file.clone()?,
+            None => return None,
+        };
+        let entry = self
+            .status
+            .as_ref()
+            .and_then(|s| s.status.entries.iter().find(|e| e.path == path));
+        if entry.is_some_and(|e| e.kind == amonhen_model::StatusKind::Unmerged) {
+            return None;
+        }
+        let kind = crate::wcpreview::kind(&path)?;
+        if kind == Kind::Drawable {
+            // `.xml` は Android の VectorDrawable のときだけ（読んだ中身の頭で）。
+            let mut drawable = false;
+            self.with_history(|h| {
+                let data = &h.session.data;
+                drawable = match (&data.working_plain, &data.working) {
+                    (Some(plain), _) => plain.path == path && plain.drawable.is_some(),
+                    (None, Some(w)) if w.path == path && w.multi.is_none() => {
+                        let file = &w.diff.file;
+                        let shown = if file.new.is_empty() {
+                            &file.old[..]
+                        } else {
+                            &file.new[..]
+                        };
+                        amonhen_core::vectordrawable::is_vector_drawable(&path, shown)
+                    }
+                    _ => false,
+                };
+            });
+            if !drawable {
+                return None;
+            }
+        }
+        Some((kind, entry.is_some()))
+    }
+
+    /// 整形した Markdown の中のリポジトリのファイル `path` へのリンクを押した（macOS 版の `openLinkedFile`）:
+    /// Working Copy では、変えたファイルなら一覧で選び、そうでなければすべてのファイルで開く。History では、すべての
+    /// ファイルで開く（変更の差分にあれば、その変更へ）。
+    fn open_linked_file(&mut self, path: String, context: &ComponentContext<Self>) {
+        if self.page != Page::WorkingCopy {
+            if !self.files_mode
+                && let Some(index) = self.browser.as_ref().and_then(|b| b.change_index(&path))
+            {
+                self.with_history(|h| h.show_change(index));
+                return;
+            }
+            self.set_files_mode(true);
+            if self.files_mode {
+                self.open_at_commit(path);
+            }
+            return;
+        }
+        let changed = self
+            .status
+            .as_ref()
+            .is_some_and(|s| s.status.entries.iter().any(|e| e.path == path));
+        if changed && self.working_browser.is_none() {
+            self.working_file = Some(path);
+            self.working_files.clear();
+            self.working_tags = self.working_file_tags();
+            self.schedule_reselect(context);
+            self.load_working_diff();
+            return;
+        }
+        if self.working_browser.is_none() {
+            self.set_working_all_files(true);
+        }
+        let Some(browser) = self.working_browser.as_mut() else {
+            return beep();
+        };
+        browser.open = Some(path.clone());
+        if changed {
+            self.working_file = Some(path);
+        }
+        self.load_working_diff();
     }
 
     /// すべてのファイルで開いているファイルを読み直す（SVG の見せ方を変えたとき）。
@@ -22373,6 +23034,7 @@ impl HistoryView {
                 .map_err(|e| format!("差分を描けない: {e}"))?;
             surface.present().map_err(|e| format!("出せない: {e}"))?;
             self.diff.dirty = false;
+            place_markdown_panels(&s.data, self.diff.scroll_y, self.working_page);
         }
         // 後ろのタブは描かない（前に出したら描き直す）。
         if !self.front || !s.needs_frame() {
@@ -22679,8 +23341,27 @@ impl HistoryView {
         let Some((key, path)) = self.session.data.image_file(working, file) else {
             return false;
         };
-        let svg = image::is_svg(&path);
-        let layout = image::layout(top, width, mode, svg);
+        // History の変更の差分の欄は、上の帯にプレビューの見せ方の切り替え（Working Copy は差分の帯に）。
+        let (switches, markdown) = if working {
+            (0, false)
+        } else {
+            self.session.data.shown_content().map_or((0, false), |c| {
+                (
+                    c.panel_switch(file).map_or(0, |s| s.0.len()),
+                    c.markdown_panel(file),
+                )
+            })
+        };
+        if markdown {
+            let hit = image::markdown_switch(top, width, switches)
+                .iter()
+                .position(|r| r.contains(x, y));
+            if let Some(i) = hit {
+                self.choose_preview(&path, i);
+            }
+            return false;
+        }
+        let layout = image::layout(top, width, mode, switches);
         let common = self.session.renderer.image_common(key, file);
         let Some(view) = self.session.data.image_view_mut(working, file) else {
             return false;
@@ -22693,16 +23374,8 @@ impl HistoryView {
         let mut drag = None;
         match image::hit(&layout, mode, view, common, x, y, alt) {
             Some(Hit::Mode(m)) => image::set_mode(m),
-            Some(Hit::ShowText) => {
-                let shown = if working {
-                    self.session.data.show_working_svg_as_text()
-                } else {
-                    self.session.data.show_svg_as_text(file)
-                };
-                if shown {
-                    self.session.renderer.forget_diff();
-                    self.diff.dirty = true;
-                }
+            Some(Hit::Switch(i)) => {
+                self.choose_preview(&path, i);
                 return false;
             }
             Some(Hit::Position(p)) => {
@@ -22739,6 +23412,31 @@ impl HistoryView {
         drag.is_some()
     }
 
+    /// History の変更の差分に重ねた Markdown の欄の中身を、今のスクロールでの欄の位置（上の帯の下）へ動かす。
+    fn place_markdown_panels(&mut self) {
+        place_markdown_panels(&self.session.data, self.diff.scroll_y, self.working_page);
+    }
+
+    /// `path` の種類のプレビューの見せ方を `index` 番目（`wcpreview::switch_items` の並び）にして覚え、History の
+    /// 変更の差分と Working Copy を出し直す（選びは共通）。
+    fn choose_preview(&mut self, path: &str, index: usize) {
+        let Some(kind) = crate::wcpreview::kind(path) else {
+            return;
+        };
+        crate::wcpreview::Choices::choose(kind, index);
+        // 図を比べている欄で今の選び（プレビュー）を押したら、整形した Markdown に戻す。
+        if self.session.data.end_diagram_compare(path) {
+            self.session.renderer.forget_diff();
+            self.diff.dirty = true;
+            return;
+        }
+        if self.session.data.preview_choices_changed() {
+            self.session.renderer.forget_diff();
+            self.diff.dirty = true;
+        }
+        self.session.data.reload_working_file();
+    }
+
     /// すべてのファイルで開いた画像を `(x, y)` で押した（拡大縮小・絵を動かし始める）。引き始めたら true。
     fn picture_press(&mut self, x: f32, y: f32) -> bool {
         use crate::imagediff::{self as image, Hit, Mode};
@@ -22750,9 +23448,9 @@ impl HistoryView {
         let layout = image::single_layout(width, self.diff.height());
         // Working Copy では、すべてのファイルで開いた変えていないファイル。
         let file = if self.working_page {
-            self.session.data.working_plain.as_mut()
+            self.session.data.working_picture_mut()
         } else {
-            self.session.data.file_view.as_mut()
+            self.session.data.file_view.as_deref_mut()
         };
         let Some(file) = file else {
             return false;
@@ -22801,9 +23499,9 @@ impl HistoryView {
         // すべてのファイルで開いた画像を動かしている。
         if file == usize::MAX {
             let shown = if self.working_page {
-                self.session.data.working_plain.as_mut()
+                self.session.data.working_picture_mut()
             } else {
-                self.session.data.file_view.as_mut()
+                self.session.data.file_view.as_deref_mut()
             };
             if let (Some(f), ImageDrag::Pan(x0, y0, px, py)) = (shown, drag) {
                 f.picture_view.pan = (px + x - x0, py + y - y0);
@@ -22822,7 +23520,8 @@ impl HistoryView {
         let Some((key, path)) = self.session.data.image_file(working, file) else {
             return;
         };
-        let layout = image::layout(top, width, image::mode(), image::is_svg(&path));
+        let _ = path;
+        let layout = image::layout(top, width, image::mode(), 0);
         let common = self.session.renderer.image_common(key, file);
         let Some(view) = self.session.data.image_view_mut(working, file) else {
             return;
@@ -25190,7 +25889,7 @@ fn working_press(
 ) {
     use amonhen_layout::DiffRow;
     // すべてのファイルで開いた変えていない画像: 拡大縮小・拡大した絵を動かす。
-    if h.session.data.working_plain.is_some() {
+    if h.session.data.working_picture().is_some() {
         if h.picture_press(position.X, position.Y)
             && let Ok(pointer) = args.Pointer()
         {
