@@ -158,7 +158,15 @@ const FILTER: &[&str] = &[
      PointerMoved,remove_PointerMoved,PointerReleased,remove_PointerReleased,PointerWheelChanged,\
      remove_PointerWheelChanged,DoubleTapped,remove_DoubleTapped,ContextRequested,remove_ContextRequested,\
      IsTabStop,put_IsTabStop,Focus,CapturePointer,ReleasePointerCapture,ContextFlyout,put_ContextFlyout,PreviewKeyDown,remove_PreviewKeyDown,\
-     StartBringIntoView,StartBringIntoViewWithOptions,put_IsHitTestVisible,Visibility,put_Visibility,Measure,DesiredSize,DragOver,remove_DragOver,Drop,remove_Drop,put_AllowDrop,XamlRoot}",
+     StartBringIntoView,StartBringIntoViewWithOptions,put_IsHitTestVisible,Visibility,put_Visibility,Measure,DesiredSize,DragOver,remove_DragOver,Drop,remove_Drop,put_AllowDrop,XamlRoot,put_Clip}",
+    // History の変更の差分に重ねた整形した Markdown の欄を、差分の欄の中だけに見せる（はみ出しを切る）。
+    "Microsoft.UI.Xaml.Media.RectangleGeometry",
+    "Microsoft.UI.Xaml.Media.IRectangleGeometry::{put_Rect}",
+    "Microsoft.UI.Xaml.Media.IRectangleGeometryStatics::{}",
+    "Microsoft.UI.Xaml.Media.Geometry",
+    "Microsoft.UI.Xaml.Media.IGeometryFactory::{}",
+    "Microsoft.UI.Xaml.Media.IGeometryStatics::{}",
+    "Windows.Foundation.Rect",
     // 部品がどの窓のものか（窓の HWND。前に出ている窓の前のタブが、窓の入力の部品を持つ）。
     "Microsoft.UI.Xaml.XamlRoot",
     "Microsoft.UI.Xaml.IXamlRoot2::{ContentIslandEnvironment}",
