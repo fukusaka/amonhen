@@ -3636,7 +3636,8 @@ extension CommitDetailViewController {
             guard ImageDiffPanel.isImage(path), let data = fileBlob(file, after: true) else { return nil }
             return (path, data)
         }, uniquingKeysWith: { a, _ in a })
-        let resolved = { (rev: String?) -> String? in rev.flatMap { try? repository.resolveCommit($0) } }
+        // 裏のスレッドから呼ぶ（メインに縛らない）。
+        let resolved: @Sendable (String?) -> String? = { rev in rev.flatMap { try? repository.resolveCommit($0) } }
         return PreviewSource(
             image: { path in
                 if let data = changed[path] { return data }
