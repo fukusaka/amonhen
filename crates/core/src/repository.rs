@@ -1227,6 +1227,11 @@ impl Repository {
         Ok(DiffView::new(&diff::whole_file(data), profile).with_path(path))
     }
 
+    /// 作業ツリーの `path`（リポジトリの根から）のファイルの中身（Working Copy のプレビューの画像など）。
+    pub fn worktree_file(&self, path: &str) -> Result<std::sync::Arc<Vec<u8>>> {
+        self.backend.worktree_file(path)
+    }
+
     /// コミット `commit` の `path` のファイルの中身（フォルダ・submodule なら断る）。
     pub fn file_at(&self, commit: &Oid, path: &str) -> Result<std::sync::Arc<Vec<u8>>> {
         let path = path.trim_matches('/');

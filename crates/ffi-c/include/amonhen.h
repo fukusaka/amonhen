@@ -1178,6 +1178,17 @@ uint8_t *amonhen_blob_read(const AmonhenRepo *repo_ptr,
                            uintptr_t *len);
 
 /**
+ * 作業ツリーの `path`（リポジトリの根から、NUL 終わりの UTF-8）のファイルの中身。長さを `len` に書く
+ * （`amonhen_blob_free` で解放する）。読めなければ NULL（`amonhen_last_error`）。裏のスレッドで呼ぶ。
+ *
+ * # Safety
+ * `repo` は有効、`path` は NUL 終わりの文字列、`len` は書ける領域であること。
+ */
+uint8_t *amonhen_worktree_file(const AmonhenRepo *repo_ptr,
+                               const char *path,
+                               uintptr_t *len);
+
+/**
  * `changes` の `index` 番目のファイルの、変更前（`after` が false）か変更後の中身（`amonhen_blob_free` で解放
  * する）。その側にない（追加の前・削除の後）なら NULL で、`len` は 0。
  *

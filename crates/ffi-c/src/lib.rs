@@ -2005,6 +2005,33 @@ pub unsafe extern "C" fn amonhen_blob_read(
     }
 }
 
+/// 作業ツリーの `path`（リポジトリの根から、NUL 終わりの UTF-8）のファイルの中身。長さを `len` に書く
+/// （`amonhen_blob_free` で解放する）。読めなければ NULL（`amonhen_last_error`）。裏のスレッドで呼ぶ。
+///
+/// # Safety
+/// `repo` は有効、`path` は NUL 終わりの文字列、`len` は書ける領域であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_worktree_file(
+    repo_ptr: *const AmonhenRepo,
+    path: *const c_char,
+    len: *mut usize,
+) -> *mut u8 {
+    let path = match str_arg(path) {
+        Ok(path) => path,
+        Err(e) => {
+            set_error(e);
+            return std::ptr::null_mut();
+        }
+    };
+    match repo!(repo_ptr).worktree_file(path) {
+        Ok(data) => blob_out(&data, len),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 /// `changes` の `index` 番目のファイルの、変更前（`after` が false）か変更後の中身（`amonhen_blob_free` で解放
 /// する）。その側にない（追加の前・削除の後）なら NULL で、`len` は 0。
 ///
