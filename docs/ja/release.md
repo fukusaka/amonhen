@@ -77,8 +77,7 @@ gh attestation verify Amon-Hen-0.2.0.zip --repo fukusaka/amonhen
 
 環境 `release` の secret に Developer ID Application の証明書と App Store Connect の API キーがあれば、アプリと
 macOS のエンジンを Developer ID で署名し、Apple の公証に出す（アプリには結果を綴じ込む）。ブラウザで取っても
-そのまま開ける。正式版だけを公証に出し、snapshot は署名だけにする（`scripts/install-app.sh` で入れれば
-quarantine の印が付かない）。
+そのまま開ける。正式版・snapshot・拡張の正式版に同梱するエンジンのどれも公証に出す。
 
 ```sh
 base64 -i DeveloperID.p12 | gh secret set AMONHEN_CERT_P12 --env release
@@ -90,7 +89,8 @@ gh secret set AMONHEN_NOTARY_ISSUER --env release --body "<Issuer ID>"
 ```
 
 Developer ID の証明書は期限（いまは約 1 年）が来る前に作り直し、`AMONHEN_CERT_P12` と `AMONHEN_CERT_PASSWORD` を
-入れ替える。secret がなければ ad-hoc 署名で作る。手元では `AMONHEN_SIGN_IDENTITY` に証明書の名前を渡すと、同じ
+入れ替える。`build.yml` を呼ぶワークフローは `secrets: inherit` で secret を渡し（渡さないと、そこでは空になる）、CI は
+secret が空なら ad-hoc で作らずに止まる。手元で secret なしに作れば ad-hoc 署名になる。手元では `AMONHEN_SIGN_IDENTITY` に証明書の名前を渡すと、同じ
 証明書で署名する。Windows・Linux のエンジンは署名していない（下を参照）。
 
 ### 更新の署名の鍵（Sparkle）

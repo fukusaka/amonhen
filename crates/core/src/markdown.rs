@@ -8,6 +8,7 @@ use pulldown_cmark::{
 };
 use serde::Serialize;
 
+pub mod diff;
 mod dollars;
 mod entities;
 mod html;
@@ -1860,6 +1861,20 @@ pub fn parse_json_with_images(
 ) -> String {
     serde_json::to_string(&parse_with_images(text, github, zone, images))
         .unwrap_or_else(|_| "[]".to_owned())
+}
+
+/// `before` から `after` への整形した差分（`diff::diff`）の JSON（FE 向け。Working Copy の差分のプレビュー）。
+/// 前と後は同じ読み方（`parse_with_images`）で読む。
+pub fn diff_json_with_images(
+    before: &str,
+    after: &str,
+    github: Option<&str>,
+    zone: Option<std::sync::Arc<dyn crate::diagram::TimeZone>>,
+    images: Option<crate::diagram::ImageSource>,
+) -> String {
+    let old = parse_with_images(before, github, zone.clone(), images.clone());
+    let new = parse_with_images(after, github, zone, images);
+    serde_json::to_string(&diff::diff(old, new)).unwrap_or_else(|_| "[]".to_owned())
 }
 
 fn linkify_block(block: &mut Block, github: Option<&str>) {

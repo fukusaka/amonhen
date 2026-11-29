@@ -59,6 +59,9 @@ jobs:
     with:
       mode: stable
       notarize: true
+    # 環境 release の secret（署名と公証の鍵）は、呼ぶ側が inherit で渡さないと、呼ばれた build.yml の環境を指定した
+    # ジョブでも空になる（2026-11-14 に外して、ad-hoc 署名・公証なしで配っていた）。
+    secrets: inherit # zizmor: ignore[secrets-inherit]
 
   publish:
     name: Publish

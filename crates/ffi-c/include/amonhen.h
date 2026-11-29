@@ -713,6 +713,29 @@ char *amonhen_markdown_parse_with_images(const uint8_t *text,
                                                       void *sink_context));
 
 /**
+ * 前 `before`（`before_len` バイト）から後 `after` への、整形した Markdown の差分（Working Copy の差分の
+ * プレビュー）。コアの `markdown::diff_json_with_images` の JSON（`{change, block, before?}` の配列。`change` は
+ * same・added・removed・changed）を返す（`amonhen_string_free` で解放する）。ほかの引数は
+ * `amonhen_markdown_parse_with_images` と同じ。
+ *
+ * # Safety
+ * `amonhen_markdown_parse_with_images` と同じ。`before`・`after` はそれぞれの長さだけ読めること（長さ 0 なら NULL でよい）。
+ */
+char *amonhen_markdown_diff_with_images(const uint8_t *before,
+                                        uintptr_t before_len,
+                                        const uint8_t *after,
+                                        uintptr_t after_len,
+                                        const char *github,
+                                        const void *context,
+                                        double (*offset)(const void *context, double utc_ms),
+                                        const char *path,
+                                        const void *image_context,
+                                        void (*read)(const void *context,
+                                                     const char *path,
+                                                     AmonhenImageSink sink,
+                                                     void *sink_context));
+
+/**
  * この機械の git の版（`2.39.5`）。読めなければ NULL。`amonhen_string_free` で解放する。git を起動する
  * ことがあるので（初めの 1 回だけ）、裏のスレッドで呼ぶ。
  */
@@ -1155,6 +1178,17 @@ uint8_t *amonhen_blob_read(const AmonhenRepo *repo_ptr,
                            uintptr_t *len);
 
 /**
+ * 作業ツリーの `path`（リポジトリの根から、NUL 終わりの UTF-8）のファイルの中身。長さを `len` に書く
+ * （`amonhen_blob_free` で解放する）。読めなければ NULL（`amonhen_last_error`）。裏のスレッドで呼ぶ。
+ *
+ * # Safety
+ * `repo` は有効、`path` は NUL 終わりの文字列、`len` は書ける領域であること。
+ */
+uint8_t *amonhen_worktree_file(const AmonhenRepo *repo_ptr,
+                               const char *path,
+                               uintptr_t *len);
+
+/**
  * `changes` の `index` 番目のファイルの、変更前（`after` が false）か変更後の中身（`amonhen_blob_free` で解放
  * する）。その側にない（追加の前・削除の後）なら NULL で、`len` は 0。
  *
@@ -1230,6 +1264,23 @@ uint8_t *amonhen_vector_drawable(const AmonhenRepo *repo_ptr,
                                  bool dark,
                                  uintptr_t *out_len,
                                  char **notes);
+
+/**
+ * `amonhen_vector_drawable` の、色の参照などを作業ツリーのファイルから引くもの（Working Copy。コアの
+ * `Repository::vector_drawable_in_worktree`）。`head` は HEAD（20 バイト。フォルダの中はその木で数える）。
+ *
+ * # Safety
+ * `amonhen_vector_drawable` と同じ（`commit` の代わりに `head`）。
+ */
+uint8_t *amonhen_vector_drawable_in_worktree(const AmonhenRepo *repo_ptr,
+                                             const uint8_t *head,
+                                             const char *path,
+                                             const uint8_t *data,
+                                             uintptr_t len,
+                                             const char *fallback,
+                                             bool dark,
+                                             uintptr_t *out_len,
+                                             char **notes);
 
 /**
  * `amonhen_blob_read`・`amonhen_change_blob` が返したものを解放する。
@@ -1340,6 +1391,18 @@ AmonhenStacked *amonhen_selection_diff(const AmonhenRepo *repo_ptr,
  * `stacked` は有効であること。
  */
 uint32_t amonhen_stacked_count(const AmonhenStacked *stacked);
+
+/**
+ * `file` 番目のファイルの、差分の前（`after` が false）か後の中身（`amonhen_blob_free` で解放する。画像の比較・
+ * 差分のプレビュー）。その側にない・まだ差分を取っていない・中身が手元にないなら NULL で、`len` は 0。
+ *
+ * # Safety
+ * `stacked` は有効、`len` は書ける領域であること。
+ */
+uint8_t *amonhen_stacked_blob(const AmonhenStacked *stacked,
+                              uint32_t file,
+                              bool after,
+                              uintptr_t *len);
 
 /**
  * partial clone で読む画面が取りに行かなかった中身（`amonhen_last_missing` の ID、`count` 個の 20 バイト）を、

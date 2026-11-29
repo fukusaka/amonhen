@@ -241,9 +241,18 @@ struct Inner {
     list_area: gtk::Overlay,
     /// すべてのファイルで開いているファイル（作り直しで選び直す）。
     tree_open: RefCell<Option<String>>,
-    /// 画像の比べ方（ファイルを替えても保つ）と、テキストで見ることにした SVG（パス）。
+    /// 画像の比べ方（ファイルを替えても保つ。プレビューの前後の絵も）。
     image_mode: Cell<crate::imagediff::Mode>,
-    svg_as_text: RefCell<HashSet<String>>,
+    /// Markdown・SVG・VectorDrawable の見せ方の切り替えを置く所（`filepreview::switch`）と、開いているファイルを
+    /// プレビューで開くボタン（History のすべてのファイルと同じ）。
+    preview_switch: gtk::Box,
+    preview_button: gtk::Button,
+    /// 差分の代わりに出しているプレビュー（パスと部品）と、最後に外したプレビューのパスとスクロールの位置（同じ
+    /// ファイルを読み直したら位置を保つ）。
+    preview_shown: RefCell<Option<(String, gtk::Widget)>>,
+    last_preview: RefCell<Option<(String, f64)>>,
+    /// プレビューを描けなかったファイル（テキストで見せる。別のファイルを開くまで）。
+    preview_off: RefCell<Option<String>>,
     /// すべてのファイルの木の HEAD（コミットして HEAD が動いたら作り直す）。
     browser_head: Cell<Option<Oid>>,
     /// 一覧で 2 つ以上選んだときに並べている差分。
@@ -650,6 +659,22 @@ impl WorkingCopy {
         let wrap = crate::diff::wrap_button();
         wrap.set_visible(false);
         bar.append(&wrap);
+        // 開いているファイルをプレビューで開く（History のすべてのファイルと同じ。macOS 版の Quick Look）。
+        let preview_icon = crate::icon::Icon::default();
+        preview_icon.set(crate::icon::Kind::Eye, false);
+        let preview_button = gtk::Button::new();
+        preview_button.set_child(Some(&preview_icon));
+        preview_button.add_css_class("flat");
+        preview_button.set_valign(gtk::Align::Center);
+        preview_button.set_tooltip_text(Some(&tr!("Open this file in a preview")));
+        preview_button.update_property(&[gtk::accessible::Property::Label(&tr!("Preview"))]);
+        preview_button.set_visible(false);
+        bar.append(&preview_button);
+        // Markdown・SVG・VectorDrawable の見せ方の切り替え（そのファイルを開いたときだけ）。
+        let preview_switch = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        preview_switch.set_valign(gtk::Align::Center);
+        preview_switch.set_visible(false);
+        bar.append(&preview_switch);
         bar.append(&sides);
         bar.append(&conflict_buttons);
         // macOS 版と同じく、捨てる・行を含める の順。
@@ -658,6 +683,7 @@ impl WorkingCopy {
         // 帯のボタンは押してもフォーカスを取らない（押した後も差分の J・K・Space が効くように。macOS 版と同じ）。
         for b in [
             whole_file.upcast_ref::<gtk::Widget>(),
+            preview_button.upcast_ref(),
             worktree_side.upcast_ref(),
             staged_side.upcast_ref(),
             all_side.upcast_ref(),
@@ -772,7 +798,11 @@ impl WorkingCopy {
             tree_open: RefCell::default(),
             browser_head: Cell::default(),
             image_mode: Cell::default(),
-            svg_as_text: RefCell::default(),
+            preview_switch,
+            preview_button,
+            preview_shown: RefCell::default(),
+            last_preview: RefCell::default(),
+            preview_off: RefCell::default(),
             whole_file: whole_file.clone(),
             split_stats: RefCell::default(),
             conflict_buttons,
@@ -795,6 +825,21 @@ impl WorkingCopy {
         });
         Inner::connect(&inner);
         Inner::install_factory(&inner, &factory);
+        // プレビューの見せ方を選び直したら（History の変更でも）、出しているファイルを出し直す。
+        let weak = Rc::downgrade(&inner);
+        crate::settings::connect_changed_while(&inner.preview_switch, move |key| {
+            if crate::filepreview::is_choice_key(key)
+                && let Some(this) = weak.upgrade()
+            {
+                Inner::reload_shown(&this);
+            }
+        });
+        let weak = Rc::downgrade(&inner);
+        inner.preview_button.connect_clicked(move |_| {
+            if let Some(this) = weak.upgrade() {
+                Inner::open_in_preview(&this);
+            }
+        });
         let weak = Rc::downgrade(&inner);
         inner.whitespace.connect_changed(move || {
             if let Some(this) = weak.upgrade() {
@@ -1551,6 +1596,8 @@ impl Inner {
         this.generation.set(this.generation.get() + 1);
         Inner::rebuild_list(this);
         this.sides.set_visible(false);
+        Inner::configure_preview(this, None, true);
+        this.unembed();
         this.show_line_endings(None);
         // 読み込むまでは「No changes」と言わない。
         this.empty.set_visible(false);
@@ -3039,7 +3086,46 @@ impl Inner {
         this.generation.set(generation);
         let path = path.to_owned();
         this.unembed();
-        if crate::imagediff::is_image(&path) {
+        // Markdown・SVG・VectorDrawable は History のすべてのファイルと同じプレビュー（選びがテキストでなければ）。
+        if this.preview_off.borrow().as_deref() != Some(path.as_str()) {
+            this.preview_off.replace(None);
+        }
+        let preview =
+            crate::filepreview::kind(&path).filter(|_| this.preview_off.borrow().is_none());
+        Inner::configure_preview(this, preview, false);
+        if preview.is_some_and(|k| !crate::filepreview::wants_text(k)) {
+            this.diff.show_message("");
+            this.pending.set(this.pending.get() + 1);
+            let weak = Rc::downgrade(this);
+            glib::spawn_future_local(async move {
+                let p = path.clone();
+                let data = gio::spawn_blocking(move || repo.file_at(&head, &p).ok())
+                    .await
+                    .ok()
+                    .flatten();
+                let Some(this) = weak.upgrade() else { return };
+                this.pending.set(this.pending.get() - 1);
+                if this.generation.get() != generation {
+                    return;
+                }
+                let p = path.clone();
+                Inner::show_preview(
+                    &this,
+                    &path,
+                    None,
+                    data,
+                    false,
+                    generation,
+                    Box::new(move |this| {
+                        this.preview_off.replace(Some(p.clone()));
+                        Inner::open_tree_file(this, head, &p);
+                    }),
+                );
+                this.update_buttons();
+            });
+            return;
+        }
+        if crate::imagediff::is_image(&path) && !crate::imagediff::is_svg(&path) {
             // 変えていない画像は、絵を 1 枚で（macOS 版と同じ。読めなければバイナリファイル）。
             this.pending.set(this.pending.get() + 1);
             let weak = Rc::downgrade(this);
@@ -3067,7 +3153,7 @@ impl Inner {
         glib::spawn_future_local(async move {
             let view = gio::spawn_blocking(move || {
                 repo.tree_file(&head, &path, &FrontendProfile::GTK)
-                    .map(View::new)
+                    .map(|v| (v.binary, View::new(v)))
                     .map_err(|e| e.to_string())
             })
             .await;
@@ -3077,7 +3163,26 @@ impl Inner {
                 return;
             }
             match view {
-                Ok(Ok(view)) => {
+                // バイナリのファイルは、プレビューで開くボタン（History のすべてのファイルと同じ）。
+                Ok(Ok((true, _))) => {
+                    let label = gtk::Label::new(Some(&tr!("Binary file")));
+                    label.add_css_class("dim-label");
+                    let button = gtk::Button::with_label(&tr!("Preview"));
+                    button.set_halign(gtk::Align::Center);
+                    let weak = Rc::downgrade(&this);
+                    button.connect_clicked(move |_| {
+                        if let Some(this) = weak.upgrade() {
+                            Inner::open_in_preview(&this);
+                        }
+                    });
+                    let column = gtk::Box::new(gtk::Orientation::Vertical, 10);
+                    column.set_halign(gtk::Align::Center);
+                    column.set_valign(gtk::Align::Center);
+                    column.append(&label);
+                    column.append(&button);
+                    this.embed_widget(&column);
+                }
+                Ok(Ok((false, view))) => {
                     this.diff.set_folds(false, HashMap::new(), None, false);
                     this.diff.set_file_mode(true);
                     this.diff.show_plain(view);
@@ -3240,6 +3345,7 @@ impl Inner {
     /// 見る側（Unstaged・Staged・All）は 1 ファイルのときと同じ。その側に変更のないファイルは並べない（macOS 版と同じ）。
     fn show_multi(this: &Rc<Self>, chosen: Vec<StatusEntry>, keep: bool) {
         let Some(repo) = this.repo() else { return };
+        Inner::configure_preview(this, None, true);
         let side = this.side.get();
         let whitespace = this.whitespace.whitespace();
         let candidates: Vec<StatusEntry> = chosen
@@ -3505,10 +3611,25 @@ impl Inner {
         this.generation.set(generation);
         this.path.set_text(&entry.path);
         if entry.kind == StatusKind::Unmerged {
+            Inner::configure_preview(this, None, true);
             Inner::show_conflict(this, &entry.path, generation);
             return;
         }
-        this.unembed();
+        // Markdown・SVG・VectorDrawable は差分のプレビュー（選びがテキストでなければ。描けなかったファイルはテキスト）。
+        if this.preview_off.borrow().as_deref() != Some(entry.path.as_str()) {
+            this.preview_off.replace(None);
+        }
+        let preview =
+            crate::filepreview::kind(&entry.path).filter(|_| this.preview_off.borrow().is_none());
+        Inner::configure_preview(this, preview, true);
+        let preview = preview.filter(|k| !crate::filepreview::wants_text(*k));
+        // 同じファイルの読み直しでは、出しているプレビュー・画像を中身が変わるまで残す。
+        let keep = only_changed
+            && this.embedded.borrow().is_none()
+            && this.right_stack.visible_child_name().as_deref() == Some("merge");
+        if !keep {
+            this.unembed();
+        }
         this.sides.set_visible(!whole);
         // その側に変更がなければ、読まずにそう出す（macOS 版と同じ）。
         let nothing = match side {
@@ -3517,6 +3638,7 @@ impl Inner {
             Side::All => false,
         };
         if nothing {
+            this.unembed();
             this.whole_file.set_visible(false);
             this.conflict_buttons.set_visible(false);
             this.show_line_endings(None);
@@ -3604,6 +3726,36 @@ impl Inner {
                                     && a.file.old == b.file.old
                                     && a.file.new == b.file.new
                             }) => {}
+                Ok(Ok((working, _))) if preview.is_some() && working.0.is_some() => {
+                    if let Some(w) = working.0.as_ref() {
+                        let e = &w.entry;
+                        let added = e.worktree == b'?'
+                            || ((w.combined.is_some() || w.staged) && e.index == b'A');
+                        let deleted = e.worktree == b'D' || (w.staged && e.index == b'D');
+                        let before = (!added).then(|| Arc::new(w.file.old.to_vec()));
+                        let after = (!deleted).then(|| Arc::new(w.file.new.to_vec()));
+                        let path = e.path.clone();
+                        Inner::show_preview(
+                            &this,
+                            &e.path,
+                            before,
+                            after,
+                            true,
+                            generation,
+                            Box::new(move |this| {
+                                this.preview_off.replace(Some(path.clone()));
+                                if let Some(entry) = this.selected_entry() {
+                                    Inner::load_diff(this, entry, true);
+                                }
+                            }),
+                        );
+                    }
+                    this.show_line_endings(None);
+                    this.whole_file.set_visible(false);
+                    this.conflict_buttons.set_visible(false);
+                    this.diff.show_message("");
+                    this.current.replace(Some(working));
+                }
                 Ok(Ok((working, _)))
                     if working.0.as_ref().is_some_and(|w| this.shows_as_image(w)) =>
                 {
@@ -3617,6 +3769,7 @@ impl Inner {
                     this.current.replace(Some(working));
                 }
                 Ok(Ok((working, view))) => {
+                    this.unembed();
                     let w = working.0.as_ref();
                     this.show_line_endings(w.and_then(|w| w.line_endings.as_ref()));
                     let checks = w.is_some_and(|w| w.combined.is_some());
@@ -3642,6 +3795,7 @@ impl Inner {
                 }
                 Ok(Err(e)) => {
                     // 前に出していたもの（コンフリクトのボタンなど）を残さない。理由は差分の場所に。
+                    this.unembed();
                     this.conflict_buttons.set_visible(false);
                     this.show_line_endings(None);
                     this.current.replace(None);
@@ -4111,6 +4265,10 @@ impl Inner {
 
     /// マージエディタを外して、差分に戻す。
     fn unembed(&self) {
+        if let Some((path, widget)) = self.preview_shown.take() {
+            let y = crate::markdownview::scroll_position(&widget).unwrap_or(0.0);
+            self.last_preview.replace(Some((path, y)));
+        }
         self.clear_holder();
         self.embedded.replace(None);
         self.right_stack.set_visible_child_name("diff");
@@ -4122,12 +4280,10 @@ impl Inner {
         }
     }
 
-    /// 差分の代わりに画像の比べる欄を出すか（画像のファイルで中身がバイナリ、または絵で見ている SVG）。
+    /// 差分の代わりに画像の比べる欄を出すか（画像のファイルで中身がバイナリ。SVG はプレビュー）。
     fn shows_as_image(&self, w: &WorkingDiff) -> bool {
         let path = &w.entry.path;
-        let svg = crate::imagediff::is_svg(path);
-        (crate::imagediff::is_image(path) || svg)
-            && (w.file.binary || (svg && !self.svg_as_text.borrow().contains(path)))
+        crate::imagediff::is_image(path) && !crate::imagediff::is_svg(path) && w.file.binary
     }
 
     /// 画像の前と後を比べる欄を、差分の場所に出す。足したファイルは前を、消したファイルは後を空に（macOS 版と同じ）。
@@ -4143,24 +4299,277 @@ impl Inner {
                 this.image_mode.set(mode);
             }
         });
-        let weak = Rc::downgrade(this);
-        let path = e.path.clone();
-        let on_text: Rc<dyn Fn()> = Rc::new(move || {
-            let Some(this) = weak.upgrade() else { return };
-            this.svg_as_text.borrow_mut().insert(path.clone());
-            if let Some(entry) = this.selected_entry() {
-                Inner::load_diff(&this, entry, false);
-            }
-        });
         let panel = crate::imagediff::panel(
             before,
             after,
-            crate::imagediff::is_svg(&e.path),
+            false,
             this.image_mode.get(),
             on_mode,
-            on_text,
+            Rc::new(|| {}),
         );
         this.embed_widget(&panel);
+    }
+
+    /// 帯の見せ方の切り替えを `kind` の項目にする（None なら隠す）。`changed` は変えたファイルか（テキストの項目の
+    /// 名前が Diff か Text か）。
+    fn configure_preview(this: &Rc<Self>, kind: Option<crate::filepreview::Kind>, changed: bool) {
+        while let Some(child) = this.preview_switch.first_child() {
+            this.preview_switch.remove(&child);
+        }
+        let Some(kind) = kind else {
+            this.preview_switch.set_visible(false);
+            return;
+        };
+        // 選び直したら、設定が変わった知らせで出し直す（History の変更で選び直したときも）。
+        let switch = crate::filepreview::switch(kind, changed, Rc::new(|| {}));
+        this.preview_switch.append(&switch);
+        this.preview_switch.set_visible(true);
+    }
+
+    /// 出しているファイルを出し直す（見せ方を選び直した）。
+    fn reload_shown(this: &Rc<Self>) {
+        let tree = this.tree_open.borrow().clone();
+        if let (true, Some(path), Some(head)) =
+            (this.all_files.is_active(), tree, this.browser_head.get())
+        {
+            Inner::open_tree_file(this, head, &path);
+        } else if let Some(entry) = this.selected_entry() {
+            Inner::load_diff(this, entry, false);
+        }
+    }
+
+    /// 差分の代わりにプレビュー（`filepreview`）を出す。`before` は前の中身（足した・変えていないファイルなら
+    /// None）、`after` は今の中身（消したファイルなら None）、`changed` は差分のプレビューにするか。描けなければ
+    /// `fallback`（テキストで見せる）。同じファイルを読み直したら、整形した Markdown のスクロールの位置を保つ。
+    #[allow(clippy::too_many_arguments)]
+    fn show_preview(
+        this: &Rc<Self>,
+        path: &str,
+        before: Option<Arc<Vec<u8>>>,
+        after: Option<Arc<Vec<u8>>>,
+        changed: bool,
+        generation: u64,
+        fallback: Fallback,
+    ) {
+        use crate::filepreview::{self, Kind};
+        let (Some(repo), Some(kind)) = (this.repo(), filepreview::kind(path)) else {
+            return fallback(this);
+        };
+        let mobile = kind == Kind::Svg && filepreview::svg_mobile();
+        let renderer = filepreview::renderer();
+        let (fallback_color, dark) = filepreview::drawable_colors();
+        enum Made {
+            Markdown(filepreview::MarkdownDoc),
+            Mobile(Arc<Vec<u8>>, filepreview::Mobile),
+            Picture,
+            Drawable(
+                Option<amonhen_core::vectordrawable::Picture>,
+                Option<amonhen_core::vectordrawable::Picture>,
+                usize,
+            ),
+        }
+        this.pending.set(this.pending.get() + 1);
+        let (p, b, a) = (path.to_owned(), before.clone(), after.clone());
+        let weak = Rc::downgrade(this);
+        let path = path.to_owned();
+        glib::spawn_future_local(async move {
+            let made = gio::spawn_blocking(move || -> Option<Made> {
+                match kind {
+                    Kind::Markdown => {
+                        let github = github_of(&repo);
+                        let r = repo.clone();
+                        let read: filepreview::Read =
+                            Arc::new(move |p: &str| r.worktree_file(p).ok());
+                        Some(Made::Markdown(filepreview::load_markdown(
+                            &p,
+                            b.as_deref().map(|v| v.as_slice()),
+                            a.as_deref().map(|v| v.as_slice()),
+                            changed,
+                            github.as_deref(),
+                            read,
+                        )))
+                    }
+                    Kind::Svg if mobile => {
+                        let a = a?;
+                        let data = filepreview::mobile_data(&a, renderer);
+                        Some(Made::Mobile(a, data))
+                    }
+                    Kind::Svg => Some(Made::Picture),
+                    Kind::Drawable => {
+                        let shown = a.as_ref().or(b.as_ref())?;
+                        if !amonhen_core::vectordrawable::is_vector_drawable(&p, shown) {
+                            return None;
+                        }
+                        let head = head_of(&repo)?;
+                        // 前は HEAD の資源（色・参照した drawable）で、今は作業ツリーの資源で描く。
+                        let old = b.as_ref().filter(|_| changed).and_then(|d| {
+                            repo.vector_drawable(&head, &p, d, Some(fallback_color), dark)
+                                .ok()
+                        });
+                        let new = a.as_ref().and_then(|d| {
+                            repo.vector_drawable_in_worktree(
+                                &head,
+                                &p,
+                                d,
+                                Some(fallback_color),
+                                dark,
+                            )
+                            .ok()
+                        });
+                        Some(Made::Drawable(old, new, shown.len()))
+                    }
+                }
+            })
+            .await
+            .ok()
+            .flatten();
+            let Some(this) = weak.upgrade() else { return };
+            this.pending.set(this.pending.get() - 1);
+            if this.generation.get() != generation {
+                return;
+            }
+            let weak = Rc::downgrade(&this);
+            let on_mode: Rc<dyn Fn(crate::imagediff::Mode)> = Rc::new(move |mode| {
+                if let Some(this) = weak.upgrade() {
+                    this.image_mode.set(mode);
+                }
+            });
+            let mode = this.image_mode.get();
+            let widget = match made {
+                Some(Made::Markdown(doc)) => {
+                    let weak = Rc::downgrade(&this);
+                    let on_open: crate::markdownview::OnOpenPath = Rc::new(move |target| {
+                        if let Some(this) = weak.upgrade() {
+                            Inner::open_linked(&this, &target);
+                        }
+                    });
+                    Some(filepreview::markdown_view(doc, &path, on_open, false))
+                }
+                Some(Made::Mobile(data, mobile)) => {
+                    let weak = Rc::downgrade(&this);
+                    filepreview::mobile_panel(
+                        &data,
+                        &mobile,
+                        Rc::new(move || {
+                            if let Some(this) = weak.upgrade() {
+                                Inner::reload_shown(&this);
+                            }
+                        }),
+                        None,
+                    )
+                }
+                Some(Made::Picture) => filepreview::picture_panel(
+                    before.as_deref().map(|v| v.as_slice()),
+                    after.as_deref().map(|v| v.as_slice()),
+                    changed,
+                    mode,
+                    on_mode,
+                    true,
+                    None,
+                ),
+                Some(Made::Drawable(old, new, bytes)) => filepreview::drawable_panel(
+                    old.as_ref(),
+                    new.as_ref(),
+                    changed,
+                    bytes,
+                    mode,
+                    on_mode,
+                    true,
+                    None,
+                ),
+                None => None,
+            };
+            let Some(widget) = widget else {
+                Inner::configure_preview(&this, None, changed);
+                return fallback(&this);
+            };
+            let scroll = this
+                .last_preview
+                .borrow()
+                .as_ref()
+                .filter(|(p, _)| *p == path)
+                .map(|(_, y)| *y);
+            this.embed_widget(&widget);
+            if let Some(y) = scroll {
+                crate::markdownview::set_scroll_position(&widget, y);
+            }
+            this.preview_shown.replace(Some((path, widget)));
+            this.update_buttons();
+        });
+    }
+
+    /// 整形した Markdown の中のリンクのファイルを開く: すべてのファイルならそこで開き、変更の一覧にあれば選ぶ
+    /// （なければエラー音）。
+    fn open_linked(this: &Rc<Self>, path: &str) {
+        if this.all_files.is_active() {
+            if let (Some(browser), Some(head)) =
+                (this.browser.borrow().clone(), this.browser_head.get())
+            {
+                browser.restore(&browser.expanded_paths(), Some(path));
+                Inner::open_tree_file(this, head, path);
+            }
+            return;
+        }
+        let rows = this.row_entries.borrow().clone();
+        let found = {
+            let entries = this.entries.borrow();
+            rows.iter()
+                .position(|r| r.is_some_and(|i| entries.get(i).is_some_and(|e| e.path == path)))
+        };
+        match found {
+            Some(i) => this
+                .list
+                .scroll_to(i as u32, gtk::ListScrollFlags::SELECT, None),
+            None => this.list.error_bell(),
+        }
+    }
+
+    /// 開いているファイルをプレビューで開く（見ている側の今の中身。消したファイルなら前の中身。変えていない
+    /// ファイルは作業ツリーの中身）。
+    fn open_in_preview(this: &Rc<Self>) {
+        let Some(repo) = this.repo() else { return };
+        let path = if this.all_files.is_active() {
+            this.tree_open.borrow().clone()
+        } else {
+            this.selected.borrow().clone()
+        };
+        let Some(path) = path else {
+            return this.preview_button.error_bell();
+        };
+        let shown = this
+            .current
+            .borrow()
+            .as_ref()
+            .and_then(|c| c.0.as_ref())
+            .filter(|w| w.entry.path == path)
+            .map(|w| {
+                let e = &w.entry;
+                let deleted = e.worktree == b'D' || (w.staged && e.index == b'D');
+                if deleted {
+                    w.file.old.to_vec()
+                } else {
+                    w.file.new.to_vec()
+                }
+            });
+        let weak = Rc::downgrade(this);
+        glib::spawn_future_local(async move {
+            let p = path.clone();
+            let data = match shown {
+                Some(data) => Some(data),
+                None => {
+                    gio::spawn_blocking(move || repo.worktree_file(&p).ok().map(|d| d.to_vec()))
+                        .await
+                        .ok()
+                        .flatten()
+                }
+            };
+            let Some(this) = weak.upgrade() else { return };
+            let name = path.rsplit('/').next().unwrap_or(&path);
+            match data {
+                Some(data) => crate::preview::show(&this.preview_button, &data, name),
+                None => this.preview_button.error_bell(),
+            }
+        });
     }
 
     /// 差分の場所に、差分の代わりの部品（画像の欄）を出す。次に差分を読むと外れる。
@@ -4705,8 +5114,19 @@ impl Inner {
         // 空白を無視した差分の行は中身をそのまま表していないので、行ごとには stage・破棄しない（macOS 版と同じ）。
         let exact = self.exact();
         let ignored = tr!("Can’t stage or discard lines while whitespace is ignored");
-        self.whitespace.widget().set_visible(!conflict && chosen);
-        self.wrap.set_visible(!conflict && chosen);
+        // プレビュー・画像を出している間は、テキストの見せ方のボタンを出さない（macOS 版と同じ）。
+        let panel = self.embedded.borrow().is_none()
+            && self.right_stack.visible_child_name().as_deref() == Some("merge");
+        self.whitespace
+            .widget()
+            .set_visible(!conflict && chosen && !panel);
+        self.wrap.set_visible(!conflict && chosen && !panel);
+        let open_file = if self.all_files.is_active() {
+            self.tree_open.borrow().is_some()
+        } else {
+            chosen
+        };
+        self.preview_button.set_visible(!conflict && open_file);
         self.lines.set_sensitive(selected > 0 && exact);
         let lines_tip = if !exact {
             Some(ignored.clone())
@@ -4742,6 +5162,9 @@ impl Inner {
         );
     }
 }
+
+/// プレビューを描けなかったときに、代わりにテキストで見せる。
+type Fallback = Box<dyn FnOnce(&Rc<Inner>)>;
 
 /// コミットの入力とファイルの一覧の間の仕切りの位置（上の段の高さ）を覚える設定の鍵。
 const MESSAGE_HEIGHT: &str = "workingCopyMessageHeight";
@@ -5381,6 +5804,19 @@ fn tree(entries: &[StatusEntry]) -> Vec<TreeItem> {
 }
 
 /// HEAD のコミット（まだコミットがなければ None）。
+/// origin（なければ最初の remote）が GitHub なら、そのページ（整形した Markdown の #123・@user のリンク先）。
+/// 裏のスレッドで呼ぶ。
+fn github_of(repo: &Repository) -> Option<String> {
+    let reply: Value = serde_json::from_str(&repo.run_json(r#"{"op":"remotes"}"#)).ok()?;
+    let remotes = reply["info"]["remotes"].as_array()?;
+    let remote = remotes
+        .iter()
+        .find(|r| r["name"] == "origin")
+        .or_else(|| remotes.first())?;
+    let url = remote["fetchUrl"].as_str()?;
+    crate::github::GitHubRepository::parse(url).map(|g| g.web_url())
+}
+
 fn head_of(repo: &Repository) -> Option<Oid> {
     serde_json::from_str::<Value>(&repo.run_json(r#"{"op":"resolveCommit","rev":"HEAD"}"#))
         .ok()

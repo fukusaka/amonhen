@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/fukusaka/amonhen?filter=!vscode-*)](https://github.com/fukusaka/amonhen/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 
-[日本語](README.ja.md)
+[Website](https://fukusaka.github.io/amonhen/) · [日本語](README.ja.md)
 
 A quick, responsive Git GUI. What I want, built by hand.
 

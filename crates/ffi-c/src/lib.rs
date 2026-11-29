@@ -802,7 +802,30 @@ pub unsafe extern "C" fn amonhen_markdown_parse_with_images(
             offset,
         }) as std::sync::Arc<dyn amonhen_core::diagram::TimeZone>
     });
-    let images = match (str_arg(path).ok(), read) {
+    let images = unsafe { foreign_images(path, image_context, read) };
+    CString::new(amonhen_core::markdown::parse_json_with_images(
+        &text, github, zone, images,
+    ))
+    .map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+/// FE の画像の読み手（`amonhen_markdown_parse_with_images` の `path`・`image_context`・`read`）。
+///
+/// # Safety
+/// `path` は NULL か NUL 終わりの文字列、`read` は `image_context` を渡してどのスレッドから呼んでもよいこと。
+unsafe fn foreign_images(
+    path: *const c_char,
+    image_context: *const c_void,
+    read: Option<
+        extern "C" fn(
+            context: *const c_void,
+            path: *const c_char,
+            sink: AmonhenImageSink,
+            sink_context: *mut c_void,
+        ),
+    >,
+) -> Option<amonhen_core::diagram::ImageSource> {
+    match (str_arg(path).ok(), read) {
         (Some(from), Some(read)) if !from.is_empty() => {
             let foreign = ForeignImages {
                 context: image_context as usize,
@@ -814,9 +837,56 @@ pub unsafe extern "C" fn amonhen_markdown_parse_with_images(
             })
         }
         _ => None,
+    }
+}
+
+/// 前 `before`（`before_len` バイト）から後 `after` への、整形した Markdown の差分（Working Copy の差分の
+/// プレビュー）。コアの `markdown::diff_json_with_images` の JSON（`{change, block, before?}` の配列。`change` は
+/// same・added・removed・changed）を返す（`amonhen_string_free` で解放する）。ほかの引数は
+/// `amonhen_markdown_parse_with_images` と同じ。
+///
+/// # Safety
+/// `amonhen_markdown_parse_with_images` と同じ。`before`・`after` はそれぞれの長さだけ読めること（長さ 0 なら NULL でよい）。
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn amonhen_markdown_diff_with_images(
+    before: *const u8,
+    before_len: usize,
+    after: *const u8,
+    after_len: usize,
+    github: *const c_char,
+    context: *const c_void,
+    offset: Option<extern "C" fn(context: *const c_void, utc_ms: f64) -> f64>,
+    path: *const c_char,
+    image_context: *const c_void,
+    read: Option<
+        extern "C" fn(
+            context: *const c_void,
+            path: *const c_char,
+            sink: AmonhenImageSink,
+            sink_context: *mut c_void,
+        ),
+    >,
+) -> *mut c_char {
+    let text = |data: *const u8, len: usize| {
+        let bytes = if len == 0 || data.is_null() {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(data, len) }
+        };
+        String::from_utf8_lossy(bytes).into_owned()
     };
-    CString::new(amonhen_core::markdown::parse_json_with_images(
-        &text, github, zone, images,
+    let (old, new) = (text(before, before_len), text(after, after_len));
+    let github = str_arg(github).ok().filter(|g| !g.is_empty());
+    let zone = offset.map(|offset| {
+        std::sync::Arc::new(ForeignZone {
+            context: context as usize,
+            offset,
+        }) as std::sync::Arc<dyn amonhen_core::diagram::TimeZone>
+    });
+    let images = unsafe { foreign_images(path, image_context, read) };
+    CString::new(amonhen_core::markdown::diff_json_with_images(
+        &old, &new, github, zone, images,
     ))
     .map_or(std::ptr::null_mut(), CString::into_raw)
 }
@@ -1935,6 +2005,33 @@ pub unsafe extern "C" fn amonhen_blob_read(
     }
 }
 
+/// 作業ツリーの `path`（リポジトリの根から、NUL 終わりの UTF-8）のファイルの中身。長さを `len` に書く
+/// （`amonhen_blob_free` で解放する）。読めなければ NULL（`amonhen_last_error`）。裏のスレッドで呼ぶ。
+///
+/// # Safety
+/// `repo` は有効、`path` は NUL 終わりの文字列、`len` は書ける領域であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_worktree_file(
+    repo_ptr: *const AmonhenRepo,
+    path: *const c_char,
+    len: *mut usize,
+) -> *mut u8 {
+    let path = match str_arg(path) {
+        Ok(path) => path,
+        Err(e) => {
+            set_error(e);
+            return std::ptr::null_mut();
+        }
+    };
+    match repo!(repo_ptr).worktree_file(path) {
+        Ok(data) => blob_out(&data, len),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 /// `changes` の `index` 番目のファイルの、変更前（`after` が false）か変更後の中身（`amonhen_blob_free` で解放
 /// する）。その側にない（追加の前・削除の後）なら NULL で、`len` は 0。
 ///
@@ -2105,6 +2202,50 @@ pub unsafe extern "C" fn amonhen_vector_drawable(
     out_len: *mut usize,
     notes: *mut *mut c_char,
 ) -> *mut u8 {
+    unsafe {
+        vector_drawable(
+            repo_ptr, commit, false, path, data, len, fallback, dark, out_len, notes,
+        )
+    }
+}
+
+/// `amonhen_vector_drawable` の、色の参照などを作業ツリーのファイルから引くもの（Working Copy。コアの
+/// `Repository::vector_drawable_in_worktree`）。`head` は HEAD（20 バイト。フォルダの中はその木で数える）。
+///
+/// # Safety
+/// `amonhen_vector_drawable` と同じ（`commit` の代わりに `head`）。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_vector_drawable_in_worktree(
+    repo_ptr: *const AmonhenRepo,
+    head: *const u8,
+    path: *const c_char,
+    data: *const u8,
+    len: usize,
+    fallback: *const c_char,
+    dark: bool,
+    out_len: *mut usize,
+    notes: *mut *mut c_char,
+) -> *mut u8 {
+    unsafe {
+        vector_drawable(
+            repo_ptr, head, true, path, data, len, fallback, dark, out_len, notes,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn vector_drawable(
+    repo_ptr: *const AmonhenRepo,
+    commit: *const u8,
+    worktree: bool,
+    path: *const c_char,
+    data: *const u8,
+    len: usize,
+    fallback: *const c_char,
+    dark: bool,
+    out_len: *mut usize,
+    notes: *mut *mut c_char,
+) -> *mut u8 {
     if let Some(out_len) = unsafe { out_len.as_mut() } {
         *out_len = 0;
     }
@@ -2125,7 +2266,13 @@ pub unsafe extern "C" fn amonhen_vector_drawable(
         unsafe { std::slice::from_raw_parts(data, len) }
     };
     let fallback = str_arg(fallback).ok();
-    match repo!(repo_ptr).vector_drawable(&commit, path, bytes, fallback, dark) {
+    let repo = repo!(repo_ptr);
+    let picture = if worktree {
+        repo.vector_drawable_in_worktree(&commit, path, bytes, fallback, dark)
+    } else {
+        repo.vector_drawable(&commit, path, bytes, fallback, dark)
+    };
+    match picture {
         Ok(picture) => {
             if let Some(notes) = unsafe { notes.as_mut() } {
                 let json = serde_json::to_string(&picture.notes).unwrap_or_default();
@@ -2366,6 +2513,32 @@ pub unsafe extern "C" fn amonhen_stacked_count(stacked: *const AmonhenStacked) -
     handle!(stacked, amonhen_core::diff::StackedDiff)
         .files
         .len() as u32
+}
+
+/// `file` 番目のファイルの、差分の前（`after` が false）か後の中身（`amonhen_blob_free` で解放する。画像の比較・
+/// 差分のプレビュー）。その側にない・まだ差分を取っていない・中身が手元にないなら NULL で、`len` は 0。
+///
+/// # Safety
+/// `stacked` は有効、`len` は書ける領域であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_stacked_blob(
+    stacked: *const AmonhenStacked,
+    file: u32,
+    after: bool,
+    len: *mut usize,
+) -> *mut u8 {
+    if let Some(len) = unsafe { len.as_mut() } {
+        *len = 0;
+    }
+    let s = handle!(stacked, amonhen_core::diff::StackedDiff);
+    let Some((_, d)) = s.files.get(file as usize) else {
+        return std::ptr::null_mut();
+    };
+    let data = if after { &d.new } else { &d.old };
+    if data.is_empty() || d.pending.is_some() || !d.missing.is_empty() {
+        return std::ptr::null_mut();
+    }
+    blob_out(data, len)
 }
 
 /// partial clone で読む画面が取りに行かなかった中身（`amonhen_last_missing` の ID、`count` 個の 20 バイト）を、

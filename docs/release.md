@@ -86,8 +86,8 @@ owner as its required reviewer) before the build that reads them starts.
 
 If the `release` environment's secrets hold a Developer ID Application certificate and an App Store Connect API key,
 the app and the macOS engine are signed with Developer ID and submitted to Apple for notarization (the result is stapled
-to the app). Even when downloaded with a browser, it opens as is. Only stable releases are notarized; snapshots are
-signed but not notarized (they are installed with `scripts/install-app.sh`, which attaches no quarantine mark).
+to the app). Even when downloaded with a browser, it opens as is. Stable releases, snapshots and the engine bundled in
+stable extension releases are all notarized.
 
 ```sh
 base64 -i DeveloperID.p12 | gh secret set AMONHEN_CERT_P12 --env release
@@ -99,7 +99,9 @@ gh secret set AMONHEN_NOTARY_ISSUER --env release --body "<Issuer ID>"
 ```
 
 Recreate the Developer ID certificate before it expires (currently about 1 year) and replace `AMONHEN_CERT_P12` and
-`AMONHEN_CERT_PASSWORD`. Without the secrets, builds are ad-hoc signed. Locally, passing a certificate name in
+`AMONHEN_CERT_PASSWORD`. The workflows that call `build.yml` pass the secrets with `secrets: inherit` (without it they
+are empty there), and CI stops when they are empty instead of building ad-hoc. Locally, builds without them are ad-hoc
+signed, and passing a certificate name in
 `AMONHEN_SIGN_IDENTITY` signs with that certificate. The Windows and Linux engines are not signed (see below).
 
 ### The update signing key (Sparkle)
