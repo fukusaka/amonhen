@@ -133,6 +133,9 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         let height = ceil(manager.usedRect(for: container).height + text.textContainerInset.height * 2)
         // 文字の欄も中身の高さにする（欄の中ではスクロールしないので、見える所だけでなくすべてを描く）。
         text.setFrameSize(NSSize(width: width, height: height))
+        // 欄を伸ばした分も描き直す（最初に置いた小さな高さの分だけ描いたままにしない）。
+        text.needsDisplay = true
+        scroll.contentView.needsDisplay = true
         return height
     }
 

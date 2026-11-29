@@ -350,15 +350,20 @@ final class PreviewPanel: NSView {
     override func layout() {
         super.layout()
         let barHeight = Self.barHeight
+        // 整形した Markdown は、幅が変わったら中身の高さに合わせ直す（先に高さを決めてから並べる）。
+        if let markdown = content as? MarkdownView, bounds.width > 0, abs(bounds.width - fittedWidth) > 0.5 {
+            fittedWidth = bounds.width
+            setHeight(barHeight + markdown.contentHeight(width: bounds.width))
+        }
         bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
         let rest = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
         loading.sizeToFit()
         loading.frame.origin = NSPoint(x: 16, y: rest.midY - loading.frame.height / 2)
         content?.frame = rest
-        // 整形した Markdown は、幅が変わったら中身の高さに合わせ直す。
-        if let markdown = content as? MarkdownView, bounds.width > 0, abs(bounds.width - fittedWidth) > 0.5 {
-            fittedWidth = bounds.width
-            setHeight(barHeight + markdown.contentHeight(width: bounds.width))
+        if let markdown = content as? MarkdownView {
+            // 伸ばした分も描き直す。
+            markdown.layoutSubtreeIfNeeded()
+            markdown.text.needsDisplay = true
         }
     }
 }
