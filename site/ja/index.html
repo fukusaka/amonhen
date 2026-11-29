@@ -68,8 +68,19 @@
 </section>
 
 <ul class="points">
-  <li><h3>止まらない</h3><p>もたつきで手が止まることがありません。</p></li>
-  <li><h3>怖くない</h3><p>rebase や merge の前に、結果のグラフを図で確かめられます。失敗しても、たいていの操作は元に戻せます。</p></li>
+  <li><h3>快適</h3><p>スクロールもクリックも、いつも軽快。もたつきで手が止まることはありません。</p></li>
+  <li><h3>怖くない</h3><p>rebase や merge の結果を、する前に図で確かめられます。失敗しても元に戻せます。</p>
+  <svg class="fig" viewBox="0 0 345 140" role="img" aria-label="rebase: 前 → 後, Undo">
+    <text x="65" y="14">前</text><text x="268" y="14">後</text>
+    <path class="main" d="M10 80H120"/><path class="topic" d="M50 80C62 80 66 44 80 44H110"/>
+    <circle class="n main" cx="20" cy="80" r="6"/><circle class="n main" cx="50" cy="80" r="6"/><circle class="n main" cx="80" cy="80" r="6"/><circle class="n main" cx="110" cy="80" r="6"/>
+    <circle class="n topic" cx="80" cy="44" r="6"/><circle class="n topic" cx="110" cy="44" r="6"/>
+    <path class="go" d="M140 62H182"/><path class="go" d="M176 56L183 62L176 68"/><text x="161" y="52">rebase</text>
+    <path class="main" d="M200 80H285"/><path class="topic" d="M280 80C292 80 296 44 310 44H335"/>
+    <circle class="n main" cx="205" cy="80" r="6"/><circle class="n main" cx="230" cy="80" r="6"/><circle class="n main" cx="255" cy="80" r="6"/><circle class="n main" cx="280" cy="80" r="6"/>
+    <circle class="n topic" cx="310" cy="44" r="6"/><circle class="n topic" cx="335" cy="44" r="6"/>
+    <path class="undo" d="M268 98C240 116 100 116 72 98"/><path class="undo" d="M80 96L71 97L75 106"/><text class="u" x="170" y="134">Undo で元どおり</text>
+  </svg></li>
 </ul>
 
 <section class="arch" aria-label="アプリの組み立て">
