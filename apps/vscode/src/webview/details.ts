@@ -11,6 +11,9 @@ import type {
   DiffChoices,
   FileView,
   ImageBlob,
+  PreviewChoice,
+  PreviewKind,
+  PreviewView,
   PairMode,
   Person,
   SelectionView,
@@ -24,7 +27,9 @@ import { type FileDir, makeFileTree } from '../workingCopy/fileList.ts';
 import { COLLAPSE_ABOVE, firstOpen, isGenerated, type LineCounts, lineCounts, OPEN_TOGETHER_DEFAULT, renamedPath } from '../history/stackedFiles.ts';
 import { renderDiffBody, whitespaceSelect, wrapButton } from './diffView.ts';
 import { isImagePath, renderImageDiff } from './imageDiff.ts';
-import { type AllFiles, createAllFiles } from './allFiles.ts';
+import { type AllFiles, createAllFiles, localTimeZone, pictureColors } from './allFiles.ts';
+import { onPreviewChoice, previewChoice, previewSwitch, renderPreview } from './preview.ts';
+import { previewKindOf } from '../history/previewKind.ts';
 import { type MissingBand, missingBand, missingFilesText } from './missingBand.ts';
 import { signatureMark } from './signature.ts';
 import { linkPieces, splitTrailers } from '../history/messageParts.ts';
@@ -77,6 +82,8 @@ export interface DetailsPane {
   showTreeFile(oid: string, path: string, view: FileView): void;
   /** 画像の前と後（画像の差分） */
   showImage(oid: string, path: string, before?: ImageBlob, after?: ImageBlob, error?: string): void;
+  /** 変更の欄の、Markdown・SVG・VectorDrawable のプレビュー */
+  showPreview(oid: string, path: string, choice: PreviewChoice, view: PreviewView): void;
   /** いくつも選んだコミット。読んでいる間は `view` なし */
   showSelection(state: SelectionState): void;
   /** 詳細の残り（署名・子のコミット）。出しているコミットのものなら足す */
@@ -182,8 +189,12 @@ interface FileSection {
   image?: HTMLElement;
   /** partial clone で中身が手元になく、差分を取っていない（「取ってくる」の帯で取るまで） */
   missing?: boolean;
-  /** SVG を文字の差分で見ている（Show as Text）。読んだ差分（絵と文字を行き来するため） */
-  svgText?: boolean;
+  /**
+   * Markdown・SVG・VectorDrawable のプレビュー（求めた見せ方と、届いたもの）。`none` が届いたら、プレビューのない
+   * ファイル（VectorDrawable でない `.xml`）
+   */
+  preview?: { choice: PreviewChoice; view?: PreviewView };
+  /** 読んだ差分（プレビューと差分を行き来するため） */
   diff?: FileDiff;
   counts?: LineCounts;
 }
@@ -253,6 +264,19 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
   let openAll: string | undefined;
   /** 画像を比べるか（1 つのコミットを出しているとき） */
   let imagesFor = false;
+  // 帯の切り替えで見せ方を選んだら、その種類のファイルを出し直す（Working Copy で選んでも同じ。アプリと同じ）
+  const redrawPreviews = (kind: PreviewKind | undefined, themed = false) => {
+    if (!root.isConnected || !shownOid) return;
+    for (const file of sections.values()) {
+      const k = previewKindOf(file.path);
+      if (!file.diff || !k || (kind && k !== kind)) continue;
+      // テーマを変えたら、画面の色で描いた絵（図・数式・VectorDrawable）を求め直す
+      if (themed && k !== 'svg') file.preview = undefined;
+      showDiff(shownOid, file.path, file.diff);
+    }
+  };
+  onPreviewChoice((kind) => redrawPreviews(kind));
+  new MutationObserver(() => redrawPreviews(undefined, true)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   /** 変更（差分を並べる）か、すべてのファイル（その時点の木と中身）か。コミットを替えても保つ */
   let page: 'changes' | 'all' = 'changes';
   /** すべてのファイルで、出しているコミットの中身を取った（変更に戻ったら差分を読み直す） */
@@ -270,6 +294,21 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
     if (oid !== shownOid || !file || !choices) return;
     widen(file, 'all');
   });
+  /** 整形した Markdown の中のリポジトリのファイルへのリンク: 変えたファイルならその差分へ、でなければすべてのファイルで開く */
+  const onOpenPath = (path: string) => {
+    const file = sections.get(path);
+    if (file) {
+      if (file.section.classList.contains('collapsed')) {
+        file.chosen = true;
+        setCollapsed(file, false);
+      }
+      file.section.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (!canAll()) return;
+    setPage('all');
+    allFiles?.open(path);
+  };
   atCommits.add((oid, path, line) => {
     if (oid !== shownOid || !root.closest('.view.active') || !canAll()) return false;
     setPage('all');
@@ -983,9 +1022,30 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
         })
       : undefined;
     const body = renderDiffBody(diff, { ...(choices && !all ? { widen: () => widen(file) } : {}), ...(lineContext ? { lineContext } : {}) });
-    // 画像は前と後を比べる（1 つのコミットだけ）。画像は別に求める。SVG は絵を出し、「Show as Text」で文字の差分に
-    // 替える（アプリと同じ）
-    if (imagesFor && isImagePath(path) && !file.svgText) {
+    // Markdown・SVG・VectorDrawable は、帯の切り替えで選んだ見せ方（既定はプレビュー。どの差分の欄でも。SVG の絵の
+    // ほかはエンジンがあるとき。なければ拡張ホストが none を返し、差分だけになる）。プレビューは別に求める（アプリと同じ）
+    const kind = previewKindOf(path);
+    if (kind && file.preview?.view?.kind !== 'none') {
+      file.diff = diff;
+      const choice = previewChoice(kind);
+      const bar = el('div', 'preview-bar');
+      bar.append(previewSwitch(kind, true, choice));
+      const textOnly = choice === 'text' && kind !== 'drawable';
+      if (!textOnly && file.preview?.choice !== choice) {
+        file.preview = { choice };
+        const timeZone = localTimeZone();
+        post({ type: 'commitPreview', oid, path, choice, colors: pictureColors(), ...(timeZone ? { timeZone } : {}) });
+      }
+      const view = textOnly ? undefined : file.preview?.view;
+      if (textOnly || view?.kind === 'text') {
+        file.section.replaceChildren(file.head, bar, ...body);
+      } else if (!view) {
+        file.section.replaceChildren(file.head, bar, el('div', 'empty', 'Loading the preview…'));
+      } else {
+        file.section.replaceChildren(file.head, bar, renderPreview(view, path, onOpenPath));
+      }
+    } else if (isImagePath(path.replace(/ — [0-9a-f]{7,40}$/, '')) && !/\.svg( — [0-9a-f]{7,40})?$/i.test(path)) {
+      // 画像は前と後を比べる（1 つのコミットも stash も、いくつも選んだ行の差分も）。画像は別に求める（アプリと同じ）
       const slot = file.image ?? el('div', 'empty', 'Loading the image…');
       if (!file.image) {
         file.image = slot;
@@ -993,14 +1053,6 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
       }
       file.diff = diff;
       file.section.replaceChildren(file.head, slot);
-    } else if (file.svgText) {
-      const back = el('button', 'bar-button svg-picture', 'Show as Picture');
-      back.title = 'Show the SVG as a picture again';
-      back.addEventListener('click', () => {
-        file.svgText = false;
-        showDiff(oid, path, diff);
-      });
-      file.section.replaceChildren(file.head, back, ...body);
     } else {
       file.section.replaceChildren(file.head, ...body);
     }
@@ -1026,21 +1078,17 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
   function showImage(oid: string, path: string, before?: ImageBlob, after?: ImageBlob, error?: string): void {
     const file = sections.get(path);
     if (oid !== shownOid || !file?.image) return;
-    const svg = /\.svg$/i.test(path);
-    const panel = error
-      ? el('div', 'empty', error)
-      : renderImageDiff(before, after, {
-          ...(svg
-            ? {
-                onShowText: () => {
-                  file.svgText = true;
-                  if (file.diff) showDiff(oid, path, file.diff);
-                },
-              }
-            : {}),
-        });
+    const panel = error ? el('div', 'empty', error) : renderImageDiff(before, after);
     file.image.replaceWith(panel);
     file.image = panel;
+  }
+
+  /** 求めたプレビューが届いた（同じ見せ方を求めたままなら出す。`none` ならそのファイルは差分だけ） */
+  function showPreview(oid: string, path: string, choice: PreviewChoice, view: PreviewView): void {
+    const file = sections.get(path);
+    if (oid !== shownOid || !file || file.preview?.choice !== choice) return;
+    file.preview.view = view;
+    if (file.diff) showDiff(oid, path, file.diff);
   }
 
   function showExtras(extras: DetailsExtras): void {
@@ -1155,6 +1203,7 @@ export function createDetailsPane(onParent?: (oid: string) => void, images = fal
     show,
     showDiff,
     showImage,
+    showPreview,
     showTreeEntries,
     showTreeFile,
     showExtras,

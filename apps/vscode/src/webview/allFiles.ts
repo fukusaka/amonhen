@@ -354,6 +354,15 @@ export function createAllFiles(oid: string, changes: readonly ChangedFile[], opt
   return { root, showEntries, showFile, setTree, open, contentsFetched };
 }
 
+/** 縦に送る欄になっている、いちばん近い祖先（中身が収まっていても） */
+function scrollingAncestor(node: HTMLElement): HTMLElement | undefined {
+  for (let at = node.parentElement; at; at = at.parentElement) {
+    const overflow = getComputedStyle(at).overflowY;
+    if (overflow === 'auto' || overflow === 'scroll') return at;
+  }
+  return undefined;
+}
+
 /** 縦に送れるいちばん近い祖先 */
 function scrollParent(node: HTMLElement): HTMLElement | undefined {
   for (let at = node.parentElement; at; at = at.parentElement) {
@@ -394,7 +403,7 @@ export function renderLines(lines: readonly ViewLine[], removedAtEnd?: number): 
 }
 
 /** VectorDrawable の絵（大きさは dp）と、絵の下に添える説明（引けなかった色など。アプリと同じ） */
-function drawablePicture(image: ImageBlob, notes: readonly string[]): HTMLElement {
+export function drawablePicture(image: ImageBlob, notes: readonly string[]): HTMLElement {
   const box = zoomableImage(image, 'dp');
   if (notes.length) box.append(el('div', 'image-footnote', notes.join('\n')));
   return box;
@@ -481,7 +490,7 @@ const TARGET_NAMES: Record<string, string> = {
  * 取り込みを移したもの、iOS と react-native-svg は近似。絵の下に、部品が読めなかったわけ・取り込みの警告と、部品ごとの
  * 崩れる機能の一覧を置く。選んだ部品は覚える
  */
-function renderSvgCheck(image: ImageBlob, check: SvgCheckView): HTMLElement {
+export function renderSvgCheck(image: ImageBlob, check: SvgCheckView): HTMLElement {
   const box = el('div', 'svg-check');
   const switcher = el('span', 'segmented');
   const SHORT: Record<string, string> = { android: 'Android', ios: 'iOS', flutter: 'Flutter', reactNative: 'React Native' };
@@ -614,21 +623,98 @@ type MdBlock =
   | { kind: 'htmlTable'; columns: number; rows: number; cells: MdCell[] };
 
 /** Markdown を整形して見せる（コアが読んだブロックから組み立てる。外からは何も読まない） */
-function renderMarkdown(blocks: readonly unknown[], from?: string, onOpen?: (path: string) => void): HTMLElement {
+export function renderMarkdown(blocks: readonly unknown[], from?: string, onOpen?: (path: string) => void): HTMLElement {
   const box = el('div', 'markdown');
   box.append(...(blocks as MdBlock[]).map(renderBlock));
-  // 相対リンク（スキームのないもの）は、このコミットの中のファイルとして開く。外の URL はふつうに開く
-  if (from !== undefined && onOpen) {
-    box.addEventListener('click', (e) => {
-      const a = (e.target as Element).closest('a');
-      const href = a?.getAttribute('href');
-      if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#')) return;
-      e.preventDefault();
-      const path = resolvePath(from, href.split('#')[0]!.split('?')[0]!);
-      if (path) onOpen(path);
-    });
-  }
+  openLinks(box, from, onOpen);
   return withFind(box);
+}
+
+/** 相対リンク（スキームのないもの）は、リポジトリの中のファイルとして開く。外の URL はふつうに開く */
+function openLinks(box: HTMLElement, from: string | undefined, onOpen: ((path: string) => void) | undefined): void {
+  if (from === undefined || !onOpen) return;
+  box.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest('a');
+    const href = a?.getAttribute('href');
+    if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const path = resolvePath(from, href.split('#')[0]!.split('?')[0]!);
+    if (path) onOpen(path);
+  });
+}
+
+/** 数式の大きさを決める（プレビューの答えに付いてくる） */
+export function setMathScale(scale: number | undefined): void {
+  if (scale) mathScale = scale;
+}
+
+/** 差分のプレビューのブロック 1 つ（コアの `markdown::diff::Marked`） */
+interface MdMarked {
+  change: 'same' | 'added' | 'changed' | 'removed';
+  block: MdBlock;
+  before?: MdBlock;
+}
+
+/**
+ * 変えた Markdown の差分のプレビュー（アプリと同じ）: 後の版を整形し、足したブロックは緑、変えたブロックは青の帯と
+ * 薄い地の枠に入れ、消したブロックは消した場所に赤の帯と取り消し線で残す。前も図だった変えた図は、押すと前後の絵を
+ * 比べる
+ */
+export function renderMarkdownDiff(entries: readonly unknown[], from?: string, onOpen?: (path: string) => void): HTMLElement {
+  const box = el('div', 'markdown md-diff');
+  for (const entry of entries as MdMarked[]) {
+    const node = renderBlock(entry.block);
+    if (entry.change === 'same') {
+      box.append(node);
+      continue;
+    }
+    const frame = el('div', `md-mark md-${entry.change}`);
+    frame.append(node);
+    const after = entry.block;
+    const before = entry.before;
+    if (entry.change === 'changed' && after.kind === 'diagram' && after.svg && before?.kind === 'diagram' && before.svg) {
+      frame.classList.add('md-compare');
+      frame.title = 'Compare this diagram before and after';
+      const old = before.svg;
+      const now = after.svg;
+      frame.addEventListener('click', (e) => {
+        if ((e.target as Element).closest('a')) return;
+        compareDiagram(old, now);
+      });
+    }
+    box.append(frame);
+  }
+  openLinks(box, from, onOpen);
+  return withFind(box);
+}
+
+/** 変えた図の前後の絵を、画像と同じ 4 つの比べ方で比べる（メインビューに重ねる。Done・Esc で閉じる） */
+function compareDiagram(before: string, after: string): void {
+  const overlay = el('div', 'overlay');
+  const box = el('div', 'editor sheet diagram-compare');
+  box.setAttribute('role', 'dialog');
+  const blob = (svg: string): ImageBlob => ({ url: `data:image/svg+xml;base64,${base64(svg)}`, bytes: new TextEncoder().encode(svg).length });
+  const buttons = el('div', 'buttons');
+  const done = el('button', undefined, 'Done');
+  buttons.append(done);
+  box.append(el('div', 'heading', 'Compare Diagram'), renderImageDiff(blob(before), blob(after), { titles: ['Before', 'After'] }), buttons);
+  overlay.append(box);
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', keys, true);
+  };
+  const keys = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' && e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  done.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => e.target === overlay && close());
+  document.addEventListener('keydown', keys, true);
+  document.body.append(overlay);
+  done.focus();
 }
 
 const mac = navigator.platform.toUpperCase().includes('MAC');
@@ -662,7 +748,8 @@ function withFind(box: HTMLElement): HTMLElement {
   let matches: Range[] = [];
   let current: number | undefined;
 
-  const scroller = () => view.closest<HTMLElement>('.file-pane-body') ?? document.documentElement;
+  // 送れる欄（すべてのファイルの中身・Working Copy の差分の欄・History の詳細）
+  const scroller = () => view.closest<HTMLElement>('.file-pane-body') ?? scrollingAncestor(view) ?? document.documentElement;
 
   /** 探す文字と、その場所の文字のノード。ブロックの境目には改行を入れる（段落をまたいで当たらない） */
   const collect = () => {
@@ -832,7 +919,7 @@ function clearHighlights(): void {
 let mathScale = 1.21;
 
 /** この画面の時間帯（IANA の名前。わからなければ undefined） */
-function localTimeZone(): string | undefined {
+export function localTimeZone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
   } catch {
@@ -846,7 +933,7 @@ function hasPictures(blocks: readonly unknown[]): boolean {
 }
 
 /** 図・数式・VectorDrawable の絵に当てる、今の画面の色（文字・地と、構文の種類の色） */
-function pictureColors(): PictureColors {
+export function pictureColors(): PictureColors {
   const probe = el('span');
   probe.style.display = 'none';
   document.body.append(probe);

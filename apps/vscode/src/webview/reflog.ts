@@ -161,6 +161,12 @@ export function createReflogView(): View {
       case 'commitDiff':
         details.showDiff(message.oid, message.path, message.diff);
         break;
+      case 'commitPreview':
+        details.showPreview(message.oid, message.path, message.choice, message.view);
+        break;
+      case 'commitImage':
+        details.showImage(message.oid, message.path, message.before, message.after, message.error);
+        break;
       case 'detailsExtras':
         details.showExtras(message.extras);
         break;

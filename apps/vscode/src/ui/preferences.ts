@@ -1,7 +1,8 @@
 /** 拡張の見た目の好み。設定（settings.json）に出すほどではないものを、VSCode の globalState に覚える */
 import type * as vscode from 'vscode';
 import type { ArchiveFormat } from '../bundle/archiveBundle.ts';
-import type { DetailsStyle, DetailsLayout, HistoryItem, HistoryOrder } from '../history/protocol.ts';
+import type { DetailsStyle, DetailsLayout, HistoryItem, HistoryOrder, PreviewChoice, PreviewChoices, PreviewKind } from '../history/protocol.ts';
+import { previewChoices as checkedChoices } from '../history/previewKind.ts';
 import type { MessageParts } from '../workingCopy/commitMessage.ts';
 import type { FileLayout } from '../workingCopy/fileList.ts';
 import type { WorkingCopyLook } from '../workingCopy/protocol.ts';
@@ -33,6 +34,15 @@ export function workingCopyLook(): WorkingCopyLook {
 
 export async function setWorkingCopyLook(patch: Partial<WorkingCopyLook>): Promise<void> {
   await store?.update('workingCopy.look', { ...workingCopyLook(), ...patch });
+}
+
+/** プレビューのあるファイル（Markdown・SVG・VectorDrawable）の、種類ごとの見せ方の選び（既定はプレビュー） */
+export function previewChoices(): PreviewChoices {
+  return checkedChoices(store?.get('preview.choices'));
+}
+
+export async function setPreviewChoice(kind: PreviewKind, choice: PreviewChoice): Promise<void> {
+  await store?.update('preview.choices', checkedChoices({ ...previewChoices(), [kind]: choice }));
 }
 
 /** リポジトリごとのコミットメッセージの下書き */

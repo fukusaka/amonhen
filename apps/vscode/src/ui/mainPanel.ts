@@ -8,12 +8,13 @@ import { BlameController } from './blameController.ts';
 import { DaemonController } from './daemonController.ts';
 import { FileHistoryController } from './fileHistoryController.ts';
 import { HistoryController } from './historyController.ts';
-import { detailsLayout, detailsStyle, monospacedMessage, setDetailsStyle } from './preferences.ts';
+import { detailsLayout, detailsStyle, monospacedMessage, previewChoices, setDetailsStyle, setPreviewChoice } from './preferences.ts';
 import type { DetailsStyle } from '../history/protocol.ts';
 import { RangeDiffController } from './rangeDiffController.ts';
 import { ReflogController } from './reflogController.ts';
 import { SettingsController } from './settingsController.ts';
 import { showError } from './stageCommands.ts';
+import type { Stash } from '../git/refs.ts';
 import { filesToOpenTogether, WorkingCopyController } from './workingCopyController.ts';
 
 /** シートの Check Connection: 欄の URL へつないでみて、結果の文とつながったかを返す */
@@ -201,6 +202,26 @@ export class MainPanel implements vscode.Disposable {
     else this.whenReadyQueue.push(fn);
   }
 
+  /** stash を stash の画面に出す（コミットと同じ詳細の欄で） */
+  showStash(stash: Stash): void {
+    this.whenReady(() => {
+      this.post({ type: 'stashShow', stash: { name: stash.name, oid: stash.oid, subject: stash.subject } });
+      this.showView('stash');
+    });
+  }
+
+  /** stash の画面のボタン: サイドバーの行と同じコマンドで行い、stash が消えたら画面から外す */
+  private async stashAction(action: 'apply' | 'pop' | 'drop' | 'branch', oid: string): Promise<void> {
+    const repo = this.repo;
+    const stash = repo && (await repo.backend.stashes()).find((s) => s.oid === oid);
+    if (!repo || !stash) {
+      this.post({ type: 'stashShow', stash: null });
+      return;
+    }
+    await vscode.commands.executeCommand(`amonhen.stash.${action}`, { kind: 'stash', stash });
+    if (!(await repo.backend.stashes()).some((s) => s.oid === oid)) this.post({ type: 'stashShow', stash: null });
+  }
+
   showView(view: ViewName): void {
     if (this.ready) {
       this.post({ type: 'show', view });
@@ -253,6 +274,7 @@ export class MainPanel implements vscode.Disposable {
         this.post({ type: 'filesToOpenTogether', count: filesToOpenTogether() });
         this.post({ type: 'messageFont', monospace: monospacedMessage() });
         this.post({ type: 'detailsStyle', style: detailsStyle() });
+        this.post({ type: 'previewChoices', choices: previewChoices() });
         if (this.pendingView) {
           this.post({ type: 'show', view: this.pendingView });
           this.pendingView = undefined;
@@ -265,8 +287,17 @@ export class MainPanel implements vscode.Disposable {
         this.settings.setRepository(this.repo);
         for (const fn of this.whenReadyQueue.splice(0)) fn();
         break;
+      case 'stashAction':
+        await this.stashAction(message.action, message.oid).catch(showError);
+        break;
       case 'toggleWrapLines':
         await toggleWrapLongLines();
+        break;
+      case 'previewChoice':
+        // 種類ごとに覚え、すべての画面に知らせる（Working Copy は出している差分を出し直す）
+        await setPreviewChoice(message.kind, message.choice);
+        this.post({ type: 'previewChoices', choices: previewChoices() });
+        this.workingCopy.previewChoiceChanged(message.kind);
         break;
       case 'detailsViewOptions':
         await this.detailsViewOptions(message.kept, message.expanded);
@@ -322,7 +353,7 @@ export class MainPanel implements vscode.Disposable {
       case 'wcContent':
       case 'wcTreeEntries':
       case 'wcTreeOpen':
-      case 'wcShowText':
+      case 'wcColors':
         await this.workingCopy.handle(message);
         break;
       case 'reflogLoad':
