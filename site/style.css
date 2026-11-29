@@ -164,3 +164,20 @@ footer a { color: var(--muted); margin-right: 16px; }
   .points, .dl { grid-template-columns: 1fr; }
   .top nav { gap: 12px; }
 }
+
+/* できることの一覧 */
+.features { margin: 72px 0 0; }
+.features h2 { margin: 0 0 24px; font-size: 26px; text-align: center; }
+.features ul {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.features li { padding-left: 16px; border-left: 2px solid var(--line); }
+.features h3 { margin: 0 0 4px; font-size: 16px; color: var(--blue); }
+.features p { margin: 0; color: var(--muted); font-size: 14px; }
+@media (max-width: 860px) { .features ul { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .features ul { grid-template-columns: 1fr; } }
