@@ -180,8 +180,7 @@ footer a { color: var(--muted); margin-right: 16px; }
 @media (max-width: 600px) { .features ul { grid-template-columns: 1fr; } }
 
 /* 全体の組み立ての図。手元と SSH 先を、同じ列にそろえたマシンの枠で描く */
-.arch { margin: 72px auto 0; max-width: 760px; text-align: center; }
-.arch h2 { margin: 0 0 20px; font-size: 26px; }
+.arch { margin: 56px auto 0; max-width: 760px; text-align: center; }
 .arch .machine { padding: 10px 14px 14px; border: 1px dashed var(--muted); border-radius: 14px; }
 .arch .machine .name { margin: 0 0 8px; color: var(--muted); font-size: 12px; text-align: left; }
 .arch .row { display: grid; grid-template-columns: 1fr 32px 1fr 32px 1fr; align-items: stretch; }
@@ -223,7 +222,6 @@ footer a { color: var(--muted); margin-right: 16px; }
   font-weight: 600;
   letter-spacing: .04em;
 }
-.arch .caption { margin: 16px auto 0; max-width: 640px; color: var(--muted); font-size: 14px; }
 @media (max-width: 600px) {
   .arch .row { grid-template-columns: 1fr 18px 1fr 18px 1fr; }
   .arch .machine { padding: 8px 8px 10px; }
