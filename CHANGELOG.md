@@ -26,6 +26,7 @@ becomes the GitHub Release notes.
 - Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
   function calls are colored.
 - Diffs of commits selected one by one in History are colored again.
+- Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
 
 ### [0.2.17] - 2026-11-29
 
