@@ -126,9 +126,12 @@ impl<R: NativeRuntime> Pump<R> {
         plan: &mut UpdatePlan,
     ) -> Result<NodeId, PumpError> {
         let desired_kind = element.kind();
+        let desired_virtual = matches!(element.structure(), ElementStructureRef::Virtual(_));
         let compatible = match tree.kind(node) {
-            NodeKind::Native(kind) => kind == desired_kind,
-            NodeKind::VirtualCollection => desired_kind == MountedKind::ItemsRepeater,
+            NodeKind::Native(kind) => kind == desired_kind && !desired_virtual,
+            NodeKind::VirtualCollection => {
+                desired_virtual && desired_kind == tree.virtual_kind(node)
+            }
             _ => false,
         };
         if !compatible {
@@ -169,6 +172,16 @@ impl<R: NativeRuntime> Pump<R> {
                     return Err(PumpError::StructureUnsupported);
                 }
             }
+            // After the items, so that a ListView's selection applies to the new items.
+            Self::reconcile_native_values(
+                tree,
+                node,
+                parts.props,
+                parts.reference,
+                parts.element_state,
+                parts.window_title_bar,
+                plan,
+            )?;
             return Ok(node);
         }
         let NodeKind::Native(kind) = tree.kind(node) else {
@@ -335,9 +348,12 @@ impl<R: NativeRuntime> Pump<R> {
         element: &Element,
     ) -> Result<bool, PumpError> {
         let kind = tree.kind(node);
+        let desired_virtual = matches!(element.structure(), ElementStructureRef::Virtual(_));
         let compatible = match kind {
-            NodeKind::Native(mounted) => mounted == element.kind(),
-            NodeKind::VirtualCollection => element.kind() == MountedKind::ItemsRepeater,
+            NodeKind::Native(mounted) => mounted == element.kind() && !desired_virtual,
+            NodeKind::VirtualCollection => {
+                desired_virtual && element.kind() == tree.virtual_kind(node)
+            }
             _ => false,
         };
         if !compatible {
@@ -357,7 +373,15 @@ impl<R: NativeRuntime> Pump<R> {
             let ElementStructureRef::Virtual(items) = element.structure() else {
                 return Ok(false);
             };
-            return Ok(tree.virtual_items(node) == items);
+            let native = tree.native(node);
+            return Ok(tree.virtual_items(node) == items
+                && native.reference.as_ref() == element.reference()
+                && element.props_match(&native.desired)
+                && Self::native_properties_match(
+                    native,
+                    &native.desired,
+                    element.element_state(),
+                ));
         }
         if !element.props_match(&tree.native(node).desired) {
             return Ok(false);
@@ -651,12 +675,23 @@ impl<R: NativeRuntime> Pump<R> {
     ) -> Result<NodeId, PumpError> {
         let parts = element.into_parts();
         if let ElementStructure::Virtual(items) = parts.structure {
-            if parts.kind != MountedKind::ItemsRepeater {
+            if !matches!(
+                parts.kind,
+                MountedKind::ItemsRepeater | MountedKind::ListView
+            ) {
                 return Err(PumpError::StructureUnsupported);
             }
             let item_count = items.len();
+            let item_min_height = items.container_min_height();
             let node = tree
-                .insert_virtual_items(plan.identity, parent, key, parts.props.clone(), items)
+                .insert_virtual_items(
+                    plan.identity,
+                    parent,
+                    key,
+                    parts.kind,
+                    parts.props.clone(),
+                    items,
+                )
                 .map_err(|DuplicateKeyError(key)| PumpError::DuplicateKey(key))?;
             tree.set_exit_transition(
                 node,
@@ -667,8 +702,10 @@ impl<R: NativeRuntime> Pump<R> {
             );
             plan.push(Command::CreateVirtualCollection {
                 node,
+                kind: parts.kind,
                 item_count,
                 source_revision: 0,
+                item_min_height,
             });
             Self::plan_initial_native_state(
                 tree,

@@ -64,6 +64,10 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+[dev-dependencies]
+# reactor の記録する runtime（`windows_reactor::test`）で、ListView の遅延の項目を試す（tests/）。
+windows-reactor = { version = "0.100", features = ["test"] }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

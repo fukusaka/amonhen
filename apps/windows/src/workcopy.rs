@@ -1204,9 +1204,8 @@ pub fn view(input: Input, callbacks: Callbacks) -> Parts {
             View::keyed_fragment([(
                 "all".to_owned(),
                 crate::allfiles::list(
-                    &browser.rows,
+                    browser,
                     input.layout != Layout::Tree,
-                    &browser.expanded,
                     chosen,
                     callbacks.all_row,
                 ),

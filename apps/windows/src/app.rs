@@ -19664,9 +19664,8 @@ impl Root {
         Border::new()
             .background(Brush::Solid(crate::palette::background()))
             .content(crate::allfiles::list(
-                &browser.rows,
+                browser,
                 flat,
-                &browser.expanded,
                 None,
                 context.callback(Message::AllFilesRow),
             ))

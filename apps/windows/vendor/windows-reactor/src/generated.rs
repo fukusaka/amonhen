@@ -4931,6 +4931,7 @@ pub mod public {
         allow_drop: Property<bool>,
         events: Option<std::rc::Rc<ListViewEvents>>,
         element_state: Option<std::rc::Rc<ElementState>>,
+        items: Option<VirtualItems>,
     }
     impl ListView {
         pub fn new() -> Self {
@@ -4978,6 +4979,14 @@ pub mod public {
                     .get_or_insert_with(|| std::rc::Rc::new(Default::default())),
             )
             .on_reordered = Some(callback.into_payload_callback());
+            self
+        }
+        #[doc = r" Uses an indexed source that constructs views only for realized items."]
+        #[doc = r""]
+        #[doc = r" The `ListView` creates its own item containers, so it virtualizes them. Each realized"]
+        #[doc = r" view becomes the content of a container. Do not combine it with `ListViewSlot::Items`."]
+        pub fn virtual_source(mut self, source: VirtualSource) -> Self {
+            self.items = Some(VirtualItems::Lazy(source));
             self
         }
     }
@@ -8095,6 +8104,7 @@ pub mod public {
                         allow_drop,
                         events,
                         element_state,
+                        items,
                     } = value;
                     ElementParts {
                         kind: MountedKind::ListView,
@@ -8109,7 +8119,7 @@ pub mod public {
                         reference: None,
                         element_state,
                         window_title_bar: None,
-                        structure: ElementStructure::None,
+                        structure: items.map_or(ElementStructure::None, ElementStructure::Virtual),
                     }
                 }
                 Self::ListViewItem(value) => {
@@ -9102,7 +9112,10 @@ pub mod public {
                     ElementStructureRef::Content(value.content.as_deref())
                 }
                 Self::CalendarView(_) => ElementStructureRef::None,
-                Self::ListView(_) => ElementStructureRef::None,
+                Self::ListView(value) => value
+                    .items
+                    .as_ref()
+                    .map_or(ElementStructureRef::None, ElementStructureRef::Virtual),
                 Self::ListViewItem(value) => ElementStructureRef::Content(value.content.as_deref()),
                 Self::TreeView(_) => ElementStructureRef::None,
                 Self::GridView(_) => ElementStructureRef::None,

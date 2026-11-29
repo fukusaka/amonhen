@@ -268,8 +268,10 @@ pub enum Command {
     },
     CreateVirtualCollection {
         node: NodeId,
+        kind: MountedKind,
         item_count: usize,
         source_revision: u64,
+        item_min_height: Option<f64>,
     },
     ResetVirtualCollection {
         node: NodeId,
