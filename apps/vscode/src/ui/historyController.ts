@@ -1114,7 +1114,8 @@ export class HistoryController implements vscode.Disposable {
       send({ kind: 'text' });
       return;
     }
-    const client = this.daemon?.client;
+    // History をまだ開いていなくても（stash・Reflog の画面から）エンジンを使う
+    const client = this.daemon?.client ?? (await daemonFor(repo.root).catch(() => undefined));
     // エンジンがなければ、SVG の絵のほかはプレビューにしない（差分だけ。帯の切り替えも出さない）
     if (!client && kind !== 'svg') {
       send({ kind: 'none' });

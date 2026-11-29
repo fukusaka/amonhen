@@ -1463,6 +1463,11 @@
         "category": "Amon Hen"
       },
       {
+        "command": "amonhen.stash.openChanges",
+        "title": "Open Changes",
+        "category": "Amon Hen"
+      },
+      {
         "command": "amonhen.stash.copyName",
         "title": "Copy Name",
         "category": "Amon Hen"
@@ -2056,6 +2061,11 @@
           "group": "2_stash@1"
         },
         {
+          "command": "amonhen.stash.openChanges",
+          "when": "view == amonhen.sidebar && viewItem == stash",
+          "group": "3_open@1"
+        },
+        {
           "command": "amonhen.stash.copyName",
           "when": "view == amonhen.sidebar && viewItem == stash",
           "group": "9_copy@1"
@@ -2397,6 +2407,10 @@
         },
         {
           "command": "amonhen.stash.show",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.stash.openChanges",
           "when": "false"
         },
         {
