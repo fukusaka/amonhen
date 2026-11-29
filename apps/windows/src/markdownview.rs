@@ -34,6 +34,44 @@ pub struct DiagramPicture {
     height: f64,
 }
 
+impl DiagramPicture {
+    /// 絵の PNG（差分のプレビューで、変えた図の前と後を比べる）。
+    pub fn png(&self) -> &[u8] {
+        self.png.as_bytes()
+    }
+}
+
+/// 整形した Markdown の中で押したものを受け取る所。
+type Action = std::rc::Rc<dyn Fn(&str)>;
+
+thread_local! {
+    /// 消したブロック（差分のプレビュー）を組み立てている間は、文字に取り消し線を引く。
+    static REMOVED: Cell<bool> = const { Cell::new(false) };
+    /// 組み立てている Markdown のファイルのパス（リポジトリのファイルへのリンクを押せるようにする。None なら
+    /// 押せない）。
+    static FROM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// 押したリポジトリのファイルへのリンク・変えた図を受け取る所（アプリが `set_action_handler` で置く）。
+    static ACTION: std::cell::RefCell<Option<Action>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 整形した Markdown の中で押したものを受け取る所を置く（`file:パス` はリポジトリのファイルへのリンク、
+/// `compare:文書の鍵:番号` は差分のプレビューの変えた図）。UI のスレッドで呼ぶ。
+pub fn set_action_handler(handler: impl Fn(&str) + 'static) {
+    ACTION.with(|a| *a.borrow_mut() = Some(std::rc::Rc::new(handler)));
+}
+
+/// 押したもの `target` を、アプリが置いた所へ渡す。
+fn act(target: &str) {
+    if let Some(handler) = ACTION.with(|a| a.borrow().clone()) {
+        handler(target);
+    }
+}
+
+/// 差分のプレビューで、リンクの先（`file:`）・変えた図（`compare:`）を、アプリの中のリンクにする。
+fn app_link(target: &str) -> String {
+    format!("{APP_LINK_PREFIX}{target}")
+}
+
 /// 図の配色の設定（Settings > Appearance の Mermaid の「配色」。鍵は `Scheme::key`、読み込んだテーマは
 /// `mermaid-import:名前`）と、読み込んだ Mermaid のテーマ（名前 → 中身）。鍵は GTK4 版と同じ。
 pub const DIAGRAM_COLORS: &str = "diagramColors";
@@ -272,6 +310,10 @@ struct Pictures<'a> {
     column: f64,
     /// 今いるリストの項目の入れ子の深さ（箇条書きの印を深さで変える）。
     lists: Cell<usize>,
+    /// 組み立てている変えた図の、文書の鍵と差分のプレビューでの番号（押すと前と後を比べる）。
+    compare: Cell<Option<(u64, usize)>>,
+    /// 文書の鍵。
+    key: u64,
 }
 
 /// 入れ子の深さ `depth`（いちばん外が 0）の箇条書きの印（macOS 版・GTK4 版と同じく 3 つを順に）。
@@ -803,6 +845,18 @@ fn inlines(runs: &[Run], bold: bool) -> Vec<RichTextInline> {
                     uri: url.clone(),
                 });
             }
+            // リポジトリのファイルへのリンク（Working Copy では、そのファイルを一覧で選ぶか、すべてのファイルで開く。
+            // macOS 版と同じ）。
+            if r.image.is_none()
+                && let Some(target) = r.link.as_ref().and_then(|link| {
+                    FROM.with(|f| f.borrow().as_deref().and_then(|from| resolve(link, from)))
+                })
+            {
+                return RichTextInline::Hyperlink(RichTextHyperlink {
+                    text: r.text.clone(),
+                    uri: app_link(&format!("file:{target}")),
+                });
+            }
             // GitHub 独自の画像だけの絵文字（:octocat: など）は、名前を薄く（macOS 版・GTK4 版の薄い札）。
             let (text, foreground) = if r.custom_emoji.is_some() {
                 (r.text.clone(), Some(Color::rgb(0x80, 0x80, 0x80)))
@@ -824,7 +878,7 @@ fn inlines(runs: &[Run], bold: bool) -> Vec<RichTextInline> {
                 is_monospace: r.code || r.kbd,
                 // `<kbd>` はキーの札（枠と地のある小さな札。macOS 版・GTK4 版と同じ）。
                 is_key_cap: r.kbd,
-                is_strikethrough: r.strike,
+                is_strikethrough: r.strike || REMOVED.with(Cell::get),
                 // `<sup>`・`<sub>` は上付き・下付き（GitHub と同じく小さく、上・下にずらす）。
                 variant: if r.sup {
                     RunVariant::Superscript
@@ -937,6 +991,7 @@ fn plain(value: &str, size: f64, monospace: bool, color: Option<Color>) -> View 
                 text: value.trim_end_matches('\n').to_owned(),
                 is_monospace: monospace,
                 foreground: color,
+                is_strikethrough: REMOVED.with(Cell::get),
                 ..RichTextRun::default()
             },
         )]))
@@ -983,12 +1038,27 @@ fn block(b: &Block, pictures: &Pictures) -> View {
             ..
         } => match pictures.take() {
             Some(picture) => StackPanel::new().spacing(4.0).children((
-                Image::new()
-                    .source_data(picture.png.clone())
-                    .stretch(Stretch::Uniform)
-                    .width(picture.width)
-                    .height(picture.height)
-                    .horizontal_alignment(HorizontalAlignment::Left),
+                {
+                    let image: View = Image::new()
+                        .source_data(picture.png.clone())
+                        .stretch(Stretch::Uniform)
+                        .width(picture.width)
+                        .height(picture.height)
+                        .horizontal_alignment(HorizontalAlignment::Left)
+                        .into();
+                    // 差分のプレビューで変えた図（前も図）は、押すと前と後を比べる（macOS 版と同じ）。
+                    match pictures.compare.take() {
+                        Some(index) => Button::new()
+                            .style(ButtonStyle::Subtle)
+                            .horizontal_alignment(HorizontalAlignment::Left)
+                            .on_click(Callback::new(move |()| {
+                                act(&format!("compare:{}:{}", index.0, index.1))
+                            }))
+                            .content(image)
+                            .tooltip(tr!("Compare this diagram before and after")),
+                        None => image,
+                    }
+                },
                 match note {
                     Some(note) => {
                         plain(note, BODY - 2.0, false, Some(Color::rgb(0x80, 0x80, 0x80)))
@@ -1255,13 +1325,67 @@ fn html_table(columns: u32, rows: u32, cells: &[amonhen_core::markdown::TableCel
         ),))
 }
 
-/// Markdown の整形表示（スクロールする欄）。読めなければ「読めない」。
-pub fn view(
+/// 差分のプレビューのブロックの並び（macOS 版の `MarkdownView(diff:)`）: 変わらないブロックはそのまま、足した
+/// ブロックは緑・変えたブロックは青の帯を左に付けた薄い色の枠に入れ、消したブロックは消した場所に赤の帯の枠で、
+/// 薄く取り消し線を引いて残す。続けて印の付いたブロックも、間を空けて別の枠にする。変えた図（前も図）は押すと
+/// 前と後を比べる。
+fn marked_blocks(list: &[Block], marks: &[Marked], pictures: &Pictures) -> View {
+    StackPanel::new()
+        .spacing(10.0)
+        .children((View::keyed_fragment(list.iter().enumerate().map(
+            |(i, b)| {
+                let mark = marks.get(i).copied().unwrap_or(Marked::Same);
+                let color = match mark {
+                    Marked::Same => return (i.to_string(), block(b, pictures)),
+                    Marked::Added => Color::rgb(0x2e, 0xa0, 0x43),
+                    Marked::Changed => Color::rgb(0x36, 0x85, 0xe3),
+                    Marked::Removed => Color::rgb(0xdd, 0x33, 0x33),
+                    Marked::ChangedDiagram => {
+                        pictures.compare.set(Some((pictures.key, i)));
+                        Color::rgb(0x36, 0x85, 0xe3)
+                    }
+                };
+                let removed = mark == Marked::Removed;
+                REMOVED.with(|r| r.set(removed));
+                let inner = block(b, pictures);
+                REMOVED.with(|r| r.set(false));
+                pictures.compare.set(None);
+                let framed = Border::new()
+                    .border_thickness(Thickness::new(3.0, 0.0, 0.0, 0.0))
+                    .border_brush(Brush::Solid(color))
+                    .background(Brush::Solid(Color::argb(0x14, color.r, color.g, color.b)))
+                    .padding(Thickness::new(10.0, 4.0, 4.0, 4.0))
+                    .content(if removed {
+                        Border::new().opacity(0.6).content(inner)
+                    } else {
+                        inner
+                    });
+                (format!("{i}{mark:?}"), framed)
+            },
+        )),))
+}
+
+/// 差分のプレビューのブロックの印（`amonhen_core::markdown::diff::Change` に、前後を比べられる変えた図を足したもの）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marked {
+    Same,
+    Added,
+    Changed,
+    /// 変えた図で、前も図（押すと前と後を比べる）。
+    ChangedDiagram,
+    Removed,
+}
+
+/// Markdown の整形表示の中身（スクロールしない。History の変更の差分の欄は、中身の高さで差分に並べる）。
+#[allow(clippy::too_many_arguments)]
+pub fn body(
     key: u64,
     parsed: Option<&[Block]>,
     diagrams: &[Option<DiagramPicture>],
     images: &MdImages,
     column: f64,
+    marks: Option<&[Marked]>,
+    from: Option<&str>,
 ) -> View {
     DETAILS.with(|d| {
         let mut d = d.borrow_mut();
@@ -1277,23 +1401,42 @@ pub fn view(
         images,
         dark: crate::palette::dark(),
         column,
+        compare: Cell::new(None),
+        key,
     };
-    let content = match parsed {
-        Some(list) => blocks(list, &pictures),
-        None => plain(
+    FROM.with(|f| *f.borrow_mut() = from.map(str::to_owned));
+    let content = match (parsed, marks) {
+        (Some(list), Some(marks)) => marked_blocks(list, marks, &pictures),
+        (Some(list), None) => blocks(list, &pictures),
+        (None, _) => plain(
             &tr!("Loading…"),
             BODY,
             false,
             Some(Color::rgb(0x80, 0x80, 0x80)),
         ),
     };
-    ScrollViewer::new().content(
-        Border::new()
-            .max_width(MAX_WIDTH)
-            .horizontal_alignment(HorizontalAlignment::Left)
-            .padding(Thickness::new(SIDES / 2.0, 16.0, SIDES / 2.0, 24.0))
-            .content(content),
-    )
+    let view = Border::new()
+        .max_width(MAX_WIDTH)
+        .horizontal_alignment(HorizontalAlignment::Left)
+        .padding(Thickness::new(SIDES / 2.0, 16.0, SIDES / 2.0, 24.0))
+        .content(content);
+    FROM.with(|f| *f.borrow_mut() = None);
+    view
+}
+
+/// Markdown の整形表示（スクロールする欄）。読めなければ「読めない」。`marks` があれば差分のプレビュー（`parsed`
+/// と同じ並びの印）。`from` は Markdown のファイルのパスで、あればリポジトリのファイルへのリンクを押せる。
+#[allow(clippy::too_many_arguments)]
+pub fn view(
+    key: u64,
+    parsed: Option<&[Block]>,
+    diagrams: &[Option<DiagramPicture>],
+    images: &MdImages,
+    column: f64,
+    marks: Option<&[Marked]>,
+    from: Option<&str>,
+) -> View {
+    ScrollViewer::new().content(body(key, parsed, diagrams, images, column, marks, from))
 }
 
 #[cfg(test)]
