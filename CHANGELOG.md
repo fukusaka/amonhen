@@ -16,6 +16,10 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- Swift `//` comments get the comment color in diffs, file views and blame.
+- Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
+  function calls are colored.
+- Diffs of commits selected one by one in History are colored again.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
 
 ### [0.2.17] - 2026-11-29
@@ -1492,6 +1496,10 @@ First release.
 
 - Verify Signatures Again (the sidebar's ⋯ and the Command Palette) checks the History's and tags' signatures again,
   for when a key was added or its trust changed outside VSCode.
+
+#### Fixed
+
+- History colors the syntax of a file when you come back to a commit after looking at many others.
 
 ### [0.2.12] - 2026-11-29
 
