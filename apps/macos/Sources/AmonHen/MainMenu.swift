@@ -54,6 +54,7 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
     private func appMenu() -> NSMenu {
         let menu = NSMenu(title: "Amon Hen")
         menu.addItem(withTitle: L("About Amon Hen"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        if let update = Updater.menuItem() { menu.addItem(update) }
         menu.addItem(.separator())
         add([Commands.settings], to: menu)
         menu.addItem(.separator())

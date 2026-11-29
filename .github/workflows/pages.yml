@@ -1,9 +1,10 @@
 name: Pages
 
-# ランディングページ（site/）を GitHub Pages に出す（https://fukusaka.github.io/amonhen/）。ページは最新の正式版への
-# リンクを持つので、site/ が変わったときに加えて、正式版を出したときにも作り直す（release.yml と
-# vscode-release.yml が最後にこのワークフローを動かす。GITHUB_TOKEN の Release では release のイベントが
-# 起きないため）。
+# ランディングページ（site/）とアプリの自動更新のフィード（appcast.xml・appcast-snapshot.xml）を GitHub Pages に出す
+# （https://fukusaka.github.io/amonhen/）。ページは最新の正式版への、フィードは最新の正式版と snapshot へのリンクを
+# 持つので、site/ が変わったときに加えて、正式版や snapshot を出したときにも作り直す（release.yml・
+# vscode-release.yml・ci.yml の snapshot-site が最後にこのワークフローを動かす。GITHUB_TOKEN の Release では
+# release のイベントが起きないため）。
 on:
   push:
     branches: [main]

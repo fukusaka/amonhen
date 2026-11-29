@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- The macOS app updates itself with Sparkle: Check for Updates… in the app menu, and automatic checks and installs in
+  General settings.
+
 #### Fixed
 
 - Opening a repository on an SSH host no longer waits forever when ssh doesn't exit after checking the host (seen with

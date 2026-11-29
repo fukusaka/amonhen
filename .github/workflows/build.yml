@@ -9,7 +9,7 @@ name: Build
 #
 # app が false（拡張の正式版）なら、アプリは作らず、エンジンだけを作って macOS のものに署名する。
 #
-# 成果物 release: dist/ のアプリの zip、GTK4 のアプリの tar.gz（amonhen-gtk-*）、エンジンの tar.gz・zip、
+# 成果物 release: dist/ のアプリの zip と、その自動更新のフィードに書くもの（<zip>.sparkle）、GTK4 のアプリの tar.gz（amonhen-gtk-*）、エンジンの tar.gz・zip、
 # dist/engine/（拡張に同梱するエンジン）、dist/render/（拡張に同梱する絵の手伝い amonhen-render）、
 # dist/THIRD-PARTY-NOTICES.md（依存のライセンスの一覧）。
 #
@@ -205,6 +205,8 @@ jobs:
       AMONHEN_NOTARY_KEY: ${{ inputs.notarize && secrets.AMONHEN_NOTARY_KEY || '' }}
       AMONHEN_NOTARY_KEY_ID: ${{ inputs.notarize && secrets.AMONHEN_NOTARY_KEY_ID || '' }}
       AMONHEN_NOTARY_ISSUER: ${{ inputs.notarize && secrets.AMONHEN_NOTARY_ISSUER || '' }}
+      # アプリの自動更新（Sparkle）の zip に付ける EdDSA の署名の秘密鍵（scripts/package-app.sh）。
+      AMONHEN_SPARKLE_KEY: ${{ secrets.AMONHEN_SPARKLE_KEY }}
     outputs:
       zip: ${{ steps.package.outputs.zip }}
     steps:
@@ -270,6 +272,7 @@ jobs:
           name: release
           path: |
             dist/*.zip
+            dist/*.zip.sparkle
             dist/*.tar.gz
             dist/engine/
             dist/render/
