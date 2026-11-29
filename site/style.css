@@ -179,15 +179,15 @@ footer a { color: var(--muted); margin-right: 16px; }
 @media (max-width: 860px) { .features ul { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px) { .features ul { grid-template-columns: 1fr; } }
 
-/* 全体の組み立ての図。手元と SSH 先を同じ形のマシンの枠で描く */
-.arch { margin: 72px auto 0; max-width: 900px; text-align: center; }
-.arch h2 { margin: 0 0 24px; font-size: 26px; }
-.arch .machines { display: grid; grid-template-columns: 1fr 80px 1fr; align-items: end; }
-.arch .link { align-self: center; }
-.arch .machine { padding: 16px; border: 1px dashed var(--muted); border-radius: 14px; }
-.arch .machine .name { margin: 0 0 12px; color: var(--muted); font-size: 13px; text-align: left; }
+/* 全体の組み立ての図。手元と SSH 先を、同じ列にそろえたマシンの枠で描く */
+.arch { margin: 72px auto 0; max-width: 760px; text-align: center; }
+.arch h2 { margin: 0 0 20px; font-size: 26px; }
+.arch .machine { padding: 10px 14px 14px; border: 1px dashed var(--muted); border-radius: 14px; }
+.arch .machine .name { margin: 0 0 8px; color: var(--muted); font-size: 12px; text-align: left; }
+.arch .row { display: grid; grid-template-columns: 1fr 32px 1fr 32px 1fr; align-items: center; }
+.arch .ssh { padding: 0 15px; height: 40px; }
 .arch .box {
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -197,12 +197,13 @@ footer a { color: var(--muted); margin-right: 16px; }
 .arch .app { border-color: var(--blue); }
 .arch .engine { border-color: #8a7a52; }
 .arch .repo { border-color: var(--green); }
-.arch .v { margin: 6px 0; color: var(--muted); }
-.arch .link { color: var(--muted); font-size: 13px; }
-.arch .link span { display: block; font-size: 22px; }
-.arch .caption { margin: 20px auto 0; max-width: 640px; color: var(--muted); font-size: 14px; }
-@media (max-width: 700px) {
-  .arch .machines { grid-template-columns: 1fr; }
-  .arch .link { margin: 10px 0; }
-  .arch .link span { transform: rotate(90deg); }
+.arch .to, .arch .link { color: var(--muted); }
+.arch .link { font-size: 13px; }
+.arch .caption { margin: 16px auto 0; max-width: 640px; color: var(--muted); font-size: 14px; }
+@media (max-width: 600px) {
+  .arch .row { grid-template-columns: 1fr 18px 1fr 18px 1fr; }
+  .arch .machine { padding: 8px 8px 10px; }
+  .arch .ssh { padding: 0 9px; }
+  .arch .box { padding: 6px 4px; font-size: 13px; }
+  .arch .box span { font-size: 11px; }
 }

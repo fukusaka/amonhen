@@ -74,24 +74,28 @@
 
 <section class="arch" aria-label="アプリの組み立て">
   <h2>SSH 先も、手元と同じ</h2>
-  <div class="machines">
-    <div class="machine">
-      <p class="name">このマシン</p>
+  <div class="machine">
+    <p class="name">ローカル</p>
+    <div class="row">
       <div class="box app">アプリ<span>Mac・Linux</span></div>
-      <div class="v" aria-hidden="true">↓</div>
+      <div class="to" aria-hidden="true">→</div>
       <div class="box engine">エンジン<span>Rust 製</span></div>
-      <div class="v" aria-hidden="true">↓</div>
-      <div class="box repo">リポジトリ</div>
-    </div>
-    <div class="link"><span aria-hidden="true">⇄</span>SSH</div>
-    <div class="machine">
-      <p class="name">ほかのマシン</p>
-      <div class="box engine">エンジン<span>Rust 製</span></div>
-      <div class="v" aria-hidden="true">↓</div>
+      <div class="to" aria-hidden="true">→</div>
       <div class="box repo">リポジトリ</div>
     </div>
   </div>
-  <p class="caption">SSH 先ではエンジンが向こうで動き、そこの git を使います。だから手元と同じように扱えます。</p>
+  <div class="row ssh"><div></div><div></div><div class="link"><span aria-hidden="true">⇅</span> SSH</div><div></div><div></div></div>
+  <div class="machine">
+    <p class="name">リモート</p>
+    <div class="row">
+      <div></div>
+      <div></div>
+      <div class="box engine">エンジン<span>Rust 製</span></div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box repo">リポジトリ</div>
+    </div>
+  </div>
+  <p class="caption">リモートではエンジンがそこで動き、そこの git を使います。だからローカルと同じように扱えます。</p>
 </section>
 
 <section class="features">

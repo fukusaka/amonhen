@@ -74,24 +74,28 @@
 
 <section class="arch" aria-label="How the apps fit together">
   <h2>Over SSH, just like here</h2>
-  <div class="machines">
-    <div class="machine">
-      <p class="name">This machine</p>
+  <div class="machine">
+    <p class="name">Local</p>
+    <div class="row">
       <div class="box app">App<span>Mac and Linux</span></div>
-      <div class="v" aria-hidden="true">↓</div>
+      <div class="to" aria-hidden="true">→</div>
       <div class="box engine">Engine<span>written in Rust</span></div>
-      <div class="v" aria-hidden="true">↓</div>
-      <div class="box repo">Repository</div>
-    </div>
-    <div class="link"><span aria-hidden="true">⇄</span>SSH</div>
-    <div class="machine">
-      <p class="name">Another machine</p>
-      <div class="box engine">Engine<span>written in Rust</span></div>
-      <div class="v" aria-hidden="true">↓</div>
+      <div class="to" aria-hidden="true">→</div>
       <div class="box repo">Repository</div>
     </div>
   </div>
-  <p class="caption">On another machine the engine runs there and uses its git, so a repository over SSH works like one on your machine.</p>
+  <div class="row ssh"><div></div><div></div><div class="link"><span aria-hidden="true">⇅</span> SSH</div><div></div><div></div></div>
+  <div class="machine">
+    <p class="name">Remote</p>
+    <div class="row">
+      <div></div>
+      <div></div>
+      <div class="box engine">Engine<span>written in Rust</span></div>
+      <div class="to" aria-hidden="true">→</div>
+      <div class="box repo">Repository</div>
+    </div>
+  </div>
+  <p class="caption">On a remote machine the engine runs there and uses its git, so a repository over SSH works like a local one.</p>
 </section>
 
 <section class="features">
