@@ -1324,6 +1324,7 @@ where
 pub struct VirtualSource {
     key_revision: u64,
     len: usize,
+    item_min_height: Option<f64>,
     key: Rc<dyn Fn(usize) -> Key>,
     view: Rc<dyn Fn(usize) -> View>,
 }
@@ -1344,9 +1345,19 @@ impl VirtualSource {
         Self {
             key_revision,
             len,
+            item_min_height: None,
             key: Rc::new(move |index| key(index).into()),
             view: Rc::new(move |index| view(index).into()),
         }
+    }
+
+    /// Sets the minimum height of each item container of a `ListView` (its `ListViewItem`).
+    ///
+    /// The `ListView` reads it when the list is created. Without it, the containers keep WinUI's
+    /// default minimum height.
+    pub fn item_min_height(mut self, height: f64) -> Self {
+        self.item_min_height = Some(height);
+        self
     }
 
     pub fn len(&self) -> usize {
@@ -1355,6 +1366,10 @@ impl VirtualSource {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    pub(crate) fn container_min_height(&self) -> Option<f64> {
+        self.item_min_height
     }
 
     pub fn key_revision(&self) -> u64 {
@@ -1376,6 +1391,7 @@ impl fmt::Debug for VirtualSource {
             .debug_struct("VirtualSource")
             .field("key_revision", &self.key_revision)
             .field("len", &self.len)
+            .field("item_min_height", &self.item_min_height)
             .finish_non_exhaustive()
     }
 }
@@ -1384,6 +1400,7 @@ impl PartialEq for VirtualSource {
     fn eq(&self, other: &Self) -> bool {
         self.key_revision == other.key_revision
             && self.len == other.len
+            && self.item_min_height == other.item_min_height
             && Rc::ptr_eq(&self.key, &other.key)
             && Rc::ptr_eq(&self.view, &other.view)
     }
@@ -1402,6 +1419,13 @@ impl Default for VirtualItems {
 }
 
 impl VirtualItems {
+    pub(crate) fn container_min_height(&self) -> Option<f64> {
+        match self {
+            Self::Eager(_) => None,
+            Self::Lazy(source) => source.container_min_height(),
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Eager(items) => items.len(),

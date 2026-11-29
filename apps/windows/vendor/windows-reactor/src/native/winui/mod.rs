@@ -925,7 +925,8 @@ impl WinUiRuntime {
             .ok_or(RuntimeError::UnsupportedKind)?;
         let index = i32::try_from(index).map_err(|_| RuntimeError::IndexOutOfBounds)?;
         virtual_handle
-            .repeater
+            .repeater()
+            .ok_or(RuntimeError::UnsupportedKind)?
             .GetOrCreateElement(index)
             .and_then(|element| element.StartBringIntoView())
             .map_err(native_error)
@@ -1605,8 +1606,10 @@ impl WinUiRuntime {
             }
             Command::CreateVirtualCollection {
                 node,
+                kind,
                 item_count,
                 source_revision,
+                item_min_height,
             } => {
                 if self.contains(*node) {
                     return Err(RuntimeError::DuplicateNode(*node));
@@ -1614,12 +1617,18 @@ impl WinUiRuntime {
                 let handle = element_factory::VirtualHandle::create(
                     self.identity.get().unwrap(),
                     *node,
+                    *kind,
                     *item_count,
                     *source_revision,
+                    *item_min_height,
                     Rc::clone(&self.realizations),
                     self.event_sink()?,
                 )
                 .map_err(native_error)?;
+                // A virtual ListView is also an ordinary ListView for its properties and events.
+                if let Some(list) = handle.list() {
+                    self.handles.insert(*node, Handle::ListView(list.clone()));
+                }
                 self.virtuals.insert(*node, handle);
             }
             Command::ResetVirtualCollection {
@@ -1627,11 +1636,26 @@ impl WinUiRuntime {
                 item_count,
                 source_revision,
             } => {
-                self.virtuals
+                let handle = self
+                    .virtuals
                     .get(node)
-                    .ok_or(RuntimeError::MissingNode(*node))?
+                    .ok_or(RuntimeError::MissingNode(*node))?;
+                // A ListView keeps its selection across the reset; the Pump sees no change.
+                let selection = handle
+                    .list()
+                    .map(|_| (*node, EventId::ListViewSelectionChanged));
+                if let Some(selection) = selection {
+                    self.feedback
+                        .borrow_mut()
+                        .insert(selection, FeedbackExpectation::Suppressed);
+                }
+                let result = handle
                     .reset(*item_count, *source_revision)
-                    .map_err(native_error)?;
+                    .map_err(native_error);
+                if let Some(selection) = selection {
+                    self.feedback.borrow_mut().remove(&selection);
+                }
+                result?;
             }
             Command::AttachRealized {
                 collection,
@@ -4320,8 +4344,10 @@ impl WinUiRuntime {
         self.selection_items
             .borrow_mut()
             .retain(|(child, _)| *child != node);
-        if self.handles.remove(&node).is_some()
-            || self.virtuals.remove(&node).is_some()
+        // A virtual ListView is in both handles and virtuals.
+        let handle = self.handles.remove(&node).is_some();
+        if self.virtuals.remove(&node).is_some()
+            || handle
             || self.windows.remove(&node).is_some()
         {
             return Ok(());

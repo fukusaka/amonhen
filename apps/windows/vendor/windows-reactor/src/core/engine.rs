@@ -120,6 +120,7 @@ enum VirtualData {
         realized: HashMap<RealizedContainer, RealizedRow>,
     },
     Items {
+        kind: MountedKind,
         model: VirtualModel,
         realized: HashMap<RealizedContainer, RealizedRow>,
         native: NativeState,
@@ -791,6 +792,7 @@ impl Tree {
         identity: WindowToken,
         parent: Option<NodeId>,
         key: Option<Key>,
+        kind: MountedKind,
         desired: MountedProps,
         items: VirtualItems,
     ) -> Result<NodeId, DuplicateKeyError<Key>> {
@@ -801,6 +803,7 @@ impl Tree {
             parent,
             key,
             NodeData::Virtual(VirtualData::Items {
+                kind,
                 model,
                 realized: HashMap::default(),
                 native: NativeState::new(desired),
@@ -814,6 +817,16 @@ impl Tree {
     pub fn virtual_items(&self, id: NodeId) -> &VirtualItems {
         match &self.node(id).data {
             NodeData::Virtual(VirtualData::Items { items, .. }) => items.as_ref(),
+            _ => panic!("node is not a virtual collection"),
+        }
+    }
+
+    /// The control that hosts a virtual collection (an `ItemsRepeater` or a `ListView`).
+    pub fn virtual_kind(&self, id: NodeId) -> MountedKind {
+        match &self.node(id).data {
+            NodeData::Virtual(VirtualData::Items { kind, .. }) => *kind,
+            #[cfg(test)]
+            NodeData::Virtual(VirtualData::Bare { .. }) => MountedKind::ItemsRepeater,
             _ => panic!("node is not a virtual collection"),
         }
     }

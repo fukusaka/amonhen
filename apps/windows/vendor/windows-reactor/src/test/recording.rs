@@ -517,6 +517,7 @@ impl RecordingRuntime {
             }
             Command::CreateVirtualCollection {
                 node,
+                kind,
                 source_revision,
                 ..
             } => {
@@ -526,7 +527,8 @@ impl RecordingRuntime {
                 self.nodes.insert(
                     *node,
                     RecordedNode {
-                        kind: None,
+                        // ItemsRepeater collections stay without a kind; a virtual ListView keeps its own.
+                        kind: (*kind != MountedKind::ItemsRepeater).then_some(*kind),
                         parent: None,
                         children: Vec::new(),
                         slots: BTreeMap::new(),

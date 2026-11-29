@@ -1052,7 +1052,7 @@ impl<R: NativeRuntime> Pump<R> {
         plan: &mut UpdatePlan,
     ) -> Result<NodeId, PumpError> {
         if tree.kind(node) != NodeKind::VirtualCollection
-            || element.kind() != MountedKind::ItemsRepeater
+            || element.kind() != tree.virtual_kind(node)
         {
             return Self::replace_planned_view(
                 tree,
@@ -1074,15 +1074,8 @@ impl<R: NativeRuntime> Pump<R> {
         else {
             return Err(PumpError::StructureUnsupported);
         };
-        Self::reconcile_native_values(
-            tree,
-            node,
-            props,
-            reference,
-            element_state,
-            window_title_bar,
-            plan,
-        )?;
+        // Replace the items before the properties, so that a ListView's selection applies to the
+        // new items.
         let changed_keys =
             items.changed_keys(tree.virtual_items(node), tree.virtual_model(node).keys());
         if let Some(keys) = changed_keys {
@@ -1104,9 +1097,27 @@ impl<R: NativeRuntime> Pump<R> {
                 item_count: tree.virtual_items(node).len(),
                 source_revision,
             });
+            Self::reconcile_native_values(
+                tree,
+                node,
+                props,
+                reference,
+                element_state,
+                window_title_bar,
+                plan,
+            )?;
             return Ok(node);
         }
 
+        Self::reconcile_native_values(
+            tree,
+            node,
+            props,
+            reference,
+            element_state,
+            window_title_bar,
+            plan,
+        )?;
         tree.update_virtual_items(node, items);
         let realized = tree
             .realized_rows(node)
