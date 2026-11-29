@@ -22562,11 +22562,7 @@ impl HistoryView {
         match id {
             "refresh" => s.data.reload(),
             "rebuild-history" => s.data.rebuild(),
-            "verify-signatures-again" => {
-                s.data.forget_signatures();
-                // 選んだコミットの詳細（署名の吹き出し）も読み直す。
-                s.data.reload();
-            }
+            "verify-signatures-again" => s.data.forget_signatures(),
             "go-to-head" => {
                 if let Some(head) = s.data.refs.as_ref().and_then(|r| r.refs.head) {
                     self.select_commit(&head);

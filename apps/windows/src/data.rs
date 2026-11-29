@@ -2427,6 +2427,23 @@ impl Data {
         self.signatures.clear();
         self.verifying.clear();
         self.unverified.clear();
+        // 選んでいるコミットの詳細（署名）も、時間のかかる分を読み直す（差分はそのまま）。
+        let (Some(repo), Some(history), Some(row)) =
+            (self.repo.clone(), self.history.as_ref(), self.commit_wanted)
+        else {
+            return;
+        };
+        let Some(&id) = history.graph.ids().get(row as usize) else {
+            return;
+        };
+        let generation = history.generation;
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            if let Ok(extras) = repo.commit_extras(&id) {
+                let _ = tx.send(Event::Extras(generation, row, extras));
+                wake();
+            }
+        });
     }
 
     /// 出す History を替える（行の番号が変わるので、行ごとのものは捨てる）。
