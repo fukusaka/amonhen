@@ -234,9 +234,12 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
         while let node = stack.popLast() {
             for child in node.children ?? [] { if child.isDirectory { stack.append(child) } else { out.append(child) } }
         }
-        let sorted = layout == .flat
-            ? out.sorted { ($0.name.lowercased(), $0.path.lowercased()) < ($1.name.lowercased(), $1.path.lowercased()) }
-            : out.sorted { $0.path.lowercased() < $1.path.lowercased() }
+        // 比べるたびに小文字にしない（数万のファイルでは並べ替えがメインスレッドで 1 秒近くかかっていた）。
+        let flat = layout == .flat
+        let sorted = out
+            .map { node in (key: flat ? node.name.lowercased() + "\u{0}" + node.path.lowercased() : node.path.lowercased(), node: node) }
+            .sorted { $0.key < $1.key }
+            .map(\.node)
         flatCache = sorted
         return sorted
     }

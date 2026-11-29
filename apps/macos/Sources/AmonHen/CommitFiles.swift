@@ -875,7 +875,8 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
         while let node = stack.popLast() {
             for child in node.children ?? [] { if child.isDirectory { stack.append(child) } else { out.append(child) } }
         }
-        let sorted = out.sorted { $0.path.lowercased() < $1.path.lowercased() }
+        // 比べるたびに小文字にしない（数万のファイルでは並べ替えに時間がかかる）。
+        let sorted = out.map { (key: $0.path.lowercased(), node: $0) }.sorted { $0.key < $1.key }.map(\.node)
         flatCache = sorted
         return sorted
     }
