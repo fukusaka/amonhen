@@ -1484,6 +1484,12 @@ First release.
 
 ## VSCode extension
 
+### Unreleased
+
+#### Fixed
+
+- History colors the syntax of a file when you come back to a commit after looking at many others.
+
 ### [0.2.12] - 2026-11-29
 
 Working Copy is laid out as the app's, and with the engine it gains All Files, Unstaged, Staged or All, folded
