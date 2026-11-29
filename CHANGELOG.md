@@ -24,6 +24,7 @@ becomes the GitHub Release notes.
 
 - Releases are signed with Developer ID and notarized again, and snapshots are signed with Developer ID again: from
   0.2.11 to 0.2.17 they were ad-hoc signed and not notarized.
+- Snapshots are notarized too, so they open even when downloaded with a browser.
 - Swift `//` comments get the comment color in diffs, file views and blame.
 - Colors no longer drop where a language's rules also mark text with an uncolored name: TypeScript parameters and C++
   function calls are colored.
