@@ -1654,6 +1654,22 @@ pub fn set_property(
                 .SetIsChecked(Some(*value))
                 .map_err(native_error)
         }
+        // The third state is set once; the check is made again when it changes state.
+        (
+            Handle::CheckBox(control),
+            PropertyId::CheckBoxIsIndeterminate,
+            PropertyValue::Bool(value),
+        ) => {
+            if *value {
+                control
+                    .cast::<IToggleButton>()
+                    .map_err(native_error)?
+                    .SetIsChecked(None)
+                    .map_err(native_error)
+            } else {
+                Ok(())
+            }
+        }
         (Handle::CheckBox(control), PropertyId::CheckBoxIsEnabled, PropertyValue::Bool(value)) => {
             control
                 .cast::<IControl>()
@@ -3439,6 +3455,7 @@ pub fn clear_property(handle: &Handle, property: PropertyId) -> Result<(), Runti
         (Handle::CheckBox(_), PropertyId::CheckBoxIsChecked) => dependency_object
             .ClearValue(&bindings::ToggleButton::IsCheckedProperty().map_err(native_error)?)
             .map_err(native_error),
+        (Handle::CheckBox(_), PropertyId::CheckBoxIsIndeterminate) => Ok(()),
         (Handle::CheckBox(_), PropertyId::CheckBoxIsEnabled) => dependency_object
             .ClearValue(&bindings::Control::IsEnabledProperty().map_err(native_error)?)
             .map_err(native_error),
