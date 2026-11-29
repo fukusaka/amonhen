@@ -328,6 +328,11 @@ export function createWorkingCopyView(): View {
   const treeEntries = new Map<string, TreeEntry[]>();
   const treeErrors = new Map<string, string>();
   const treeAsked = new Set<string>();
+  /**
+   * リスト・ファイル名のために HEAD の木全体を 1 回で求めたか（'asked'・'done'）。読めなければ（`treePaths` を
+   * 知らないエンジン）'failed' で、フォルダごとに求める
+   */
+  let treeWhole: 'asked' | 'done' | 'failed' | undefined;
   /** 木で開いたフォルダ（読み直しても開いたまま。どれも開いていなければ、変更を含むフォルダを開く。アプリと同じ） */
   const treeOpen = new Set<string>();
   /** All Files で選んだファイル */
@@ -894,6 +899,13 @@ export function createWorkingCopyView(): View {
     treeRows = [];
     if (layout === 'tree') {
       walkTree('', true, 0, parts);
+    } else if (head !== undefined && treeWhole !== 'done' && treeWhole !== 'failed') {
+      // リスト・ファイル名は木全体を 1 回で求める（フォルダごとに求めると、SSH 先では 1 つごとに往復になる）
+      if (treeWhole === undefined) {
+        treeWhole = 'asked';
+        post({ type: 'wcTreePaths' });
+      }
+      parts.push(treeNote('Loading…', 0));
     } else {
       const all: TreeNode[] = [];
       if (collectFiles('', true, all)) {
@@ -2452,6 +2464,7 @@ export function createWorkingCopyView(): View {
           treeEntries.clear();
           treeErrors.clear();
           treeAsked.clear();
+          treeWhole = undefined;
         }
         if (content === 'all' && !engine) {
           content = 'changes';
@@ -2470,6 +2483,30 @@ export function createWorkingCopyView(): View {
         // 選び直す（stage して節が変わったものは、その節の行。消えたファイルは選びから外す）
         relist();
         break;
+      case 'wcTreePaths': {
+        if (m.head !== head || treeWhole !== 'asked') break;
+        if (m.error !== undefined) {
+          treeWhole = 'failed';
+        } else {
+          // フォルダごとの中身に分ける（名前は根からのパス）
+          const byFolder = new Map<string, TreeEntry[]>([['', []]]);
+          for (const e of m.entries) {
+            const slash = e.name.lastIndexOf('/');
+            const parent = slash < 0 ? '' : e.name.slice(0, slash);
+            let list = byFolder.get(parent);
+            if (!list) byFolder.set(parent, (list = []));
+            list.push({ name: e.name.slice(slash + 1), kind: e.kind });
+            if (e.kind === 'folder' && !byFolder.has(e.name)) byFolder.set(e.name, []);
+          }
+          for (const [folder, entries] of byFolder) {
+            treeEntries.set(folder, entries);
+            treeErrors.delete(folder);
+          }
+          treeWhole = 'done';
+        }
+        scheduleTree();
+        break;
+      }
       case 'wcTreeEntries':
         if (m.head !== head) break;
         treeEntries.set(m.path, m.entries);

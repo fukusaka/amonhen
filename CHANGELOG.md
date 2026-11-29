@@ -1531,6 +1531,8 @@ First release.
 - The bundled macOS engine is signed with Developer ID and notarized again; it was ad-hoc signed and not notarized
   from 0.2.7 to 0.2.12.
 - History colors the syntax of a file when you come back to a commit after looking at many others.
+- All Files as a list (History, and Working Copy with the engine) reads the tree in one request instead of one per
+  folder (over Remote-SSH, each folder was a round trip).
 
 ### [0.2.12] - 2026-11-29
 

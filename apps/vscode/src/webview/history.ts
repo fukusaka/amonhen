@@ -1066,6 +1066,9 @@ export function createHistoryView(): View {
       case 'treeEntries':
         details.showTreeEntries(message.oid, message.path, message.entries, message.error);
         return;
+      case 'treePaths':
+        details.showTreePaths(message.oid, message.entries, message.error);
+        return;
       case 'treeFile':
         details.showTreeFile(message.oid, message.path, message.view);
         return;

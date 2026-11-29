@@ -399,6 +399,11 @@ export class HistoryController implements vscode.Disposable {
       case 'treeEntries':
         await this.sendTreeEntries(message.oid, message.path).catch(showError);
         break;
+      case 'treePaths':
+        await this.sendTreePaths(message.oid).catch((err: unknown) =>
+          this.post({ type: 'treePaths', oid: message.oid, entries: [], error: errorMessage(err) }),
+        );
+        break;
       case 'treeFile':
         await this.sendTreeFile(message.oid, message.path, message.colors, message.timeZone).catch((err: unknown) =>
           this.post({ type: 'treeFile', oid: message.oid, path: message.path, view: { kind: 'error', message: errorMessage(err) } }),
@@ -1158,6 +1163,22 @@ export class HistoryController implements vscode.Disposable {
     } finally {
       for (const helper of sessions) void helper.then((session) => session?.close());
     }
+  }
+
+  /**
+   * コミットの木のすべてのものを送る（「すべてのファイル」のリスト。エンジンだけ）。フォルダごとに求めると、SSH 先
+   * では 1 つごとに往復になる
+   */
+  private async sendTreePaths(oid: string): Promise<void> {
+    const client = this.daemon?.client;
+    if (!client) return;
+    const reply = await client.call({ op: 'run', command: { op: 'treePaths', oid } });
+    const info = reply.json['info'] as { entries?: TreeEntry[] } | undefined;
+    if (reply.json['ok'] !== true || !info?.entries) {
+      this.post({ type: 'treePaths', oid, entries: [], error: String(reply.json['error'] ?? 'Can’t read the tree') });
+      return;
+    }
+    this.post({ type: 'treePaths', oid, entries: info.entries.map((e) => ({ name: e.name, kind: e.kind })) });
   }
 
   /** コミットの木のフォルダの中身を送る（「すべてのファイル」。エンジンだけ） */

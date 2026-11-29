@@ -672,6 +672,29 @@ export class WorkingCopyController implements vscode.Disposable {
     }
   }
 
+  /**
+   * All Files のリストのために、HEAD の木のすべてのものを送る（まだコミットがなければ空）。フォルダごとに求めると、
+   * SSH 先では 1 つごとに往復になる
+   */
+  private async sendTreePaths(): Promise<void> {
+    const repo = this.repo;
+    const head = repo?.current.status?.branch.oid;
+    const client = repo && (await daemonFor(repo.root));
+    if (!repo || !client) return;
+    if (!head) {
+      this.post({ type: 'wcTreePaths', head, entries: [] });
+      return;
+    }
+    const reply = await client.call({ op: 'run', command: { op: 'treePaths', oid: head } });
+    if (repo !== this.repo) return;
+    const info = reply.json['info'] as { entries?: TreeEntry[] } | undefined;
+    if (reply.json['ok'] !== true || !info?.entries) {
+      this.post({ type: 'wcTreePaths', head, entries: [], error: String(reply.json['error'] ?? 'Can’t read the tree') });
+      return;
+    }
+    this.post({ type: 'wcTreePaths', head, entries: info.entries.map((e) => ({ name: e.name, kind: e.kind })) });
+  }
+
   /** All Files の木の、HEAD のフォルダ path の中身を送る（まだコミットがなければ空） */
   private async sendTreeEntries(path: string): Promise<void> {
     const repo = this.repo;
@@ -877,6 +900,11 @@ export class WorkingCopyController implements vscode.Disposable {
         this.stack = undefined;
         this.treeFile = undefined;
         if (!message.allFiles) this.diffRequest++;
+        break;
+      case 'wcTreePaths':
+        await this.sendTreePaths().catch((err) =>
+          this.post({ type: 'wcTreePaths', head: repo.current.status?.branch.oid, entries: [], error: failureCause(String(err)) }),
+        );
         break;
       case 'wcTreeEntries':
         await this.sendTreeEntries(message.path).catch((err) =>
