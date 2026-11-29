@@ -2457,7 +2457,7 @@ fn rows_in_time(snapshot: &HistorySnapshot, keep: impl Fn(i64) -> bool) -> RowSe
 
 /// `after:`・`before:` の値（日付、`1 year ago` のような相対の日時など、git が読むおもな形）を秒に。
 fn parse_date(value: &str) -> Result<i64> {
-    gix_date::parse(value, Some(gix_date::Zoned::now()))
+    gix_date::parse(value, Some(gix_date::ZonedDateTime::now()))
         .map(|t| t.seconds)
         .map_err(|_| tr!("Can’t read the date “{date}”", date = value).into())
 }
