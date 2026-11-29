@@ -127,9 +127,13 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
     /// 幅 `width` で組んだときの中身の高さ（`fitsContent` の欄の高さ）。
     func contentHeight(width: CGFloat) -> CGFloat {
         text.frame.size.width = width
+        fitAttachments()
         guard let manager = text.layoutManager, let container = text.textContainer else { return 0 }
         manager.ensureLayout(for: container)
-        return ceil(manager.usedRect(for: container).height + text.textContainerInset.height * 2)
+        let height = ceil(manager.usedRect(for: container).height + text.textContainerInset.height * 2)
+        // 文字の欄も中身の高さにする（欄の中ではスクロールしないので、見える所だけでなくすべてを描く）。
+        text.setFrameSize(NSSize(width: width, height: height))
+        return height
     }
 
     /// スクロールの位置（読み直したときに保つ）。
