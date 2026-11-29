@@ -246,3 +246,4 @@ footer a { color: var(--muted); margin-right: 16px; }
   text-align: left;
 }
 .warning svg { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--star); }
+.get .hint { margin: 14px 0 -8px; color: var(--muted); font-size: 13px; }
