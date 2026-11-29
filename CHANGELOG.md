@@ -36,6 +36,7 @@ becomes the GitHub Release notes.
   function calls are colored.
 - Diffs of commits selected one by one in History are colored again.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
+- Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS).
 
 ### [0.2.17] - 2026-11-29
 

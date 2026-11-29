@@ -3,7 +3,8 @@ import AppKit
 
 /// Working Copy の「すべてのファイル」: 作業ツリーのすべてのファイル（ツリー・リスト・ファイル名）。
 /// HEAD の木に status を重ねる（足したファイル・untracked を足し、変えたファイルに印、消したファイルは赤の取り消し線）。
-/// 無視しているファイルは出さない。フォルダの中は開いたときに読む。
+/// 無視しているファイルは出さない。HEAD の木は裏で 1 回で読み（`treePaths`。SSH 先でも往復が 1 回）、HEAD が
+/// 変わるまで使い回す。読み終えるまで一覧は空で、その間も操作できる。
 final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
     final class Node {
         let name: String
@@ -34,6 +35,14 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
     /// 変えたファイル（パス → 印・消したか）と、変更を含むフォルダ。
     private var changed: [String: (mark: (String, NSColor), deleted: Bool)] = [:]
     private var changedFolders: Set<String> = []
+    /// 変えたファイル・変更を含むフォルダの、親のフォルダごとの名前（フォルダを作るたびにすべてをなめない）。
+    private var changedByParent: [String: [(name: String, isDirectory: Bool)]] = [:]
+    /// 読んだ HEAD の木（フォルダのパス → 中身の名前とフォルダか）。HEAD が変わるまで使い回す。
+    private var tree: (head: String, folders: [String: [(name: String, isDirectory: Bool)]])?
+    /// 木を読んでいる HEAD（読み終えたら nil）。
+    private var loadingHead: String?
+    /// 木を読み終える前に選ぶよう頼まれたファイル。
+    private var pendingSelect: String?
     /// 開いたファイルを差分に出す。
     var onOpen: ((String) -> Void)?
     var layout: Layout = .tree {
@@ -70,11 +79,25 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
         (outline.item(atRow: outline.selectedRow) as? Node).flatMap { $0.isDirectory ? nil : $0.path }
     }
 
-    /// HEAD と status から作り直す（開いていたフォルダと選んでいたファイルは保つ）。
+    /// HEAD と status から作り直す（開いていたフォルダと選んでいたファイルは保つ）。HEAD の木は、読んでいなければ
+    /// 裏で読み、読み終えたら作り直す。
     func reload(head: String?, items: [StatusItem], mark: (StatusItem) -> (String, NSColor)) {
         self.head = head
         changed = [:]
         changedFolders = [""]
+        defer {
+            changedByParent = [:]
+            for path in changed.keys {
+                changedByParent[(path as NSString).deletingLastPathComponent, default: []]
+                    .append(((path as NSString).lastPathComponent, false))
+            }
+            for folder in changedFolders where !folder.isEmpty {
+                changedByParent[(folder as NSString).deletingLastPathComponent, default: []]
+                    .append(((folder as NSString).lastPathComponent, true))
+            }
+            if let head, tree?.head != head { loadTree(head) }
+            reloadKeepingState()
+        }
         for item in items {
             for path in [item.path] + (item.origPath.map { [$0] } ?? []) {
                 var folder = (path as NSString).deletingLastPathComponent
@@ -93,7 +116,45 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
                 folder = (folder as NSString).deletingLastPathComponent
             }
         }
-        reloadKeepingState()
+    }
+
+    /// HEAD `head` の木を裏で読み、読み終えたら作り直す。古いエンジン（`treePaths` を知らない SSH 先）では、
+    /// フォルダごとに読む（これも裏で）。
+    private func loadTree(_ head: String) {
+        guard loadingHead != head else { return }
+        loadingHead = head
+        let repository = self.repository
+        Task {
+            let folders = await Task.detached(priority: .userInitiated) { () -> [String: [(name: String, isDirectory: Bool)]] in
+                var folders: [String: [(name: String, isDirectory: Bool)]] = ["": []]
+                if let all = try? repository.treePaths(commit: head) {
+                    for entry in all {
+                        let parent = (entry.name as NSString).deletingLastPathComponent
+                        folders[parent, default: []].append(((entry.name as NSString).lastPathComponent, entry.isFolder))
+                        if entry.isFolder, folders[entry.name] == nil { folders[entry.name] = [] }
+                    }
+                    return folders
+                }
+                var stack = [""]
+                while let folder = stack.popLast() {
+                    let entries = (try? repository.treeEntries(commit: head, path: folder)) ?? []
+                    folders[folder] = entries.map { ($0.name, $0.isFolder) }
+                    for entry in entries where entry.isFolder {
+                        stack.append(folder.isEmpty ? entry.name : folder + "/" + entry.name)
+                    }
+                }
+                return folders
+            }.value
+            guard loadingHead == head else { return }
+            loadingHead = nil
+            tree = (head, folders)
+            guard self.head == head else { return }
+            reloadKeepingState()
+            if let path = pendingSelect {
+                pendingSelect = nil
+                select(path: path)
+            }
+        }
     }
 
     private func reloadKeepingState() {
@@ -129,24 +190,21 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
         }
     }
 
-    /// フォルダの中を読む（まだなら）。HEAD の木に、HEAD にない変更のファイル・フォルダを足す。
+    /// フォルダの中を作る（まだなら）。読んだ HEAD の木に、HEAD にない変更のファイル・フォルダを足す。
     private func load(_ node: Node) {
         guard node.isDirectory, node.children == nil else { return }
         var children: [Node] = []
-        if let head {
-            for entry in (try? repository.treeEntries(commit: head, path: node.path)) ?? [] {
+        // HEAD の木は読み終えたものだけを使う（読み終えたら作り直す）。
+        if let head, let tree, tree.head == head {
+            for entry in tree.folders[node.path] ?? [] {
                 let path = node.path.isEmpty ? entry.name : node.path + "/" + entry.name
-                children.append(Node(name: entry.name, path: path, isDirectory: entry.isFolder))
+                children.append(Node(name: entry.name, path: path, isDirectory: entry.isDirectory))
             }
         }
         var names = Set(children.map(\.name))
-        for path in changed.keys where (path as NSString).deletingLastPathComponent == node.path {
-            let name = (path as NSString).lastPathComponent
-            if names.insert(name).inserted { children.append(Node(name: name, path: path, isDirectory: false)) }
-        }
-        for folder in changedFolders where !folder.isEmpty && (folder as NSString).deletingLastPathComponent == node.path {
-            let name = (folder as NSString).lastPathComponent
-            if names.insert(name).inserted { children.append(Node(name: name, path: folder, isDirectory: true)) }
+        for entry in changedByParent[node.path] ?? [] where names.insert(entry.name).inserted {
+            let path = node.path.isEmpty ? entry.name : node.path + "/" + entry.name
+            children.append(Node(name: entry.name, path: path, isDirectory: entry.isDirectory))
         }
         for child in children {
             if let change = changed[child.path], !child.isDirectory {
@@ -176,9 +234,12 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
         while let node = stack.popLast() {
             for child in node.children ?? [] { if child.isDirectory { stack.append(child) } else { out.append(child) } }
         }
-        let sorted = layout == .flat
-            ? out.sorted { ($0.name.lowercased(), $0.path.lowercased()) < ($1.name.lowercased(), $1.path.lowercased()) }
-            : out.sorted { $0.path.lowercased() < $1.path.lowercased() }
+        // 比べるたびに小文字にしない（数万のファイルでは並べ替えがメインスレッドで 1 秒近くかかっていた）。
+        let flat = layout == .flat
+        let sorted = out
+            .map { node in (key: flat ? node.name.lowercased() + "\u{0}" + node.path.lowercased() : node.path.lowercased(), node: node) }
+            .sorted { $0.key < $1.key }
+            .map(\.node)
         flatCache = sorted
         return sorted
     }
@@ -192,8 +253,12 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
         }
     }
 
-    /// `path` のファイルを選ぶ（ツリーなら親のフォルダを開く）。
+    /// `path` のファイルを選ぶ（ツリーなら親のフォルダを開く）。HEAD の木を読んでいる間なら、読み終えてから。
     func select(path: String) {
+        if loadingHead != nil {
+            pendingSelect = path
+            return
+        }
         if layout == .tree {
             var node = root
             for part in path.split(separator: "/").dropLast() {

@@ -336,6 +336,12 @@ public struct TreeEntry: Decodable, Sendable {
     /// blob・木の ID（40 桁）。
     public let oid: String
     public var isFolder: Bool { kind == "folder" }
+
+    public init(name: String, kind: String, oid: String) {
+        self.name = name
+        self.kind = kind
+        self.oid = oid
+    }
 }
 
 extension Repository {
@@ -343,6 +349,13 @@ extension Repository {
     public func treeEntries(commit: String, path: String) throws -> [TreeEntry] {
         struct Info: Decodable { let entries: [TreeEntry] }
         return try info(["op": "treeEntries", "oid": commit, "path": path], as: Info.self).entries
+    }
+
+    /// コミット `commit`（40 桁）の木のすべてのもの（`name` は根からのパス、フォルダの中身は親の後）。フォルダごとに
+    /// 読まずに 1 回で読む（SSH 先でも往復が 1 回）。裏のスレッドで呼ぶ。
+    public func treePaths(commit: String) throws -> [TreeEntry] {
+        struct Info: Decodable { let entries: [TreeEntry] }
+        return try info(["op": "treePaths", "oid": commit], as: Info.self).entries
     }
 
     /// コミット `commit`（20 バイト）の `path` の中身を、変わっていない行として並べた表示。裏のスレッドで呼ぶ。

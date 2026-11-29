@@ -418,3 +418,48 @@ fn a_lost_connection_is_explained_in_each_caller_language() {
         Some("daemon との接続が切れました")
     );
 }
+
+/// 木のすべて（`tree_paths`）は 1 回の要求で、手元で読んだものと同じ。フォルダごとにたどる既定の読み方とも同じ
+/// ものが並ぶ。
+#[test]
+fn the_whole_tree_comes_in_one_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    init(dir);
+    std::fs::create_dir_all(dir.join("src/old")).unwrap();
+    std::fs::write(dir.join("src/old/x.rs"), "x").unwrap();
+    std::fs::write(dir.join("src/b.rs"), "b").unwrap();
+    git(dir, &["add", "."]);
+    commit(dir, "a.txt", "1\n", "first");
+    let local = GixBackend::open(dir).unwrap();
+    let head = local.head().unwrap().unwrap();
+    let remote = remote_backend(dir);
+    let names = |entries: Vec<amonhen_model::TreeEntry>| {
+        entries
+            .into_iter()
+            .map(|e| (e.name, e.kind, e.oid))
+            .collect::<Vec<_>>()
+    };
+    let whole = names(local.tree_paths(&head).unwrap());
+    assert_eq!(names(remote.tree_paths(&head).unwrap()), whole);
+    let paths: Vec<&str> = whole.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["src", "a.txt", "src/old", "src/b.rs", "src/old/x.rs"]
+    );
+    // フォルダごとに読む既定の読み方（ほかの実装）と同じものが並ぶ。
+    let mut walked = Vec::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        for mut e in local.tree_entries(&head, &folder).unwrap() {
+            if !folder.is_empty() {
+                e.name = format!("{folder}/{}", e.name);
+            }
+            if e.kind == amonhen_model::TreeEntryKind::Folder {
+                folders.push(e.name.clone());
+            }
+            walked.push((e.name, e.kind, e.oid));
+        }
+    }
+    assert_eq!(walked, whole);
+}

@@ -663,13 +663,47 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
     var onShowChange: ((Int) -> Void)?
     /// フォルダを開いた・畳んだ（帯のフォルダのボタンの向き）。
     var onFoldersChange: (() -> Void)?
-    /// リストで見せる（変更ファイルを含め、読んだフォルダのファイルをパスで並べる）。
+    /// リストで見せる（変更ファイルを含め、読んだフォルダのファイルをパスで並べる）。木全体を読み終える前なら、
+    /// 読み終えてから並べる（フォルダごとに読んで待たない。SSH 先では 1 つごとに往復になる）。
     var flat = false {
         didSet {
             guard flat != oldValue else { return }
-            if flat { loadAll() }
+            if flat, wholeTree != nil { loadAll() }
+            flatCache = nil
             outline.reloadData()
             if !flat { expandChanged(root) }
+        }
+    }
+    /// 裏で 1 回で読んだ、このコミットの木全体（フォルダのパス → 中身）。読み終えるまで nil。
+    private var wholeTree: [String: [TreeEntry]]?
+    /// 木全体を読み終えたらすべてのフォルダを開く（読み終える前に頼まれた）。
+    private var pendingExpandAll = false
+
+    /// このコミットの木全体を裏で読む（`treePaths`、SSH 先でも往復が 1 回）。読み終えたら、リストなら並べ直す。
+    private func loadWholeTree() {
+        let store = repository, commit = self.commit
+        Task {
+            let folders = await Task.detached(priority: .userInitiated) { () -> [String: [TreeEntry]]? in
+                guard let all = try? store.treePaths(commit: commit) else { return nil }
+                var folders: [String: [TreeEntry]] = ["": []]
+                for entry in all {
+                    folders[(entry.name as NSString).deletingLastPathComponent, default: []].append(entry)
+                    if entry.isFolder, folders[entry.name] == nil { folders[entry.name] = [] }
+                }
+                return folders
+            }.value
+            // 読めなければ（古いエンジン）、今までどおり開いたフォルダだけ読む。
+            guard let folders else { return }
+            wholeTree = folders
+            if flat {
+                loadAll()
+                flatCache = nil
+                outline.reloadData()
+            }
+            if pendingExpandAll {
+                pendingExpandAll = false
+                setAllFolders(expanded: true)
+            }
         }
     }
 
@@ -777,6 +811,7 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
         outline.reloadData()
         expandChanged(root)
         backToTree()
+        loadWholeTree()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -789,7 +824,12 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
     /// フォルダの中を読む（まだなら）。このコミットで消したファイルも足す。
     private func load(_ node: Node) {
         guard node.isDirectory, node.children == nil else { return }
-        let entries = (try? repository.treeEntries(commit: commit, path: node.path)) ?? []
+        // 木全体を読み終えていれば、そこから（名前は根からのパス）。
+        let entries = wholeTree.map { tree in
+            (tree[node.path] ?? []).map {
+                TreeEntry(name: ($0.name as NSString).lastPathComponent, kind: $0.kind, oid: $0.oid)
+            }
+        } ?? (try? repository.treeEntries(commit: commit, path: node.path)) ?? []
         var children = entries.map { entry -> Node in
             let path = node.path.isEmpty ? entry.name : node.path + "/" + entry.name
             let child = Node(name: entry.name, path: path, isDirectory: entry.isFolder, oid: entry.oid)
@@ -835,7 +875,8 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
         while let node = stack.popLast() {
             for child in node.children ?? [] { if child.isDirectory { stack.append(child) } else { out.append(child) } }
         }
-        let sorted = out.sorted { $0.path.lowercased() < $1.path.lowercased() }
+        // 比べるたびに小文字にしない（数万のファイルでは並べ替えに時間がかかる）。
+        let sorted = out.map { (key: $0.path.lowercased(), node: $0) }.sorted { $0.key < $1.key }.map(\.node)
         flatCache = sorted
         return sorted
     }
@@ -847,6 +888,11 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
 
     /// すべてのフォルダを開く・畳む（開くときは、中を読む）。
     func setAllFolders(expanded: Bool) {
+        if expanded, wholeTree == nil {
+            // 木全体を読み終えてから開く（フォルダごとに読んで待たない）。
+            pendingExpandAll = true
+            return
+        }
         if expanded {
             loadAll()
             outline.reloadData()
