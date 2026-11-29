@@ -17607,7 +17607,6 @@ impl Root {
         };
         let list = Border::new()
             .background(Brush::Solid(crate::palette::background()))
-            .grid_column(1)
             .content(crate::rangediff::view(
                 state,
                 crate::rangediff::Callbacks {
@@ -17622,11 +17621,22 @@ impl Root {
         let diff: View = match state.selected_pair().filter(|p| p.status == "changed") {
             Some(pair) => Border::new()
                 .background(Brush::Solid(crate::palette::background()))
-                .grid_column(2)
+                .grid_column(1)
                 .content(crate::rangediff::diff_view(pair)),
             None => View::empty(),
         };
-        View::fragment((list, diff))
+        // まん中と右の 2 列にまたがる 1 つの Grid にまとめる（列の幅は窓の Grid と同じ）。Working Copy から
+        // 直に開くと、Working Copy の欄を外すのと同じ回に 2 つの部品を足すことになり、reactor が足す位置を誤って
+        // 落ちていた。地は塗らないので、差分がないときは下の History の右の列が見え、押せる。
+        Grid::new()
+            .grid_column(1)
+            .grid_column_span(2)
+            .columns([
+                GridLength::Star(1.0),
+                self.right_width
+                    .map_or(GridLength::Star(1.0), GridLength::Pixel),
+            ])
+            .children((list, diff))
     }
 
     /// HEAD の reflog を裏で読む（GTK4 版と同じく 500 行まで）。
