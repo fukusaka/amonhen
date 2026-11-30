@@ -475,11 +475,17 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
 
     private func positionPanels() {
         guard isViewLoaded else { return }
-        panelClip.frame = textView.frame
         let origin = scrollView.contentView.bounds.origin
+        // 上に張り付いた見出しの下から切り抜く（欄は Metal で描く見出しの上に重なるので、そのままだと覆ってしまう）。
+        let inset = filePanels.isEmpty ? 0 : stickyHeader(origin: origin).map { max(0, $0.1 + lineHeight) } ?? 0
+        var clip = textView.frame
+        clip.size.height = max(0, clip.height - inset)
+        if view.isFlipped { clip.origin.y += inset }
+        panelClip.frame = clip
         let width = textView.bounds.width
         for (file, v) in filePanels where file < fileRows.count {
-            v.frame = NSRect(x: 0, y: rowY(fileRows[file]) + lineHeight - origin.y, width: width, height: v.frame.height)
+            v.frame = NSRect(
+                x: 0, y: rowY(fileRows[file]) + lineHeight - origin.y - inset, width: width, height: v.frame.height)
         }
     }
 
