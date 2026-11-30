@@ -4,6 +4,8 @@
 //! 中身（History の詳細と差分の欄）を出す。開いている間だけ、サイドバーの Workspace に Range Diff の行を出す。
 //! まだないもの: Changes Only、範囲の編集の補助、History の 2 つのコミットからの比較。
 
+use std::rc::Rc;
+
 use amonhen_model::tr;
 use serde_json::Value;
 use windows_reactor::*;
@@ -88,8 +90,9 @@ pub struct State {
     /// 入力欄の範囲（空白区切り）と、その下の説明。
     pub ranges: String,
     pub summary: String,
-    /// 比べた組（比べている間・比べられなかったときは None と理由）。
-    pub pairs: Option<Vec<Pair>>,
+    /// 比べた組（比べている間・比べられなかったときは None と理由）。一覧は見えている行だけを作るので、描く
+    /// たびに写さず共有する。
+    pub pairs: Option<Rc<Vec<Pair>>>,
     pub error: Option<String>,
     /// 選んでいる組（`pairs` の番号）。
     pub selected: Option<usize>,
@@ -113,7 +116,7 @@ impl State {
     pub fn shown(&self) -> Vec<usize> {
         self.pairs
             .iter()
-            .flatten()
+            .flat_map(|pairs| pairs.iter())
             .enumerate()
             .filter(|(_, p)| !self.changes_only || p.status != "same")
             .map(|(i, _)| i)
@@ -199,41 +202,23 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
                         .tooltip(tr!("Hide the commits that are the same in both versions")),
                 )),
         ));
-    let all = state.pairs.as_deref().unwrap_or_default();
-    let shown = state.shown();
-    let rows = shown
-        .iter()
-        .filter_map(|&i| Some((i, all.get(i)?)))
-        .map(|(i, p)| {
-            let (sign, color, what) = mark(&p.status);
-            let index =
-                |s: &Option<Side>| s.as_ref().map_or("-".to_owned(), |s| s.index.to_string());
-            let sign = TextBlock::new()
-                .text(sign)
-                .foreground_optional(color.map(Brush::Solid))
-                .grid_column(0)
-                .tooltip(what);
-            let row = Grid::new()
-                .columns([
-                    GridLength::Pixel(20.0),
-                    GridLength::Pixel(56.0),
-                    GridLength::Star(1.0),
-                ])
-                .children((
-                    sign,
-                    TextBlock::new()
-                        .text(format!("{}:{}", index(&p.old), index(&p.new)))
-                        .font_size(12.0)
-                        .opacity(0.6)
-                        .vertical_alignment(VerticalAlignment::Center)
-                        .grid_column(1),
-                    TextBlock::new()
-                        .text(p.subject.clone())
-                        .text_trimming(TextTrimming::CharacterEllipsis)
-                        .grid_column(2),
-                ));
-            (i, ListViewItem::new().content(row))
-        });
+    let all = state.pairs.clone().unwrap_or_default();
+    let shown = Rc::new(state.shown());
+    // 行は見えている所だけを作る（ListView の遅延の項目。組の多い範囲でも、比べ終えたときに止まらない）。
+    let key_revision = {
+        let mut hash = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&*shown, &mut hash);
+        std::hash::Hasher::finish(&hash)
+    };
+    let keys = Rc::clone(&shown);
+    let rows = Rc::clone(&shown);
+    let pairs = Rc::clone(&all);
+    let source = VirtualSource::new(
+        key_revision,
+        shown.len(),
+        move |i| keys[i],
+        move |i| row(&pairs[rows[i]]),
+    );
     let list = ListView::new()
         .selected_index(
             state
@@ -241,8 +226,8 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
                 .and_then(|s| shown.iter().position(|&i| i == s)),
         )
         .on_selection_changed(callbacks.selected)
-        .collection_slot(ListViewSlot::Items, rows);
-    // 比べ直すたびに一覧ごと作り直す（reactor の ListView は消した項目の場所が空いたまま残る）。
+        .virtual_source(source);
+    // 比べ直すたびに一覧ごと作り直す（組の並びが替わる。選ぶ組は比べ終えたときに選び直す）。
     let key = format!("{}:{}:{}", state.ranges, all.len(), state.changes_only);
     Grid::new()
         .rows([GridLength::Auto, GridLength::Auto, GridLength::Star(1.0)])
@@ -252,6 +237,36 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
             Border::new()
                 .grid_row(2)
                 .content(View::keyed_fragment([(key, list)])),
+        ))
+}
+
+/// 一覧の 1 行（印、両側の番号、件名）。
+fn row(p: &Pair) -> View {
+    let (sign, color, what) = mark(&p.status);
+    let index = |s: &Option<Side>| s.as_ref().map_or("-".to_owned(), |s| s.index.to_string());
+    let sign = TextBlock::new()
+        .text(sign)
+        .foreground_optional(color.map(Brush::Solid))
+        .grid_column(0)
+        .tooltip(what);
+    Grid::new()
+        .columns([
+            GridLength::Pixel(20.0),
+            GridLength::Pixel(56.0),
+            GridLength::Star(1.0),
+        ])
+        .children((
+            sign,
+            TextBlock::new()
+                .text(format!("{}:{}", index(&p.old), index(&p.new)))
+                .font_size(12.0)
+                .opacity(0.6)
+                .vertical_alignment(VerticalAlignment::Center)
+                .grid_column(1),
+            TextBlock::new()
+                .text(p.subject.clone())
+                .text_trimming(TextTrimming::CharacterEllipsis)
+                .grid_column(2),
         ))
 }
 

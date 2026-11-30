@@ -22,6 +22,8 @@ becomes the GitHub Release notes.
   (macOS).
 - The wheel scrolls a formatted Markdown preview in History's Changes three lines a notch, as over the diff, instead of
   one line a notch with the scroll stopping short of the end of the preview (Windows).
+- File History and Range Diff no longer stop the window for seconds with many rows (7.9 s for a file with 10,000
+  commits, 2.5 s for 5,500 pairs): they build only the rows on screen (Windows).
 
 ### [0.2.18] - 2026-11-30
 

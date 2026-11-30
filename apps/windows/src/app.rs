@@ -7337,7 +7337,7 @@ impl Root {
                                 .iter()
                                 .position(|p| p.status == "changed")
                                 .or((!pairs.is_empty()).then_some(0));
-                            state.pairs = Some(pairs);
+                            state.pairs = Some(std::rc::Rc::new(pairs));
                             state.error = None;
                             self.update(Message::RangeDiffSelected(first), context);
                         }
