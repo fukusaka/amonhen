@@ -38,6 +38,8 @@ Markdown previews scroll properly again.
   one line a notch with the scroll stopping short of the end of the preview (Windows).
 - File History and Range Diff no longer stop the window for seconds with many rows (7.9 s for a file with 10,000
   commits, 2.5 s for 5,500 pairs): they build only the rows on screen (Windows).
+- All Files in History and Working Copy no longer stops the window for seconds in a large repository (about 12 s with 12,000 files): the list builds only the rows on screen (Windows).
+- Working Copy's changes list no longer stops the window for seconds with many changed files (about 17 s to show 12,000): it builds only the rows on screen too (Windows).
 
 ### [0.2.18] - 2026-11-30
 
@@ -74,8 +76,6 @@ Signatures Again rechecks signatures after a key changes outside the app.
 - Switching Working Copy's All Files between List and Tree no longer quits the app (macOS).
 - Working Copy's All Files no longer stops the window for tens of seconds on the first switch in a repository on an SSH host: the tree comes in one request, read in the background (macOS, GTK4, Windows).
 - Compare with Previous Version opened from Working Copy no longer quits the app (Windows).
-- All Files in History and Working Copy no longer stops the window for seconds in a large repository (about 12 s with 12,000 files): the list builds only the rows on screen (Windows).
-- Working Copy's changes list no longer stops the window for seconds with many changed files (about 17 s to show 12,000): it builds only the rows on screen too (Windows).
 
 ### [0.2.17] - 2026-11-29
 
