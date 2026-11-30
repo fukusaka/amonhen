@@ -7,7 +7,10 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.2.20] - 2026-11-30
+
+A small fix release: previews and image comparisons in History's Changes no longer draw over the pinned file header
+(macOS).
 
 #### Fixed
 
