@@ -12,6 +12,16 @@ becomes the GitHub Release notes.
 - The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
   libadwaita and git.
 
+### [0.2.20] - 2026-11-30
+
+A small fix release: previews and image comparisons in History's Changes no longer draw over the pinned file header
+(macOS).
+
+#### Fixed
+
+- A preview or image comparison in History's Changes no longer draws over the file header pinned at the top while
+  scrolling through it (macOS).
+
 ### [0.2.19] - 2026-11-30
 
 The macOS app now updates itself with Sparkle (Check for Updates… in the app menu, automatic checks and installs in

@@ -441,7 +441,9 @@ jobs:
   snapshot-build:
     name: Snapshot build
     needs: snapshot-head
-    if: needs.snapshot-head.outputs.latest == 'true' && needs.snapshot-head.outputs.release != 'true'
+    # 状態を見る関数（!cancelled() など）のない if は、祖先に skipped のジョブ（tree を試し済みで飛ばした試験）が
+    # あると自分も飛ぶ。ここから後ろは、どれも !cancelled() と直接の needs の結果で判断する。
+    if: ${{ !cancelled() && needs.snapshot-head.result == 'success' && needs.snapshot-head.outputs.latest == 'true' && needs.snapshot-head.outputs.release != 'true' }}
     # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     permissions:
@@ -461,7 +463,7 @@ jobs:
   release-build:
     name: Release build
     needs: snapshot-head
-    if: needs.snapshot-head.outputs.release == 'true'
+    if: ${{ !cancelled() && needs.snapshot-head.result == 'success' && needs.snapshot-head.outputs.release == 'true' }}
     # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     permissions:
@@ -478,6 +480,7 @@ jobs:
   snapshot-vsix:
     name: Snapshot VSCode extension
     needs: snapshot-build
+    if: ${{ !cancelled() && needs.snapshot-build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -519,6 +522,7 @@ jobs:
   snapshot-publish:
     name: Snapshot publish
     needs: [snapshot-build, snapshot-vsix]
+    if: ${{ !cancelled() && needs.snapshot-build.result == 'success' && needs.snapshot-vsix.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -569,7 +573,7 @@ jobs:
   snapshot-site:
     name: Snapshot update feed
     needs: snapshot-publish
-    if: needs.snapshot-publish.outputs.published == 'true'
+    if: ${{ !cancelled() && needs.snapshot-publish.result == 'success' && needs.snapshot-publish.outputs.published == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
