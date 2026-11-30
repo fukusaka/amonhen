@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- A preview or image comparison in History's Changes no longer draws over the file header pinned at the top while
+  scrolling through it (macOS).
+
 ### [0.2.19] - 2026-11-30
 
 The macOS app now updates itself with Sparkle (Check for Updates… in the app menu, automatic checks and installs in
@@ -26,8 +33,6 @@ Markdown previews scroll properly again.
   (macOS).
 - The wheel scrolls a formatted Markdown preview in History's Changes three lines a notch, as over the diff, instead of
   one line a notch with the scroll stopping short of the end of the preview (Windows).
-- A preview or image comparison in History's Changes no longer draws over the file header pinned at the top while
-  scrolling through it (macOS).
 - File History and Range Diff no longer stop the window for seconds with many rows (7.9 s for a file with 10,000
   commits, 2.5 s for 5,500 pairs): they build only the rows on screen (Windows).
 
