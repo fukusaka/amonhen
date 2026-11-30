@@ -9590,7 +9590,7 @@ impl Root {
                 {
                     // 読んだら、いちばん新しいコミットを選ぶ（GTK4 版と同じ）。
                     let first = entries.as_ref().ok().and_then(|e| e.first().cloned());
-                    state.entries = Some(entries);
+                    state.entries = Some(entries.map(std::rc::Rc::new));
                     state.selected = first.is_some().then_some(0);
                     if let Some(first) = first {
                         self.show_file_change(&first);

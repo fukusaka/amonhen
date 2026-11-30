@@ -3,6 +3,8 @@
 //! `filetools.rs` の File History（macOS 版の `FileTools.swift`）と同じ中身。GTK4 版・macOS 版はタブにするが、
 //! ここではまだ History の場所に重ねる。
 
+use std::rc::Rc;
+
 use amonhen_model::tr;
 use serde_json::Value;
 use windows_reactor::*;
@@ -36,8 +38,8 @@ pub fn entries_of(info: &Value) -> Vec<Entry> {
 /// 読んでいる・読んだ File History。
 pub struct State {
     pub path: String,
-    /// 読み終えるまでは None。
-    pub entries: Option<Result<Vec<Entry>, String>>,
+    /// 読み終えるまでは None。一覧は見えている行だけを作るので、描くたびに写さず共有する。
+    pub entries: Option<Result<Rc<Vec<Entry>>, String>>,
     pub selected: Option<usize>,
 }
 
@@ -87,59 +89,40 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
             .margin(16.0)
             .into(),
         Some(Ok(entries)) => {
-            let rows = entries.iter().map(|e| {
-                // 名前を変える前のコミットには、そのときの名前も出す。
-                let mut meta = format!(
-                    "{} · {} · {}",
-                    e.author,
-                    crate::render::local_date(e.time),
-                    &e.oid[..e.oid.len().min(8)]
-                );
-                if e.path != state.path {
-                    meta.push_str(&format!(" · {}", e.path));
+            // 行は見えている所だけを作る（ListView の遅延の項目。コミットの多いファイルでも、開いたときに止まら
+            // ない）。
+            let key_revision = {
+                let mut hash = std::hash::DefaultHasher::new();
+                for e in entries.iter() {
+                    std::hash::Hash::hash(&e.oid, &mut hash);
                 }
-                let row = StackPanel::new().spacing(1.0).children((
-                    TextBlock::new()
-                        .text(e.subject.clone())
-                        .text_trimming(TextTrimming::CharacterEllipsis),
-                    TextBlock::new().text(meta).font_size(11.0).opacity(0.7),
-                ));
-                // そのコミットの時点の Blame（GTK4 版の変更ファイルのメニューと同じ）。
-                // その版に戻す・その前の版に戻す（GTK4 版の `restoresheet::items`）。
-                let row = row.menu(Menu::new(
-                    [
-                        MenuItem::item(
-                            format!("blame:{}", e.oid),
-                            tr!("Blame at {commit}", commit = &e.oid[..e.oid.len().min(8)]),
-                        ),
-                        MenuItem::separator("-restore"),
-                        MenuItem::item(format!("restore:{}", e.oid), tr!("Restore This Version…")),
-                        MenuItem::item(
-                            format!("restore-before:{}", e.oid),
-                            tr!("Restore Version Before This Commit…"),
-                        ),
-                    ],
-                    (callbacks.menu)(),
-                ));
-                (
-                    e.oid.clone(),
-                    ListViewItem::new().tag(e.oid.clone()).content(row),
-                )
-            });
+                std::hash::Hasher::finish(&hash)
+            };
+            let keys = Rc::clone(entries);
+            let rows = Rc::clone(entries);
+            let path = state.path.clone();
+            let menu = (callbacks.menu)();
+            let source = VirtualSource::new(
+                key_revision,
+                entries.len(),
+                move |i| keys[i].oid.clone(),
+                move |i| row(&rows[i], &path, &menu),
+            );
             ListView::new()
                 .selected_index(state.selected)
                 .on_selection_changed(callbacks.selected)
-                .collection_slot(ListViewSlot::Items, rows)
+                .virtual_source(source)
+                .into()
         }
     };
-    // 読み直すたびに一覧ごと作り直す（reactor の ListView は消した項目の場所が空いたまま残る）。
+    // 読み直すたびに一覧ごと作り直す（行の並びが替わる。読んだら先頭を選び直す）。
     let key = format!(
         "{}:{}",
         state.path,
         state
             .entries
             .as_ref()
-            .map_or(0, |e| e.as_ref().map_or(0, Vec::len))
+            .map_or(0, |e| e.as_ref().map_or(0, |e| e.len()))
     );
     Grid::new()
         .rows([GridLength::Auto, GridLength::Star(1.0)])
@@ -149,4 +132,41 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
                 .grid_row(1)
                 .content(View::keyed_fragment([(key, body)])),
         ))
+}
+
+/// 一覧の 1 行（コミットの件名と、作者・日付・ID。`path` は今の名前）。
+fn row(e: &Entry, path: &str, menu: &Callback<String>) -> View {
+    // 名前を変える前のコミットには、そのときの名前も出す。
+    let mut meta = format!(
+        "{} · {} · {}",
+        e.author,
+        crate::render::local_date(e.time),
+        &e.oid[..e.oid.len().min(8)]
+    );
+    if e.path != path {
+        meta.push_str(&format!(" · {}", e.path));
+    }
+    let row = StackPanel::new().spacing(1.0).children((
+        TextBlock::new()
+            .text(e.subject.clone())
+            .text_trimming(TextTrimming::CharacterEllipsis),
+        TextBlock::new().text(meta).font_size(11.0).opacity(0.7),
+    ));
+    // そのコミットの時点の Blame（GTK4 版の変更ファイルのメニューと同じ）。
+    // その版に戻す・その前の版に戻す（GTK4 版の `restoresheet::items`）。
+    row.menu(Menu::new(
+        [
+            MenuItem::item(
+                format!("blame:{}", e.oid),
+                tr!("Blame at {commit}", commit = &e.oid[..e.oid.len().min(8)]),
+            ),
+            MenuItem::separator("-restore"),
+            MenuItem::item(format!("restore:{}", e.oid), tr!("Restore This Version…")),
+            MenuItem::item(
+                format!("restore-before:{}", e.oid),
+                tr!("Restore Version Before This Commit…"),
+            ),
+        ],
+        menu.clone(),
+    ))
 }
