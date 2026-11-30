@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.2.19] - 2026-11-30
+
+The macOS app now updates itself with Sparkle (Check for Updates… in the app menu, automatic checks and installs in
+General settings). Opening a repository on an SSH host no longer waits forever when ssh hangs, and long lists and
+Markdown previews scroll properly again.
 
 #### Added
 
