@@ -22,6 +22,8 @@ becomes the GitHub Release notes.
   (macOS).
 - The wheel scrolls a formatted Markdown preview in History's Changes three lines a notch, as over the diff, instead of
   one line a notch with the scroll stopping short of the end of the preview (Windows).
+- A preview or image comparison in History's Changes no longer draws over the file header pinned at the top while
+  scrolling through it (macOS).
 
 ### [0.2.18] - 2026-11-30
 
