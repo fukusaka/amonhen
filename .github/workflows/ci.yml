@@ -1,14 +1,16 @@
 name: CI
 
 # テストが通ったら、main への push では snapshot という pre-release を作り直す（テストが落ちたコミットは配らない。
-# main が先に進んでいたら、先のコミットの CI に任せる）。
-# snapshot は署名するが公証はしない。
+# main が先に進んでいたら、先のコミットの CI に任せる）。アプリとエンジンの版を上げたコミットでは、snapshot の代わりに
+# 正式版をコンパイルしておく（署名と公証は、タグの release.yml が承認のあとで）。
+# 試験は同じ中身（tree）につき 1 回: PR の CI が試した中身がそのまま main に入ったら、main では流さない
+# （scripts/ci-tested-tree.sh）。
 on:
   push:
     branches: [main]
   pull_request:
     # 文書とランディングページ（site/）だけを変えた PR では流さない（検査するものがない）。main への push では、snapshot と正式版の前の確認のために
-    # いつも流す。Windows のアプリと文書だけなら、macOS のジョブだけを省く（scripts/ci-needs-macos.sh）。
+    # 流す（同じ中身を試してあれば飛ばす）。Windows のアプリと文書だけなら、macOS のジョブだけを省く（scripts/ci-needs-macos.sh）。
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
@@ -27,7 +29,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # macOS のジョブを流すか（scripts/ci-needs-macos.sh。Windows のアプリと文書だけを変えた PR では流さない）。
+  # 試験を流すか（scripts/ci-tested-tree.sh。同じ中身を試してあれば main では流さない）と、macOS のジョブを流すか
+  # （scripts/ci-needs-macos.sh。Windows のアプリと文書だけを変えた PR では流さない）。
   changes:
     name: Changes
     runs-on: ubuntu-latest
@@ -35,12 +38,21 @@ jobs:
     permissions:
       contents: read # コミットを取ってくる
       pull-requests: read # PR が変えたファイルの一覧
+      actions: read # 試した中身の印（成果物 tested-<tree>）を探す
     outputs:
       macos: ${{ steps.decide.outputs.macos }}
+      tree: ${{ steps.tree.outputs.tree }}
+      tested: ${{ steps.tree.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # 1 つ前のコミットからの違いを見る（scripts/ci-tested-tree.sh）。
+          fetch-depth: 2
           persist-credentials: false
+      - id: tree
+        run: scripts/ci-tested-tree.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: decide
         run: scripts/ci-needs-macos.sh
         env:
@@ -50,6 +62,7 @@ jobs:
   test:
     name: Rust (${{ matrix.os }})
     needs: changes
+    if: needs.changes.outputs.tested != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +112,8 @@ jobs:
   # いないか（使うなら古いやり方に戻しているか）を確かめる。git はソースから作り、作ったものをキャッシュする。
   git-minimum:
     name: Minimum git
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -175,6 +190,8 @@ jobs:
   # コアに OS 固有のコードが紛れ込まないよう、全ターゲットで型検査だけ通す。
   targets:
     name: Targets
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -200,6 +217,8 @@ jobs:
   # GTK4 のアプリ（apps/gtk4。別の workspace）。Ubuntu 24.04 の GTK は 4.14。
   gtk:
     name: GTK4 app
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -230,6 +249,8 @@ jobs:
   # Windows のアプリ（apps/windows。WinUI 3 を Rust から使う。windows-rs が要るので別の workspace）。画面は要らない。
   windows-app:
     name: Windows app
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
@@ -253,6 +274,8 @@ jobs:
   # 配るものに入る依存が、許したライセンスだけか（deny.toml）。
   licenses:
     name: Licenses
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -270,6 +293,7 @@ jobs:
   vscode:
     name: VSCode extension (${{ matrix.os }})
     needs: changes
+    if: needs.changes.outputs.tested != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -335,20 +359,71 @@ jobs:
             npm run test:e2e
           fi
 
-  # snapshot は main の先頭のコミットだけ作る。snapshot-publish は先に進んだ main のものを載せないので、古いコミットの
-  # snapshot は作っても捨てるだけで、macOS のランナー（同時に 5 つまで）を 2 つ長く取る。取り消すと、そのコミットの
-  # CI が通らなかったことになる（scripts/require-ci.sh）ので、試験が通った時点で main が先に進んでいたら飛ばす。
-  snapshot-head:
-    name: Snapshot head
-    needs: [test, git-minimum, targets, gtk, licenses, vscode]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  # 試験が通った中身（tree）の印。main への push の CI は、同じ中身なら試験を流さない（scripts/ci-tested-tree.sh）。
+  # main への push で試験を流したときは、終わった時点で main がまだこのコミットにいるときだけ残す（先に進んでいたら、
+  # macOS の試験を飛ばしたかもしれない。scripts/ci-main-moved.sh）。
+  tested:
+    name: Tested
+    needs: [changes, test, git-minimum, targets, gtk, windows-app, licenses, vscode]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read # main の先頭を読む
+    steps:
+      - id: keep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          TESTED: ${{ needs.changes.outputs.tested }}
+          TREE: ${{ needs.changes.outputs.tree }}
+        run: |
+          if [ "$EVENT" = push ] && [ "$TESTED" != true ]; then
+            head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha || true)
+            if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "main has moved on to $head; not marking this tree as tested"
+              exit 0
+            fi
+          fi
+          echo "$TREE" > tested
+          echo "keep=true" >> "$GITHUB_OUTPUT"
+      - if: steps.keep.outputs.keep == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-${{ needs.changes.outputs.tree }}
+          path: tested
+          # PR を開いてからマージするまで。切れたら main で試験を流すだけ。
+          retention-days: 30
+          if-no-files-found: error
+
+  # snapshot は main の先頭のコミットだけ作る。snapshot-publish は先に進んだ main のものを載せないので、古いコミットの
+  # snapshot は作っても捨てるだけで、macOS のランナー（同時に 5 つまで）を 2 つ長く取る。取り消すと、そのコミットの
+  # CI が通らなかったことになる（scripts/require-ci.sh）ので、試験が通った時点で main が先に進んでいたら飛ばす。
+  # アプリとエンジンの版を上げたコミットなら（scripts/ci-release-commit.sh）、snapshot の代わりに正式版をコンパイルする。
+  # 試験は、同じ中身を試してあれば飛ばす（skipped）ので、落ちたもの・取り消したものがないかで決める。
+  snapshot-head:
+    name: Snapshot head
+    # changes が落ちると試験はすべて飛ぶ（skipped）ので、changes も待つ。
+    needs: [changes, test, git-minimum, targets, gtk, licenses, vscode]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # main の先頭とタグを読む
     outputs:
       latest: ${{ steps.head.outputs.latest }}
+      release: ${{ steps.release.outputs.release }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 1 つ前のコミットの版と比べる（scripts/ci-release-commit.sh）。
+          fetch-depth: 2
+          persist-credentials: false
+      - id: release
+        run: scripts/ci-release-commit.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -366,11 +441,12 @@ jobs:
   snapshot-build:
     name: Snapshot build
     needs: snapshot-head
-    if: needs.snapshot-head.outputs.latest == 'true'
+    if: needs.snapshot-head.outputs.latest == 'true' && needs.snapshot-head.outputs.release != 'true'
     # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read # コミットを取ってくる
+      actions: read # build.yml の package が成果物を取ってくる
     with:
       mode: snapshot
       # 正式版と同じく公証する（ブラウザで取っても開け、アプリの自動更新で入れたものが Gatekeeper に止められない）。
@@ -378,6 +454,24 @@ jobs:
     # 環境 release の secret（署名と公証の鍵）は、呼ぶ側が inherit で渡さないと、呼ばれた build.yml の環境を指定した
     # ジョブでも空になる（2026-11-14 に外して、ad-hoc 署名・公証なしで配っていた）。
     secrets: inherit # zizmor: ignore[secrets-inherit]
+
+  # 版を上げたコミットでは、正式版をコンパイルだけして、成果物（stable-*）に残す。署名の鍵は使わない（secret を
+  # 渡さない）。組み立てて署名・公証するのは、このコミットに v<版> のタグを打ったときの release.yml（承認のあと）。
+  # タグを打つ前に main が先に進んでも作る（タグはこのコミットに打つので）。
+  release-build:
+    name: Release build
+    needs: snapshot-head
+    if: needs.snapshot-head.outputs.release == 'true'
+    # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
+    uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read # コミットを取ってくる
+      actions: read # build.yml の package（ここでは流さない）が求める
+    with:
+      mode: stable
+      package: false
+      # タグを打つまで残す。切れたら、release.yml がコンパイルからやり直す。
+      retention-days: 30
 
   # VSCode 拡張（apps/vscode）に、いま作ったエンジンを同梱して .vsix にする。npm の依存を動かすので、鍵も書き込みの
   # 権限も持たせない。配るものを作るので、npm のキャッシュは使わない。

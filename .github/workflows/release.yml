@@ -1,7 +1,10 @@
 name: Release
 
 # アプリとエンジンの正式版（v0.1.1 など）。拡張の vscode-v* は vscode-release.yml。
-# タグのコミットで CI が通っていることを確かめ、build.yml で作って公証し、CHANGELOG の節を説明にして Release を作る。
+# タグのコミットで CI が通っていることを確かめ、承認を得てから build.yml で組み立てて署名・公証し、CHANGELOG の節を
+# 説明にして Release を作る。版を上げたそのコミットの main の CI（ci.yml の release-build）が正式版をコンパイル
+# してあれば（成果物 stable-*）、コンパイルはせずにそれを使う。なければ（版を上げたコミットのあとのコミットにタグを
+# 打った、成果物が切れた）、コンパイルから行う。
 on:
   push:
     tags: ['v[0-9]*']
@@ -31,10 +34,29 @@ jobs:
       - name: CHANGELOG にこの版の節があるか
         run: scripts/changelog-notes.sh "App and engine" "${GITHUB_REF_NAME#v}" >/dev/null
       - name: このコミットで CI が通っているか
+        id: ci
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: scripts/require-ci.sh "$GITHUB_SHA"
+      # CI が通っていれば、release-build のコンパイルもすべて通っている（成果物はみな同じ日数で切れる）。
+      - name: その CI が正式版をコンパイルしたか
+        id: compiled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ steps.ci.outputs.run }}
+        run: |
+          count=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts?name=stable-compiled" \
+            --jq '[.artifacts[] | select(.expired == false)] | length')
+          if [ "$count" = 1 ]; then
+            echo "Packaging what CI compiled: https://github.com/$GH_REPO/actions/runs/$RUN"
+            echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI didn't compile this release (or it has expired); compiling it again."
+          fi
+    outputs:
+      compiled-run: ${{ steps.compiled.outputs.run }}
 
   # 正式版は、署名の鍵を使う前に承認を待つ（環境 release-approval の Required reviewers。secret は置かない）。
   # snapshot も使う環境 release に承認者を置くと main への push のたびに止まるので、承認だけを別の環境にする。
@@ -51,14 +73,17 @@ jobs:
   # 署名の鍵を使うので、タグと CI を確かめ、承認を得てから作る。
   build:
     name: Build
-    needs: approve
+    needs: [check, approve]
     # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read # コミットを取ってくる
+      actions: read # CI の実行がコンパイルした成果物を取ってくる
     with:
       mode: stable
       notarize: true
+      # 空ならコンパイルから。
+      from-run: ${{ needs.check.outputs.compiled-run }}
     # 環境 release の secret（署名と公証の鍵）は、呼ぶ側が inherit で渡さないと、呼ばれた build.yml の環境を指定した
     # ジョブでも空になる（2026-11-14 に外して、ad-hoc 署名・公証なしで配っていた）。
     secrets: inherit # zizmor: ignore[secrets-inherit]
