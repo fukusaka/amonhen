@@ -6,7 +6,7 @@
 
 ## タグと snapshot
 
-- `v<数字>` のタグ（`v0.2.0` など）を push すると、GitHub Actions がアプリの zip、GTK4 のアプリの tar.gz（Linux x86_64・aarch64）、エンジンだけの tar.gz（macOS arm64・
+- `v<数字>` のタグ（`v0.2.0` など）を push すると、GitHub Actions がアプリの zip、GTK4 のアプリの tar.gz・.deb・.rpm（Linux x86_64・aarch64）、エンジンだけの tar.gz（macOS arm64・
   Linux x86_64・Linux aarch64）と zip（Windows x86_64・aarch64）を Release に載せる。タグは `Cargo.toml` の
   `workspace.package.version` と一致させ、タグのコミットで CI が通っていて、`CHANGELOG.md` にその版の節があること
   （見出しのすぐ下に短い要約の段落を書く。要約が、CHANGELOG 全体へのリンクと一緒に Release の説明になる）。

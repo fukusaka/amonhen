@@ -7,6 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+- The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
+  libadwaita and git.
+
 ### [0.2.19] - 2026-11-30
 
 The macOS app now updates itself with Sparkle (Check for Updates… in the app menu, automatic checks and installs in

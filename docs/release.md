@@ -6,7 +6,7 @@ How releases are made, and signing, notarization and build provenance attestatio
 
 ## Tags and snapshot
 
-- Pushing a `v<number>` tag (such as `v0.2.0`) makes GitHub Actions publish to the Release the app zip, the GTK4 app's tar.gz files (Linux x86_64,
+- Pushing a `v<number>` tag (such as `v0.2.0`) makes GitHub Actions publish to the Release the app zip, the GTK4 app's tar.gz, .deb and .rpm files (Linux x86_64,
   aarch64), plus engine-only
   tar.gz files (macOS arm64, Linux x86_64, Linux aarch64) and zip files (Windows x86_64, aarch64). The tag must match
   `workspace.package.version` in `Cargo.toml`, CI must have passed on the tagged commit, and `CHANGELOG.md` must have a

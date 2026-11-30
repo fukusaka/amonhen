@@ -230,7 +230,7 @@ jobs:
       # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
       - uses: ./.github/actions/apt-install # zizmor: ignore[self-repository]
         with:
-          packages: libgtk-4-dev libadwaita-1-dev
+          packages: libgtk-4-dev libadwaita-1-dev dpkg-dev rpm
       # runner の rustup で、その時点の stable を入れる。
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -243,7 +243,7 @@ jobs:
       # 操作の表（amonhen-commands）のどの操作にも、処理があるか PENDING にあるか。画面は要らない。
       - run: cargo test
         working-directory: apps/gtk4
-      # 配る形（tar.gz）にまとめられるか。エンジンは入れない（リリースでは scripts/build-engine.sh の分を入れる）。
+      # 配る形（tar.gz・.deb・.rpm）にまとめられるか。エンジンは入れない（リリースでは scripts/build-engine.sh の分を入れる）。
       - run: scripts/package-gtk4.sh
 
   # Windows のアプリ（apps/windows。WinUI 3 を Rust から使う。windows-rs が要るので別の workspace）。画面は要らない。
@@ -543,6 +543,8 @@ jobs:
           subject-path: |
             dist/*.zip
             dist/amonhen-*.tar.gz
+            dist/amonhen-gtk-*.deb
+            dist/amonhen-gtk-*.rpm
             dist/amonhen-vscode-*.vsix
       - id: publish
         env:
@@ -557,7 +559,8 @@ jobs:
             exit 0
           fi
           gh release delete snapshot --yes --cleanup-tag || true
-          gh release create snapshot "$ZIP" "$ZIP.sparkle" dist/amonhen-*.tar.gz dist/amonhen-*-windows-*.zip dist/amonhen-vscode-*.vsix --prerelease \
+          gh release create snapshot "$ZIP" "$ZIP.sparkle" dist/amonhen-*.tar.gz dist/amonhen-gtk-*.deb dist/amonhen-gtk-*.rpm \
+            dist/amonhen-*-windows-*.zip dist/amonhen-vscode-*.vsix --prerelease \
             --target "$GITHUB_SHA" --title "Snapshot $VERSION" \
             --notes "The latest main ($VERSION), rebuilt whenever CI passes. Signed and notarized: install it with \`scripts/install-app.sh snapshot\` (also \`install-engine.sh\` and \`install-vscode.sh\`), see the README."
           echo "published=true" >> "$GITHUB_OUTPUT"

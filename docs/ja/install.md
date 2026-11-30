@@ -23,8 +23,19 @@
 ## GTK4 のアプリ（Linux、作り始め）
 
 Linux のネイティブのアプリです。まだ作り始めで、History・Working Copy・マージエディタ・Blame・File History が
-使えます（共有の daemon 越しや SSH 先のリポジトリも）。`amonhen-gtk-<版>-linux-<CPU>.tar.gz` を取ってきて、
-次を実行します。
+使えます（共有の daemon 越しや SSH 先のリポジトリも）。`amonhen-gtk-<版>-linux-<CPU>.deb`（Ubuntu・Debian）か
+`.rpm`（Fedora など）を取ってきて、入れます。
+
+```sh
+sudo apt install ./amonhen-gtk-<版>-linux-x86_64.deb
+sudo dnf install ./amonhen-gtk-<版>-linux-x86_64.rpm
+```
+
+GTK・libadwaita・git がなければ、それも入ります。コマンド（`~/.local/bin` の `amonhen`）は、アプリを初めて開いた
+ときに使えるようになります。更新は、新しいパッケージを同じように入れます。パッケージには署名がありません。この
+リポジトリの CI が作ったものかは `gh attestation verify <ファイル> --repo fukusaka/amonhen` で確かめられます。
+
+root がなければ、代わりに `amonhen-gtk-<版>-linux-<CPU>.tar.gz` を取ってきて、次を実行します。
 
 ```sh
 tar xzf amonhen-gtk-<版>-linux-x86_64.tar.gz

@@ -14,7 +14,7 @@ name: Build
 # せずに、その実行の成果物から組み立てて署名する（release.yml が、承認のあとで）。成果物の名前は mode で始まるので、
 # snapshot のものを正式版に取り違えない。
 #
-# 成果物 release: dist/ のアプリの zip と、その自動更新のフィードに書くもの（<zip>.sparkle）、GTK4 のアプリの tar.gz（amonhen-gtk-*）、エンジンの tar.gz・zip、
+# 成果物 release: dist/ のアプリの zip と、その自動更新のフィードに書くもの（<zip>.sparkle）、GTK4 のアプリの tar.gz・.deb・.rpm（amonhen-gtk-*）、エンジンの tar.gz・zip、
 # dist/engine/（拡張に同梱するエンジン）、dist/render/（拡張に同梱する絵の手伝い amonhen-render）、
 # dist/THIRD-PARTY-NOTICES.md（依存のライセンスの一覧）。
 #
@@ -136,8 +136,8 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
-      # 配るものなので、.deb のキャッシュ（.github/actions/apt-install）も使わない。
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libadwaita-1-dev
+      # 配るものなので、.deb のキャッシュ（.github/actions/apt-install）も使わない。.deb・.rpm を作るのに dpkg-dev と rpm。
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libadwaita-1-dev dpkg-dev rpm
       # runner の rustup で、その時点の stable を入れる。
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       # SSH 先に送るエンジン（Linux の 2 つ。SSH 先の CPU は手元と違うことがある）。
@@ -150,7 +150,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.mode }}-gtk-${{ matrix.arch }}
-          path: dist/amonhen-gtk-*.tar.gz
+          path: |
+            dist/amonhen-gtk-*.tar.gz
+            dist/amonhen-gtk-*.deb
+            dist/amonhen-gtk-*.rpm
           # Release に載せるまでの受け渡しだけなので、長く残さない（既定は 7 日）。
           retention-days: ${{ inputs.retention-days }}
           if-no-files-found: error
@@ -302,6 +305,8 @@ jobs:
             dist/*.zip
             dist/*.zip.sparkle
             dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
             dist/engine/
             dist/render/
             dist/THIRD-PARTY-NOTICES.md
