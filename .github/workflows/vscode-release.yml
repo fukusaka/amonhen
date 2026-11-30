@@ -1,7 +1,9 @@
 name: VSCode Release
 
-# 拡張（apps/vscode）の正式版。`vscode-v*` タグのコミットで CI が通っていることを確かめ、build.yml でエンジンを作り
-# （macOS のものは署名して公証に出す）、同梱した .vsix を作って Release に載せる。アプリの Latest の印は取らない。
+# 拡張（apps/vscode）の正式版。`vscode-v*` タグのコミットで CI が通っていることを確かめ、承認を得てから、エンジンを
+# 同梱した .vsix を作って Release に載せる。アプリの Latest の印は取らない。エンジンは、そのコミットの main の CI が
+# snapshot に作ったもの（成果物 release。macOS のものは署名して公証してある）を使い、なければ（main が先に進んでいて
+# snapshot を作らなかった、成果物が切れた）build.yml で作る。
 on:
   push:
     tags: ['vscode-v*']
@@ -34,9 +36,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+        id: ci
         run: scripts/require-ci.sh "$GITHUB_SHA"
+      - name: その CI がエンジンを作ったか
+        id: prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ steps.ci.outputs.run }}
+        run: |
+          count=$(gh api "repos/$GH_REPO/actions/runs/$RUN/artifacts?name=release" \
+            --jq '[.artifacts[] | select(.expired == false)] | length')
+          if [ "$count" = 1 ]; then
+            echo "Bundling the engines CI built: https://github.com/$GH_REPO/actions/runs/$RUN"
+            echo "prebuilt=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI didn't build the engines for this commit (or they have expired); building them again."
+            echo "prebuilt=false" >> "$GITHUB_OUTPUT"
+          fi
+    outputs:
+      run: ${{ steps.ci.outputs.run }}
+      prebuilt: ${{ steps.prebuilt.outputs.prebuilt }}
 
-  # 正式版は、署名の鍵を使う前に承認を待つ（環境 release-approval の Required reviewers。secret は置かない）。
+  # 正式版は、載せる前（エンジンを作り直すときは署名の鍵を使う前）に承認を待つ（環境 release-approval の Required
+  # reviewers。secret は置かない）。
   # snapshot も使う環境 release に承認者を置くと main への push のたびに止まるので、承認だけを別の環境にする。
   approve:
     name: Approve the release
@@ -49,13 +72,16 @@ jobs:
       - run: echo "Approved $GITHUB_REF_NAME"
 
   # 署名の鍵を使うので、タグと CI を確かめ、承認を得てから作る。
+  # CI がエンジンを作っていなければ作る。
   build:
     name: Build
-    needs: approve
+    needs: [check, approve]
+    if: needs.check.outputs.prebuilt != 'true'
     # actionlint がまだ $/ の書き方を読めないので、./ で呼ぶ。
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read # コミットを取ってくる
+      actions: read # build.yml の package が成果物を取ってくる
     with:
       # 同梱するエンジンの版は snapshot の版（エンジンの正式版とは別に出すので）。
       mode: snapshot
@@ -69,16 +95,28 @@ jobs:
   # 配るものを作るので、npm のキャッシュは使わない。
   package:
     name: Package the extension
-    needs: build
+    needs: [check, approve, build]
+    # CI がエンジンを作っていれば build は飛ばす（skipped）。
+    if: ${{ !cancelled() && needs.approve.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.check.outputs.prebuilt == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read # コミットを取ってくる
+      actions: read # CI の実行の成果物を取ってくる
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # CI（このタグのコミットへの main の push）が snapshot に作ったもの。
+      - if: needs.check.outputs.prebuilt == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+          run-id: ${{ needs.check.outputs.run }}
+          github-token: ${{ github.token }}
+      - if: needs.check.outputs.prebuilt != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: dist

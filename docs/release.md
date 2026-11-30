@@ -13,17 +13,27 @@ How releases are made, and signing, notarization and build provenance attestatio
   section for the version with a short summary paragraph under its heading (the summary becomes the Release
   notes, with a link to the whole CHANGELOG). Once those checks pass, the release waits for approval in the
   `release-approval` environment (its required reviewer approves on the workflow run's page) before anything is
-  built or signed; the same goes for `vscode-v*` tags. Snapshots don't wait.
+  signed or published; the same goes for `vscode-v*` tags. Snapshots don't wait.
+- The release isn't compiled again on the tag: when a commit on main raises `workspace.package.version` (and that
+  version has no tag yet), main's CI compiles the stable release instead of a snapshot, without signing it
+  (`scripts/ci-release-commit.sh`), and after approval the tag's workflow assembles, signs and notarizes what it
+  compiled. So tag the commit that raised the version; a tag on any other commit, or after 30 days, compiles the
+  release again.
+- Each tree (the files of a commit) is tested once. A PR's CI tests the PR merged into main and marks that tree as
+  tested; when the merge commit on main has the same tree (main hasn't moved since), or differs from an already
+  tested parent only in documents, main's CI skips the tests and still passes (`scripts/ci-tested-tree.sh`). CodeQL
+  runs on main and weekly, not on PRs.
 - On main, CI skips the macOS tests of a commit that main has already moved past by the time a macOS runner
   picks it up (the run still passes; the newer commit's CI tests it), to keep the few macOS runners free. So tag
-  main's tip, or a commit whose macOS jobs actually ran.
+  main's tip, or a commit whose macOS jobs actually ran (or whose tree was tested in its PR).
 - Everything is built by `.github/workflows/build.yml`: each engine on a machine of its own OS and CPU, run there once
   (`scripts/check-engine.sh`) before it is shipped; the GTK4 app on Ubuntu 24.04 for each Linux CPU with the Linux engines put in
   for SSH (`scripts/package-gtk4.sh`); the app compiled on macOS in parallel (`scripts/compile-app.sh`); then assembled and signed (`scripts/package-app.sh`). Locally, `scripts/build-app.sh`
   does the same in one go.
 - The VSCode extension uses `vscode-v*` tags and publishes a .vsix with the engine bundled (see
   [VSCode extension](#vscode-extension) below).
-- Whenever CI (`ci.yml`) passes on main and the commit is still main's tip (otherwise the newer commit's CI makes it),
+- Whenever CI (`ci.yml`) passes on main and the commit is still main's tip (otherwise the newer commit's CI makes it;
+  a commit that raises the version gets the stable compile above instead),
   a pre-release named `snapshot` is recreated from that commit (app, engine,
   extension; the version is `<next patch>-snapshot.<commit count>+<sha>`, or `<version>-snapshot.…` between bumping
   the version and tagging it, so a snapshot always sorts below the stable release after it). The Windows engines are built alongside the
@@ -42,8 +52,10 @@ How releases are made, and signing, notarization and build provenance attestatio
 
 A snapshot is treated as a pre-release of the next patch (or of the version itself between bumping it and tagging it), so installing a stable release is judged newer than the snapshot.
 
-The engines bundled in a stable `.vsix` are built in snapshot mode (`vscode-release.yml`), since the extension is released
+The engines bundled in a stable `.vsix` are built in snapshot mode, since the extension is released
 apart from the engine: they carry a snapshot version, and the macOS one is still signed with Developer ID and notarized.
+`vscode-release.yml` takes the ones main's CI built for the tagged commit's snapshot, and builds them again only when
+there are none (main had moved on, or the build has expired after 7 days).
 The `.vsix` also bundles the drawing helper `amonhen-render` for each engine platform (`dist/render`, built and checked
 with the engines and signed and notarized the same way on macOS); it is never put in the app or the engine archives.
 

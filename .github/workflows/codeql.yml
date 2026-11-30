@@ -4,15 +4,10 @@ name: CodeQL
 # では Swift を `swift build` だけで作ろうとして失敗する（先に scripts/build-core.sh で Rust のコアと生成するヘッダーを
 # 作る必要がある）ので、ここで手順を決める。Rust（ルートと apps/gtk4）、TypeScript（apps/vscode）と Actions は
 # ビルドせずに調べる。
+# PR では流さない（main への push で同じ中身を調べるので。見つかったものは Code scanning に載り、直しは次の PR で）。
 on:
   push:
     branches: [main]
-  pull_request:
-    # 文書とランディングページ（site/）だけを変えた PR では流さない（調べるコードがない）。main への push と週 1 回では、いつも流す。
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'site/**'
   schedule:
     # 依存や CodeQL の規則が新しくなったときのために、週に 1 回も流す。
     - cron: '23 4 * * 1'
@@ -21,38 +16,17 @@ permissions: {}
 
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
-  # Swift を調べるか（scripts/ci-needs-macos.sh。Windows のアプリと文書だけを変えた PR では macOS で流さない）。
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read # コミットを取ってくる
-      pull-requests: read # PR が変えたファイルの一覧
-    outputs:
-      macos: ${{ steps.decide.outputs.macos }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: decide
-        run: scripts/ci-needs-macos.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-
   analyze:
     name: Analyze (${{ matrix.language }})
-    needs: changes
     strategy:
       fail-fast: false
       matrix:
-        # Swift は macOS で 12〜15 分かかり、数の少ない macOS のランナー（同時に 5 つまで）を長く取るので、PR でも
-        # main への push でも流さず、週に 1 回だけ流す（main にマージが続くと、push ごとの Swift が PR の CI を待たせた）。
-        language: ${{ fromJSON(github.event_name == 'schedule' && needs.changes.outputs.macos == 'true' && '["actions","javascript-typescript","rust","swift"]' || '["actions","javascript-typescript","rust"]') }}
+        # Swift は macOS で 12〜15 分かかり、数の少ない macOS のランナー（同時に 5 つまで）を長く取るので、main への
+        # push では流さず、週に 1 回だけ流す（main にマージが続くと、push ごとの Swift が PR の CI を待たせた）。
+        language: ${{ fromJSON(github.event_name == 'schedule' && '["actions","javascript-typescript","rust","swift"]' || '["actions","javascript-typescript","rust"]') }}
     # Swift だけ macOS でビルドして調べる。ほかはビルドしない。
     runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 60
