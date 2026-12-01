@@ -43,9 +43,10 @@ async function openMergeEditor(root: string, change: Change, sequence: Sequence 
 
 /**
  * root の中のファイルを開いているマージエディタを閉じる（途中の操作をやめたあと。アプリも Abort でマージエディタを
- * 閉じる）。保存していない Result は、保存せずにやめた後の中身へ戻してから閉じる（古い Result で上書きしない・保存を聞かない）
+ * 閉じる）。保存していない Result は、保存せずにやめた後の中身へ戻してから閉じる（古い Result で上書きしない・保存を聞かない）。
+ * `note` には経過を 1 行ずつ渡す（閉じずに残った件を後から調べるため。CI で一度だけ残ったことがある）
  */
-export async function closeMergeEditors(root: string): Promise<void> {
+export async function closeMergeEditors(root: string, note: (line: string) => void = () => {}): Promise<void> {
   // root と fsPath は大文字小文字（Windows のドライブ名など）や区切りが違うことがあるので、同じ形にしてから比べる
   const base = vscode.Uri.file(root).fsPath;
   const fold = (p: string) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
@@ -54,29 +55,62 @@ export async function closeMergeEditors(root: string): Promise<void> {
     const rel = relative(fold(base), fold(uri.fsPath));
     return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
   };
-  const tabs = vscode.window.tabGroups.all
-    .flatMap((g) => g.tabs)
-    .filter((t) => {
-      // TabInputTextMerge（base・input1・input2・result を持つ）
-      const input = t.input as { result?: vscode.Uri; input1?: vscode.Uri } | undefined;
-      return !!input?.result && !!input.input1 && inside(input.result);
-    });
-  if (tabs.length === 0) return;
-  // マージエディタの Result は開いた時から保存していない扱い。保存せずにファイルの中身（やめた後のもの）へ戻してから
-  // 閉じる。戻せなかった（やめた直後でファイルがまだ読めない、やめてファイルが消えた）ものは、閉じると保存を聞かれて
-  // 止まるので、少し待ってもう一度戻し、それでも戻らなければ開いたままにする
-  const resultOf = (t: vscode.Tab) => (t.input as { result: vscode.Uri }).result;
-  const dirty = (t: vscode.Tab) => vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.toString() === resultOf(t).toString());
+  // TabInputTextMerge（base・input1・input2・result を持つ）の Result
+  const resultOf = (t: vscode.Tab) => {
+    const input = t.input as { result?: vscode.Uri; input1?: vscode.Uri } | undefined;
+    return input?.result && input.input1 ? input.result : undefined;
+  };
+  const results = new Set(
+    vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .map(resultOf)
+      .filter((uri) => uri !== undefined && inside(uri))
+      .map((uri) => uri!.toString()),
+  );
+  if (results.size === 0) return;
+  const start = Date.now();
+  const say = (what: string) => note(`+${Date.now() - start}ms ${what}: ${open().map((t) => (dirty(t) ? 'dirty' : 'clean')).join(',') || 'none'}`);
+  // やめた時に開いていたマージエディタ（タブは閉じると無効になるので、毎回探し直す）
+  const open = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => results.has(resultOf(t)?.toString() ?? ''));
+  const dirty = (t: vscode.Tab) => vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.toString() === resultOf(t)?.toString());
   const revert = async (list: readonly vscode.Tab[]) => {
-    for (const uri of new Set(list.map((t) => resultOf(t).toString()))) {
+    for (const uri of new Set(list.map((t) => resultOf(t)!.toString()))) {
       await Promise.resolve(vscode.commands.executeCommand('workbench.action.files.revert', vscode.Uri.parse(uri))).catch(() => undefined);
     }
   };
-  await revert(tabs);
-  if (tabs.some(dirty)) {
-    await new Promise((r) => setTimeout(r, 500));
-    await revert(tabs.filter(dirty));
+  // マージエディタは、タブを出した後で差分を計算し、それから Result に最初の中身を入れる（そこで保存していない扱いに
+  // なる）。その前に戻しても、後から入る中身で保存していない扱いに戻り、閉じると保存を聞かれて止まる。開いた直後に
+  // やめたとき（遅い機械ではよくある）は、まず中身が入るのを待つ。入らないこともあるので、待つのは少しの間だけ
+  say('found');
+  await settled(() => open().every(dirty), 2000);
+  say('ready');
+  // 保存せずにファイルの中身（やめた後のもの）へ戻し、戻ったのを確かめてから閉じる。戻らない（やめた直後でファイルが
+  // まだ読めない、やめてファイルが消えた）ものは、閉じると保存を聞かれて止まるので、戻るまで繰り返し、時間内に戻らな
+  // ければ開いたままにする
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    await revert(open().filter(dirty));
+    await settled(() => !open().some(dirty), 1000);
+    say('reverted');
+    const clean = open().filter((t) => !dirty(t));
+    if (clean.length > 0) note(`close ${clean.length}: ${await vscode.window.tabGroups.close(clean, true)}`);
+    if (open().length === 0) return say('done');
+    if (Date.now() > deadline) return say('left open');
+    await new Promise((r) => setTimeout(r, 100));
   }
-  const clean = tabs.filter((t) => !dirty(t));
-  if (clean.length > 0) await vscode.window.tabGroups.close(clean, true);
+}
+
+/** `done` が真になるまで（文書の変化・タブの変化のたびに確かめる）、または `ms` たつまで待つ */
+function settled(done: () => boolean, ms: number): Promise<void> {
+  if (done()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => done() && finish();
+    const subs = [vscode.workspace.onDidChangeTextDocument(check), vscode.window.tabGroups.onDidChangeTabs(check)];
+    const timer = setTimeout(() => finish(), ms);
+    function finish() {
+      clearTimeout(timer);
+      for (const s of subs) s.dispose();
+      resolve();
+    }
+  });
 }
