@@ -58,6 +58,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+      # 出した版の CHANGELOG の節に、後から項目が入っていないか（scripts/check-changelog.sh）。版を出した後に前の
+      # ブランチをマージすると、git は Unreleased の項目を出した版の節に入れてしまう。
+      - run: scripts/check-changelog.sh
 
   test:
     name: Rust (${{ matrix.os }})

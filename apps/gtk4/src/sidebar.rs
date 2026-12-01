@@ -254,6 +254,8 @@ pub struct Known {
     pub fork: bool,
     /// submodule の様子（場所 → 様子。まだ読んでいなければ空）。
     pub submodules: HashMap<String, SubmoduleState>,
+    /// ローカルブランチの名前（リモートブランチと同じ名前のものがあるかを見る）。
+    pub local_branches: std::collections::HashSet<String>,
 }
 
 impl Known {
@@ -279,6 +281,25 @@ impl Known {
             Some(t) => t.remotes.iter().map(|(n, _)| n.clone()).collect(),
             None => self.branch_remotes.clone(),
         }
+    }
+
+    /// リモートブランチ `remote_branch`（`origin/main`）と同じ名前のローカルブランチがあれば、その名前（`main`）。
+    /// リモートの名前にも `/` は入りうるので、合ううちいちばん長いリモートの名前を外す（macOS 版と同じ）。
+    pub fn local_of_remote(&self, remote_branch: &str) -> Option<String> {
+        let mut remotes = self.remote_names();
+        remotes.extend(self.branch_remotes.iter().cloned());
+        let remote = remotes
+            .iter()
+            .filter(|r| {
+                remote_branch
+                    .strip_prefix(r.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+            })
+            .max_by_key(|r| r.len())?;
+        let local = &remote_branch[remote.len() + 1..];
+        self.local_branches
+            .contains(local)
+            .then(|| local.to_owned())
     }
 }
 
@@ -1732,6 +1753,18 @@ impl Inner {
             can_create_pull_request: self.can_create_pull_request.get(),
             fork: self.fork.get(),
             submodules: self.submodules.borrow().clone(),
+            local_branches: self
+                .refs
+                .borrow()
+                .as_ref()
+                .map(|refs| {
+                    refs.entries
+                        .iter()
+                        .filter(|e| e.kind == RefKind::Local)
+                        .map(|e| e.name.clone())
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 

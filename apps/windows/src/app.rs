@@ -13486,7 +13486,7 @@ impl Root {
                 items.push(MenuItem::item("prune-worktrees", tr!("Prune Worktrees")));
             } else if !w.main {
                 items.push(MenuItem::separator("-lock"));
-                if w.locked {
+                if w.locked.is_some() {
                     items.push(MenuItem::item(format!("wt-unlock:{path}"), tr!("Unlock")));
                 } else {
                     items.push(MenuItem::item(format!("wt-lock:{path}"), tr!("Lock…")));
@@ -13501,9 +13501,14 @@ impl Root {
                     }
                 }
                 items.push(MenuItem::separator("-remove"));
+                // ロックを外さずに消せるように見せない（確認でロックの理由を見せて、外してから消す）。
                 items.push(MenuItem::item(
                     format!("wt-remove:{path}"),
-                    tr!("Remove Worktree…"),
+                    if w.locked.is_some() {
+                        tr!("Unlock and Remove Worktree…")
+                    } else {
+                        tr!("Remove Worktree…")
+                    },
                 ));
             }
             return items;
@@ -13674,20 +13679,21 @@ impl Root {
         );
         match entry.kind {
             RefKind::Local if !is_head => {
-                items.push(MenuItem::item(
-                    format!("checkout:{name}"),
-                    tr!("Checkout {name}…", name = name),
-                ));
+                items.extend(self.checkout_item(name));
                 items.push(merge);
                 items.push(rebase);
                 items.push(MenuItem::separator("-integrate"));
                 items.extend(self.sync_items(entry));
             }
             RefKind::Remote => {
-                items.push(MenuItem::item(
-                    format!("track:{name}"),
-                    tr!("Checkout {name} as Local Branch…", name = name),
-                ));
+                // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
+                match self.local_of_remote(name) {
+                    Some(local) => items.extend(self.checkout_item(&local)),
+                    None => items.push(MenuItem::item(
+                        format!("track:{name}"),
+                        tr!("Checkout {name} as Local Branch…", name = name),
+                    )),
+                }
                 items.push(merge);
                 items.push(rebase);
                 items.push(MenuItem::separator("-integrate"));
@@ -13738,7 +13744,13 @@ impl Root {
                     tr!("Archive")
                 },
             ));
-            if !is_head {
+            // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
+            if !is_head
+                && !self
+                    .worktrees
+                    .iter()
+                    .any(|w| w.branch.as_deref() == Some(name))
+            {
                 items.push(MenuItem::item(
                     format!("delete-branch:{name}"),
                     tr!("Delete {name}…", name = name),
@@ -13750,6 +13762,69 @@ impl Root {
             items.extend(self.tag_items(name));
         }
         items
+    }
+
+    /// ローカルブランチ `branch` へ移る項目（macOS 版の `addCheckout`。今のブランチなら None）。ほかの worktree が
+    /// checkout しているブランチは checkout できない（git が断る）ので、その worktree を開く。その worktree のフォルダが
+    /// なければ開けないので、移ったフォルダを探す。
+    fn checkout_item(&self, branch: &str) -> Option<MenuItem> {
+        if self
+            .refs
+            .as_ref()
+            .and_then(|r| r.refs.head_branch.as_deref())
+            == Some(branch)
+        {
+            return None;
+        }
+        let editing_dir = self.repo.as_ref().and_then(|r| r.paths().workdir);
+        let other = self.worktrees.iter().find(|w| {
+            w.branch.as_deref() == Some(branch)
+                && !editing_dir
+                    .as_ref()
+                    .is_some_and(|d| same_path(&d.display().to_string(), &w.path))
+        });
+        Some(match other {
+            Some(w) if w.prunable => MenuItem::item(
+                format!("wt-locate:{}", w.path),
+                tr!(
+                    "Locate Moved Folder of Worktree {name}…",
+                    name = worktree_name(&w.path)
+                ),
+            ),
+            Some(w) => MenuItem::item(
+                format!("edit-worktree:{}", w.path),
+                tr!("Open Worktree {name}", name = worktree_name(&w.path)),
+            ),
+            None => MenuItem::item(
+                format!("checkout:{branch}"),
+                tr!("Checkout {name}…", name = branch),
+            ),
+        })
+    }
+
+    /// リモートのブランチ `remote`（origin/main など）と同じ名前の、手元にあるローカルブランチ。リモートの名前は
+    /// `/` を含められるので、合うもののうち最も長いリモートの名前を外す（リモートの一覧をまだ読んでいなければ、
+    /// 最初の `/` まで）。
+    fn local_of_remote(&self, remote: &str) -> Option<String> {
+        let refs = self.refs.as_ref()?;
+        let local = self.tag_remotes["remotes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["name"].as_str())
+            .filter(|r| {
+                remote.len() > r.len() + 1
+                    && remote.starts_with(r)
+                    && remote.as_bytes()[r.len()] == b'/'
+            })
+            .max_by_key(|r| r.len())
+            .map(|r| &remote[r.len() + 1..])
+            .or_else(|| remote.split_once('/').map(|(_, b)| b))?;
+        refs.refs
+            .entries
+            .iter()
+            .any(|e| e.kind == amonhen_model::RefKind::Local && e.name == local)
+            .then(|| local.to_owned())
     }
 
     /// いくつも選んだブランチ・タグのメニュー（GTK4 版の `refops::several`）: 名前をコピー、今のブランチ以外を 1 つの
@@ -17921,14 +17996,18 @@ impl Root {
         let Some(repo) = self.repo.clone() else {
             return beep();
         };
-        let locked = self.worktrees.iter().any(|w| w.path == path && w.locked);
+        let locked = self
+            .worktrees
+            .iter()
+            .find(|w| w.path == path)
+            .and_then(|w| w.locked.clone());
         context.spawn_background(move |_| {
             let command = json!({ "op": "worktreeChanges", "paths": [&path], "fresh": true });
             let reply: Value =
                 serde_json::from_str(&repo.run_json(&command.to_string())).unwrap_or_default();
             let changes = reply["info"]["worktrees"][0]["count"].as_u64().unwrap_or(0);
             let name = worktree_name(&path);
-            let message = if changes > 0 {
+            let mut message = if changes > 0 {
                 format!(
                     "{} {}",
                     tr!(
@@ -17945,12 +18024,25 @@ impl Root {
                     tr!("This can’t be undone.")
                 )
             };
+            // ロックは消されないための印。理由を見せ、外して消すことをはっきりさせる。
+            if let Some(reason) = &locked {
+                let lock = if reason.is_empty() {
+                    tr!("This worktree is locked.")
+                } else {
+                    tr!("This worktree is locked: “{reason}”.", reason = reason)
+                };
+                message = format!("{lock} {} {message}", tr!("Removing it unlocks it first."));
+            }
             Message::Confirm(
                 repo,
                 tr!("Remove the worktree “{name}”?", name = name),
                 message,
-                tr!("Remove Worktree"),
-                json!({ "op": "worktreeRemove", "path": path, "force": changes > 0 || locked }),
+                if locked.is_some() {
+                    tr!("Unlock and Remove")
+                } else {
+                    tr!("Remove Worktree")
+                },
+                json!({ "op": "worktreeRemove", "path": path, "force": changes > 0 || locked.is_some() }),
             )
         });
     }
@@ -21060,7 +21152,8 @@ pub struct WorktreeInfo {
     pub branch: Option<String>,
     /// HEAD のコミット（まだコミットのないブランチなら None）。
     pub head: Option<String>,
-    pub locked: bool,
+    /// ロックの理由（ロックしていなければ None、理由なしのロックは空）。
+    pub locked: Option<String>,
     pub prunable: bool,
     pub main: bool,
 }
@@ -21076,7 +21169,7 @@ impl WorktreeInfo {
                 path: w["path"].as_str().unwrap_or_default().to_owned(),
                 branch: w["branch"].as_str().map(str::to_owned),
                 head: w["head"].as_str().map(str::to_owned),
-                locked: !w["locked"].is_null() && w["locked"] != false,
+                locked: w["locked"].as_str().map(str::to_owned),
                 prunable: !w["prunable"].is_null() && w["prunable"] != false,
                 main: w["main"].as_bool() == Some(true),
             })
@@ -21102,7 +21195,7 @@ impl WorktreeInfo {
         if self.prunable {
             text.push_str("⚠ ");
         }
-        if self.locked {
+        if self.locked.is_some() {
             text.push_str("🔒 ");
         }
         text.push_str(&worktree_name(&self.path));

@@ -1624,6 +1624,11 @@
 "Remove the worktree “{name}”?" = "worktree「{name}」を削除しますか？";
 "{path} has uncommitted changes in {count} files. They are lost with the folder. The branch stays." = "{path} には、コミットしていない変更が {count} ファイルあります。フォルダと一緒に失われます。ブランチは残ります。";
 "Removes the folder {path}. The branch stays." = "フォルダ {path} を消します。ブランチは残ります。";
+"Unlock and Remove Worktree…" = "ロックを外して削除…";
+"Unlock and Remove" = "ロックを外して削除";
+"This worktree is locked." = "この worktree はロックしてあります。";
+"This worktree is locked: “{reason}”." = "この worktree はロックしてあります（理由:「{reason}」）。";
+"Removing it unlocks it first." = "ロックを外してから削除します。";
 
 /* GTK4: Stashes・Reflog の worktree の帯 */
 "Applies to ✎ {name}" = "戻す先: ✎ {name}";
@@ -2216,6 +2221,7 @@
 "Give the worktree and the folder to move it to" = "worktree と、移す先のフォルダを渡してください";
 "Moved the worktree to {path}" = "worktree を {path} に移しました";
 "Locate Moved Folder…" = "移したフォルダを探す…";
+"Locate Moved Folder of Worktree {name}…" = "worktree {name} の移したフォルダを探す…";
 "Unlock" = "ロックを外す";
 "Lock…" = "ロック…";
 "Move…" = "移す…";
