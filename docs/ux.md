@@ -64,7 +64,10 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   <current>…, as dragging does). Under "Upstream" (local branches): Pull <branch> from <upstream>… when it is
   behind, Push… when it is ahead (Publish… without an upstream), Set Upstream of <branch>…, and the pull request. A
   "New" submenu (branch, tag, worktree) and an "Export" one (archive, bundle). Then Compare with Previous Version,
-  Favorites, Archive, Rename…, and Delete last.
+  Favorites, Archive, Rename…, and Delete last. A remote branch ends with Delete <branch> from <remote>…, which asks
+  first, can't be undone, and deletes only while the remote branch is still where it was shown
+  (`--force-with-lease`). Several selected branches that are only ahead can be pushed at once (Push N Branches…, one
+  confirmation listing each branch, its upstream and the number of commits).
 - The other rows: a worktree has Copy Path, Switch to This Worktree, Open in New Window, Finder, Terminal and Editor,
   Lock…/Unlock, Move… and Remove Worktree…; Working Copy has Copy Path, Finder, Terminal, Editor, Stash Changes…, New
   Worktree… and Prune Worktrees; a remote has Copy URL, Fetch <remote>, Edit…, Prune… and Remove…; a subtree and a

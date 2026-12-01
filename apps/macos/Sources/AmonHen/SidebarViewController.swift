@@ -1562,6 +1562,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                         ["op": "configSet", "key": "branch.\($0).amonhenArchived", "value": allArchived ? NSNull() : "true"]
                     })
                 }
+                // 上流より先にだけあるブランチは、まとめて上流へ Push する（1 つの確認で、名前と数を並べる）。
+                let items = selected.filter { $0.kind == .local }
+                if items.allSatisfy({ $0.detail != nil && $0.ahead > 0 && $0.behind == 0 && RepositoryWindow.isPublished($0) }) {
+                    add(L("Push %ld Branches…", items.count)) { [weak self] in self?.confirmPushBranches(items, actions: actions) }
+                }
                 // 今のブランチと、ほかの worktree が checkout しているブランチは消せない（git が断る）。
                 if locals.allSatisfy({ $0 != headBranch && otherWorktree(using: $0) == nil }) {
                     add(L("Delete %ld Branches…", locals.count)) { actions.deleteBranchesWithConfirmation(locals) }
@@ -1778,7 +1783,23 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         case .tag:
             menu.addItem(.separator())
             addTagItems([name], to: menu, actions: actions)
-        case .remote, .stash, .submodule:
+        case .remote:
+            // リモートからブランチを消す（みんなから消え、戻せない）。見せたときのコミットのときだけ消す。
+            if let remote = remoteNames.filter({ name.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) {
+                let branch = String(name.dropFirst(remote.count + 1))
+                menu.addItem(.separator())
+                add(L("Delete %@ from %@…", branch, remote)) { [weak self] in
+                    self?.confirmDestructive(
+                        L("Delete %@ from %@?", branch, remote),
+                        message: L("Everyone who fetches from %@ loses it; your branches stay.", remote) + sentenceGap + Actions.cantUndo
+                    ) {
+                        var command: [String: Any] = ["op": "deleteRemoteBranch", "remote": remote, "branch": branch]
+                        if let hex { command["expect"] = hex }
+                        actions.perform(command)
+                    }
+                }
+            }
+        case .stash, .submodule:
             break
         }
     }
@@ -1845,6 +1866,22 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                     actions.perform(["op": "pushTags", "remote": remote, "names": tags, "delete": true])
                 }
             }
+        }
+    }
+
+    /// ブランチをまとめてそれぞれの上流へ送る前に確かめる（送ったものは Undo では戻せない）。
+    private func confirmPushBranches(_ items: [RefItem], actions: Actions) {
+        let lines = items.map { L("%@ → %@ (%ld commits)", $0.name, $0.detail ?? "", $0.ahead) }
+        confirmDestructive(
+            L("Push %ld branches?", items.count),
+            message: lines.joined(separator: "\n") + "\n\n" + Actions.cantUndo,
+            ok: "Push", destructive: false
+        ) {
+            actions.perform(sequence: items.compactMap { item in
+                guard let upstream = item.detail, let slash = upstream.firstIndex(of: "/") else { return nil }
+                return ["op": "push", "remote": String(upstream[..<slash]), "branch": item.name,
+                        "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": false, "setUpstream": false]
+            })
         }
     }
 
