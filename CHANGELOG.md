@@ -1565,6 +1565,13 @@ First release.
 
 ### Unreleased
 
+#### Changed
+
+- The sidebar's context menus follow the app's new order, with Rewrite This Branch, New and Export submenus. They
+  add Reset Current Branch to This, Pull on any local branch, Set Upstream of any branch, New Worktree from a ref,
+  Delete from Remote, Push Branches, Copy Path / Copy URL, Fetch on a remote and Fetch All. Edit This Worktree is now
+  Switch to This Worktree.
+
 #### Fixed
 
 - The sidebar no longer offers Delete for a branch checked out in another worktree, checks out the existing local
