@@ -936,6 +936,14 @@ impl Operations for RemoteOperations {
         })
     }
 
+    fn delete_remote_branch(&self, remote: &str, branch: &str, expect: Option<&Oid>) -> Result<()> {
+        self.op(Op::DeleteRemoteBranch {
+            remote: remote.to_owned(),
+            branch: branch.to_owned(),
+            expect: expect.copied(),
+        })
+    }
+
     fn check_branch_name(&self, name: &str) -> Result<Option<String>> {
         self.op(Op::CheckBranchName(name.to_owned()))
     }
