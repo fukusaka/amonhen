@@ -1567,7 +1567,11 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.3.0] - 2026-12-02
+
+The sidebar's context menus follow the app's new order, with Rewrite This Branch, New and Export submenus, and add
+Reset, Pull on any branch, Set Upstream, New Worktree and Delete from Remote. Items that git would then refuse are no
+longer offered, and Abort closes the merge editors it opened even on a slow machine.
 
 #### Changed
 
