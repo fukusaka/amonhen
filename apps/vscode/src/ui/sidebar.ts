@@ -491,7 +491,8 @@ export class SidebarProvider implements vscode.TreeDataProvider<Node>, vscode.Di
             item.tooltip = 'Only some folders are checked out (sparse checkout). Repository Settings > Fetching and Folders changes them.';
           }
           item.command = { command: 'amonhen.showWorkingCopy', title: 'Show Working Copy' };
-          item.contextValue = 'view.workingCopy';
+          // `;prunable` はフォルダの消えた worktree がある（Prune Worktrees はそのときだけ）
+          item.contextValue = `view.workingCopy${this.worktrees.worktrees.some((w) => w.prunable !== null) ? ';prunable' : ''}`;
           // worktree が 2 つ以上あれば、その並びを下に出す（書き込む先は ✎）
           if (repo && this.worktreeLayout(repo).shown.length > 0) {
             item.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
@@ -796,7 +797,7 @@ export class SidebarProvider implements vscode.TreeDataProvider<Node>, vscode.Di
       .join('\n');
     item.contextValue = `worktree${w.main ? ';main' : ''}${editing ? ';editing' : ''}${w.prunable !== null ? ';prunable' : ''}${w.locked !== null ? ';locked' : ''}`;
     if (!editing && w.prunable === null) {
-      item.command = { command: 'amonhen.worktree.edit', title: 'Edit This Worktree', arguments: [{ kind: 'worktree', worktree: w }] };
+      item.command = { command: 'amonhen.worktree.edit', title: 'Switch to This Worktree', arguments: [{ kind: 'worktree', worktree: w }] };
     }
     return item;
   }
@@ -937,14 +938,13 @@ export function localBranchOf(node: Extract<Node, { kind: 'branch' }>, branches:
 }
 
 /**
- * ローカルブランチの upstream との関係（右クリックの Publish・Push・Fast-Forward の出し分け）。`;unpublished` は upstream が
- * 無いか消えている、`;ahead`・`;behind` は片側にだけ進んでいる。分かれているか同じなら空
+ * ローカルブランチの upstream との関係（右クリックの Publish・Push・Pull の出し分け）。`;unpublished` は upstream が
+ * 無いか消えている、`;ahead` は上流にないコミットがある（Push）、`;behind` は上流に新しいコミットがある（Pull）。
+ * 分かれていれば両方（`;ahead;behind`）、同じなら空
  */
 function syncState(ref: Ref): string {
   if (!ref.upstream || ref.gone) return ';unpublished';
-  if ((ref.ahead ?? 0) > 0 && !ref.behind) return ';ahead';
-  if ((ref.behind ?? 0) > 0 && !ref.ahead) return ';behind';
-  return '';
+  return ((ref.ahead ?? 0) > 0 ? ';ahead' : '') + ((ref.behind ?? 0) > 0 ? ';behind' : '');
 }
 
 function buildFolder(refs: readonly Ref[], path: (r: Ref) => string): Folder {

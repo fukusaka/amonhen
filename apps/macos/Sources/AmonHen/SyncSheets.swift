@@ -701,8 +701,8 @@ extension Actions {
         case branch(String)
         /// リモートのブランチを追跡するローカルブランチを作って切り替える。
         case track(String)
-        /// コミットを detached HEAD で。
-        case detach(String)
+        /// コミットを detached HEAD で。`name` はシートに出す名前（タグなど。なければ短い ID）。
+        case detach(String, name: String? = nil)
     }
 
     /// Checkout の前に、何が起きるか（作業中の変更はそのまま持って行く、追跡ブランチを作る、detached になる）を見せる。
@@ -717,8 +717,8 @@ extension Actions {
             case let .track(remote):
                 (L("Checkout %@?", remote), ["op": "track", "remoteBranch": remote],
                  L("Creates %@ tracking %@.", String(remote.split(separator: "/", maxSplits: 1).last ?? ""), remote))
-            case let .detach(oid):
-                (L("Checkout %@?", String(oid.prefix(8))), ["op": "detach", "oid": oid], L("HEAD is detached (on no branch)."))
+            case let .detach(oid, name):
+                (L("Checkout %@?", name ?? String(oid.prefix(8))), ["op": "detach", "oid": oid], L("HEAD is detached (on no branch)."))
             }
             let lines = [line, changed > 0 ? L("%ld files with uncommitted changes come along.", changed) : ""]
                 .filter { !$0.isEmpty }
@@ -773,18 +773,60 @@ extension Actions {
 
     /// チェックアウトしていないブランチを上流まで進める前に確かめる（前と後の絵つき）。
     func fastForwardWithConfirmation(_ name: String, to upstream: String) {
+        fastForwardWithConfirmation(name, to: upstream, pull: false)
+    }
+
+    /// `pull` なら、Pull として（ほかのブランチの Pull で、進めるだけで済むとき）。
+    private func fastForwardWithConfirmation(_ name: String, to upstream: String, pull: Bool) {
         Task { @MainActor in
-            let alert = makeAlert(L("Fast-forward %@ to %@?", name, upstream), Self.canUndo, named: false)
-            alert.addButton(withTitle: "Fast-Forward")
+            let alert = makeAlert(pull ? L("Pull %@ from %@?", name, upstream) : L("Fast-forward %@ to %@?", name, upstream),
+                                  (pull ? L("Moves %@ forward (fast-forward).", name) + sentenceGap : "") + Self.canUndo, named: false)
+            alert.addButton(withTitle: pull ? "Pull" : "Fast-Forward")
             alert.addButton(withTitle: L("Cancel"))
             if let preview = await movePreview(from: name, to: upstream, branch: name), preview.drawing != nil {
-                let drawing = MoveDrawingView(moving: name, kind: "local", afterTitle: L("After the fast-forward"),
+                let drawing = MoveDrawingView(moving: name, kind: "local", afterTitle: pull ? L("After the pull") : L("After the fast-forward"),
                                               lostNote: "", lostColor: nil)
                 drawing.preview = preview
                 drawing.frame.size = drawing.fittingSize
                 alert.accessoryView = drawing
             }
             if await present(alert) == .alertFirstButtonReturn { perform(["op": "fastForward", "branch": name]) }
+        }
+    }
+
+    /// ローカルブランチ `name` に上流を Pull する。今のブランチなら Pull のシート（取り込み方を選ぶ）。ほかのブランチは、
+    /// 先に Fetch して、進めるだけで済めば checkout せずに進める（作業ツリーがないので merge・rebase はできない）。両方に
+    /// 新しいコミットがあれば、checkout してから Pull のシートで取り込み方を選ぶ（ドラッグの Merge と同じく先に
+    /// checkout する。そう断ってから）。
+    func pullBranchWithConfirmation(_ name: String) {
+        guard name != currentBranch else { return pullWithConfirmation(mode: .git) }
+        Task { @MainActor in
+            guard let before = await syncState(branch: name), let upstream = before.upstream,
+                  let slash = upstream.firstIndex(of: "/") else { return NSSound.beep() }
+            perform(["op": "fetch", "remote": String(upstream[..<slash])]) { [weak self] result in
+                guard result.outcome == nil || result.outcome == .done else { return }
+                Task { @MainActor in
+                    guard let self, let state = await self.syncState(branch: name) else { return }
+                    if state.incoming.count == 0 {
+                        return await self.inform(L("%@ is up to date with %@", name, upstream), "")
+                    }
+                    if state.outgoing.count == 0 {
+                        return self.fastForwardWithConfirmation(name, to: upstream, pull: true)
+                    }
+                    let alert = self.makeAlert(
+                        L("Checkout %@ to Pull?", name),
+                        L("%@ and %@ both have new commits. Merging or rebasing them needs %@ checked out; Pull then asks how.",
+                          name, upstream, name),
+                        named: false)
+                    alert.addButton(withTitle: "Checkout")
+                    alert.addButton(withTitle: L("Cancel"))
+                    guard await self.present(alert) == .alertFirstButtonReturn else { return }
+                    self.perform(["op": "checkout", "branch": name]) { [weak self] result in
+                        guard result.outcome == nil || result.outcome == .done else { return }
+                        self?.pullWithConfirmation(mode: .git)
+                    }
+                }
+            }
         }
     }
 

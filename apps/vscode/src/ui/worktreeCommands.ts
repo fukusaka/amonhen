@@ -35,12 +35,26 @@ function startOf(arg: unknown): { rev: string; label: string } {
   return { rev: 'HEAD', label: 'HEAD' };
 }
 
-function worktreeOf(arg: unknown): Worktree | undefined {
-  const node = arg as Node | undefined;
-  return node?.kind === 'worktree' ? node.worktree : undefined;
-}
-
 export function registerWorktreeCommands(manager: RepositoryManager, sidebar: SidebarProvider): vscode.Disposable {
+  /** worktree の行のもの。Working Copy の行なら、書き込む先の worktree（一覧になければその場所だけ） */
+  const worktreeOf = (arg: unknown): Worktree | undefined => {
+    const node = arg as Node | undefined;
+    if (node?.kind === 'worktree') return node.worktree;
+    const repo = manager.current;
+    if (node?.kind !== 'view' || node.view !== 'workingCopy' || !repo) return undefined;
+    return (
+      sidebar.worktrees.worktrees.find((w) => samePath(w.path, repo.root)) ?? {
+        path: repo.root,
+        head: null,
+        branch: null,
+        detached: false,
+        bare: false,
+        locked: null,
+        prunable: null,
+        main: true,
+      }
+    );
+  };
   /** worktree を書き込む先にする（Working Copy・History・操作がその worktree のものになる） */
   const edit = async (path: string): Promise<void> => {
     const repo = await manager.openPath(path);
@@ -190,21 +204,26 @@ export function registerWorktreeCommands(manager: RepositoryManager, sidebar: Si
         showError(err);
       }
     }),
-    // ブランチを作り、それを checkout した worktree を作って、書き込む先にする（アプリの New Worktree…）
+    // ブランチを作り、それを checkout した worktree を作って、書き込む先にする（アプリの New Worktree…）。サイドバーの
+    // ローカルブランチ（どこにも checkout していないもの）からなら、ブランチを作らずにそれをそのまま checkout する
     vscode.commands.registerCommand('amonhen.worktree.new', async (arg?: unknown) => {
       const repo = manager.current;
       if (!repo) return;
       const start = startOf(arg);
+      const node = arg as Node | undefined;
+      const existing = node?.kind === 'branch' && node.remote === undefined && !node.ref.isHead ? shortName(node.ref.name) : undefined;
       try {
         const branches = new Set((repo.current.branches ?? []).map((b) => shortName(b.name)));
-        const name = (
-          await vscode.window.showInputBox({
-            title: 'New Worktree',
-            prompt: `Creates a branch from ${start.label} and checks it out in a new folder.`,
-            placeHolder: 'Branch name',
-            validateInput: (v) => (!v.trim() ? 'Enter a branch name' : branches.has(v.trim()) ? `${v.trim()} already exists` : undefined),
-          })
-        )?.trim();
+        const name =
+          existing ??
+          (
+            await vscode.window.showInputBox({
+              title: 'New Worktree',
+              prompt: `Creates a branch from ${start.label} and checks it out in a new folder.`,
+              placeHolder: 'Branch name',
+              validateInput: (v) => (!v.trim() ? 'Enter a branch name' : branches.has(v.trim()) ? `${v.trim()} already exists` : undefined),
+            })
+          )?.trim();
         if (!name) return;
         // フォルダの既定は、メインの作業ツリーの隣の「<名前>-<ブランチ>」（git の worktree でよくある置き方）
         const main = sidebar.worktrees.worktrees.find((w) => w.main)?.path ?? repo.root;
@@ -212,13 +231,16 @@ export function registerWorktreeCommands(manager: RepositoryManager, sidebar: Si
         const folder = (
           await vscode.window.showInputBox({
             title: `New Worktree ${name}`,
-            prompt: 'Folder',
+            prompt: existing ? `Checks out ${existing} in a new folder.` : 'Folder',
             value: suggested,
             validateInput: (v) => (v.trim() ? undefined : 'Enter a folder'),
           })
         )?.trim();
         if (!folder) return;
-        await run(repo, { op: 'worktreeAdd', path: folder, newBranch: name, start: start.rev }, `New worktree ${name}`);
+        const add: Json = existing
+          ? { op: 'worktreeAdd', path: folder, start: existing }
+          : { op: 'worktreeAdd', path: folder, newBranch: name, start: start.rev };
+        await run(repo, add, `New worktree ${name}`);
         await sidebar.worktrees.reload();
         await edit(folder);
       } catch (err) {

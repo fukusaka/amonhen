@@ -9,6 +9,15 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Changed
+
+- The sidebar's context menus are regrouped with section headers and submenus, and branches, remote branches and
+  tags share one shape: Reset to a ref, rewriting a branch with the current one, New Worktree, Set Upstream, and Copy
+  Path / Copy URL are there, and the headings, Working Copy and folders have menus of their own. A remote branch can
+  be deleted from its remote, and several branches pushed at once.
+- Pull works on any local branch: a branch that is only behind moves forward without a checkout; one that has
+  diverged is checked out first, then the Pull sheet asks how. "Remove" is no longer translated as "Delete" (削除).
+
 #### Fixed
 
 - The sidebar's context menus no longer offer what git then refuses: Delete for a branch checked out in another
@@ -1555,6 +1564,13 @@ First release.
 ## VSCode extension
 
 ### Unreleased
+
+#### Changed
+
+- The sidebar's context menus follow the app's new order, with Rewrite This Branch, New and Export submenus. They
+  add Reset Current Branch to This, Pull on any local branch, Set Upstream of any branch, New Worktree from a ref,
+  Delete from Remote, Push Branches, Copy Path / Copy URL, Fetch on a remote and Fetch All. Edit This Worktree is now
+  Switch to This Worktree.
 
 #### Fixed
 

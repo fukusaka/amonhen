@@ -159,6 +159,10 @@ export function withDaemonWrites(
         false,
       )),
     ),
+    // リモートのブランチを消す（戻せないので Undo には記録しない）。見せたときのコミットのときだけ
+    deleteRemoteBranch: via('deleteRemoteBranch', async (c, remote: string, branch: string, expect?: string) =>
+      void (await run(c, { op: 'deleteRemoteBranch', remote, branch, ...(expect ? { expect } : {}) }, false)),
+    ),
     commit: via('commit', async (c, message: string, opts?: { amend?: boolean }) => {
       const reply = await c.call({ op: 'commit', message, amend: !!opts?.amend });
       markRecorded();

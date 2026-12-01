@@ -120,6 +120,14 @@ pub enum Command {
         #[serde(default)]
         delete: bool,
     },
+    /// `remote` からブランチ `branch` を消す（`git push --delete`。手元の追跡ブランチも消える）。`expect`（16 進）が
+    /// あれば、リモートのブランチがそのコミットのときだけ。リモートのことなので Undo できない。
+    DeleteRemoteBranch {
+        remote: String,
+        branch: String,
+        #[serde(default)]
+        expect: Option<String>,
+    },
     /// 手元のタグごとの、リモートでの様子（fetch のときに読んで覚えたもの。`crate::remote_tags::status`）。
     TagRemotes,
     /// 今のブランチに `rev` を merge する。`rev` が配列なら、すべてを 1 つのコミットにまとめる（octopus、
@@ -3723,6 +3731,15 @@ impl Repository {
                 ops.push_tags(&remote, &names, force, delete)?;
                 let tags = tag_objects(ops, &names)?;
                 crate::remote_tags::record_push(&*self.backend().files(), &remote, &tags, delete)?;
+                ok()
+            }
+            Command::DeleteRemoteBranch {
+                remote,
+                branch,
+                expect,
+            } => {
+                let expect = expect.as_deref().map(oid).transpose()?;
+                ops.delete_remote_branch(&remote, &branch, expect.as_ref())?;
                 ok()
             }
             Command::TagRemotes => {
@@ -11182,6 +11199,43 @@ mod tests {
         );
         run(&repo, r#"{"op":"undo"}"#);
         assert_ne!(git(dir, &["rev-parse", "old"]), head);
+    }
+
+    #[test]
+    fn deletes_a_remote_branch_only_when_it_is_where_it_was_shown() {
+        let (tmp, repo) = setup();
+        let dir = tmp.path();
+        // push 先は作業ツリーの外に置く（中にあると git add が maintenance のロックを読みに行くことがある）。
+        let remotes = tempfile::tempdir().unwrap();
+        let remote = remotes.path().join("remote.git");
+        git(dir, &["init", "-q", "--bare", remote.to_str().unwrap()]);
+        git(dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(dir, &["push", "-q", "origin", "main:topic"]);
+        git(dir, &["fetch", "-q", "origin"]);
+        let shown = git(dir, &["rev-parse", "origin/topic"]);
+        // 見せた後でリモートが進んでいれば、消さない。
+        commit_file(dir, "b.txt", "b");
+        git(dir, &["push", "-q", "origin", "main:topic"]);
+        let r = run(
+            &repo,
+            &format!(
+                r#"{{"op":"deleteRemoteBranch","remote":"origin","branch":"topic","expect":"{shown}"}}"#
+            ),
+        );
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(!git(&remote, &["branch", "--list", "topic"]).is_empty());
+        // 今の先頭なら消える。手元の追跡ブランチも消える。
+        git(dir, &["fetch", "-q", "origin"]);
+        let now = git(dir, &["rev-parse", "origin/topic"]);
+        let r = run(
+            &repo,
+            &format!(
+                r#"{{"op":"deleteRemoteBranch","remote":"origin","branch":"topic","expect":"{now}"}}"#
+            ),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(git(&remote, &["branch", "--list", "topic"]).is_empty());
+        assert!(git(dir, &["branch", "-r", "--list", "origin/topic"]).is_empty());
     }
 
     /// main から分かれた a・b（それぞれ自分のファイルを変える）と、main と同じ行を変える x。

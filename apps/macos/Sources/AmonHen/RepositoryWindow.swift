@@ -283,6 +283,19 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         sidebar.onSelectConflicts = { [weak self] in self?.workingCopy.selectFirstConflict() }
         sidebar.onCheckoutPullRequest = { [weak self] pr in self?.checkout(pr) }
         sidebar.onCreatePullRequest = { [weak self] branch in self?.createPullRequest(from: branch) }
+        sidebar.onSetUpstream = { [weak self] branch in self?.setUpstream(of: branch) }
+        sidebar.onNewWorktree = { [weak self] start, existing in self?.newWorktree(from: start, existingBranch: existing) }
+        sidebar.onPullRequestsAction = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .reload:
+                loadGitHub(force: true)
+            case .openList:
+                if let target = pullRequestTarget {
+                    NSWorkspace.shared.open(target.repo.webURL.appendingPathComponent("pulls"))
+                }
+            }
+        }
         sidebar.onClickPullRequestCI = { [weak self] pr, view in
             guard let self, let target = pullRequestTarget, let sha = pr.headRefOid else { return }
             ciPopovers.toggle(key: "pr\(pr.number)", status: pr.ci, sha: sha, repo: target.repo, relativeTo: view.bounds, of: view)
@@ -716,6 +729,16 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
                 guard let remote = remotes.first(where: { $0.name == name }) else { return }
                 RemoteSheet.present(in: window, repository: repository, remote: remote) { [weak self] in self?.actions.perform(sequence: $0) }
             }
+        case .copyURL:
+            guard let name else { return }
+            let repository = self.repository
+            Task {
+                nonisolated struct Remotes: Decodable { let remotes: [RemoteEntry] }
+                let remotes = (try? await Task.detached { try repository.info(["op": "remotes"], as: Remotes.self) }.value)?.remotes ?? []
+                guard let url = remotes.first(where: { $0.name == name })?.fetchUrl else { return NSSound.beep() }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url, forType: .string)
+            }
         case .remove:
             guard let name else { return }
             Task { @MainActor in
@@ -830,6 +853,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         switch action {
         case .reveal:
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        case .newWindow:
+            onOpenRepository?(path)
         case .terminal:
             openTerminal(at: path)
         case .editor:
@@ -931,19 +956,32 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
 
     /// Repository > New Worktree…: ブランチを作り、それを checkout した worktree を作って、書き込む先にする。
     @objc func newWorktree(_ sender: Any?) {
+        newWorktree(from: startPoint, existingBranch: false)
+    }
+
+    /// `start` から worktree を作る。`existingBranch` なら、`start`（checkout していないローカルブランチ）をそのまま
+    /// checkout する（ブランチを作らない）。
+    func newWorktree(from start: String, existingBranch: Bool) {
         // 下で開いたリポジトリから作るので、書き込む先の HEAD は ID で渡す。
-        var start = startPoint
+        var start = start
         if start == "HEAD", editing !== opened, let head = editingRefs?.head {
             start = head.map { String(format: "%02x", $0) }.joined()
         }
         let base = opened.path
         let alert = NSAlert()
         alert.messageText = L("New Worktree")
-        alert.informativeText = L("Creates a branch from %@ and checks it out in a new folder.", Actions.shownStart(start))
+        alert.informativeText = existingBranch
+            ? L("Checks out %@ in a new folder.", start)
+            : L("Creates a branch from %@ and checks it out in a new folder.", Actions.shownStart(start))
         let branch = AlertForm.field()
+        // 今あるブランチを checkout するなら、名前は変えられない（そのブランチ）。
+        if existingBranch {
+            branch.stringValue = start
+            branch.isEditable = false
+        }
         let folder = AlertForm.field()
         alert.accessoryView = AlertForm.grid([(L("Branch name"), branch), (L("Folder"), folder)])
-        alert.window.initialFirstResponder = branch
+        alert.window.initialFirstResponder = existingBranch ? folder : branch
         // フォルダの既定は、リポジトリの隣の「<名前>-<ブランチ>」（git の worktree でよくある置き方）。
         let parent = (base as NSString).deletingLastPathComponent, repoName = (base as NSString).lastPathComponent
         let target = ClosureTarget {
@@ -954,6 +992,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         NotificationCenter.default.addObserver(forName: NSControl.textDidChangeNotification, object: branch, queue: .main) { _ in
             MainActor.assumeIsolated { target.fire() }
         }
+        if existingBranch { target.fire() }
         let watching = AlertForm.require([branch], for: alert.addButton(withTitle: L("Create")))
         alert.addButton(withTitle: L("Cancel"))
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -967,7 +1006,9 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             // ~ はこの Mac のホーム。SSH 先のパスはそのまま送る（手元の daemon 越しなら、この Mac のパス）。
             let onSSH = location.hasPrefix("ssh://") || location.hasPrefix("daemon:ssh://")
             if !onSSH { path = (path as NSString).expandingTildeInPath }
-            opened.actions.perform(["op": "worktreeAdd", "path": path, "newBranch": name, "start": start]) { [weak self] _ in
+            var command: [String: Any] = ["op": "worktreeAdd", "path": path, "start": start]
+            if !existingBranch { command["newBranch"] = name }
+            opened.actions.perform(command) { [weak self] _ in
                 self?.reloadWorktrees()
                 if path.hasPrefix("~") {
                     self?.editWorktree(onBranch: name)
@@ -2252,6 +2293,11 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     /// Repository > Set Upstream…: 今のブランチの上流（pull・push の相手）を、リモートのブランチから選ぶ。
     @objc func setUpstream(_ sender: Any?) {
         guard let branch = editingBranch else { return NSSound.beep() }
+        setUpstream(of: branch)
+    }
+
+    /// ローカルブランチ `branch` の上流を選んで設定する（今のブランチでなくても）。
+    func setUpstream(of branch: String) {
         let remotes = (latestRefs?.items ?? []).filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }.map(\.name)
         guard !remotes.isEmpty else { return NSSound.beep() }
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)

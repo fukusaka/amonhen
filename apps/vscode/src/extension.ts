@@ -47,6 +47,7 @@ import { registerVerifySignaturesAgain } from './ui/verifySignaturesAgain.ts';
 import { registerTagCommands } from './ui/tagCommands.ts';
 import { registerUndoCommand } from './ui/undoCommand.ts';
 import { registerWorktreeCommands } from './ui/worktreeCommands.ts';
+import { registerCopyCommands } from './ui/copyCommands.ts';
 import type { ViewName } from './view/protocol.ts';
 
 /** 戻り値は結合テストから中身を確かめるためのもの */
@@ -206,6 +207,7 @@ export async function activate(
     registerReflogCommands(manager),
     registerTagCommands(manager, sidebar),
     registerWorktreeCommands(manager, sidebar),
+    registerCopyCommands(manager, sidebar),
     registerBranchSwitcher(manager, sidebar),
     registerRebuildHistory(manager),
     registerVerifySignaturesAgain(manager),

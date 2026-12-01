@@ -454,6 +454,12 @@ pub enum Op {
     DeleteIgnored(Vec<String>),
     /// → `(Vec<FileStat>, Vec<FileStat>)`（staged・unstaged の行数）
     WorkingStatsSplit,
+    /// → `()`
+    DeleteRemoteBranch {
+        remote: String,
+        branch: String,
+        expect: Option<Oid>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

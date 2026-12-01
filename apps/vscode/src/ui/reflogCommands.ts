@@ -18,12 +18,15 @@ interface CommitContext {
   /** Reflog の行なら `HEAD@{n}` */
   selector?: string;
   subject?: string;
+  /** 確かめるときに ID の代わりに出す名前（サイドバーのブランチ・タグから Reset するとき） */
+  label?: string;
 }
 
 type ResetMode = 'soft' | 'mixed' | 'hard';
 
 /** 確かめるときに出す、コミットの名前（短い ID と件名） */
 function commitName(ctx: CommitContext): string {
+  if (ctx.label) return ctx.label;
   const subject = ctx.subject ?? MainPanel.active?.history.commit(ctx.oid)?.subject;
   return subject ? `${ctx.oid.slice(0, 8)} “${subject}”` : ctx.oid.slice(0, 8);
 }
@@ -60,7 +63,7 @@ async function resetToCommit(repo: Repository, ctx: CommitContext): Promise<void
   const branch = repo.current.status?.branch.head ?? 'HEAD';
   const mode = await askResetMode(repo, ctx, branch);
   if (!mode) return;
-  const label = `Reset (${mode}) to ${ctx.oid.slice(0, 8)}`;
+  const label = `Reset (${mode}) to ${ctx.label ?? ctx.oid.slice(0, 8)}`;
   let stashed = false;
   try {
     const reply = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: label }, async () =>

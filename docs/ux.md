@@ -55,6 +55,25 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   remote was read, and Push to / Replace on.
 - A signed tag's row also shows its signature's mark (the icons and colors of commit signatures, before the mark for
   remotes, with the wording in the tooltip). Only visible tags are checked, after scrolling stops.
+- A branch's, a remote branch's and a tag's context menus have the same shape, in the order copy, move, rewrite,
+  sync, create, export, manage, delete, with section headers and submenus so they are not one long list; an item is
+  missing only where git can't do it. Copy the name. Checkout (a remote branch whose local branch exists checks out
+  that one, a tag checks out detached, a branch checked out in another worktree opens it). Under "Current Branch
+  (<name>)": Merge <ref> into <current>…, Rebase <current> onto <ref>… and Reset <current> to <ref>…. For a local
+  branch, a "Rewrite <branch>" submenu has the other direction (Merge <current> into <branch>…, Rebase <branch> onto
+  <current>…, as dragging does). Under "Upstream" (local branches): Pull <branch> from <upstream>… when it is
+  behind, Push… when it is ahead (Publish… without an upstream), Set Upstream of <branch>…, and the pull request. A
+  "New" submenu (branch, tag, worktree) and an "Export" one (archive, bundle). Then Compare with Previous Version,
+  Favorites, Archive, Rename…, and Delete last. A remote branch ends with Delete <branch> from <remote>…, which asks
+  first, can't be undone, and deletes only while the remote branch is still where it was shown
+  (`--force-with-lease`). Several selected branches that are only ahead can be pushed at once (Push N Branches…, one
+  confirmation listing each branch, its upstream and the number of commits).
+- The other rows: a worktree has Copy Path, Switch to This Worktree, Open in New Window, Finder, Terminal and Editor,
+  Lock…/Unlock, Move… and Remove Worktree…; Working Copy has Copy Path, Finder, Terminal, Editor, Stash Changes…, New
+  Worktree… and Prune Worktrees; a remote has Copy URL, Fetch <remote>, Edit…, Prune… and Remove…; a subtree and a
+  submodule have Copy Path and Copy URL first. The headings: Branches has New Branch… and Clean Up Branches…, Remotes
+  Fetch All and Add Remote…, Tags New Tag…, Pull Requests Reload and Open in Browser; a folder of branches has
+  Expand All and Collapse All. Remove (a remote, a submodule, a worktree) is never translated as Delete.
 - A tag's context menu follows what is known: Push <tag> to <remote>… for remotes that lack it, Replace <tag> on
   <remote>… (a forced push) where the remote has a different tag with the name, Delete…, which deletes your own copy only and can
   be undone (an annotated tag comes back with its message), and Delete <tag> from <remote>… for remotes that have it,
@@ -342,7 +361,7 @@ Reference: Fork (the Fetch, Pull, Push, Stash, Pop row), Tower (buttons with a m
 | Search | Search field (`NSSearchToolbarItem`) | Search History (Edit > Find in History…, ⌘⇧F) | Puts in a prefix: Search by Author (`author:`), Search by Committer (`committer:`), Search by Commit ID (`commit:`), Search by Subject (`subject:`), Search by Message (`message:`), Search by Path (`path:`), Search by Contents (`contents:`, pickaxe), Committed After (`after:`), Committed Before (`before:`) |
 
 - When the current branch has no upstream (or its remote branch is gone), Push reads Publish (in the toolbar, the Repository menu and Commit and Publish) and asks for the remote, starting from `branch.<name>.pushRemote`, `remote.pushDefault`, the only remote, then origin, and the name there; what it sends becomes the upstream. If that remote branch already exists, it says so and makes it the upstream instead, asking to Pull first when it has commits the branch lacks.
-- A local branch that is not checked out is synced from its context menu, as of the last Fetch: Fast-Forward when it is only behind its upstream (moved without a checkout, recorded for Undo; not for one checked out in another worktree, which offers to open that worktree), Push when it is only ahead, and Publish when it has no upstream. A branch that has diverged is checked out to merge or rebase. Fetch never fast-forwards branches by itself.
+- Any local branch is synced from its context menu, as of the last Fetch, with the same Pull and Push as the current branch. Pull on a branch that is not checked out fetches first; when it is then only behind, it moves forward without a checkout (recorded for Undo); when both sides have new commits, it says the branch must be checked out, checks it out and opens the Pull sheet to choose Merge or Rebase. Not for one checked out in another worktree, which offers to open that worktree. Push when it is ahead, Publish when it has no upstream. Fetch never fast-forwards branches by itself.
 - Keep Refresh. Changes are detected automatically, but this makes sure things line up when detection misses, such as on network file systems, SSH hosts, or when other tools rewrite `.git` directly. While reloading after a click, the button spins.
 - Set `allowsUserCustomization = true`. The items that can be added and removed: Toggle Sidebar, More (≡), Repositories, Repository (the name), Branch (the switcher), Search, Fetch, Pull, Push, Merge, Rebase, Stash, Pop, Branch (New Branch from HEAD, ⌥⌘B), Activity, Refresh, Undo, Terminal, Editor, Finder, and spaces.
 - Show ahead/behind both as badges on Push and Pull (macOS 26 and later) and next to the branch name.
