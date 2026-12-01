@@ -835,10 +835,13 @@ pub fn menu(
     let mut items = Vec::new();
     let path = info.path.clone();
     if info.prunable.is_none() {
-        let (a, p) = (actions.clone(), path.clone());
-        items.push(menu::action(tr!("Edit This Worktree"), move || {
-            a.edit_worktree(&p)
-        }));
+        // 今編集している worktree なら、切り替える先がない。
+        if info.key != worktrees.editing_key() {
+            let (a, p) = (actions.clone(), path.clone());
+            items.push(menu::action(tr!("Edit This Worktree"), move || {
+                a.edit_worktree(&p)
+            }));
+        }
         if !worktrees.remote {
             let (a, p) = (actions.clone(), path.clone());
             items.push(menu::action(tr!("Show in Files"), move || {
@@ -892,10 +895,14 @@ pub fn menu(
                 let (a, w, i) = (actions.clone(), worktrees.clone(), info.clone());
                 items.push(menu::action(tr!("Move…"), move || move_to(&a, &w, &i)));
             }
+            // ロックを外さずに消せるように見せない（シートでロックの理由を見せて、外してから消す）。
+            let title = if info.locked.is_some() {
+                tr!("Unlock and Remove Worktree…")
+            } else {
+                tr!("Remove Worktree…")
+            };
             let (a, w, info) = (actions.clone(), worktrees.clone(), info.clone());
-            items.push(menu::action(tr!("Remove Worktree…"), move || {
-                remove(&a, &w, &info)
-            }));
+            items.push(menu::action(title, move || remove(&a, &w, &info)));
         }
     }
     items
@@ -986,7 +993,7 @@ fn move_to(actions: &Rc<crate::actions::Actions>, worktrees: &Rc<Worktrees>, inf
 }
 
 /// フォルダが見つからない worktree: 手で移した先を教えて、つながりを直す（git worktree repair。git 2.29 から）。
-fn locate(actions: &Rc<crate::actions::Actions>, worktrees: &Rc<Worktrees>, info: &Info) {
+pub fn locate(actions: &Rc<crate::actions::Actions>, worktrees: &Rc<Worktrees>, info: &Info) {
     let (a, w) = (actions.clone(), worktrees.clone());
     ask_folder(
         actions,
@@ -1105,7 +1112,7 @@ async fn confirm_remove(
     changes: usize,
 ) {
     use crate::sheets::{Response, Sheet};
-    let message = if changes > 0 {
+    let mut message = if changes > 0 {
         format!(
             "{}{}{}",
             tr!(
@@ -1127,13 +1134,31 @@ async fn confirm_remove(
             crate::sheets::cant_undo()
         )
     };
+    // ロックは消されないための印。理由を見せ、外して消すことをはっきりさせる。
+    if let Some(reason) = &info.locked {
+        let locked = if reason.is_empty() {
+            tr!("This worktree is locked.")
+        } else {
+            tr!("This worktree is locked: “{reason}”.", reason = reason)
+        };
+        let gap = amonhen_model::i18n::sentence_gap();
+        message = format!(
+            "{locked}{gap}{}{gap}{message}",
+            tr!("Removing it unlocks it first.")
+        );
+    }
     let sheet = Sheet::unnamed(
         crate::sheets::parent(actions).as_ref(),
         &tr!("Remove the worktree “{name}”?", name = &info.name),
         &message,
     );
     // 消えたフォルダは戻せない（赤く、Return では押さない）。
-    sheet.buttons(&tr!("Remove Worktree"), true, None);
+    let button = if info.locked.is_some() {
+        tr!("Unlock and Remove")
+    } else {
+        tr!("Remove Worktree")
+    };
+    sheet.buttons(&button, true, None);
     if sheet.run().await != Response::Ok {
         return;
     }
