@@ -65,10 +65,13 @@ export async function activate(
   panel: () => MainPanel | undefined;
   /** git と ssh に渡す askpass のスクリプト */
   askpass: () => string | undefined;
+  /** Abort のあとでマージエディタを閉じた経過（直近の分。e2e が閉じずに残ったときに添える） */
+  mergeEditorCloses: () => readonly string[];
 }> {
   initPreferences(context.globalState);
   const start = performance.now();
   const log = vscode.window.createOutputChannel('Amon Hen', { log: true });
+  const mergeEditorCloses: string[] = [];
   // git と ssh が資格情報を尋ねたら、VSCode の入力欄で尋ねる（daemon につなぐ前に置く）
   try {
     const helper = await startAskpass();
@@ -156,7 +159,14 @@ export async function activate(
       }
     }),
     // 途中の操作をやめたら、そのリポジトリのファイルを開いているマージエディタを閉じる（アプリと同じ）
-    manager.onDidAbort((repo) => void closeMergeEditors(repo.root).catch((err) => log.warn('could not close the merge editors', err))),
+    manager.onDidAbort(
+      (repo) =>
+        void closeMergeEditors(repo.root, (line) => {
+          log.info(`closing merge editors after an abort: ${line}`);
+          mergeEditorCloses.push(line);
+          if (mergeEditorCloses.length > 40) mergeEditorCloses.shift();
+        }).catch((err) => log.warn('could not close the merge editors', err)),
+    ),
     registerIgnoreCommand(manager),
     registerWcFileCommands(manager),
     vscode.commands.registerCommand('amonhen.selectRepository', () => manager.pick()),
@@ -213,7 +223,7 @@ export async function activate(
   await manager.initialize();
   updateDescription();
   log.info(`activated in ${Math.round(performance.now() - start)}ms`);
-  return { manager, sidebar, dragAndDrop, panel: () => MainPanel.active, askpass: () => askpass() };
+  return { manager, sidebar, dragAndDrop, panel: () => MainPanel.active, askpass: () => askpass(), mergeEditorCloses: () => mergeEditorCloses };
 }
 
 /** 一覧でいちばん上の、コンフリクトのファイル */
