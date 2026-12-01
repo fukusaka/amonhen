@@ -15,6 +15,9 @@ import { confirmInSheet, confirmOperation, uncommittedLine } from './confirm.ts'
 import { moveDrawing, type Drawing, type MovePreview } from '../history/drawing.ts';
 import { pushWithSheet } from './pushSheet.ts';
 import { MainPanel } from './mainPanel.ts';
+import { pullWithSheet } from './pullSheet.ts';
+import { refusedMidSequence } from './sequenceCommands.ts';
+import { splitRemoteRef } from '../git/refs.ts';
 
 /** ブランチ・リモートブランチ・タグのノードから ref を取り出す */
 function refOf(node: Node | undefined): string | undefined {
@@ -59,7 +62,13 @@ export function registerNavCommands(manager: RepositoryManager, mergedBy: Merged
     vscode.commands.registerCommand('amonhen.branch.copyName', copyNames),
     vscode.commands.registerCommand('amonhen.tag.copyName', copyNames),
     vscode.commands.registerCommand('amonhen.refs.copyNames', copyNames),
-    command('amonhen.nav.checkout', (repo, ref) => checkoutRef(repo, ref)),
+    // ブランチは切り替え、タグは detached HEAD で（確かめるときにそう言う）
+    vscode.commands.registerCommand('amonhen.nav.checkout', async (node?: Node) => {
+      const repo = manager.current;
+      if (!repo) return;
+      if (node?.kind === 'tag') await checkoutTag(repo, node.ref.name, node.ref.peeled ?? node.ref.oid);
+      else if (node?.kind === 'branch') await checkoutRef(repo, node.ref.name);
+    }),
     command('amonhen.nav.checkoutAsLocal', (repo, ref) => checkoutRef(repo, ref)),
     // 同じ名前のローカルブランチがあるリモートブランチの行から、そのローカルブランチへ（追跡するブランチは作れない）
     vscode.commands.registerCommand('amonhen.nav.checkoutLocal', async (node?: Node) => {
@@ -89,6 +98,29 @@ export function registerNavCommands(manager: RepositoryManager, mergedBy: Merged
       if (!head) return;
       await runAction(repo, rebaseAction(repo, head, ref));
     }),
+    // 今のブランチをこの ref のコミットへ（History の Reset と同じ。動かし方はそこで選ぶ）
+    vscode.commands.registerCommand('amonhen.nav.reset', async (node?: Node) => {
+      if (node?.kind !== 'branch' && node?.kind !== 'tag') return;
+      const oid = node.ref.peeled ?? node.ref.oid;
+      await vscode.commands.executeCommand('amonhen.resetToCommit', { oid, subject: node.ref.subject, label: shortName(node.ref.name) });
+    }),
+    // Rewrite This Branch: 逆向き。今のブランチをこのブランチへ（ドラッグと同じく、fast-forward で済めば checkout しない）
+    command('amonhen.nav.mergeCurrentInto', async (repo, ref, head) => {
+      if (!head) return notOnBranch('Merge Current Branch into This…');
+      let mode: MergeMode | undefined;
+      await runAction(repo, {
+        label: `$(git-merge) Merge ${shortName(head)} into ${shortName(ref)}`,
+        op: 'mergeInto',
+        confirm: async () =>
+          (mode = await pickMergeMode(`Merge ${shortName(head)} into ${shortName(ref)}?`, true, { repo, theirs: head, ours: ref })) !==
+          undefined,
+        run: () => mergeInto(repo.backend, repo.undo, head, ref, mode),
+      });
+    }),
+    command('amonhen.nav.rebaseOntoCurrent', async (repo, ref, head) => {
+      if (!head) return notOnBranch('Rebase This onto Current Branch…');
+      await runAction(repo, rebaseAction(repo, ref, head));
+    }),
     several('amonhen.nav.delete', (repo, ref) => deleteBranch(repo, ref, mergedBy), (repo, refs) => deleteBranches(repo, refs, mergedBy)),
     // チェックアウトしていないブランチを upstream と合わせる（最後の Fetch の時点）
     command('amonhen.nav.fastForward', async (repo, ref) => {
@@ -108,7 +140,164 @@ export function registerNavCommands(manager: RepositoryManager, mergedBy: Merged
     }),
     command('amonhen.nav.push', (repo, ref) => pushWithSheet(repo, { branch: ref }, publish)),
     command('amonhen.nav.publish', (repo, ref) => publish(repo, ref)),
+    // 今のブランチならいつもの Pull。ほかのブランチは、先に fetch して、進めるだけで済めば checkout せずに進める
+    command('amonhen.nav.pull', (repo, ref, head) => pullBranch(repo, ref, head)),
+    // 上流より先にだけあるブランチを、1 度の確認でそれぞれの上流へ
+    vscode.commands.registerCommand('amonhen.nav.pushBranches', async (node?: Node, selected?: Node[]) => {
+      const repo = manager.current;
+      const nodes = selected && selected.length > 1 ? selected : node ? [node] : [];
+      if (repo) await pushBranches(repo, nodes).catch((err) => showError(err, { op: 'push' }));
+    }),
+    vscode.commands.registerCommand('amonhen.nav.deleteFromRemote', async (node?: Node) => {
+      const repo = manager.current;
+      if (repo && node?.kind === 'branch' && node.remote !== undefined) await deleteFromRemote(repo, node.ref.name, node.ref.oid);
+    }),
   );
+}
+
+function notOnBranch(title: string): void {
+  void vscode.window.showWarningMessage(`${title} needs a branch checked out (HEAD is detached).`);
+}
+
+/** タグのコミットを detached HEAD で checkout する */
+async function checkoutTag(repo: Repository, ref: string, oid: string): Promise<void> {
+  const name = shortName(ref);
+  if (!(await confirmOperation(`Checkout ${name}?`, ['HEAD is detached (on no branch).', uncommittedLine(repo)], 'Checkout'))) return;
+  try {
+    await repo.backend.switchTo({ oid });
+  } catch (err) {
+    showError(err, { op: 'checkout', branch: name });
+  } finally {
+    await repo.refresh();
+  }
+}
+
+/**
+ * ローカルブランチ ref に上流を Pull する（アプリの Pull <branch> from <upstream>…）。今のブランチなら Pull のシート。
+ * ほかのブランチは、先に上流のリモートから fetch して、進めるだけで済めば checkout せずに進める（作業ツリーがないので
+ * merge・rebase はできない）。両方に新しいコミットがあれば、checkout してから Pull のシートで取り込み方を選ぶ
+ */
+async function pullBranch(repo: Repository, ref: string, head: string | undefined): Promise<void> {
+  if (await refusedMidSequence(repo)) return;
+  if (ref === head) return pullWithSheet(repo);
+  const name = shortName(ref);
+  const upstream = (repo.current.branches ?? []).find((b) => b.name === ref)?.upstream;
+  if (!upstream) {
+    void vscode.window.showWarningMessage(`${name} has no upstream`);
+    return;
+  }
+  const up = shortName(upstream);
+  const remote = splitRemoteRef(upstream, (repo.current.remotes ?? []).map((r) => r.name))?.remote;
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Fetch from ${remote ?? 'remotes'}` }, () =>
+      repo.backend.fetch(remote),
+    );
+  } catch (err) {
+    showError(err, { cwd: repo.root, op: 'fetch' });
+    return;
+  } finally {
+    await repo.refresh();
+  }
+  const values = await repo.backend.resolveRefs([ref, upstream]);
+  const [mine, theirs] = [values.get(ref), values.get(upstream)];
+  if (!mine || !theirs) return;
+  if (mine === theirs || (await repo.backend.isAncestor(theirs, mine))) {
+    void vscode.window.showInformationMessage(`${name} is up to date with ${up}`);
+    return;
+  }
+  if (await repo.backend.isAncestor(mine, theirs)) {
+    if (!(await confirmFastForward(repo, ref, true))) return;
+    await runAction(repo, {
+      label: `$(arrow-down) Pull ${name} from ${up}`,
+      op: 'fastForward',
+      run: async () => {
+        const result = await fastForwardBranch(repo.backend, repo.undo, ref);
+        if (result === 'no-upstream') throw new Error(`${name} has no upstream`);
+        if (result === 'checked-out' || result === 'diverged') throw new Error(`${name} changed. Pull it again.`);
+        return result;
+      },
+    });
+    return;
+  }
+  const answer = await vscode.window.showInformationMessage(
+    `Checkout ${name} to Pull?`,
+    {
+      modal: true,
+      detail: `${name} and ${up} both have new commits. Merging or rebasing them needs ${name} checked out; Pull then asks how.`,
+    },
+    'Checkout',
+  );
+  if (answer !== 'Checkout') return;
+  try {
+    await repo.backend.switchBranch(name);
+  } catch (err) {
+    showError(err, { op: 'checkout', branch: name });
+    return;
+  } finally {
+    await repo.refresh();
+  }
+  await pullWithSheet(repo);
+}
+
+/** 選んだブランチ（どれも上流より先にだけある）を、1 度の確認でそれぞれの上流へ送る（送ったものは Undo では戻せない） */
+async function pushBranches(repo: Repository, nodes: readonly Node[]): Promise<void> {
+  const remotes = (repo.current.remotes ?? []).map((r) => r.name);
+  const items = nodes.flatMap((n) => {
+    if (n.kind !== 'branch' || n.remote !== undefined) return [];
+    const ref = (repo.current.branches ?? []).find((b) => b.name === n.ref.name) ?? n.ref;
+    const target = ref.upstream && !ref.gone ? splitRemoteRef(ref.upstream, remotes) : undefined;
+    return [{ ref, target }];
+  });
+  const notReady = items.filter((i) => !i.target || !i.ref.ahead || i.ref.behind).map((i) => shortName(i.ref.name));
+  if (items.length < nodes.length || notReady.length > 0) {
+    void vscode.window.showWarningMessage(
+      `Push Branches… pushes branches that are only ahead of their upstreams. ${notReady.length > 0 ? `Not: ${notReady.join(', ')}` : ''}`.trim(),
+    );
+    return;
+  }
+  const lines = items.map(
+    (i) => `${shortName(i.ref.name)} → ${shortName(i.ref.upstream!)} (${i.ref.ahead} ${i.ref.ahead === 1 ? 'commit' : 'commits'})`,
+  );
+  const answer = await vscode.window.showWarningMessage(
+    `Push ${items.length} branches?`,
+    { modal: true, detail: `${lines.join('\n')}\n\nThis can’t be undone.` },
+    'Push',
+  );
+  if (answer !== 'Push') return;
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Push ${items.length} branches` }, async () => {
+      for (const { ref, target } of items) await repo.backend.push(target!.remote, shortName(ref.name), target!.branch);
+    });
+    vscode.window.setStatusBarMessage(`$(check) Pushed ${items.length} branches`, 5000);
+  } finally {
+    await repo.refresh();
+  }
+}
+
+/**
+ * リモートブランチ ref（`refs/remotes/<remote>/<branch>`）をリモートから消す。みんなから消え、戻せない。見せたときの
+ * コミット shown のときだけ消す（`--force-with-lease`）
+ */
+async function deleteFromRemote(repo: Repository, ref: string, shown: string): Promise<void> {
+  const target = splitRemoteRef(ref, (repo.current.remotes ?? []).map((r) => r.name));
+  if (!target) return;
+  const { remote, branch } = target;
+  const answer = await vscode.window.showWarningMessage(
+    `Delete ${branch} from ${remote}?`,
+    { modal: true, detail: `Everyone who fetches from ${remote} loses it; your branches stay. This can’t be undone.` },
+    'Delete',
+  );
+  if (answer !== 'Delete') return;
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Delete ${branch} from ${remote}` }, () =>
+      repo.backend.deleteRemoteBranch(remote, branch, shown),
+    );
+    vscode.window.setStatusBarMessage(`$(check) Deleted ${branch} from ${remote}`, 5000);
+  } catch (err) {
+    showError(err, { cwd: repo.root, op: 'deleteBranch', branch });
+  } finally {
+    await repo.refresh();
+  }
 }
 
 /** ローカルブランチなら切り替え、リモートブランチなら追跡するブランチを作って切り替える */
@@ -219,16 +408,18 @@ async function deleteBranches(repo: Repository, refs: string[], mergedBy: Merged
 /**
  * アプリと同じく、先に確かめる。メインビューが開いていれば前と後の絵を見せたシートで、でなければ modal で
  */
-async function confirmFastForward(repo: Repository, ref: string): Promise<boolean> {
+async function confirmFastForward(repo: Repository, ref: string, pull = false): Promise<boolean> {
   const upstream = (repo.current.branches ?? []).find((b) => b.name === ref)?.upstream;
   if (!upstream) return true;
   const name = shortName(ref);
-  return confirmOperation(`Fast-forward ${name} to ${shortName(upstream)}?`, ['You can undo this.'], 'Fast-Forward', {
+  const title = pull ? `Pull ${name} from ${shortName(upstream)}?` : `Fast-forward ${name} to ${shortName(upstream)}?`;
+  const lines = pull ? [`Moves ${name} forward (fast-forward).`, 'You can undo this.'] : ['You can undo this.'];
+  return confirmOperation(title, lines, pull ? 'Pull' : 'Fast-Forward', {
     drawing: async () =>
       moveDrawing(await repo.backend.graphPreview<MovePreview>({ op: 'movePreview', from: ref, to: upstream, branch: name }), {
         moving: name,
         kind: 'local',
-        afterTitle: 'After the fast-forward',
+        afterTitle: pull ? 'After the pull' : 'After the fast-forward',
         lostNote: '',
       }),
   });

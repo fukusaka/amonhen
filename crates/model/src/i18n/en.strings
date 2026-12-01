@@ -61,3 +61,4 @@
 "{count} lines deleted here" = "{count} line deleted here";
 "The contents of {count} files aren’t here yet (partial clone)" = "The contents of {count} file aren’t here yet (partial clone)";
 "The contents of {count} files aren’t here yet (partial clone)." = "The contents of {count} file aren’t here yet (partial clone).";
+"{branch} → {upstream} ({count} commits)" = "{branch} → {upstream} ({count} commit)";

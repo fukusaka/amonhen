@@ -221,13 +221,24 @@ pub fn reset(actions: &Rc<Actions>, hex: &str) -> Item {
     let branch = actions.head().unwrap_or_else(|| "HEAD".to_owned());
     let (a, h) = (actions.clone(), hex.to_owned());
     menu::action(crate::titles::reset(&branch, hex), move || {
-        ask_reset(&a, &h)
+        ask_reset(&a, &h, None)
     })
+}
+
+/// [`reset`] で、コミットを ref `label`（ブランチ・タグ）の名前で見せる（サイドバーの ref の右クリック。macOS 版の
+/// `reset(to:label:)`）。
+pub fn reset_to_ref(actions: &Rc<Actions>, hex: &str, label: &str) -> Item {
+    let branch = actions.head().unwrap_or_else(|| "HEAD".to_owned());
+    let (a, h, l) = (actions.clone(), hex.to_owned(), label.to_owned());
+    menu::action(
+        tr!("Reset {branch} to {id}…", branch = branch, id = label),
+        move || ask_reset(&a, &h, Some(l.clone())),
+    )
 }
 
 /// 今のブランチ（detached なら HEAD）を `hex` に動かす前に確かめる。動かし方はシートの中のラジオボタンで選ぶ
 /// （既定は Mixed。macOS 版の `reset(to:)` と同じ）。
-fn ask_reset(actions: &Rc<Actions>, hex: &str) {
+fn ask_reset(actions: &Rc<Actions>, hex: &str, label: Option<String>) {
     let (actions, hex) = (actions.clone(), hex.to_owned());
     glib::spawn_future_local(async move {
         let branch = actions.head().unwrap_or_else(|| "HEAD".to_owned());
@@ -246,7 +257,7 @@ fn ask_reset(actions: &Rc<Actions>, hex: &str) {
             &tr!(
                 "Reset {branch} to {id}?",
                 branch = branch,
-                id = crate::titles::short(&hex)
+                id = label.as_deref().unwrap_or(crate::titles::short(&hex))
             ),
             &format!(
                 "{}{}{}",

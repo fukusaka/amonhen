@@ -83,7 +83,7 @@ pub async fn ask_remove(parent: Option<&gtk::Window>, name: &str) -> bool {
             sheets::cant_undo()
         ),
     );
-    sheet.buttons(&tr!("Remove"), true, None);
+    sheet.buttons(&tr!("Remove Remote"), true, None);
     sheet.run().await == Response::Ok
 }
 

@@ -817,7 +817,7 @@
       },
       {
         "command": "amonhen.worktree.edit",
-        "title": "Edit This Worktree",
+        "title": "Switch to This Worktree",
         "category": "Amon Hen"
       },
       {
@@ -1351,12 +1351,62 @@
       },
       {
         "command": "amonhen.nav.push",
-        "title": "Push to Upstream…",
+        "title": "Push…",
         "category": "Amon Hen"
       },
       {
         "command": "amonhen.nav.publish",
         "title": "Publish…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.reset",
+        "title": "Reset Current Branch to This…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.mergeCurrentInto",
+        "title": "Merge Current Branch into This…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.rebaseOntoCurrent",
+        "title": "Rebase This onto Current Branch…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.pull",
+        "title": "Pull…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.pushBranches",
+        "title": "Push Branches…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.deleteFromRemote",
+        "title": "Delete from Remote…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.remote.fetch",
+        "title": "Fetch",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.remotes.fetchAll",
+        "title": "Fetch All",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.sidebar.copyPath",
+        "title": "Copy Path",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.sidebar.copyUrl",
+        "title": "Copy URL",
         "category": "Amon Hen"
       },
       {
@@ -1792,171 +1842,6 @@
           "group": "1_stash@4"
         },
         {
-          "command": "amonhen.branch.addToFavorites",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(?!.*;pinned)(;\\w+)*$/",
-          "group": "5_arrange@1"
-        },
-        {
-          "command": "amonhen.branch.removeFromFavorites",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;pinned/",
-          "group": "5_arrange@1"
-        },
-        {
-          "command": "amonhen.branch.favoriteUp",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;pinned/ && !listMultiSelection",
-          "group": "5_arrange@2"
-        },
-        {
-          "command": "amonhen.branch.favoriteDown",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;pinned/ && !listMultiSelection",
-          "group": "5_arrange@3"
-        },
-        {
-          "command": "amonhen.branch.archive",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(?!.*;archived)(;\\w+)*$/",
-          "group": "5_arrange@4"
-        },
-        {
-          "command": "amonhen.branch.unarchive",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;archived/",
-          "group": "5_arrange@4"
-        },
-        {
-          "command": "amonhen.worktree.new",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem == view.workingCopy && !listMultiSelection",
-          "group": "1_worktree@1"
-        },
-        {
-          "command": "amonhen.worktree.prune",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem == view.workingCopy",
-          "group": "1_worktree@2"
-        },
-        {
-          "command": "amonhen.worktree.edit",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(editing|prunable))/",
-          "group": "1_worktree@1"
-        },
-        {
-          "command": "amonhen.worktree.openInNewWindow",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;prunable)/",
-          "group": "2_open@1"
-        },
-        {
-          "command": "amonhen.worktree.reveal",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;prunable)/ && !remoteName",
-          "group": "2_open@2"
-        },
-        {
-          "command": "amonhen.worktree.openInTerminal",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;prunable)/",
-          "group": "2_open@3"
-        },
-        {
-          "command": "amonhen.worktree.copyPath",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree/",
-          "group": "3_copy@1"
-        },
-        {
-          "command": "amonhen.worktree.remove",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked))/",
-          "group": "4_worktree@1"
-        },
-        {
-          "command": "amonhen.worktree.unlockAndRemove",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable))(;\\w+)*;locked/",
-          "group": "4_worktree@1"
-        },
-        {
-          "command": "amonhen.worktree.prune",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree.*;prunable/",
-          "group": "4_worktree@2"
-        },
-        {
-          "command": "amonhen.showRefs",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && listMultiSelection",
-          "group": "1_navigation@1"
-        },
-        {
-          "command": "amonhen.remote.add",
-          "when": "view == amonhen.sidebar && viewItem == section.remotes && amonhen.engine",
-          "group": "inline"
-        },
-        {
-          "command": "amonhen.remote.add",
-          "when": "view == amonhen.sidebar && viewItem == section.remotes && amonhen.engine",
-          "group": "1_remote@1"
-        },
-        {
-          "command": "amonhen.remote.rename",
-          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
-          "group": "1_remote@1"
-        },
-        {
-          "command": "amonhen.remote.editUrl",
-          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
-          "group": "1_remote@2"
-        },
-        {
-          "command": "amonhen.remote.editPushUrl",
-          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
-          "group": "1_remote@3"
-        },
-        {
-          "command": "amonhen.remote.checkConnection",
-          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
-          "group": "1_remote@4"
-        },
-        {
-          "command": "amonhen.remote.prune",
-          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
-          "group": "1_remote@5"
-        },
-        {
-          "command": "amonhen.remote.remove",
-          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
-          "group": "2_remote@1"
-        },
-        {
-          "command": "amonhen.tag.push",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*;push/ && amonhen.engine && !listMultiSelection",
-          "group": "5_tag@1"
-        },
-        {
-          "command": "amonhen.tag.replace",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*;replace/ && amonhen.engine && !listMultiSelection",
-          "group": "5_tag@2"
-        },
-        {
-          "command": "amonhen.tag.delete",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && !listMultiSelection",
-          "group": "6_tag@1"
-        },
-        {
-          "command": "amonhen.tag.deleteFromRemote",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*;onRemote/ && amonhen.engine && !listMultiSelection",
-          "group": "6_tag@2"
-        },
-        {
-          "command": "amonhen.tags.push",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
-          "group": "5_tag@1"
-        },
-        {
-          "command": "amonhen.tags.replace",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
-          "group": "5_tag@2"
-        },
-        {
-          "command": "amonhen.tags.delete",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
-          "group": "6_tag@1"
-        },
-        {
-          "command": "amonhen.tags.deleteFromRemote",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
-          "group": "6_tag@2"
-        },
-        {
           "command": "amonhen.amRetryThreeWay",
           "when": "view == amonhen.sidebar && viewItem == sequence.am.retry",
           "group": "inline@0"
@@ -1980,96 +1865,6 @@
           "command": "amonhen.skipSequence",
           "when": "view == amonhen.sidebar && viewItem =~ /^sequence\\.(rebase|cherry-pick|am)/",
           "group": "inline@2"
-        },
-        {
-          "command": "amonhen.branch.copyName",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*)$/ && !listMultiSelection",
-          "group": "0_copy@1"
-        },
-        {
-          "command": "amonhen.tag.copyName",
-          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && !listMultiSelection",
-          "group": "0_copy@1"
-        },
-        {
-          "command": "amonhen.refs.copyNames",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && listMultiSelection",
-          "group": "0_copy@1"
-        },
-        {
-          "command": "amonhen.nav.checkout",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(?!.*;elsewhere)(;\\w+)*$/ && !listMultiSelection",
-          "group": "1_ref@1"
-        },
-        {
-          "command": "amonhen.branch.openWorktree",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch;local);elsewhere$/ && !listMultiSelection",
-          "group": "1_ref@1"
-        },
-        {
-          "command": "amonhen.branch.locateWorktree",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^(branch(;\\w+)*|remoteBranch;local);elsewhere;prunable$/ && !listMultiSelection",
-          "group": "1_ref@1"
-        },
-        {
-          "command": "amonhen.nav.checkoutAsLocal",
-          "when": "view == amonhen.sidebar && viewItem == remoteBranch && !listMultiSelection",
-          "group": "1_ref@1"
-        },
-        {
-          "command": "amonhen.nav.checkoutLocal",
-          "when": "view == amonhen.sidebar && viewItem =~ /^remoteBranch;local$/ && !listMultiSelection",
-          "group": "1_ref@1"
-        },
-        {
-          "command": "amonhen.nav.fastForward",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch;behind(?!.*;elsewhere)(;\\w+)*$/ && !listMultiSelection",
-          "group": "1_ref@2"
-        },
-        {
-          "command": "amonhen.nav.push",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch;ahead(;\\w+)*$/ && !listMultiSelection",
-          "group": "1_ref@2"
-        },
-        {
-          "command": "amonhen.nav.publish",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?;unpublished(;\\w+)*$/ && amonhen.hasRemote && !listMultiSelection",
-          "group": "1_ref@2"
-        },
-        {
-          "command": "amonhen.nav.merge",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/",
-          "group": "2_ref@1"
-        },
-        {
-          "command": "amonhen.nav.rebase",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*)$/ && !listMultiSelection",
-          "group": "2_ref@2"
-        },
-        {
-          "command": "amonhen.nav.delete",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(?!.*;elsewhere)(;\\w+)*$/",
-          "group": "3_ref@1"
-        },
-        {
-          "command": "amonhen.newBranch",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection",
-          "group": "4_create@1"
-        },
-        {
-          "command": "amonhen.newTag",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*$/ && !listMultiSelection",
-          "group": "4_create@2"
-        },
-        {
-          "command": "amonhen.renameBranch",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*$/ && !listMultiSelection",
-          "group": "3_ref@0"
-        },
-        {
-          "command": "amonhen.compareWithPrevious",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*$/ && !listMultiSelection",
-          "group": "4_create@3"
         },
         {
           "command": "amonhen.stash",
@@ -2187,26 +1982,6 @@
           "group": "1_subtree@3"
         },
         {
-          "command": "amonhen.worktree.lock",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked))/",
-          "group": "4_worktree@3"
-        },
-        {
-          "command": "amonhen.worktree.unlock",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree.*;locked/",
-          "group": "4_worktree@3"
-        },
-        {
-          "command": "amonhen.worktree.move",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked|editing))/",
-          "group": "4_worktree@4"
-        },
-        {
-          "command": "amonhen.worktree.repair",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree.*;prunable/",
-          "group": "4_worktree@1"
-        },
-        {
           "command": "amonhen.submodule.absorb",
           "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^submodule.*;ownGitDir/",
           "group": "2_submodule@3"
@@ -2217,34 +1992,401 @@
           "group": "1_submodules@4"
         },
         {
+          "command": "amonhen.branch.copyName",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*)$/ && !listMultiSelection",
+          "group": "0_copy@1"
+        },
+        {
+          "command": "amonhen.tag.copyName",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && !listMultiSelection",
+          "group": "0_copy@1"
+        },
+        {
+          "command": "amonhen.refs.copyNames",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && listMultiSelection",
+          "group": "0_copy@1"
+        },
+        {
+          "command": "amonhen.nav.checkout",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(?!.*;elsewhere)(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection",
+          "group": "1_move@1"
+        },
+        {
+          "command": "amonhen.branch.openWorktree",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch;local);elsewhere$/ && !listMultiSelection",
+          "group": "1_move@1"
+        },
+        {
+          "command": "amonhen.branch.locateWorktree",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^(branch(;\\w+)*|remoteBranch;local);elsewhere;prunable$/ && !listMultiSelection",
+          "group": "1_move@1"
+        },
+        {
+          "command": "amonhen.nav.checkoutAsLocal",
+          "when": "view == amonhen.sidebar && viewItem == remoteBranch && !listMultiSelection",
+          "group": "1_move@1"
+        },
+        {
+          "command": "amonhen.nav.checkoutLocal",
+          "when": "view == amonhen.sidebar && viewItem =~ /^remoteBranch;local$/ && !listMultiSelection",
+          "group": "1_move@1"
+        },
+        {
+          "command": "amonhen.showRefs",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && listMultiSelection",
+          "group": "1_move@2"
+        },
+        {
+          "command": "amonhen.nav.merge",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/",
+          "group": "2_current@1"
+        },
+        {
+          "command": "amonhen.nav.rebase",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection",
+          "group": "2_current@2"
+        },
+        {
+          "command": "amonhen.nav.reset",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection",
+          "group": "2_current@3"
+        },
+        {
+          "submenu": "amonhen.sidebar.rewrite",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(?!.*;elsewhere)(;\\w+)*$/ && !listMultiSelection",
+          "group": "3_rewrite@1"
+        },
+        {
+          "command": "amonhen.nav.pull",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*;behind(?!.*;elsewhere)/ && !listMultiSelection",
+          "group": "4_upstream@1"
+        },
+        {
+          "command": "amonhen.nav.push",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*;ahead/ && !listMultiSelection",
+          "group": "4_upstream@2"
+        },
+        {
+          "command": "amonhen.nav.pushBranches",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?;ahead(?!;behind)(;\\w+)*$/ && listMultiSelection",
+          "group": "4_upstream@2"
+        },
+        {
+          "command": "amonhen.nav.publish",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?;unpublished(;\\w+)*$/ && amonhen.hasRemote && !listMultiSelection",
+          "group": "4_upstream@3"
+        },
+        {
+          "command": "amonhen.setUpstream",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*$/ && amonhen.hasRemote && !listMultiSelection",
+          "group": "4_upstream@4"
+        },
+        {
+          "submenu": "amonhen.sidebar.new",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection",
+          "group": "5_new@1"
+        },
+        {
+          "submenu": "amonhen.sidebar.export",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && amonhen.engine",
+          "group": "5_new@2"
+        },
+        {
+          "command": "amonhen.compareWithPrevious",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*$/ && !listMultiSelection",
+          "group": "6_manage@1"
+        },
+        {
+          "command": "amonhen.branch.addToFavorites",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(?!.*;pinned)(;\\w+)*$/",
+          "group": "6_manage@2"
+        },
+        {
+          "command": "amonhen.branch.removeFromFavorites",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;pinned/",
+          "group": "6_manage@2"
+        },
+        {
+          "command": "amonhen.branch.favoriteUp",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;pinned/ && !listMultiSelection",
+          "group": "6_manage@3"
+        },
+        {
+          "command": "amonhen.branch.favoriteDown",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;pinned/ && !listMultiSelection",
+          "group": "6_manage@4"
+        },
+        {
+          "command": "amonhen.branch.archive",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(?!.*;archived)(;\\w+)*$/",
+          "group": "6_manage@5"
+        },
+        {
+          "command": "amonhen.branch.unarchive",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^branch(\\.current)?(;\\w+)*;archived/",
+          "group": "6_manage@5"
+        },
+        {
+          "command": "amonhen.renameBranch",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(\\.current)?(;\\w+)*$/ && !listMultiSelection",
+          "group": "6_manage@6"
+        },
+        {
+          "command": "amonhen.tag.push",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*;push/ && amonhen.engine && !listMultiSelection",
+          "group": "6_manage@7"
+        },
+        {
+          "command": "amonhen.tag.replace",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*;replace/ && amonhen.engine && !listMultiSelection",
+          "group": "6_manage@8"
+        },
+        {
+          "command": "amonhen.tags.push",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
+          "group": "6_manage@7"
+        },
+        {
+          "command": "amonhen.tags.replace",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
+          "group": "6_manage@8"
+        },
+        {
+          "command": "amonhen.nav.delete",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(?!.*;elsewhere)(;\\w+)*$/",
+          "group": "7_delete@1"
+        },
+        {
+          "command": "amonhen.nav.deleteFromRemote",
+          "when": "view == amonhen.sidebar && viewItem =~ /^remoteBranch(;\\w+)*$/ && !listMultiSelection",
+          "group": "7_delete@2"
+        },
+        {
+          "command": "amonhen.tag.delete",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && !listMultiSelection",
+          "group": "7_delete@1"
+        },
+        {
+          "command": "amonhen.tag.deleteFromRemote",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*;onRemote/ && amonhen.engine && !listMultiSelection",
+          "group": "7_delete@2"
+        },
+        {
+          "command": "amonhen.tags.delete",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
+          "group": "7_delete@1"
+        },
+        {
+          "command": "amonhen.tags.deleteFromRemote",
+          "when": "view == amonhen.sidebar && viewItem =~ /^tag(;\\w+)*$/ && amonhen.engine && listMultiSelection",
+          "group": "7_delete@2"
+        },
+        {
+          "command": "amonhen.worktree.copyPath",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(worktree|view\\.workingCopy)/",
+          "group": "0_copy@1"
+        },
+        {
+          "command": "amonhen.worktree.edit",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(editing|prunable))/",
+          "group": "1_switch@1"
+        },
+        {
+          "command": "amonhen.worktree.openInNewWindow",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;prunable)/",
+          "group": "1_switch@2"
+        },
+        {
+          "command": "amonhen.worktree.reveal",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(worktree(?!.*;prunable)|view\\.workingCopy)/ && !remoteName",
+          "group": "2_open@1"
+        },
+        {
+          "command": "amonhen.worktree.openInTerminal",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(worktree(?!.*;prunable)|view\\.workingCopy)/",
+          "group": "2_open@2"
+        },
+        {
+          "command": "amonhen.worktree.lock",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked))/",
+          "group": "3_manage@1"
+        },
+        {
+          "command": "amonhen.worktree.unlock",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree.*;locked/",
+          "group": "3_manage@1"
+        },
+        {
+          "command": "amonhen.worktree.move",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked|editing))/",
+          "group": "3_manage@2"
+        },
+        {
+          "command": "amonhen.worktree.repair",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree.*;prunable/",
+          "group": "3_manage@1"
+        },
+        {
+          "command": "amonhen.worktree.prune",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree.*;prunable/",
+          "group": "3_manage@2"
+        },
+        {
+          "command": "amonhen.worktree.remove",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked))/",
+          "group": "4_remove@1"
+        },
+        {
+          "command": "amonhen.worktree.unlockAndRemove",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable))(;\\w+)*;locked/",
+          "group": "4_remove@1"
+        },
+        {
+          "command": "amonhen.stash",
+          "when": "view == amonhen.sidebar && viewItem =~ /^view\\.workingCopy/",
+          "group": "4_stash@1"
+        },
+        {
+          "command": "amonhen.worktree.new",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^view\\.workingCopy/ && !listMultiSelection",
+          "group": "5_worktree@1"
+        },
+        {
+          "command": "amonhen.worktree.prune",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^view\\.workingCopy;prunable/",
+          "group": "5_worktree@2"
+        },
+        {
+          "command": "amonhen.deleteIgnored",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^view\\.workingCopy/",
+          "group": "9_clean@1"
+        },
+        {
+          "command": "amonhen.sidebar.copyUrl",
+          "when": "view == amonhen.sidebar && viewItem == remote",
+          "group": "0_copy@1"
+        },
+        {
+          "command": "amonhen.remote.fetch",
+          "when": "view == amonhen.sidebar && viewItem == remote",
+          "group": "1_fetch@1"
+        },
+        {
+          "command": "amonhen.remote.rename",
+          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "amonhen.remote.editUrl",
+          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "amonhen.remote.editPushUrl",
+          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
+          "group": "2_edit@3"
+        },
+        {
+          "command": "amonhen.remote.checkConnection",
+          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
+          "group": "2_edit@4"
+        },
+        {
+          "command": "amonhen.remote.prune",
+          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
+          "group": "2_edit@5"
+        },
+        {
+          "command": "amonhen.remote.remove",
+          "when": "view == amonhen.sidebar && viewItem == remote && amonhen.engine",
+          "group": "3_remove@1"
+        },
+        {
+          "command": "amonhen.remote.add",
+          "when": "view == amonhen.sidebar && viewItem == section.remotes && amonhen.engine",
+          "group": "inline"
+        },
+        {
+          "command": "amonhen.remotes.fetchAll",
+          "when": "view == amonhen.sidebar && viewItem == section.remotes",
+          "group": "1_remote@1"
+        },
+        {
+          "command": "amonhen.remote.add",
+          "when": "view == amonhen.sidebar && viewItem == section.remotes && amonhen.engine",
+          "group": "1_remote@2"
+        },
+        {
           "command": "amonhen.switchBranch",
           "when": "view == amonhen.sidebar && viewItem == section.branches",
           "group": "0_switch@1"
         },
         {
-          "command": "amonhen.branch.newOrphan",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem == section.branches",
+          "command": "amonhen.newBranch",
+          "when": "view == amonhen.sidebar && viewItem == section.branches",
           "group": "1_branches@1"
         },
         {
-          "command": "amonhen.branches.cleanUp",
+          "command": "amonhen.branch.newOrphan",
           "when": "view == amonhen.sidebar && amonhen.engine && viewItem == section.branches",
           "group": "1_branches@2"
         },
         {
-          "command": "amonhen.deleteIgnored",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem == view.workingCopy",
-          "group": "9_clean@1"
+          "command": "amonhen.branches.cleanUp",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem == section.branches",
+          "group": "1_branches@3"
         },
         {
+          "command": "amonhen.newTag",
+          "when": "view == amonhen.sidebar && viewItem == section.tags",
+          "group": "1_tags@1"
+        },
+        {
+          "command": "amonhen.sidebar.copyPath",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(submodule|subtree)/",
+          "group": "0_copy@1"
+        },
+        {
+          "command": "amonhen.sidebar.copyUrl",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(submodule|subtree)/",
+          "group": "0_copy@2"
+        }
+      ],
+      "amonhen.sidebar.rewrite": [
+        {
+          "command": "amonhen.nav.mergeCurrentInto",
+          "group": "1_rewrite@1"
+        },
+        {
+          "command": "amonhen.nav.rebaseOntoCurrent",
+          "group": "1_rewrite@2"
+        }
+      ],
+      "amonhen.sidebar.new": [
+        {
+          "command": "amonhen.newBranch",
+          "group": "1_new@1"
+        },
+        {
+          "command": "amonhen.newTag",
+          "when": "viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*)$/",
+          "group": "1_new@2"
+        },
+        {
+          "command": "amonhen.worktree.new",
+          "when": "amonhen.engine && viewItem =~ /^(branch(?!.*;elsewhere)(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/",
+          "group": "1_new@3"
+        }
+      ],
+      "amonhen.sidebar.export": [
+        {
           "command": "amonhen.exportArchive",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection && amonhen.engine",
-          "group": "6_export@1"
+          "when": "!listMultiSelection",
+          "group": "1_export@1"
         },
         {
           "command": "amonhen.saveBundle",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && amonhen.engine",
-          "group": "6_export@2"
+          "group": "1_export@2"
         }
       ],
       "commandPalette": [
@@ -2991,6 +3133,46 @@
         {
           "command": "amonhen.verifySignaturesAgain",
           "when": "amonhen.hasRepository"
+        },
+        {
+          "command": "amonhen.nav.reset",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.nav.mergeCurrentInto",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.nav.rebaseOntoCurrent",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.nav.pull",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.nav.pushBranches",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.nav.deleteFromRemote",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.remote.fetch",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.remotes.fetchAll",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.sidebar.copyPath",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.sidebar.copyUrl",
+          "when": "false"
         }
       ],
       "webview/context": [
@@ -3479,7 +3661,21 @@
           "group": "7_modification@9"
         }
       ]
-    }
+    },
+    "submenus": [
+      {
+        "id": "amonhen.sidebar.rewrite",
+        "label": "Rewrite This Branch"
+      },
+      {
+        "id": "amonhen.sidebar.new",
+        "label": "New"
+      },
+      {
+        "id": "amonhen.sidebar.export",
+        "label": "Export"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

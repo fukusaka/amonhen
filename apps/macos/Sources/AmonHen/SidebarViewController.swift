@@ -22,6 +22,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     var onCheckoutPullRequest: ((PullRequest) -> Void)?
     /// ローカルブランチからプルリクエストを作る（右クリックと、印の吹き出しから）。
     var onCreatePullRequest: ((String) -> Void)?
+    /// ブランチの右クリックの「… の上流を設定…」。
+    var onSetUpstream: ((String) -> Void)?
+    /// 「新規 > worktree…」: 始まり（ref か HEAD）と、それがそのまま checkout するローカルブランチか。
+    var onNewWorktree: ((String, Bool) -> Void)?
+    /// Pull Requests の行の右クリック。
+    enum PullRequestsAction { case reload, openList }
+    var onPullRequestsAction: ((PullRequestsAction) -> Void)?
     /// GitHub のリポジトリで gh が使える（プルリクエストを作れる）。
     var canCreatePullRequest = false
     /// origin が fork で、プルリクエストを元のリポジトリへ出す（既定のブランチからも出せる）。
@@ -390,12 +397,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     private var worktreeChanges: [String: Int] = [:]
     /// worktree を選んだ（書き込む先にする）。
     var onSelectWorktree: ((String) -> Void)?
-    enum WorktreeAction { case reveal, terminal, editor, remove, prune, lock, unlock, move, locate }
+    enum WorktreeAction { case reveal, terminal, editor, newWindow, remove, prune, lock, unlock, move, locate }
     var onWorktreeAction: ((String, WorktreeAction) -> Void)?
     /// worktree のフォルダがこの Mac にあるか（SSH 先・daemon 越しなら、Finder・ターミナルでは開けないので出さない）。
     var worktreesAreLocal = true
     /// Remotes の組の文脈メニューの「リモートを追加…」（name は nil）と、リモートの「名前を変更…」「URL を編集…」「削除…」。
-    enum RemoteAction { case add, edit, remove }
+    enum RemoteAction { case add, edit, remove, copyURL }
     var onRemoteAction: ((String?, RemoteAction) -> Void)?
     /// Submodules の組の文脈メニュー（path は nil）と、submodule の行の文脈メニュー。
     enum SubmoduleAction { case add, update, sync, setURL, setBranch, remove, absorb, foreach }
@@ -451,6 +458,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     /// `branch` を checkout している、書き込む先以外の worktree。
     private func otherWorktree(using branch: String) -> WorktreeInfo? {
         branchesElsewhere[branch]
+    }
+
+    /// リモートブランチ `remoteBranch`（`origin/x`）と同じ名前のローカルブランチ（なければ nil）。リモートの名前に `/` が
+    /// あってもよいよう、いちばん長く合うリモートの名前を外す。
+    private func localBranch(of remoteBranch: String) -> String? {
+        guard let local = remoteNames.filter({ remoteBranch.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count })
+            .map({ String(remoteBranch.dropFirst($0.count + 1)) }) else { return nil }
+        return refs?.items.contains { $0.kind == .local && $0.name == local } == true ? local : nil
     }
 
     /// worktree ごとの変更の数。
@@ -1339,20 +1354,33 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if let w = (outline.item(atRow: outline.clickedRow) as? Node)?.worktree {
+        func copy(_ text: String) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+        let clicked = outline.item(atRow: outline.clickedRow) as? Node
+        // Finder・ターミナル・エディタ（この Mac にある worktree だけ。SSH 先・daemon 越しなら開けない）。
+        func addOpenItems(_ path: String) {
+            guard worktreesAreLocal else { return }
+            menu.addItem(ClosureMenuItem(title: L("Show in Finder")) { [weak self] in self?.onWorktreeAction?(path, .reveal) })
+            menu.addItem(ClosureMenuItem(title: L("Open in Terminal")) { [weak self] in self?.onWorktreeAction?(path, .terminal) })
+            let editor = ClosureMenuItem(title: L("Open in Editor")) { [weak self] in self?.onWorktreeAction?(path, .editor) }
+            editor.toolTip = ExternalEditor.toolTip
+            menu.addItem(editor)
+        }
+        if let w = clicked?.worktree {
             let path = w.path
+            menu.addItem(ClosureMenuItem(title: Titles.copyPath) { copy(path) })
             if w.prunable == nil {
+                menu.addItem(.separator())
                 // 今編集している worktree なら、切り替える先がない。
                 if editingWorktree.map(WorktreeInfo.canonical) != WorktreeInfo.canonical(path) {
-                    menu.addItem(ClosureMenuItem(title: L("Edit This Worktree")) { [weak self] in self?.onSelectWorktree?(path) })
+                    menu.addItem(ClosureMenuItem(title: L("Switch to This Worktree")) { [weak self] in self?.onSelectWorktree?(path) })
                 }
                 if worktreesAreLocal {
-                    menu.addItem(ClosureMenuItem(title: L("Show in Finder")) { [weak self] in self?.onWorktreeAction?(path, .reveal) })
-                    menu.addItem(ClosureMenuItem(title: L("Open in Terminal")) { [weak self] in self?.onWorktreeAction?(path, .terminal) })
-                    let editor = ClosureMenuItem(title: L("Open in Editor")) { [weak self] in self?.onWorktreeAction?(path, .editor) }
-                    editor.toolTip = ExternalEditor.toolTip
-                    menu.addItem(editor)
+                    menu.addItem(ClosureMenuItem(title: L("Open in New Window")) { [weak self] in self?.onWorktreeAction?(path, .newWindow) })
                 }
+                addOpenItems(path)
             }
             if !w.main {
                 menu.addItem(.separator())
@@ -1368,6 +1396,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                         menu.addItem(ClosureMenuItem(title: L("Lock…")) { [weak self] in self?.onWorktreeAction?(path, .lock) })
                         menu.addItem(ClosureMenuItem(title: L("Move…")) { [weak self] in self?.onWorktreeAction?(path, .move) })
                     }
+                    menu.addItem(.separator())
                     // ロックを外さずに消せるように見せない（シートでロックの理由を見せて、外してから消す）。
                     let remove = w.locked != nil ? L("Unlock and Remove Worktree…") : L("Remove Worktree…")
                     menu.addItem(ClosureMenuItem(title: remove) { [weak self] in self?.onWorktreeAction?(path, .remove) })
@@ -1375,22 +1404,43 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
             return
         }
-        if let pr = (outline.item(atRow: outline.clickedRow) as? Node)?.pullRequest {
+        if let pr = clicked?.pullRequest {
+            menu.addItem(ClosureMenuItem(title: Titles.copyBranchName) { copy(pr.headRefName) })
+            menu.addItem(ClosureMenuItem(title: L("Copy URL")) { copy(pr.url) })
+            menu.addItem(.separator())
             menu.addItem(ClosureMenuItem(title: "Checkout #\(pr.number)…") { [weak self] in self?.onCheckoutPullRequest?(pr) })
             menu.addItem(ClosureMenuItem(title: L("Open in Browser")) {
                 if let url = URL(string: pr.url) { NSWorkspace.shared.open(url) }
             })
-            menu.addItem(ClosureMenuItem(title: L("Copy URL")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(pr.url, forType: .string)
-            })
+            return
+        }
+        // Workspace の行。
+        if let clicked, clicked.page == .workingCopy, let path = editingWorktree {
+            menu.addItem(ClosureMenuItem(title: Titles.copyPath) { copy(path) })
+            menu.addItem(.separator())
+            addOpenItems(path)
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: L("Stash Changes…")) { [weak self] in self?.actions?.stash() })
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: L("New Worktree…")) { [weak self] in self?.onNewWorktree?("HEAD", false) })
+            if worktrees.contains(where: { $0.prunable != nil }) {
+                menu.addItem(ClosureMenuItem(title: L("Prune Worktrees")) { [weak self] in self?.onWorktreeAction?(path, .prune) })
+            }
+            return
+        }
+        if let clicked, clicked.isPullRequests {
+            menu.addItem(ClosureMenuItem(title: L("Reload")) { [weak self] in self?.onPullRequestsAction?(.reload) })
+            menu.addItem(ClosureMenuItem(title: L("Open in Browser")) { [weak self] in self?.onPullRequestsAction?(.openList) })
             return
         }
         // Remotes の組とその下のリモート（docs/ux.md の 4.5 のリモート: 設定のページと同じ操作をここにも）。
-        if let actions, let node = outline.item(atRow: outline.clickedRow) as? Node, node.item == nil, node.worktree == nil {
+        if let actions, let node = clicked, node.item == nil, node.worktree == nil {
             // 見出しそのもの（`Remotes/x` のようなブランチのフォルダは、同じ名前でも見出しではない）。
             let isGroup = groups.contains { $0 === node }
             if let remote = node.remote {
+                menu.addItem(ClosureMenuItem(title: L("Copy URL")) { [weak self] in self?.onRemoteAction?(remote, .copyURL) })
+                menu.addItem(.separator())
+                menu.addItem(ClosureMenuItem(title: "Fetch \(remote)") { actions.fetch(remote: remote) })
                 // 名前も URL も同じシートで変える（設定のリモートの行と同じ 1 項目）。
                 menu.addItem(ClosureMenuItem(title: L("Edit…")) { [weak self] in self?.onRemoteAction?(remote, .edit) })
                 menu.addItem(ClosureMenuItem(title: "Prune…") { [weak self] in
@@ -1409,18 +1459,29 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 return
             }
             if isGroup, node.title == "Remotes" {
+                menu.addItem(ClosureMenuItem(title: L("Fetch All")) { actions.fetch() })
                 menu.addItem(ClosureMenuItem(title: L("Add Remote…")) { [weak self] in self?.onRemoteAction?(nil, .add) })
                 return
             }
             if let subtree = node.subtree {
                 let dir = subtree.dir
+                menu.addItem(ClosureMenuItem(title: Titles.copyPath) { copy(dir) })
+                if let url = subtree.url {
+                    menu.addItem(ClosureMenuItem(title: L("Copy URL")) { copy(url) })
+                }
+                menu.addItem(.separator())
                 menu.addItem(ClosureMenuItem(title: "Pull…") { [weak self] in self?.onSubtreeAction?(dir, .pull) })
                 menu.addItem(ClosureMenuItem(title: "Push…") { [weak self] in self?.onSubtreeAction?(dir, .push) })
                 menu.addItem(ClosureMenuItem(title: "Split…") { [weak self] in self?.onSubtreeAction?(dir, .split) })
                 return
             }
             if isGroup, node.title == "Branches", node.branchGroup == nil {
+                menu.addItem(ClosureMenuItem(title: L("New Branch…")) { actions.newBranch(at: "HEAD") })
                 menu.addItem(ClosureMenuItem(title: L("Clean Up Branches…")) { [weak self] in self?.onCleanUpBranches?() })
+                return
+            }
+            if isGroup, node.title == "Tags" {
+                menu.addItem(ClosureMenuItem(title: L("New Tag…")) { actions.newTag(at: "HEAD") })
                 return
             }
             if isGroup, node.title == "Subtrees" {
@@ -1434,6 +1495,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 menu.addItem(ClosureMenuItem(title: L("Run in Each Submodule…")) { [weak self] in self?.onSubmoduleAction?(nil, .foreach) })
                 menu.addItem(.separator())
                 menu.addItem(ClosureMenuItem(title: L("Add Submodule…")) { [weak self] in self?.onSubmoduleAction?(nil, .add) })
+                return
+            }
+            // ブランチのフォルダ（feature/ や Inactive・Archived）: 中をまとめて開く・たたむ。
+            if !isGroup, !node.children.isEmpty {
+                menu.addItem(ClosureMenuItem(title: L("Expand All")) { [weak self] in self?.outline.expandItem(node, expandChildren: true) })
+                menu.addItem(ClosureMenuItem(title: L("Collapse All")) { [weak self] in self?.outline.collapseItem(node, collapseChildren: true) })
                 return
             }
         }
@@ -1495,6 +1562,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                         ["op": "configSet", "key": "branch.\($0).amonhenArchived", "value": allArchived ? NSNull() : "true"]
                     })
                 }
+                // 上流より先にだけあるブランチは、まとめて上流へ Push する（1 つの確認で、名前と数を並べる）。
+                let items = selected.filter { $0.kind == .local }
+                if items.allSatisfy({ $0.detail != nil && $0.ahead > 0 && $0.behind == 0 && RepositoryWindow.isPublished($0) }) {
+                    add(L("Push %ld Branches…", items.count)) { [weak self] in self?.confirmPushBranches(items, actions: actions) }
+                }
                 // 今のブランチと、ほかの worktree が checkout しているブランチは消せない（git が断る）。
                 if locals.allSatisfy({ $0 != headBranch && otherWorktree(using: $0) == nil }) {
                     add(L("Delete %ld Branches…", locals.count)) { actions.deleteBranchesWithConfirmation(locals) }
@@ -1507,8 +1579,44 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
             return
         }
+        if item.kind == .stash { return }
+        if item.kind == .submodule {
+            let url = submoduleStates[name]?.url
+            add(Titles.copyPath) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(name, forType: .string)
+            }
+            if let url {
+                add(L("Copy URL")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url, forType: .string)
+                }
+            }
+            menu.addItem(.separator())
+            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update… で変えられる。見出しの
+            // 「Update All」「Update Submodules…」と同じ形の文言。
+            add(L("Update %@", name)) { actions.perform(["op": "updateSubmodules", "paths": [name]]) }
+            add(L("Update %@…", name)) { [weak self] in self?.onSubmoduleAction?(name, .update) }
+            if submoduleStates[name]?.initialized != false {
+                add(L("Open in New Window")) { [weak self] in self?.onOpenSubmodule?(name) }
+            }
+            menu.addItem(.separator())
+            add(L("Edit URL…")) { [weak self] in self?.onSubmoduleAction?(name, .setURL) }
+            add(L("Branch to Follow…")) { [weak self] in self?.onSubmoduleAction?(name, .setBranch) }
+            // 自分のフォルダにリポジトリのデータを持っていれば（手で clone して足したなど）、.git/modules に移せる。
+            if submoduleStates[name]?.ownGitDir == true {
+                add(L("Move Repository Data into .git/modules")) { [weak self] in self?.onSubmoduleAction?(name, .absorb) }
+            }
+            menu.addItem(.separator())
+            add(L("Remove…")) { [weak self] in self?.onSubmoduleAction?(name, .remove) }
+            return
+        }
         let current = headBranch ?? "HEAD"
-        // 名前をコピー（ターミナルや PR に貼るため。リモートブランチは origin/ を付けたまま）。
+        // コミットを指す ref の ID（16 進。Reset と detached の Checkout に渡す）。
+        let hex = item.target.map { $0.map { String(format: "%02x", $0) }.joined() }
+        // docs/ux.md の並び（コピー・移る・今のブランチに・上流と・新規・書き出す・管理・消す）。ブランチ・リモートブランチ・
+        // タグで同じ形にし、git でできないものだけを出さない。よく使うものは見出しを付けて上に、あまり使わないものは
+        // サブメニューに。
         let copyTitle = switch item.kind {
         case .local, .remote: Titles.copyBranchName
         case .tag: Titles.copyTagName
@@ -1518,7 +1626,6 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(name, forType: .string)
         }
-        menu.addItem(.separator())
         // ローカルブランチ `branch` へ移る項目。ほかの worktree が checkout しているブランチは checkout できない（git が
         // 断る）ので、その worktree を開く。その worktree のフォルダがなければ開けないので、移ったフォルダを探す。
         func addCheckout(_ branch: String) {
@@ -1535,34 +1642,127 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 add(Titles.checkout(branch)) { actions.checkoutWithConfirmation(.branch(branch)) }
             }
         }
+        // サブメニュー（見出しの下に字下げなしで入れる）。
+        func submenu(_ title: String, _ build: (NSMenu) -> Void) {
+            let sub = NSMenu(title: title)
+            build(sub)
+            guard !sub.items.isEmpty else { return }
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = sub
+            menu.addItem(item)
+        }
+        func addTo(_ sub: NSMenu, _ title: String, _ action: @escaping () -> Void) {
+            sub.addItem(ClosureMenuItem(title: title, action: action))
+        }
+        // 移る。
+        let movable: Bool
         switch item.kind {
         case .local:
-            if name != headBranch {
+            movable = name != headBranch
+        case .remote:
+            // 同じ名前のローカルブランチが今のブランチなら、移る先がない。
+            movable = localBranch(of: name).map { $0 != headBranch } ?? true
+        default:
+            movable = item.kind == .tag
+        }
+        if movable {
+            menu.addItem(.separator())
+            switch item.kind {
+            case .local:
                 addCheckout(name)
-                add(Titles.merge(name, into: current)) { actions.mergeWithConfirmation(name, into: current) }
-                add(Titles.rebase(current, onto: name)) { actions.rebaseWithConfirmation(current, onto: name) }
-                menu.addItem(.separator())
-            }
-            // 上流と合わせる（最後の Fetch の時点）。チェックアウト中のブランチはツールバーの Pull・Push で。分かれていれば
-            // チェックアウトして merge か rebase をする（上の Checkout）。
-            if !RepositoryWindow.isPublished(item) {
-                // リモートがなければ Publish の先がないので出さない（docs/ux.md: することがないものはダイアログにしない）。
-                if !remoteNames.isEmpty {
-                    add(L("Publish %@…", name)) { actions.publishWithConfirmation(branch: name) }
-                    menu.addItem(.separator())
+            case .remote:
+                // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
+                if let local = localBranch(of: name) {
+                    addCheckout(local)
+                } else {
+                    add(Titles.checkout(name)) { actions.checkoutWithConfirmation(.track(name)) }
                 }
-            } else if name != headBranch, let upstream = item.detail, (item.ahead == 0) != (item.behind == 0) {
+            default:
+                // タグは detached HEAD で（シートでそう断る）。
+                if let hex { add(Titles.checkout(name)) { actions.checkoutWithConfirmation(.detach(hex, name: name)) } }
+            }
+        }
+        // 今のブランチに: この ref で今のブランチを書き換える。
+        if item.kind != .local || name != headBranch {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: L("Current Branch (%@)", current)))
+            add(Titles.merge(name, into: current)) { actions.mergeWithConfirmation(name, into: current) }
+            add(Titles.rebase(current, onto: name)) { actions.rebaseWithConfirmation(current, onto: name) }
+            if let hex { add(Titles.reset(current, to: name)) { actions.reset(to: hex, label: name) } }
+        }
+        // この ref を今のブランチで書き換える（ローカルブランチだけ。checkout していなくても、ドラッグと同じく
+        // fast-forward で済めばブランチだけ進め、そうでなければ先に checkout する）。
+        if item.kind == .local, name != headBranch, let head = headBranch {
+            submenu(L("Rewrite %@", name)) { sub in
+                if let other = otherWorktree(using: name) {
+                    addTo(sub, L("Open the Worktree of %@ to Merge or Rebase", name)) { [weak self] in
+                        if other.prunable != nil { self?.onWorktreeAction?(other.path, .locate) } else { self?.onSelectWorktree?(other.path) }
+                    }
+                    return
+                }
+                addTo(sub, Titles.merge(head, into: name)) {
+                    actions.integrateWithConfirmation(L("Merge %@ into %@?", head, name), ok: "Merge", ours: name,
+                                                      theirs: [head], commands: [["op": "mergeInto", "target": name, "rev": head]])
+                }
+                addTo(sub, Titles.rebase(name, onto: head)) {
+                    actions.integrateWithConfirmation(L("Rebase %@ onto %@?", name, head), ok: "Rebase", ours: name,
+                                                      theirs: [head], estimate: true,
+                                                      commands: [["op": "checkout", "branch": name], ["op": "rebase", "onto": head]])
+                }
+            }
+        }
+        // 上流と（ローカルブランチ）。Pull と Push はどのブランチでも同じシート。上流がなければ Publish。
+        if item.kind == .local {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: L("Upstream")))
+            if let upstream = item.detail, RepositoryWindow.isPublished(item) {
+                // ほかの worktree が checkout しているブランチは、ここでは動かせない（その作業ツリーとずれる）。上の
+                // Open Worktree から。
+                if item.behind > 0, otherWorktree(using: name) == nil {
+                    add(L("Pull %@ from %@…", name, upstream)) { actions.pullBranchWithConfirmation(name) }
+                }
                 if item.ahead > 0 {
                     add(Titles.push(name, to: upstream)) { actions.pushWithConfirmation(branch: name) }
-                } else if otherWorktree(using: name) == nil {
-                    // ほかの worktree でチェックアウト中なら動かせない（その作業ツリーとずれる）。上の Open Worktree から。
-                    add(L("Fast-Forward %@ to %@…", name, upstream)) {
-                        actions.fastForwardWithConfirmation(name, to: upstream)
-                    }
                 }
-                menu.addItem(.separator())
+            } else if !remoteNames.isEmpty {
+                // リモートがなければ Publish の先がないので出さない（docs/ux.md: することがないものはダイアログにしない）。
+                add(L("Publish %@…", name)) { actions.publishWithConfirmation(branch: name) }
             }
-            // お気に入りとアーカイブは git の設定に書く（ブランチを消せば一緒に消え、名前を変えればついていく）。
+            if !remoteNames.isEmpty {
+                add(L("Set Upstream of %@…", name)) { [weak self] in self?.onSetUpstream?(name) }
+            }
+            // プルリクエスト: 既定のブランチ以外から（fork なら既定のブランチからも）。開いているものがあれば作らずに
+            // それを開く。
+            if canCreatePullRequest(from: name) {
+                if let pr = openPullRequest(for: name) {
+                    add(L("Open Pull Request #%ld", pr.number)) { if let url = URL(string: pr.url) { NSWorkspace.shared.open(url) } }
+                } else {
+                    add(L("Create Pull Request…")) { [weak self] in self?.onCreatePullRequest?(name) }
+                }
+            }
+        }
+        menu.addItem(.separator())
+        // 新規。
+        submenu(L("New")) { sub in
+            addTo(sub, Titles.newBranch(from: name)) { actions.newBranch(at: name) }
+            if item.kind != .tag { addTo(sub, Titles.newTag(at: name)) { actions.newTag(at: name) } }
+            // worktree: checkout していないローカルブランチはそのまま、それ以外は新しいブランチを作って。
+            if item.kind != .local || (name != headBranch && otherWorktree(using: name) == nil) {
+                addTo(sub, L("New Worktree from %@…", name)) { [weak self] in self?.onNewWorktree?(name, item.kind == .local) }
+            }
+        }
+        // 書き出す。
+        if let ref = Self.fullRef(item) {
+            submenu(L("Export")) { sub in
+                addTo(sub, L("Export Archive…")) { actions.exportArchive(rev: ref, label: name) }
+                addTo(sub, L("Save as Bundle…")) { actions.saveBundle(refs: [ref], names: [name], label: name) }
+            }
+        }
+        switch item.kind {
+        case .local:
+            // 管理。お気に入りとアーカイブは git の設定に書く（ブランチを消せば一緒に消え、名前を変えればついていく）。
+            menu.addItem(.separator())
+            add(L("Compare with Previous Version")) { [weak self] in self?.onCompareWithPrevious?(name) }
             let pinned = pinnedOrder.contains(name)
             add(pinned ? L("Remove from Favorites") : L("Add to Favorites")) { [weak self] in
                 guard let self else { return }
@@ -1574,67 +1774,33 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 actions.perform(["op": "configSet", "key": "branch.\(name).amonhenArchived",
                                  "value": archived ? NSNull() : "true"])
             }
-            add(Titles.newBranch(from: name)) { actions.newBranch(at: name) }
-            add(Titles.newTag(at: name)) { actions.newTag(at: name) }
-            add(L("Export Archive…")) { actions.exportArchive(rev: "refs/heads/\(name)", label: name) }
-            add(L("Save as Bundle…")) { actions.saveBundle(refs: ["refs/heads/\(name)"], names: [name], label: name) }
-            add(L("Compare with Previous Version")) { [weak self] in self?.onCompareWithPrevious?(name) }
             add(L("Rename…")) { actions.renameBranch(name) }
             // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
             if name != headBranch, otherWorktree(using: name) == nil {
+                menu.addItem(.separator())
                 add(L("Delete %@…", name)) { actions.deleteBranchWithConfirmation(item) }
             }
-            // プルリクエスト: 既定のブランチ以外から（fork なら既定のブランチからも）。開いているものがあれば作らずに
-            // それを開く。
-            if canCreatePullRequest(from: name) {
-                menu.addItem(.separator())
-                if let pr = openPullRequest(for: name) {
-                    add(L("Open Pull Request #%ld", pr.number)) { if let url = URL(string: pr.url) { NSWorkspace.shared.open(url) } }
-                } else {
-                    add(L("Create Pull Request…")) { [weak self] in self?.onCreatePullRequest?(name) }
-                }
-            }
-        case .remote:
-            // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
-            let local = remoteNames.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
-                .map { String(name.dropFirst($0.count + 1)) }
-            if let local, refs?.items.contains(where: { $0.kind == .local && $0.name == local }) == true {
-                addCheckout(local)
-            } else {
-                add(Titles.checkoutAsLocal(name)) { actions.checkoutWithConfirmation(.track(name)) }
-            }
-            add(Titles.merge(name, into: current)) { actions.mergeWithConfirmation(name, into: current) }
-            add(Titles.rebase(current, onto: name)) { actions.rebaseWithConfirmation(current, onto: name) }
-            menu.addItem(.separator())
-            add(Titles.newBranch(from: name)) { actions.newBranch(at: name) }
-            add(L("Export Archive…")) { actions.exportArchive(rev: "refs/remotes/\(name)", label: name) }
-            add(L("Save as Bundle…")) { actions.saveBundle(refs: ["refs/remotes/\(name)"], names: [name], label: name) }
         case .tag:
-            add(Titles.merge(name, into: current)) { actions.mergeWithConfirmation(name, into: current) }
-            add(Titles.newBranch(from: name)) { actions.newBranch(at: name) }
-            add(L("Export Archive…")) { actions.exportArchive(rev: "refs/tags/\(name)", label: name) }
-            add(L("Save as Bundle…")) { actions.saveBundle(refs: ["refs/tags/\(name)"], names: [name], label: name) }
             menu.addItem(.separator())
             addTagItems([name], to: menu, actions: actions)
-        case .stash:
-            // stash の行はサイドバーにない（Stashes の画面の一覧で操作する）。
+        case .remote:
+            // リモートからブランチを消す（みんなから消え、戻せない）。見せたときのコミットのときだけ消す。
+            if let remote = remoteNames.filter({ name.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) {
+                let branch = String(name.dropFirst(remote.count + 1))
+                menu.addItem(.separator())
+                add(L("Delete %@ from %@…", branch, remote)) { [weak self] in
+                    self?.confirmDestructive(
+                        L("Delete %@ from %@?", branch, remote),
+                        message: L("Everyone who fetches from %@ loses it; your branches stay.", remote) + sentenceGap + Actions.cantUndo
+                    ) {
+                        var command: [String: Any] = ["op": "deleteRemoteBranch", "remote": remote, "branch": branch]
+                        if let hex { command["expect"] = hex }
+                        actions.perform(command)
+                    }
+                }
+            }
+        case .stash, .submodule:
             break
-        case .submodule:
-            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update… で変えられる。
-            add("Update \(name)") { actions.perform(["op": "updateSubmodules", "paths": [name]]) }
-            add("Update…") { [weak self] in self?.onSubmoduleAction?(name, .update) }
-            if submoduleStates[name]?.initialized != false {
-                add(L("Open in New Window")) { [weak self] in self?.onOpenSubmodule?(name) }
-            }
-            menu.addItem(.separator())
-            add(L("Edit URL…")) { [weak self] in self?.onSubmoduleAction?(name, .setURL) }
-            add(L("Branch to Follow…")) { [weak self] in self?.onSubmoduleAction?(name, .setBranch) }
-            // 自分のフォルダにリポジトリのデータを持っていれば（手で clone して足したなど）、.git/modules に移せる。
-            if submoduleStates[name]?.ownGitDir == true {
-                add(L("Move Repository Data into .git/modules")) { [weak self] in self?.onSubmoduleAction?(name, .absorb) }
-            }
-            menu.addItem(.separator())
-            add(L("Remove…")) { [weak self] in self?.onSubmoduleAction?(name, .remove) }
         }
     }
 
@@ -1700,6 +1866,22 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                     actions.perform(["op": "pushTags", "remote": remote, "names": tags, "delete": true])
                 }
             }
+        }
+    }
+
+    /// ブランチをまとめてそれぞれの上流へ送る前に確かめる（送ったものは Undo では戻せない）。
+    private func confirmPushBranches(_ items: [RefItem], actions: Actions) {
+        let lines = items.map { L("%@ → %@ (%@)", $0.name, $0.detail ?? "", L("%ld commits", $0.ahead)) }
+        confirmDestructive(
+            L("Push %ld branches?", items.count),
+            message: lines.joined(separator: "\n") + "\n\n" + Actions.cantUndo,
+            ok: "Push", destructive: false
+        ) {
+            actions.perform(sequence: items.compactMap { item in
+                guard let upstream = item.detail, let slash = upstream.firstIndex(of: "/") else { return nil }
+                return ["op": "push", "remote": String(upstream[..<slash]), "branch": item.name,
+                        "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": false, "setUpstream": false]
+            })
         }
     }
 

@@ -371,6 +371,38 @@ test('writes through the daemon record one undo entry each', { skip }, async () 
   }
 });
 
+// リモートのブランチを消す（サイドバーの Delete from Remote…）。daemon でも git 実行層でも、見せたときのコミットの
+// ときだけ消す（--force-with-lease）
+test('deletes a branch from a remote only while it is where it was shown', { skip }, async () => {
+  const remote = join(dir, 'remote.git');
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  git('remote', 'add', 'origin', remote);
+  const client = await DaemonClient.open(daemon, repo);
+  const inner = await CliBackend.open(new GitExecutor('git'), repo);
+  const viaDaemon = withDaemonWrites(inner, async () => client);
+  const onRemote = (branch: string) => execFileSync('git', ['branch', '--list', branch], { cwd: remote, encoding: 'utf8' }).trim();
+  try {
+    git('push', '-q', 'origin', 'main', 'topic', 'main:gone');
+    const shown = git('rev-parse', 'origin/topic').trim();
+    // 見せた後にリモートのブランチが動いていれば、消さない
+    git('push', '-q', '--force', 'origin', 'main:topic');
+    await assert.rejects(viaDaemon.deleteRemoteBranch('origin', 'topic', shown));
+    await assert.rejects(inner.deleteRemoteBranch('origin', 'topic', shown));
+    assert.equal(onRemote('topic'), 'topic');
+    git('fetch', '-q', 'origin');
+    await viaDaemon.deleteRemoteBranch('origin', 'topic', git('rev-parse', 'origin/topic').trim());
+    assert.equal(onRemote('topic'), '');
+    await inner.deleteRemoteBranch('origin', 'gone', git('rev-parse', 'origin/gone').trim());
+    assert.equal(onRemote('gone'), '');
+    // 手元のブランチは残る
+    assert.equal(git('branch', '--list', 'topic').trim(), 'topic');
+  } finally {
+    await inner.dispose();
+    client.dispose();
+    git('remote', 'remove', 'origin');
+  }
+});
+
 test('merges several branches in one commit through the daemon, with one undo entry', { skip }, async () => {
   const client = await DaemonClient.open(daemon, repo);
   const inner = await CliBackend.open(new GitExecutor('git'), repo);

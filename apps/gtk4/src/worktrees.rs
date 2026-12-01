@@ -824,49 +824,75 @@ impl Worktrees {
     }
 }
 
-/// サイドバーの worktree の右クリック: Edit This Worktree・Show in Files・Open in Terminal・Open in Editor（フォルダがあるときだけ。
-/// 手元のものだけ）、メインでなければ Remove Worktree…（フォルダがなければ Prune Worktrees）。
+/// Files・Terminal・Editor で開く項目（手元の worktree だけ。SSH 先・daemon 越しなら開けない。macOS 版と同じ）。
+fn open_items(
+    actions: &Rc<crate::actions::Actions>,
+    worktrees: &Worktrees,
+    path: &str,
+) -> Vec<crate::menu::Item> {
+    use crate::menu;
+    if worktrees.remote {
+        return Vec::new();
+    }
+    let (a, p) = (actions.clone(), path.to_owned());
+    let files = menu::action(tr!("Show in Files"), move || {
+        if let Some(window) = a.window() {
+            crate::appmenu::reveal(window.upcast_ref(), std::path::Path::new(&p));
+        }
+    });
+    let (a, p) = (actions.clone(), path.to_owned());
+    let terminal = menu::action(tr!("Open in Terminal"), move || {
+        if !crate::appmenu::terminal_at(std::path::Path::new(&p))
+            && let Some(window) = a.window()
+        {
+            window.error_bell();
+        }
+    });
+    let (a, p) = (actions.clone(), path.to_owned());
+    let editor = menu::hint(tr!("Open in Editor"), crate::editor::tooltip(), move || {
+        let window = a.window().map(|w| w.upcast::<gtk::Window>());
+        crate::editor::open_folder_in(window.as_ref(), std::path::Path::new(&p))
+    });
+    vec![files, terminal, editor]
+}
+
+/// パスをクリップボードに入れる項目。
+fn copy_path(path: &str) -> crate::menu::Item {
+    let path = path.to_owned();
+    crate::menu::action(tr!("Copy Path"), move || {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&path);
+        }
+    })
+}
+
+/// サイドバーの worktree の右クリック（macOS 版と同じ）: Copy Path、Switch to This Worktree（今編集しているもの
+/// でなければ）・Open in New Window・Show in Files・Open in Terminal・Open in Editor（フォルダがあるときだけ。
+/// 新しい窓と Files などは手元のものだけ）、メインでなければ Lock…・Move…（ロック中なら Unlock）と、区切って
+/// Remove Worktree…（フォルダがなければ Locate Moved Folder…・Prune Worktrees）。`open` は新しい窓で開く。
 pub fn menu(
     actions: &Rc<crate::actions::Actions>,
     worktrees: &Rc<Worktrees>,
     info: &Info,
+    open: &Rc<dyn Fn(&str)>,
 ) -> Vec<crate::menu::Item> {
     use crate::menu::{self, Item};
-    let mut items = Vec::new();
     let path = info.path.clone();
+    let mut items = vec![copy_path(&path)];
     if info.prunable.is_none() {
+        items.push(Item::Separator);
         // 今編集している worktree なら、切り替える先がない。
         if info.key != worktrees.editing_key() {
             let (a, p) = (actions.clone(), path.clone());
-            items.push(menu::action(tr!("Edit This Worktree"), move || {
+            items.push(menu::action(tr!("Switch to This Worktree"), move || {
                 a.edit_worktree(&p)
             }));
         }
         if !worktrees.remote {
-            let (a, p) = (actions.clone(), path.clone());
-            items.push(menu::action(tr!("Show in Files"), move || {
-                if let Some(window) = a.window() {
-                    crate::appmenu::reveal(window.upcast_ref(), std::path::Path::new(&p));
-                }
-            }));
-            let (a, p) = (actions.clone(), path.clone());
-            items.push(menu::action(tr!("Open in Terminal"), move || {
-                if !crate::appmenu::terminal_at(std::path::Path::new(&p))
-                    && let Some(window) = a.window()
-                {
-                    window.error_bell();
-                }
-            }));
-            let (a, p) = (actions.clone(), path.clone());
-            items.push(menu::hint(
-                tr!("Open in Editor"),
-                crate::editor::tooltip(),
-                move || {
-                    let window = a.window().map(|w| w.upcast::<gtk::Window>());
-                    crate::editor::open_folder_in(window.as_ref(), std::path::Path::new(&p))
-                },
-            ));
+            let (o, p) = (open.clone(), path.clone());
+            items.push(menu::action(tr!("Open in New Window"), move || o(&p)));
         }
+        items.extend(open_items(actions, worktrees, &path));
     }
     // メインの worktree は消せないので出さない。開いたリポジトリの worktree には出し、選ぶと消さずに音を鳴らす
     // （macOS 版と同じ。`remove`）。
@@ -895,6 +921,7 @@ pub fn menu(
                 let (a, w, i) = (actions.clone(), worktrees.clone(), info.clone());
                 items.push(menu::action(tr!("Move…"), move || move_to(&a, &w, &i)));
             }
+            items.push(Item::Separator);
             // ロックを外さずに消せるように見せない（シートでロックの理由を見せて、外してから消す）。
             let title = if info.locked.is_some() {
                 tr!("Unlock and Remove Worktree…")
@@ -904,6 +931,47 @@ pub fn menu(
             let (a, w, info) = (actions.clone(), worktrees.clone(), info.clone());
             items.push(menu::action(title, move || remove(&a, &w, &info)));
         }
+    }
+    items
+}
+
+/// サイドバーの Working Copy の行の右クリック（macOS 版と同じ）: Copy Path、Show in Files・Open in Terminal・Open in
+/// Editor（手元だけ）、Stash Changes…、New Worktree…、フォルダのない worktree があれば Prune Worktrees。
+pub fn working_copy_menu(
+    actions: &Rc<crate::actions::Actions>,
+    worktrees: &Rc<Worktrees>,
+) -> Vec<crate::menu::Item> {
+    use crate::menu::{self, Item};
+    let editing = worktrees.editing_key();
+    let list = worktrees.list();
+    let path = list
+        .iter()
+        .find(|i| i.key == editing)
+        .map(|i| i.path.clone())
+        .or_else(|| {
+            actions
+                .repo()
+                .and_then(|r| r.paths().workdir)
+                .map(|p| p.to_string_lossy().trim_end_matches('/').to_owned())
+        });
+    let Some(path) = path else {
+        return Vec::new();
+    };
+    let mut items = vec![copy_path(&path), Item::Separator];
+    items.extend(open_items(actions, worktrees, &path));
+    items.push(Item::Separator);
+    let a = actions.clone();
+    items.push(menu::action(tr!("Stash Changes…"), move || a.stash()));
+    items.push(Item::Separator);
+    let (a, w) = (actions.clone(), worktrees.clone());
+    items.push(menu::action(tr!("New Worktree…"), move || {
+        new_worktree(&a, &w, "HEAD".to_owned(), false)
+    }));
+    if list.iter().any(|i| i.prunable.is_some()) {
+        let (a, w) = (actions.clone(), worktrees.clone());
+        items.push(menu::action(tr!("Prune Worktrees"), move || {
+            perform_in_opened(&a, &w, json!({ "op": "worktreePrune" }))
+        }));
     }
     items
 }
@@ -1176,10 +1244,13 @@ async fn confirm_remove(
 
 /// Repository > New Worktree…: `start` からブランチを作り、それを checkout した worktree を新しいフォルダに作って、
 /// 書き込む先にする。フォルダの既定は、リポジトリの隣の「<名前>-<ブランチ>」（git の worktree でよくある置き方）。
+/// `existing` なら、`start`（checkout していないローカルブランチ）をそのまま checkout する（ブランチを作らない。
+/// サイドバーの「新規 > … から新しい worktree…」。macOS 版と同じ）。
 pub fn new_worktree(
     actions: &Rc<crate::actions::Actions>,
     worktrees: &Rc<Worktrees>,
     start: String,
+    existing: bool,
 ) {
     use crate::sheets::{Response, Sheet};
     let base = worktrees
@@ -1193,13 +1264,33 @@ pub fn new_worktree(
     let on_ssh = on_ssh(&worktrees.location);
     let (actions, worktrees) = (actions.clone(), worktrees.clone());
     glib::spawn_future_local(async move {
+        // 下で開いたリポジトリから作るので、ほかの worktree を書き込む先にしていれば、その HEAD は ID で渡す。
+        let mut start = start;
+        if start == "HEAD"
+            && worktrees.editing_key() != worktrees.opened_key()
+            && let Some(repo) = actions.repo()
+        {
+            let head = gio::spawn_blocking(move || repo.load_refs().ok())
+                .await
+                .ok()
+                .flatten()
+                .and_then(|r| r.refs.head);
+            if let Some(head) = head {
+                start = head.to_string();
+            }
+        }
+        let message = if existing {
+            tr!("Checks out {name} in a new folder.", name = &start)
+        } else {
+            tr!(
+                "Creates a branch from {start} and checks it out in a new folder.",
+                start = crate::titles::shown_start(&start)
+            )
+        };
         let sheet = Sheet::unnamed(
             crate::sheets::parent(&actions).as_ref(),
             &tr!("New Worktree"),
-            &tr!(
-                "Creates a branch from {start} and checks it out in a new folder.",
-                start = crate::titles::shown_start(&start)
-            ),
+            &message,
         );
         let branch = gtk::Entry::new();
         branch.set_activates_default(true);
@@ -1224,9 +1315,18 @@ pub fn new_worktree(
             };
             folder.set_placeholder_text(Some(&hint));
         });
+        // 今あるブランチを checkout するなら、名前は変えられない（そのブランチ）。
+        if existing {
+            branch.set_text(&start);
+            branch.set_editable(false);
+        }
         let create = sheet.buttons(&tr!("Create"), false, None);
         crate::sheets::require(&[&branch], &create);
-        branch.grab_focus();
+        if existing {
+            folder.grab_focus();
+        } else {
+            branch.grab_focus();
+        }
         if sheet.run().await != Response::Ok {
             return;
         }
@@ -1251,8 +1351,11 @@ pub fn new_worktree(
         }
         let (a, w, branch) = (actions.clone(), worktrees.clone(), name.clone());
         // 開いたリポジトリで（相対パスはいつも同じ所から。macOS 版と同じ）。
-        let command =
-            vec![json!({ "op": "worktreeAdd", "path": path, "newBranch": name, "start": start })];
+        let mut command = json!({ "op": "worktreeAdd", "path": path, "start": start });
+        if !existing {
+            command["newBranch"] = json!(name);
+        }
+        let command = vec![command];
         let done = move |reply: &serde_json::Value| {
             if reply["ok"].as_bool() != Some(true) {
                 return;

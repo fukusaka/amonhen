@@ -37,10 +37,6 @@ pub fn checkout(name: &str) -> String {
     tr!("Checkout {name}…", name = name)
 }
 
-pub fn checkout_as_local(remote: &str) -> String {
-    tr!("Checkout {name} as Local Branch…", name = remote)
-}
-
 pub fn checkout_detached(oid: &str) -> String {
     tr!("Checkout {id} (Detached)…", id = short(oid))
 }

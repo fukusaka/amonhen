@@ -605,6 +605,19 @@ impl Operations for Git {
         self.write(&args).map(drop)
     }
 
+    fn delete_remote_branch(&self, remote: &str, branch: &str, expect: Option<&Oid>) -> Result<()> {
+        // 同じ名前のタグと取り違えないよう、完全な名前で消す。
+        let refspec = format!(":refs/heads/{branch}");
+        let lease =
+            expect.map(|oid| format!("--force-with-lease=refs/heads/{branch}:{}", hex(oid)));
+        let mut args = vec!["push"];
+        if let Some(lease) = lease.as_deref() {
+            args.push(lease);
+        }
+        args.extend([remote, &refspec]);
+        self.write(&args).map(drop)
+    }
+
     fn check_branch_name(&self, name: &str) -> Result<Option<String>> {
         Ok(self
             .read(&["check-ref-format", "--branch", name])

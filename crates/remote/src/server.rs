@@ -625,6 +625,11 @@ fn handle_op(backend: &dyn GitBackend, op: Op, cancel: &AtomicBool) -> Result<Ve
         Op::ChangeWorktree(change) => encode(&ops.change_worktree(&change)?),
         Op::WorkingStats => encode(&ops.working_stats()?),
         Op::WorkingStatsSplit => encode(&ops.working_stats_split()?),
+        Op::DeleteRemoteBranch {
+            remote,
+            branch,
+            expect,
+        } => encode(&ops.delete_remote_branch(&remote, &branch, expect.as_ref())?),
         Op::IgnoreMatches(patterns, limit) => encode(&ops.ignore_matches(&patterns, limit)?),
         // daemon の中の記録（daemon では、git を動かしているのは手元の backend）。
         Op::Activity => encode(&amonhen_model::activity::entries()),

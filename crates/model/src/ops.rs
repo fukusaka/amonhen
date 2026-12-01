@@ -676,6 +676,9 @@ pub trait Operations: Send + Sync {
     /// タグ `names` を `remote` に push する（`force` なら同じ名前のリモートのタグを置き換え、`delete` なら
     /// `remote` から消す）。
     fn push_tags(&self, remote: &str, names: &[&str], force: bool, delete: bool) -> Result<()>;
+    /// `remote` からブランチ `branch` を消す（`git push <remote> --delete`）。`expect` があれば、リモートのブランチが
+    /// そのコミットのときだけ消す（見せたものと違えば消さない）。リモートのことなので Undo できない。
+    fn delete_remote_branch(&self, remote: &str, branch: &str, expect: Option<&Oid>) -> Result<()>;
     /// ブランチ名として使えなければ理由。
     fn check_branch_name(&self, name: &str) -> Result<Option<String>>;
 

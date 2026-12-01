@@ -312,9 +312,9 @@ final class Actions {
     /// 今のブランチ（detached HEAD なら HEAD）を `target` に動かす。動かし方（soft・mixed・hard）は確認のシートで選ぶ。
     /// シートには前と後の絵（外れるコミット）と、選んだ動かし方で今との違いがどこへ行くかを出す。外れるコミットを
     /// 上流が持っていれば、このあとの Push に Force Push が要ることも。
-    func reset(to target: String) {
+    func reset(to target: String, label: String? = nil) {
         Task { @MainActor in
-            let short = String(target.prefix(8))
+            let short = label ?? String(target.prefix(8))
             let name = currentBranch ?? "HEAD"
             let preview = await movePreview(from: "HEAD", to: target, branch: currentBranch)
             let alert = makeAlert(L("Reset %@ to %@?", name, short), L("Commits taken off stay in Reflog.") + sentenceGap + Self.canUndo)

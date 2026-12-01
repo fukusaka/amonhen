@@ -1024,6 +1024,29 @@ fn loader_of(actions: &Rc<Actions>) -> Option<Rc<Loader>> {
     })
 }
 
+/// サイドバーの Pull Requests の見出しの右クリック（macOS 版と同じ）: Reload と、リポジトリのプルリクエストの一覧を
+/// ブラウザで開く Open in Browser。
+pub fn pull_requests_menu(actions: &Rc<Actions>) -> Vec<crate::menu::Item> {
+    let a = actions.clone();
+    let reload = crate::menu::action(tr!("Reload"), move || reload(&a));
+    let a = actions.clone();
+    let open = crate::menu::action(tr!("Open in Browser"), move || {
+        let window = a.window();
+        match target_of(&a) {
+            Some(target) => open_uri(
+                window.as_ref().map(|w| w.upcast_ref()),
+                &format!("{}/pulls", target.repo.web_url()),
+            ),
+            None => {
+                if let Some(w) = window {
+                    w.error_bell();
+                }
+            }
+        }
+    });
+    vec![reload, open]
+}
+
 /// View > Refresh: `actions` の窓のプルリクエスト・CI の状態を、間を空けずに読み直す（macOS 版と同じ）。
 pub fn reload(actions: &Rc<Actions>) {
     if let Some(loader) = loader_of(actions) {
@@ -1114,19 +1137,23 @@ fn repo_name(repo: &Repository) -> String {
 pub fn pull_request_menu(actions: &Rc<Actions>, pr: &PullRequest) -> Vec<crate::menu::Item> {
     let (a, p) = (actions.clone(), pr.clone());
     let url = pr.url.clone();
-    let copied = pr.url.clone();
+    let copy = |title: String, text: String| {
+        crate::menu::action(title, move || {
+            if let Some(display) = gtk::gdk::Display::default() {
+                display.clipboard().set_text(&text);
+            }
+        })
+    };
     let w = actions.window();
     vec![
+        copy(tr!("Copy Branch Name"), pr.head_ref_name.clone()),
+        copy(tr!("Copy URL"), pr.url.clone()),
+        crate::menu::Item::Separator,
         crate::menu::action(format!("Checkout #{}…", pr.number), move || {
             checkout_pull_request(&a, &p)
         }),
         crate::menu::action(tr!("Open in Browser"), move || {
             open_uri(w.as_ref().map(|w| w.upcast_ref()), &url)
-        }),
-        crate::menu::action(tr!("Copy URL"), move || {
-            if let Some(display) = gtk::gdk::Display::default() {
-                display.clipboard().set_text(&copied);
-            }
         }),
     ]
 }
