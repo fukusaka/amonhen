@@ -666,6 +666,48 @@ fn tree_node_key(node: &impl Interface) -> Option<String> {
     TREE_NODE_KEYS.with(|keys| keys.borrow().get(&identity).cloned())
 }
 
+/// Amon Hen の足し: アプリが見つけた tree view（`tree`）の中で、鍵が `key` の項目を、その下の項目ごと開く
+/// （`expanded`）かたたむ。見つかれば true。木を作り直すと、項目は宣言の `expanded` に戻る。
+pub fn set_tree_node_expanded(
+    tree: &windows_core::IInspectable,
+    key: &str,
+    expanded: bool,
+) -> bool {
+    fn set_all(node: &TreeViewNode, expanded: bool) {
+        let _ = node.SetIsExpanded(expanded);
+        if let Ok(children) = node.Children()
+            && let Ok(size) = children.Size()
+        {
+            for i in 0..size {
+                if let Ok(child) = children.GetAt(i) {
+                    set_all(&child, expanded);
+                }
+            }
+        }
+    }
+    fn find(node: &TreeViewNode, key: &str) -> Option<TreeViewNode> {
+        if tree_node_key(node).as_deref() == Some(key) {
+            return Some(node.clone());
+        }
+        let children = node.Children().ok()?;
+        (0..children.Size().ok()?).find_map(|i| find(&children.GetAt(i).ok()?, key))
+    }
+    let Ok(tree) = tree.cast::<bindings::TreeView>() else {
+        return false;
+    };
+    let Ok(roots) = tree.RootNodes() else {
+        return false;
+    };
+    let found = (0..roots.Size().unwrap_or(0)).find_map(|i| find(&roots.GetAt(i).ok()?, key));
+    match found {
+        Some(node) => {
+            set_all(&node, expanded);
+            true
+        }
+        None => false,
+    }
+}
+
 fn forget_tree_node_keys(node: &TreeViewNode) {
     if let Some(identity) = tree_node_identity(node) {
         TREE_NODE_KEYS.with(|keys| keys.borrow_mut().remove(&identity));

@@ -754,6 +754,8 @@ struct Root {
     github_avatars_loaded: bool,
     /// Create Pull Request… で先に送っているブランチ（送り終えて ref を読んだら、プルリクエストのダイアログを出す）。
     pr_after_push: Option<String>,
+    /// サイドバーの Pull で checkout しているブランチ（checkout し終えて ref を読んだら、Pull のダイアログを出す）。
+    pull_after_checkout: Option<String>,
     /// タグのリモートでの様子（コアの `tagRemotes` の info。リモートと読んだ時刻、タグごとの same・different・
     /// missing）。
     tag_remotes: Value,
@@ -1250,6 +1252,15 @@ enum Dialog {
         start: String,
         branch: String,
         folder: String,
+        /// `start` が checkout していないローカルブランチで、それをそのまま checkout する（ブランチを作らない）。
+        existing: bool,
+    },
+    /// ローカルブランチの上流を、リモートのブランチから選ぶ（macOS 版の `setUpstream(of:)`）。
+    SetUpstream {
+        repo: Arc<Repository>,
+        branch: String,
+        choices: Vec<String>,
+        chosen: usize,
     },
     /// worktree をロックする（理由は任意）。
     LockWorktree {
@@ -1866,6 +1877,11 @@ enum Message {
     /// Pull の取り込み元・Publish の送り先のリモートを選んだ。
     PullSource(Option<usize>),
     PublishRemote(Option<usize>),
+    /// Set Upstream of … の上流を選んだ。
+    UpstreamChoice(Option<usize>),
+    /// サイドバーの Pull で、checkout していないブランチの上流を Fetch し終えた（ブランチ、上流、取り込むコミット
+    /// の数、手元にだけあるコミットの数、先へ進めるだけのときの前と後の絵）。
+    PullBranchFetched(Arc<Repository>, String, String, u64, u64, Value),
     /// Publish の送り先を調べ終えた（そのブランチがリモートにあれば、送るコミットと取り込んでいないコミットの数）。
     PublishChecked(Arc<Repository>, String, String, String, Option<(u64, u64)>),
     /// 編集するリモートを読んだ（なければ None）。
@@ -2102,6 +2118,7 @@ impl Component for Root {
             github_loading: false,
             github_avatars_loaded: false,
             pr_after_push: None,
+            pull_after_checkout: None,
             info: None,
             error: None,
             asks: Vec::new(),
@@ -2773,6 +2790,18 @@ impl Root {
                 {
                     self.pr_after_push = None;
                     self.create_pull_request(branch, true, context);
+                }
+                // サイドバーの Pull: 先に checkout したブランチが今のブランチになったら、Pull のダイアログへ。
+                if let Some(branch) = self.pull_after_checkout.clone()
+                    && self
+                        .refs
+                        .as_ref()
+                        .and_then(|r| r.refs.head_branch.as_deref())
+                        == Some(branch.as_str())
+                {
+                    self.pull_after_checkout = None;
+                    self.pull();
+                    self.load_sync_lists(context);
                 }
                 // Commit and Push: コミットした後の ref で push する。
                 if std::mem::take(&mut self.push_after_commit) {
@@ -3591,7 +3620,18 @@ impl Root {
                     *remote = index;
                 }
             }
-            Message::PullSource(None) | Message::PublishRemote(None) => {}
+            Message::UpstreamChoice(Some(index)) => {
+                if let Some(Dialog::SetUpstream { chosen, .. }) = &mut self.dialog {
+                    *chosen = index;
+                }
+            }
+            Message::PullSource(None)
+            | Message::PublishRemote(None)
+            | Message::UpstreamChoice(None) => {}
+            Message::PullBranchFetched(repo, branch, upstream, incoming, outgoing, preview) => {
+                self.busy = None;
+                self.pull_branch_fetched(repo, branch, upstream, incoming, outgoing, preview);
+            }
             Message::PublishChecked(repo, branch, remote, remote_branch, exists) => {
                 let push = json!({
                     "op": "push", "remote": remote, "branch": branch, "remoteBranch": remote_branch,
@@ -4178,13 +4218,7 @@ impl Root {
                     .map(|(id, _)| id.clone())
                     .or_else(|| self.refs.as_ref()?.refs.head_branch.clone())
                     .unwrap_or_else(|| "HEAD".to_owned());
-                self.dialog = Some(Dialog::NewWorktree {
-                    repo,
-                    start,
-                    branch: String::new(),
-                    folder: String::new(),
-                });
-                self.dialog_inputs += 1;
+                self.new_worktree(repo, start, false);
             }
             Message::Command(id) if id == "switch-branch" => {
                 let Some(repo) = self.repo.clone() else {
@@ -4890,52 +4924,8 @@ impl Root {
                 );
             }
             Message::Command(id) if id == "compare-with-previous" => {
-                let Some(repo) = self.repo.clone() else {
-                    return beep();
-                };
                 let branch = self.refs.as_ref().and_then(|r| r.refs.head_branch.clone());
-                self.range_request += 1;
-                let request = self.range_request;
-                let mut state = crate::rangediff::State::new();
-                state.summary = tr!("Looking for the previous version…");
-                self.range_diff = Some(state);
-                self.show_page(Page::RangeDiff);
-                context.spawn_background(move |_| {
-                    let command = json!({ "op": "previousVersion", "branch": &branch });
-                    let reply: Value = serde_json::from_str(&repo.run_json(&command.to_string()))
-                        .unwrap_or_default();
-                    let previous = &reply["info"]["previous"];
-                    let found = if let Some(e) = reply["error"].as_str() {
-                        Err(e.to_owned())
-                    } else if previous.is_object() {
-                        let ranges = previous["ranges"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|r| r.as_str().map(str::to_owned))
-                            .collect();
-                        let time = previous["time"].as_i64().unwrap_or_default();
-                        Ok((
-                            ranges,
-                            tr!(
-                                "{selector} → {branch} · {message} · {time}",
-                                selector = previous["selector"].as_str().unwrap_or_default(),
-                                branch = previous["branch"].as_str().unwrap_or_default(),
-                                message = previous["message"].as_str().unwrap_or_default(),
-                                time = crate::render::local_date(time),
-                            ),
-                        ))
-                    } else {
-                        Ok((
-                            Vec::new(),
-                            tr!(
-                                "{branch} hasn’t been rewritten (nothing in its reflog)",
-                                branch = branch.as_deref().unwrap_or("HEAD")
-                            ),
-                        ))
-                    };
-                    Message::RangePrevious(request, found)
-                });
+                self.compare_with_previous(branch, context);
             }
             // Refresh: History と一緒に、worktree・ブランチの分け方も読み直す（フォルダを手で動かした worktree など、
             // ref の変わらない変化）。
@@ -4986,6 +4976,15 @@ impl Root {
                     ) =>
             {
                 self.pr_after_push = None;
+                self.update(Message::DialogClosed(result), context);
+            }
+            // サイドバーの Pull の前の Checkout をやめたら、Pull のダイアログも出さない。
+            Message::DialogClosed(result)
+                if result != ContentDialogResult::Primary
+                    && self.pull_after_checkout.is_some()
+                    && matches!(self.dialog, Some(Dialog::Confirm { .. })) =>
+            {
+                self.pull_after_checkout = None;
                 self.update(Message::DialogClosed(result), context);
             }
             Message::DialogClosed(result) => match (self.dialog.take(), result) {
@@ -5659,6 +5658,7 @@ impl Root {
                         start,
                         branch,
                         folder,
+                        existing,
                     }),
                     ContentDialogResult::Primary,
                 ) => {
@@ -5670,11 +5670,36 @@ impl Root {
                     if path.is_empty() {
                         path = default_worktree_folder(&repo, &name);
                     }
-                    perform(
+                    // 今あるブランチをそのまま checkout するなら、ブランチは作らない。
+                    let mut command = json!({ "op": "worktreeAdd", "path": path, "start": start });
+                    if !existing {
+                        command["newBranch"] = json!(name);
+                    }
+                    perform(context, repo, command, tr!("New Worktree"));
+                }
+                (
+                    Some(Dialog::SetUpstream {
+                        repo,
+                        branch,
+                        choices,
+                        chosen,
+                    }),
+                    ContentDialogResult::Primary,
+                ) => {
+                    let Some((remote, name)) = choices
+                        .get(chosen)
+                        .and_then(|c| self.split_remote_branch(c))
+                    else {
+                        return beep();
+                    };
+                    perform_all(
                         context,
                         repo,
-                        json!({ "op": "worktreeAdd", "path": path, "newBranch": name, "start": start }),
-                        tr!("New Worktree"),
+                        vec![
+                            json!({ "op": "configSet", "key": format!("branch.{branch}.remote"), "value": remote }),
+                            json!({ "op": "configSet", "key": format!("branch.{branch}.merge"), "value": format!("refs/heads/{name}") }),
+                        ],
+                        tr!("Set Upstream"),
                     );
                 }
                 (
@@ -6504,6 +6529,215 @@ impl Root {
                     self.update(Message::Command(id.to_owned()), context);
                 } else if let Some(name) = key.strip_prefix("create-pr:") {
                     self.create_pull_request(name.to_owned(), false, context);
+                } else if key == "beep" {
+                    beep();
+                } else if let Some(name) = key.strip_prefix("pull-branch:") {
+                    self.pull_branch(name.to_owned(), context);
+                } else if let Some(name) = key.strip_prefix("set-upstream:") {
+                    self.set_upstream(name.to_owned());
+                } else if let Some(name) = key.strip_prefix("compare-previous:") {
+                    self.compare_with_previous(Some(name.to_owned()), context);
+                } else if let Some((oid, label)) = key
+                    .strip_prefix("reset-to:")
+                    .and_then(|rest| rest.split_once(':'))
+                {
+                    // サイドバーのブランチ・タグの Reset（見出しはその名前）。
+                    self.reset(oid.to_owned(), Some(label));
+                } else if let Some((oid, name)) = key
+                    .strip_prefix("detach-named:")
+                    .and_then(|rest| rest.split_once(':'))
+                {
+                    // タグの Checkout（detached HEAD。見出しはタグの名前）。
+                    self.checkout(CheckoutTarget::Detach(
+                        oid.to_owned(),
+                        Some(name.to_owned()),
+                    ));
+                } else if let Some((existing, start)) = key
+                    .strip_prefix("new-worktree-from:")
+                    .and_then(|rest| rest.split_once(':'))
+                {
+                    if let Some(repo) = self.repo.clone() {
+                        self.new_worktree(repo, start.to_owned(), existing == "1");
+                    }
+                } else if let Some(target) = key.strip_prefix("merge-into:") {
+                    // Rewrite <branch> > Merge <今のブランチ> into <branch>…: checkout しないで取り込む（macOS 版で
+                    // ドラッグするのと同じ `mergeInto`）。
+                    if let Some(repo) = self.repo.clone() {
+                        let head = self.head_name();
+                        self.dialog = Some(Dialog::Confirm {
+                            repo,
+                            title: tr!("Merge {rev} into {target}?", rev = &head, target = target),
+                            message: tr!("You can Undo this (Ctrl+Alt+Z)."),
+                            button: "Merge".to_owned(),
+                            command: json!({ "op": "mergeInto", "target": target, "rev": head }),
+                        });
+                    }
+                } else if let Some(branch) = key.strip_prefix("rebase-branch:") {
+                    // Rewrite <branch> > Rebase <branch> onto <今のブランチ>…: checkout してから rebase する。
+                    if let Some(repo) = self.repo.clone() {
+                        let head = self.head_name();
+                        self.dialog = Some(Dialog::Confirm {
+                            repo,
+                            title: tr!("Rebase {target} onto {rev}?", target = branch, rev = &head),
+                            message: tr!("You can Undo this (Ctrl+Alt+Z)."),
+                            button: "Rebase".to_owned(),
+                            command: json!([
+                                { "op": "checkout", "branch": branch },
+                                { "op": "rebase", "onto": head },
+                            ]),
+                        });
+                    }
+                } else if let Some(rest) = key.strip_prefix("delete-remote-branch:") {
+                    // `delete-remote-branch:<見せたときのコミット>:<リモート>:<ブランチ>`（名前に : は入らない）。
+                    let mut parts = rest.splitn(3, ':');
+                    if let (Some(expect), Some(remote), Some(branch), Some(repo)) =
+                        (parts.next(), parts.next(), parts.next(), self.repo.clone())
+                    {
+                        let mut command = json!({ "op": "deleteRemoteBranch", "remote": remote, "branch": branch });
+                        if !expect.is_empty() {
+                            command["expect"] = json!(expect);
+                        }
+                        self.dialog = Some(Dialog::Confirm {
+                            repo,
+                            title: tr!(
+                                "Delete {tag} from {remote}?",
+                                tag = branch,
+                                remote = remote
+                            ),
+                            message: format!(
+                                "{}{}{}",
+                                tr!(
+                                    "Everyone who fetches from {remote} loses it; your branches stay.",
+                                    remote = remote
+                                ),
+                                amonhen_model::i18n::sentence_gap(),
+                                tr!("This can’t be undone.")
+                            ),
+                            button: tr!("Delete"),
+                            command,
+                        });
+                    }
+                } else if let Some(list) = key.strip_prefix("push-several:") {
+                    // 上流より先にだけあるブランチを、まとめてそれぞれの上流へ（1 つの確認で、名前と数を並べる）。
+                    if let Some(repo) = self.repo.clone() {
+                        let entries: Vec<RefEntry> = list
+                            .split('\n')
+                            .filter_map(|n| self.local_entry(n).cloned())
+                            .collect();
+                        let lines: Vec<String> = entries
+                            .iter()
+                            .map(|e| {
+                                tr!(
+                                    "{branch} → {upstream} ({count} commits)",
+                                    branch = &e.name,
+                                    upstream = e.detail.as_deref().unwrap_or_default(),
+                                    count = e.ahead
+                                )
+                            })
+                            .collect();
+                        let commands: Vec<Value> = entries
+                            .iter()
+                            .filter_map(|e| {
+                                let (remote, remote_branch) =
+                                    self.split_remote_branch(e.detail.as_deref()?)?;
+                                Some(json!({
+                                    "op": "push", "remote": remote, "branch": &e.name,
+                                    "remoteBranch": remote_branch, "force": false, "setUpstream": false,
+                                }))
+                            })
+                            .collect();
+                        self.dialog = Some(Dialog::Confirm {
+                            repo,
+                            title: tr!("Push {count} branches?", count = entries.len()),
+                            message: format!(
+                                "{}\n\n{}",
+                                lines.join("\n"),
+                                tr!("This can’t be undone.")
+                            ),
+                            button: "Push".to_owned(),
+                            command: Value::Array(commands),
+                        });
+                    }
+                } else if let Some(remote) = key.strip_prefix("fetch-remote:") {
+                    if let Some(repo) = self.repo.clone() {
+                        self.busy = Some("Fetch…".to_owned());
+                        perform(
+                            context,
+                            repo,
+                            json!({ "op": "fetch", "remote": remote }),
+                            "Fetch".to_owned(),
+                        );
+                    }
+                } else if key == "fetch-all" {
+                    if let Some(repo) = self.repo.clone() {
+                        self.busy = Some("Fetch…".to_owned());
+                        perform(context, repo, json!({ "op": "fetch" }), "Fetch".to_owned());
+                    }
+                } else if let Some(remote) = key.strip_prefix("remote-copy-url:") {
+                    // リモートの URL を読んでからコピーする。
+                    if let Some(repo) = self.repo.clone() {
+                        let remote = remote.to_owned();
+                        context.spawn_background(move |_| {
+                            let reply: Value =
+                                serde_json::from_str(&repo.run_json(r#"{"op":"remotes"}"#))
+                                    .unwrap_or_default();
+                            let url = reply["info"]["remotes"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .find(|r| r["name"].as_str() == Some(remote.as_str()))
+                                .and_then(|r| r["fetchUrl"].as_str())
+                                .map(str::to_owned);
+                            Message::HistoryMenu(match url {
+                                Some(url) => format!("copy:{url}"),
+                                None => "beep".to_owned(),
+                            })
+                        });
+                    }
+                } else if key == "prs-reload" {
+                    self.load_github(true, context);
+                } else if key == "prs-open" {
+                    // プルリクエストの一覧のページ（fork なら元のリポジトリの）。
+                    let repo = match (&self.github.target, &self.github.github) {
+                        (Some(target), _) => Some(target.repo.web_url()),
+                        (None, Some((_, github))) => Some(github.web_url()),
+                        (None, None) => None,
+                    };
+                    match repo {
+                        Some(url) => {
+                            crate::files::open_url(&format!("{url}/pulls"));
+                        }
+                        None => beep(),
+                    }
+                } else if let Some(node) = key.strip_prefix("expand-all:") {
+                    set_sidebar_expanded(node, true);
+                } else if let Some(node) = key.strip_prefix("collapse-all:") {
+                    set_sidebar_expanded(node, false);
+                } else if let Some(path) = key.strip_prefix("wt-window:") {
+                    if let Err(e) = crate::repositories::open_window(path) {
+                        self.dialog = Some(Dialog::Failed {
+                            title: tr!("Open in New Window"),
+                            message: e,
+                        });
+                    }
+                } else if let Some(path) = key.strip_prefix("wt-reveal:") {
+                    if !crate::files::open_folder(std::path::Path::new(path)) {
+                        beep();
+                    }
+                } else if let Some(path) = key.strip_prefix("wt-terminal:") {
+                    if !crate::files::open_terminal(std::path::Path::new(path)) {
+                        beep();
+                    }
+                } else if let Some(path) = key.strip_prefix("wt-editor:") {
+                    // エディタは起動を待つので裏で（code.cmd がすぐ返す）。
+                    let dir = std::path::PathBuf::from(path);
+                    context.spawn_background(move |_| {
+                        Message::Performed(
+                            crate::editor::open_folder(&dir)
+                                .err()
+                                .map(|e| (tr!("Couldn’t Open in Editor"), e)),
+                        )
+                    });
                 } else if let Some(url) = key.strip_prefix("open-url:") {
                     crate::files::open_url(url);
                 } else if let Some(sha) = key.strip_prefix("pr-checks:") {
@@ -6524,7 +6758,7 @@ impl Root {
                 } else if let Some(name) = key.strip_prefix("track:") {
                     self.checkout(CheckoutTarget::Track(name.to_owned()));
                 } else if let Some(oid) = key.strip_prefix("detach:") {
-                    self.checkout(CheckoutTarget::Detach(oid.to_owned()));
+                    self.checkout(CheckoutTarget::Detach(oid.to_owned(), None));
                 } else if let Some(oid) = key.strip_prefix("branch:") {
                     self.new_branch(oid.to_owned());
                 } else if let Some(oid) = key.strip_prefix("tag:") {
@@ -6534,7 +6768,7 @@ impl Root {
                 } else if let Some(oids) = key.strip_prefix("revert:") {
                     self.pick(oids.split(',').map(str::to_owned).collect(), true, context);
                 } else if let Some(oid) = key.strip_prefix("reset:") {
-                    self.reset(oid.to_owned());
+                    self.reset(oid.to_owned(), None);
                 } else if let Some(name) = key.strip_prefix("delete-branch:") {
                     self.check_delete(context, name.to_owned());
                 } else if let Some(list) = key.strip_prefix("delete-several:") {
@@ -6948,7 +7182,7 @@ impl Root {
                                 ),
                                 tr!("This can’t be undone.")
                             ),
-                            button: tr!("Remove"),
+                            button: tr!("Remove Remote"),
                             command: json!({ "op": "changeRemote", "change": { "kind": "remove", "name": remote } }),
                         });
                     }
@@ -7203,8 +7437,9 @@ impl Root {
                 }
             }
             Message::OperationFailed(repo, failure) => {
-                // 送れなかったら、プルリクエストは作らない。
+                // 送れなかったら、プルリクエストは作らない。checkout できなかったら、Pull も出さない。
                 self.pr_after_push = None;
+                self.pull_after_checkout = None;
                 self.update(Message::Performed(None), context);
                 // いくつもを 1 つのコミットにまとめるのを git が断ったら（何も変わっていない）、失敗は知らせずに、
                 // 1 つずつ merge するかを尋ねる（GTK4 版の `mergeseveral::merge`）。
@@ -11869,6 +12104,7 @@ impl Root {
                 start,
                 branch,
                 folder,
+                existing,
             }) => {
                 let field = |label: String, text: &str, index: usize, placeholder: String| {
                     StackPanel::new().spacing(2.0).children((
@@ -11893,16 +12129,22 @@ impl Root {
                     .content(
                         StackPanel::new().spacing(8.0).children((
                             TextBlock::new()
-                                .text(tr!(
-                                    "Creates a branch from {start} and checks it out in a new folder.",
-                                    start = shown_start(start)
-                                ))
+                                .text(if *existing {
+                                    tr!("Checks out {name} in a new folder.", name = start)
+                                } else {
+                                    tr!(
+                                        "Creates a branch from {start} and checks it out in a new folder.",
+                                        start = shown_start(start)
+                                    )
+                                })
                                 .text_wrapping(TextWrapping::Wrap),
+                            // 今あるブランチを checkout するなら、名前は変えられない（そのブランチ）。
                             StackPanel::new().spacing(2.0).children((
                                 TextBlock::new().text(tr!("Branch name")),
                                 TextBox::new()
                                     .element_ref(&self.dialog_input)
                                     .text(branch.clone())
+                                    .is_enabled(!*existing)
                                     .on_text_changed(context.callback(|t| Message::WorktreeField(0, t))),
                             )),
                             field(tr!("Folder"), folder, 1, hint),
@@ -12403,6 +12645,29 @@ impl Root {
                             .element_ref(&self.dialog_input)
                             .text(name.clone())
                             .on_text_changed(context.callback(Message::BranchName)),
+                    )),
+                ),
+            Some(Dialog::SetUpstream {
+                branch,
+                choices,
+                chosen,
+                ..
+            }) => dialog
+                .is_open(true)
+                .title(tr!("Upstream of {branch}", branch = branch))
+                .primary_button_text(tr!("Set"))
+                .close_button_text(tr!("Cancel"))
+                .content(
+                    StackPanel::new().spacing(6.0).children((
+                        TextBlock::new()
+                            .text(tr!(
+                                "The remote branch that Pull brings in from and Push sends to."
+                            ))
+                            .text_wrapping(TextWrapping::Wrap),
+                        ComboBox::new()
+                            .items_source(choices.clone())
+                            .selected_index(*chosen)
+                            .on_selection_changed(context.callback(Message::UpstreamChoice)),
                     )),
                 ),
             Some(Dialog::Fetch {
@@ -13448,80 +13713,108 @@ impl Root {
         });
     }
 
-    /// サイドバーの右クリックのメニュー（GTK4 版の `refops::menu` のうち、動く操作だけ）。項目のキーは History の
-    /// 右クリックと同じ形（`Message::HistoryMenu` で受ける）。
+    /// サイドバーの右クリックのメニュー（macOS 版の `menuNeedsUpdate` と同じ項目・並び・見出し・サブメニュー）。
+    /// 項目のキーは History の右クリックと同じ形（`Message::HistoryMenu` で受ける）。
     fn sidebar_menu(&self) -> Vec<MenuItem> {
         use amonhen_model::RefKind;
-        // worktree の行（GTK4 版の `worktrees::menu` のうち、編集する worktree を替える以外）。
-        if let Some(path) = self
-            .sidebar_key
-            .as_deref()
-            .and_then(|k| k.strip_prefix("worktree:"))
-        {
+        let key = self.sidebar_key.as_deref().unwrap_or_default();
+        // エクスプローラー・ターミナル・エディタは、この機械にあるフォルダだけ（SSH 先・daemon 越しなら開けない）。
+        let local = !self
+            .current_tab()
+            .is_some_and(|t| crate::remote::is_remote(&t.location));
+        let open_items = |items: &mut Vec<MenuItem>, path: &str| {
+            if local {
+                items.push(MenuItem::item(
+                    format!("wt-reveal:{path}"),
+                    tr!("Show in Files"),
+                ));
+                items.push(MenuItem::item(
+                    format!("wt-terminal:{path}"),
+                    tr!("Open in Terminal"),
+                ));
+                items.push(MenuItem::item(
+                    format!("wt-editor:{path}"),
+                    tr!("Open in Editor"),
+                ));
+            }
+        };
+        let editing_dir = self
+            .repo
+            .as_ref()
+            .and_then(|r| r.paths().workdir)
+            .map(|d| d.display().to_string());
+        // worktree の行。
+        if let Some(path) = key.strip_prefix("worktree:") {
             let Some(w) = self.worktrees.iter().find(|w| w.path == path) else {
                 return Vec::new();
             };
-            let mut items = Vec::new();
-            // ほかの worktree なら、書き込む先にできる（macOS 版の Edit This Worktree）。
-            let editing = self
-                .repo
-                .as_ref()
-                .and_then(|r| r.paths().workdir)
-                .is_some_and(|d| same_path(&d.display().to_string(), path));
-            if !editing && !w.prunable {
-                items.push(MenuItem::item(
-                    format!("edit-worktree:{path}"),
-                    tr!("Edit This Worktree"),
-                ));
-                items.push(MenuItem::separator("-edit"));
-            }
-            items.push(MenuItem::item(format!("copy:{path}"), tr!("Copy Path")));
-            if w.prunable {
-                items.push(MenuItem::separator("-prune"));
-                // フォルダを手で移したなら、つながりを直せる（git worktree repair。GTK4 版と同じ）。
-                items.push(MenuItem::item(
-                    format!("wt-locate:{path}"),
-                    tr!("Locate Moved Folder…"),
-                ));
-                items.push(MenuItem::item("prune-worktrees", tr!("Prune Worktrees")));
-            } else if !w.main {
-                items.push(MenuItem::separator("-lock"));
-                if w.locked.is_some() {
-                    items.push(MenuItem::item(format!("wt-unlock:{path}"), tr!("Unlock")));
-                } else {
-                    items.push(MenuItem::item(format!("wt-lock:{path}"), tr!("Lock…")));
-                    // 開いているリポジトリの worktree は移さない（窓が古いパスを指したままになる）。
-                    let opened = self
-                        .repo
-                        .as_ref()
-                        .and_then(|r| r.paths().workdir)
-                        .is_some_and(|d| same_path(&d.display().to_string(), path));
-                    if !opened {
-                        items.push(MenuItem::item(format!("wt-move:{path}"), tr!("Move…")));
-                    }
+            let editing = editing_dir.as_deref().is_some_and(|d| same_path(d, path));
+            let mut items = vec![MenuItem::item(format!("copy:{path}"), tr!("Copy Path"))];
+            if !w.prunable {
+                items.push(MenuItem::separator("-open"));
+                // 今編集している worktree なら、切り替える先がない。
+                if !editing {
+                    items.push(MenuItem::item(
+                        format!("edit-worktree:{path}"),
+                        tr!("Switch to This Worktree"),
+                    ));
                 }
-                items.push(MenuItem::separator("-remove"));
-                // ロックを外さずに消せるように見せない（確認でロックの理由を見せて、外してから消す）。
-                items.push(MenuItem::item(
-                    format!("wt-remove:{path}"),
+                if local {
+                    items.push(MenuItem::item(
+                        format!("wt-window:{path}"),
+                        tr!("Open in New Window"),
+                    ));
+                }
+                open_items(&mut items, path);
+            }
+            if !w.main {
+                items.push(MenuItem::separator("-manage"));
+                if w.prunable {
+                    // フォルダを手で移したなら、つながりを直せる（git worktree repair。GTK4 版と同じ）。
+                    items.push(MenuItem::item(
+                        format!("wt-locate:{path}"),
+                        tr!("Locate Moved Folder…"),
+                    ));
+                    items.push(MenuItem::item("prune-worktrees", tr!("Prune Worktrees")));
+                } else {
+                    // ロックしていると、git は prune・remove・move で消したり移したりしない。
                     if w.locked.is_some() {
-                        tr!("Unlock and Remove Worktree…")
+                        items.push(MenuItem::item(format!("wt-unlock:{path}"), tr!("Unlock")));
                     } else {
-                        tr!("Remove Worktree…")
-                    },
-                ));
+                        items.push(MenuItem::item(format!("wt-lock:{path}"), tr!("Lock…")));
+                        // 開いているリポジトリの worktree は移さない（窓が古いパスを指したままになる）。
+                        if !editing {
+                            items.push(MenuItem::item(format!("wt-move:{path}"), tr!("Move…")));
+                        }
+                    }
+                    items.push(MenuItem::separator("-remove"));
+                    // ロックを外さずに消せるように見せない（確認でロックの理由を見せて、外してから消す）。
+                    items.push(MenuItem::item(
+                        format!("wt-remove:{path}"),
+                        if w.locked.is_some() {
+                            tr!("Unlock and Remove Worktree…")
+                        } else {
+                            tr!("Remove Worktree…")
+                        },
+                    ));
+                }
             }
             return items;
         }
-        // プルリクエストの行（GTK4 版の `github::pull_request_menu`）。
-        if let Some(pr) = self
-            .sidebar_key
-            .as_deref()
-            .and_then(|k| k.strip_prefix("pr:"))
+        // プルリクエストの行。
+        if let Some(pr) = key
+            .strip_prefix("pr:")
             .and_then(|n| n.parse::<u64>().ok())
             .and_then(|n| self.github.pull_requests.iter().find(|p| p.number == n))
         {
-            let mut items = Vec::new();
+            let mut items = vec![
+                MenuItem::item(
+                    format!("copy:{}", pr.head_ref_name),
+                    tr!("Copy Branch Name"),
+                ),
+                MenuItem::item(format!("copy:{}", pr.url), tr!("Copy URL")),
+                MenuItem::separator("-copy"),
+            ];
             // gh pr checkout は手元のリポジトリだけ。
             if self
                 .repo
@@ -13546,34 +13839,73 @@ impl Root {
                     format!("{}…", pr.ci().label()),
                 ));
             }
-            items.push(MenuItem::item(format!("copy:{}", pr.url), tr!("Copy URL")));
             return items;
         }
-        // リモートと Remotes の見出し（GTK4 版の `refops::remote_menu`）。
-        match self.sidebar_key.as_deref() {
-            Some("group:branches") => {
-                return vec![MenuItem::item(
-                    "clean-up-branches",
-                    tr!("Clean Up Branches…"),
-                )];
+        // Working Copy の行（今編集している worktree）。
+        if key == "page:working-copy"
+            && let Some(path) = editing_dir.as_deref()
+        {
+            let mut items = vec![MenuItem::item(format!("copy:{path}"), tr!("Copy Path"))];
+            if local {
+                items.push(MenuItem::separator("-open"));
+                open_items(&mut items, path);
             }
-            Some("group:remotes") => {
-                return vec![MenuItem::item("remote-add", tr!("Add Remote…"))];
+            items.push(MenuItem::separator("-stash"));
+            items.push(MenuItem::item("command:stash", tr!("Stash Changes…")));
+            items.push(MenuItem::separator("-worktree"));
+            items.push(MenuItem::item(
+                "new-worktree-from:0:HEAD",
+                tr!("New Worktree…"),
+            ));
+            if self.worktrees.iter().any(|w| w.prunable) {
+                items.push(MenuItem::item("prune-worktrees", tr!("Prune Worktrees")));
             }
-            // subtree と Subtrees の見出し（GTK4 版の `remote_menu`）。
-            Some("group:subtrees") => {
-                return vec![MenuItem::item("st-add", tr!("Add Subtree…"))];
-            }
-            Some(key) if key.starts_with("subtree:") => {
-                let dir = &key["subtree:".len()..];
+            return items;
+        }
+        // 見出し・リモート・subtree・フォルダ。
+        match key {
+            "group:branches" => {
                 return vec![
-                    MenuItem::item(format!("st-pull:{dir}"), "Pull…"),
-                    MenuItem::item(format!("st-push:{dir}"), "Push…"),
-                    MenuItem::item(format!("st-split:{dir}"), "Split…"),
+                    MenuItem::item("branch:HEAD", tr!("New Branch…")),
+                    MenuItem::item("clean-up-branches", tr!("Clean Up Branches…")),
                 ];
             }
-            // Submodules の見出し（GTK4 版の `remote_menu` の Submodules）。
-            Some("group:submodules") => {
+            "group:remotes" => {
+                return vec![
+                    MenuItem::item("fetch-all", tr!("Fetch All")),
+                    MenuItem::item("remote-add", tr!("Add Remote…")),
+                ];
+            }
+            "group:tags" => return vec![MenuItem::item("tag:HEAD", tr!("New Tag…"))],
+            "folder:pull-requests" => {
+                return vec![
+                    MenuItem::item("prs-reload", tr!("Reload")),
+                    MenuItem::item("prs-open", tr!("Open in Browser")),
+                ];
+            }
+            "group:subtrees" => {
+                return vec![MenuItem::item("st-add", tr!("Add Subtree…"))];
+            }
+            _ if key.starts_with("subtree:") => {
+                let dir = &key["subtree:".len()..];
+                let url = self.subtrees["subtrees"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|s| s["dir"].as_str() == Some(dir))
+                    .and_then(|s| s["url"].as_str())
+                    .filter(|u| !u.is_empty());
+                let mut items = vec![MenuItem::item(format!("copy:{dir}"), tr!("Copy Path"))];
+                if let Some(url) = url {
+                    items.push(MenuItem::item(format!("copy:{url}"), tr!("Copy URL")));
+                }
+                items.push(MenuItem::separator("-copy"));
+                items.push(MenuItem::item(format!("st-pull:{dir}"), "Pull…"));
+                items.push(MenuItem::item(format!("st-push:{dir}"), "Push…"));
+                items.push(MenuItem::item(format!("st-split:{dir}"), "Split…"));
+                return items;
+            }
+            "group:submodules" => {
                 return vec![
                     MenuItem::item("sm-update-all", "Update All"),
                     MenuItem::item("sm-update:", "Update Submodules…"),
@@ -13583,18 +13915,28 @@ impl Root {
                     MenuItem::item("sm-add", tr!("Add Submodule…")),
                 ];
             }
-            Some(key) if key.starts_with("folder:remotes/") => {
+            _ if key.starts_with("folder:remotes/") => {
                 let remote = &key["folder:remotes/".len()..];
                 return vec![
+                    MenuItem::item(format!("remote-copy-url:{remote}"), tr!("Copy URL")),
+                    MenuItem::separator("-copy"),
+                    MenuItem::item(format!("fetch-remote:{remote}"), format!("Fetch {remote}")),
                     MenuItem::item(format!("remote-edit:{remote}"), tr!("Edit…")),
                     MenuItem::item(format!("remote-prune:{remote}"), "Prune…"),
                     MenuItem::separator("-remove"),
                     MenuItem::item(format!("remote-remove:{remote}"), tr!("Remove…")),
                 ];
             }
+            // ブランチ・タグのフォルダ（feature/ や Inactive・Archived）: 中をまとめて開く・たたむ。
+            _ if key.starts_with("folder:") => {
+                return vec![
+                    MenuItem::item(format!("expand-all:{key}"), tr!("Expand All")),
+                    MenuItem::item(format!("collapse-all:{key}"), tr!("Collapse All")),
+                ];
+            }
             _ => {}
         }
-        let Some(entry) = self.sidebar_key.as_deref().and_then(|k| self.entry(k)) else {
+        let Some(entry) = self.entry(key) else {
             return Vec::new();
         };
         // いくつも選んでいて、その 1 つを右クリックしたなら、選んだものすべてに効くメニュー。
@@ -13607,42 +13949,28 @@ impl Root {
             return self.several_menu(&selected);
         }
         let name = entry.name.as_str();
-        let current = self.head_name();
-        let is_head = entry.kind == RefKind::Local
-            && self
-                .refs
-                .as_ref()
-                .and_then(|r| r.refs.head_branch.as_deref())
-                == Some(name);
         let mut items = Vec::new();
-        // ブランチの様子（GTK4 版・macOS 版は行の右端の印を押す。木の行には印だけを押す所がないので、メニューの
-        // 先頭に今の様子を書き、押すと詳しく出す。タグのリモートの様子と同じ）。
-        if entry.kind == RefKind::Local
-            && let Some(state) = self.branch_state(name)
-        {
-            items.push(MenuItem::item(
-                format!("branch-status:{name}"),
-                format!("{} {}…", state.mark, state.title),
-            ));
-            items.push(MenuItem::separator("-status"));
-        }
-        let copy = match entry.kind {
-            RefKind::Local | RefKind::Remote => tr!("Copy Branch Name"),
-            RefKind::Tag => tr!("Copy Tag Name"),
-            RefKind::Stash => return items,
-            _ => tr!("Copy Name"),
-        };
-        items.push(MenuItem::item(format!("copy:{name}"), copy));
-        // submodule（GTK4 版の `refops::items` の Submodule）。
+        // submodule（macOS 版と同じ: コピー、Update、窓で開く、設定、取り除く）。
         if entry.kind == RefKind::Submodule {
             let state = crate::sidebar::submodule_state(&self.submodules, name);
             let on = |k: &str| state.is_some_and(|s| s[k].as_bool() == Some(true));
+            items.push(MenuItem::item(format!("copy:{name}"), tr!("Copy Path")));
+            if let Some(url) = state
+                .and_then(|s| s["url"].as_str())
+                .filter(|u| !u.is_empty())
+            {
+                items.push(MenuItem::item(format!("copy:{url}"), tr!("Copy URL")));
+            }
             items.push(MenuItem::separator("-copy"));
+            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update… で変えられる。
             items.push(MenuItem::item(
                 format!("sm-update1:{name}"),
-                format!("Update {name}"),
+                tr!("Update {path}", path = name),
             ));
-            items.push(MenuItem::item(format!("sm-update:{name}"), "Update…"));
+            items.push(MenuItem::item(
+                format!("sm-update:{name}"),
+                tr!("Update {path}…", path = name),
+            ));
             if state.is_none() || on("initialized") {
                 items.push(MenuItem::item(
                     format!("sm-open:{name}"),
@@ -13668,100 +13996,323 @@ impl Root {
         if !matches!(entry.kind, RefKind::Local | RefKind::Remote | RefKind::Tag) {
             return items;
         }
-        items.push(MenuItem::separator("-copy"));
-        let merge = MenuItem::item(
-            format!("merge:{name}"),
-            tr!("Merge {rev} into {target}…", rev = name, target = &current),
-        );
-        let rebase = MenuItem::item(
-            format!("rebase:{name}"),
-            tr!("Rebase {target} onto {rev}…", target = &current, rev = name),
-        );
-        match entry.kind {
-            RefKind::Local if !is_head => {
-                items.extend(self.checkout_item(name));
-                items.push(merge);
-                items.push(rebase);
-                items.push(MenuItem::separator("-integrate"));
-                items.extend(self.sync_items(entry));
-            }
-            RefKind::Remote => {
-                // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
-                match self.local_of_remote(name) {
-                    Some(local) => items.extend(self.checkout_item(&local)),
-                    None => items.push(MenuItem::item(
-                        format!("track:{name}"),
-                        tr!("Checkout {name} as Local Branch…", name = name),
-                    )),
-                }
-                items.push(merge);
-                items.push(rebase);
-                items.push(MenuItem::separator("-integrate"));
-            }
-            RefKind::Tag => items.push(merge),
-            _ => {}
+        let head = self.refs.as_ref().and_then(|r| r.refs.head_branch.clone());
+        let current = self.head_name();
+        let is_head = entry.kind == RefKind::Local && head.as_deref() == Some(name);
+        // コミットを指す ref の ID（Reset と detached の Checkout に渡す）。
+        let hex = entry.target.map(|t| t.to_string());
+        // ブランチの様子（GTK4 版・macOS 版は行の右端の印を押す。木の行には印だけを押す所がないので、メニューの
+        // 先頭に今の様子を書き、押すと詳しく出す。タグのリモートの様子と同じ）。
+        if entry.kind == RefKind::Local
+            && let Some(state) = self.branch_state(name)
+        {
+            items.push(MenuItem::item(
+                format!("branch-status:{name}"),
+                format!("{} {}…", state.mark, state.title),
+            ));
+            items.push(MenuItem::separator("-status"));
         }
-        items.push(MenuItem::item(
+        // docs/ux.md の並び（コピー・移る・今のブランチに・上流と・新規・書き出す・管理・消す）。ブランチ・リモートの
+        // ブランチ・タグで同じ形にし、git でできないものだけを出さない（macOS 版と同じ）。
+        let copy = match entry.kind {
+            RefKind::Tag => tr!("Copy Tag Name"),
+            _ => tr!("Copy Branch Name"),
+        };
+        items.push(MenuItem::item(format!("copy:{name}"), copy));
+        // 移る。リモートのブランチは、同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ。
+        // タグは detached HEAD で（確認でそう断る）。
+        let checkout = match entry.kind {
+            RefKind::Local => self.checkout_item(name),
+            RefKind::Remote => match self.local_of_remote(name) {
+                Some(local) => self.checkout_item(&local),
+                None => Some(MenuItem::item(
+                    format!("track:{name}"),
+                    tr!("Checkout {name}…", name = name),
+                )),
+            },
+            _ => hex.as_ref().map(|h| {
+                MenuItem::item(
+                    format!("detach-named:{h}:{name}"),
+                    tr!("Checkout {name}…", name = name),
+                )
+            }),
+        };
+        if let Some(checkout) = checkout {
+            items.push(MenuItem::separator("-checkout"));
+            items.push(checkout);
+        }
+        // 今のブランチに: この ref で今のブランチを書き換える。
+        if !is_head {
+            items.push(MenuItem::separator("-current"));
+            items.push(MenuItem::disabled(
+                "-h-current",
+                tr!("Current Branch ({name})", name = &current),
+            ));
+            items.push(MenuItem::item(
+                format!("merge:{name}"),
+                tr!("Merge {rev} into {target}…", rev = name, target = &current),
+            ));
+            items.push(MenuItem::item(
+                format!("rebase:{name}"),
+                tr!("Rebase {target} onto {rev}…", target = &current, rev = name),
+            ));
+            if let Some(h) = &hex {
+                items.push(MenuItem::item(
+                    format!("reset-to:{h}:{name}"),
+                    tr!("Reset {branch} to {id}…", branch = &current, id = name),
+                ));
+            }
+        }
+        // このブランチを今のブランチで書き換える（ローカルブランチだけ。macOS 版でドラッグするのと同じ）。ほかの
+        // worktree が checkout しているブランチは、その worktree で。
+        if entry.kind == RefKind::Local
+            && !is_head
+            && let Some(head) = head.as_deref()
+        {
+            let rewrite = match self.other_worktree(name) {
+                Some(w) => vec![MenuItem::item(
+                    if w.prunable {
+                        format!("wt-locate:{}", w.path)
+                    } else {
+                        format!("edit-worktree:{}", w.path)
+                    },
+                    tr!(
+                        "Open the Worktree of {branch} to Merge or Rebase",
+                        branch = name
+                    ),
+                )],
+                None => vec![
+                    MenuItem::item(
+                        format!("merge-into:{name}"),
+                        tr!("Merge {rev} into {target}…", rev = head, target = name),
+                    ),
+                    MenuItem::item(
+                        format!("rebase-branch:{name}"),
+                        tr!("Rebase {target} onto {rev}…", target = name, rev = head),
+                    ),
+                ],
+            };
+            items.push(MenuItem::submenu(
+                "rewrite",
+                tr!("Rewrite {name}", name = name),
+                rewrite,
+            ));
+        }
+        // 上流と（ローカルブランチ）。Pull と Push はどのブランチでも。上流がなければ Publish。
+        if entry.kind == RefKind::Local {
+            let has_remotes = !self.remote_names().is_empty();
+            let mut sync = Vec::new();
+            match entry.detail.as_deref().filter(|_| !entry.gone) {
+                Some(upstream) => {
+                    // ほかの worktree が checkout しているブランチは、ここでは動かせない（その作業ツリーとずれる）。
+                    if entry.behind > 0 && self.other_worktree(name).is_none() {
+                        sync.push(MenuItem::item(
+                            format!("pull-branch:{name}"),
+                            tr!(
+                                "Pull {branch} from {upstream}…",
+                                branch = name,
+                                upstream = upstream
+                            ),
+                        ));
+                    }
+                    if entry.ahead > 0 {
+                        sync.push(MenuItem::item(
+                            format!("push-branch:{name}"),
+                            tr!(
+                                "Push {branch} to {target}…",
+                                branch = name,
+                                target = upstream
+                            ),
+                        ));
+                    }
+                }
+                // リモートがなければ Publish の先がないので出さない。
+                None if has_remotes => sync.push(MenuItem::item(
+                    format!("push-branch:{name}"),
+                    tr!("Publish {name}…", name = name),
+                )),
+                None => {}
+            }
+            if has_remotes {
+                sync.push(MenuItem::item(
+                    format!("set-upstream:{name}"),
+                    tr!("Set Upstream of {branch}…", branch = name),
+                ));
+            }
+            // プルリクエスト: 開いているものがあれば作らずにそれを開く。
+            if self.can_create_pull_request(name) {
+                sync.push(
+                    match self
+                        .github
+                        .pull_requests
+                        .iter()
+                        .find(|p| p.head_ref_name == name)
+                    {
+                        Some(pr) => MenuItem::item(
+                            format!("open-url:{}", pr.url),
+                            tr!("Open Pull Request #{number}", number = pr.number),
+                        ),
+                        None => {
+                            MenuItem::item(format!("create-pr:{name}"), tr!("Create Pull Request…"))
+                        }
+                    },
+                );
+            }
+            if !sync.is_empty() {
+                items.push(MenuItem::separator("-upstream"));
+                items.push(MenuItem::disabled("-h-upstream", tr!("Upstream")));
+                items.extend(sync);
+            }
+        }
+        items.push(MenuItem::separator("-new"));
+        // 新規。worktree は、checkout していないローカルブランチならそのまま、それ以外は新しいブランチを作って。
+        let mut new = vec![MenuItem::item(
             format!("branch:{name}"),
             tr!("New Branch from {name}…", name = name),
-        ));
-        // bundle に書く（GTK4 版の `save_bundle`。ブランチ・リモートのブランチ・タグ 1 つ）。
+        )];
+        if entry.kind != RefKind::Tag {
+            new.push(MenuItem::item(
+                format!("tag:{name}"),
+                tr!("New Tag at {name}…", name = name),
+            ));
+        }
+        let existing = entry.kind == RefKind::Local;
+        if !existing || (!is_head && self.other_worktree(name).is_none()) {
+            new.push(MenuItem::item(
+                format!("new-worktree-from:{}:{name}", u8::from(existing)),
+                tr!("New Worktree from {name}…", name = name),
+            ));
+        }
+        items.push(MenuItem::submenu("new", tr!("New"), new));
+        // 書き出す（そのブランチ・タグの時点のファイルと、bundle）。
         let full = match entry.kind {
             RefKind::Local => format!("refs/heads/{name}"),
             RefKind::Remote => format!("refs/remotes/{name}"),
             _ => format!("refs/tags/{name}"),
         };
-        items.push(MenuItem::item(
-            format!("bundle:{full}:{name}"),
-            tr!("Save as Bundle…"),
+        items.push(MenuItem::submenu(
+            "export",
+            tr!("Export"),
+            [
+                MenuItem::item(
+                    format!("export-archive:{full}:{}", name.replace('/', "-")),
+                    tr!("Export Archive…"),
+                ),
+                MenuItem::item(format!("bundle:{full}:{name}"), tr!("Save as Bundle…")),
+            ],
         ));
-        // そのブランチ・タグの時点のファイルを書き出す（macOS 版と同じく、サイドバーからも）。
-        items.push(MenuItem::item(
-            format!("export-archive:{full}:{}", name.replace('/', "-")),
-            tr!("Export Archive…"),
-        ));
-        if entry.kind == RefKind::Local {
-            items.push(MenuItem::item(
-                format!("tag:{name}"),
-                tr!("New Tag at {name}…", name = name),
-            ));
-            items.push(MenuItem::item(format!("rename:{name}"), tr!("Rename…")));
-            // お気に入りとアーカイブ（git の設定に書く。GTK4 版の `favorite_items`）。
-            let branch = self.groups.as_ref().and_then(|g| g.branches.get(name));
-            items.push(MenuItem::item(
-                format!("favorite:{name}"),
-                if branch.is_some_and(|b| b.pinned.is_some()) {
-                    tr!("Remove from Favorites")
-                } else {
-                    tr!("Add to Favorites")
-                },
-            ));
-            items.push(MenuItem::item(
-                format!("archive:{name}"),
-                if branch.is_some_and(|b| b.archived) {
-                    tr!("Unarchive")
-                } else {
-                    tr!("Archive")
-                },
-            ));
-            // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
-            if !is_head
-                && !self
-                    .worktrees
-                    .iter()
-                    .any(|w| w.branch.as_deref() == Some(name))
-            {
+        match entry.kind {
+            RefKind::Local => {
+                // 管理。お気に入りとアーカイブは git の設定に書く（GTK4 版の `favorite_items`）。
+                items.push(MenuItem::separator("-manage"));
                 items.push(MenuItem::item(
-                    format!("delete-branch:{name}"),
-                    tr!("Delete {name}…", name = name),
+                    format!("compare-previous:{name}"),
+                    tr!("Compare with Previous Version"),
                 ));
+                let branch = self.groups.as_ref().and_then(|g| g.branches.get(name));
+                items.push(MenuItem::item(
+                    format!("favorite:{name}"),
+                    if branch.is_some_and(|b| b.pinned.is_some()) {
+                        tr!("Remove from Favorites")
+                    } else {
+                        tr!("Add to Favorites")
+                    },
+                ));
+                items.push(MenuItem::item(
+                    format!("archive:{name}"),
+                    if branch.is_some_and(|b| b.archived) {
+                        tr!("Unarchive")
+                    } else {
+                        tr!("Archive")
+                    },
+                ));
+                items.push(MenuItem::item(format!("rename:{name}"), tr!("Rename…")));
+                // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
+                if !is_head
+                    && !self
+                        .worktrees
+                        .iter()
+                        .any(|w| w.branch.as_deref() == Some(name))
+                {
+                    items.push(MenuItem::separator("-delete"));
+                    items.push(MenuItem::item(
+                        format!("delete-branch:{name}"),
+                        tr!("Delete {name}…", name = name),
+                    ));
+                }
+            }
+            RefKind::Tag => {
+                items.push(MenuItem::separator("-tag"));
+                items.extend(self.tag_items(name));
+            }
+            _ => {
+                // リモートからブランチを消す（みんなから消え、戻せない）。見せたときのコミットのときだけ消す。
+                if let Some((remote, branch)) = self.split_remote_branch(name) {
+                    items.push(MenuItem::separator("-delete"));
+                    items.push(MenuItem::item(
+                        format!(
+                            "delete-remote-branch:{}:{remote}:{branch}",
+                            hex.as_deref().unwrap_or_default()
+                        ),
+                        tr!(
+                            "Delete {tag} from {remote}…",
+                            tag = &branch,
+                            remote = &remote
+                        ),
+                    ));
+                }
             }
         }
-        if entry.kind == RefKind::Tag {
-            items.push(MenuItem::separator("-tag"));
-            items.extend(self.tag_items(name));
-        }
         items
+    }
+
+    /// Compare with Previous Version: ブランチ `branch`（None なら HEAD）の書き換える前の版と、Range Diff で比べる。
+    fn compare_with_previous(&mut self, branch: Option<String>, context: &ComponentContext<Self>) {
+        let Some(repo) = self.repo.clone() else {
+            return beep();
+        };
+        self.range_request += 1;
+        let request = self.range_request;
+        let mut state = crate::rangediff::State::new();
+        state.summary = tr!("Looking for the previous version…");
+        self.range_diff = Some(state);
+        self.show_page(Page::RangeDiff);
+        context.spawn_background(move |_| {
+            let command = json!({ "op": "previousVersion", "branch": &branch });
+            let reply: Value =
+                serde_json::from_str(&repo.run_json(&command.to_string())).unwrap_or_default();
+            let previous = &reply["info"]["previous"];
+            let found = if let Some(e) = reply["error"].as_str() {
+                Err(e.to_owned())
+            } else if previous.is_object() {
+                let ranges = previous["ranges"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.as_str().map(str::to_owned))
+                    .collect();
+                let time = previous["time"].as_i64().unwrap_or_default();
+                Ok((
+                    ranges,
+                    tr!(
+                        "{selector} → {branch} · {message} · {time}",
+                        selector = previous["selector"].as_str().unwrap_or_default(),
+                        branch = previous["branch"].as_str().unwrap_or_default(),
+                        message = previous["message"].as_str().unwrap_or_default(),
+                        time = crate::render::local_date(time),
+                    ),
+                ))
+            } else {
+                Ok((
+                    Vec::new(),
+                    tr!(
+                        "{branch} hasn’t been rewritten (nothing in its reflog)",
+                        branch = branch.as_deref().unwrap_or("HEAD")
+                    ),
+                ))
+            };
+            Message::RangePrevious(request, found)
+        });
     }
 
     /// ローカルブランチ `branch` へ移る項目（macOS 版の `addCheckout`。今のブランチなら None）。ほかの worktree が
@@ -13776,14 +14327,7 @@ impl Root {
         {
             return None;
         }
-        let editing_dir = self.repo.as_ref().and_then(|r| r.paths().workdir);
-        let other = self.worktrees.iter().find(|w| {
-            w.branch.as_deref() == Some(branch)
-                && !editing_dir
-                    .as_ref()
-                    .is_some_and(|d| same_path(&d.display().to_string(), &w.path))
-        });
-        Some(match other {
+        Some(match self.other_worktree(branch) {
             Some(w) if w.prunable => MenuItem::item(
                 format!("wt-locate:{}", w.path),
                 tr!(
@@ -13802,29 +14346,257 @@ impl Root {
         })
     }
 
-    /// リモートのブランチ `remote`（origin/main など）と同じ名前の、手元にあるローカルブランチ。リモートの名前は
-    /// `/` を含められるので、合うもののうち最も長いリモートの名前を外す（リモートの一覧をまだ読んでいなければ、
-    /// 最初の `/` まで）。
+    /// リモートのブランチ `remote`（origin/main など）と同じ名前の、手元にあるローカルブランチ。
     fn local_of_remote(&self, remote: &str) -> Option<String> {
-        let refs = self.refs.as_ref()?;
-        let local = self.tag_remotes["remotes"]
+        let (_, local) = self.split_remote_branch(remote)?;
+        self.local_entry(&local).is_some().then_some(local)
+    }
+
+    /// リモートのブランチ `name`（origin/main など）を、リモートの名前とそこでのブランチの名前に分ける。リモートの
+    /// 名前は `/` を含められるので、合うもののうち最も長いリモートの名前を外す（リモートの一覧をまだ読んでいなければ、
+    /// 最初の `/` まで）。
+    fn split_remote_branch(&self, name: &str) -> Option<(String, String)> {
+        let remote = self.tag_remotes["remotes"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|r| r["name"].as_str())
             .filter(|r| {
-                remote.len() > r.len() + 1
-                    && remote.starts_with(r)
-                    && remote.as_bytes()[r.len()] == b'/'
+                name.len() > r.len() + 1 && name.starts_with(r) && name.as_bytes()[r.len()] == b'/'
             })
             .max_by_key(|r| r.len())
-            .map(|r| &remote[r.len() + 1..])
-            .or_else(|| remote.split_once('/').map(|(_, b)| b))?;
-        refs.refs
+            .or_else(|| name.split_once('/').map(|(r, _)| r))?;
+        let branch = name.get(remote.len() + 1..).filter(|b| !b.is_empty())?;
+        Some((remote.to_owned(), branch.to_owned()))
+    }
+
+    /// リモートの名前（読んだリモートの一覧。まだ読んでいなければ、リモートのブランチから）。
+    fn remote_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.tag_remotes["remotes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["name"].as_str().map(str::to_owned))
+            .collect();
+        if names.is_empty() {
+            names = self
+                .refs
+                .as_ref()
+                .map(|r| {
+                    r.refs
+                        .entries
+                        .iter()
+                        .filter(|e| e.kind == amonhen_model::RefKind::Remote)
+                        .filter_map(|e| e.name.split_once('/').map(|(r, _)| r.to_owned()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names.dedup();
+        }
+        names
+    }
+
+    /// ローカルブランチ `name` の ref。
+    fn local_entry(&self, name: &str) -> Option<&RefEntry> {
+        self.refs
+            .as_ref()?
+            .refs
             .entries
             .iter()
-            .any(|e| e.kind == amonhen_model::RefKind::Local && e.name == local)
-            .then(|| local.to_owned())
+            .find(|e| e.kind == amonhen_model::RefKind::Local && e.name == name)
+    }
+
+    /// ブランチ `branch` を checkout している、今編集しているもの以外の worktree（macOS 版の `otherWorktree(using:)`）。
+    fn other_worktree(&self, branch: &str) -> Option<&WorktreeInfo> {
+        let editing_dir = self.repo.as_ref().and_then(|r| r.paths().workdir);
+        self.worktrees.iter().find(|w| {
+            w.branch.as_deref() == Some(branch)
+                && !editing_dir
+                    .as_ref()
+                    .is_some_and(|d| same_path(&d.display().to_string(), &w.path))
+        })
+    }
+
+    /// ブランチ `name` からプルリクエストを作れるか（GitHub のリポジトリで gh が使え、既定のブランチ以外か、fork
+    /// なら既定のブランチからも。macOS 版の `canCreatePullRequest(from:)`）。
+    fn can_create_pull_request(&self, name: &str) -> bool {
+        let fork = self.github.target.as_ref().is_some_and(|t| t.is_fork());
+        let local_base = self.groups.as_ref().and_then(|g| g.local_base());
+        self.github.github.is_some()
+            && crate::github::available()
+            && (fork || local_base != Some(name))
+    }
+
+    /// 新しい worktree のダイアログ（`existing` なら、checkout していないローカルブランチ `start` をそのまま
+    /// checkout する。macOS 版の `newWorktree(from:existingBranch:)`）。
+    fn new_worktree(&mut self, repo: Arc<Repository>, start: String, existing: bool) {
+        self.dialog = Some(Dialog::NewWorktree {
+            repo,
+            branch: if existing {
+                start.clone()
+            } else {
+                String::new()
+            },
+            start,
+            folder: String::new(),
+            existing,
+        });
+        self.dialog_inputs += 1;
+    }
+
+    /// Set Upstream of …: ローカルブランチ `branch` の上流を、リモートのブランチから選ぶ（今のブランチでなくても）。
+    fn set_upstream(&mut self, branch: String) {
+        let Some(repo) = self.repo.clone() else {
+            return beep();
+        };
+        let choices: Vec<String> = self
+            .refs
+            .as_ref()
+            .map(|r| {
+                r.refs
+                    .entries
+                    .iter()
+                    .filter(|e| {
+                        e.kind == amonhen_model::RefKind::Remote && !e.name.ends_with("/HEAD")
+                    })
+                    .map(|e| e.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if choices.is_empty() {
+            return beep();
+        }
+        // 既定は、同じ名前のリモートのブランチ。
+        let chosen = choices
+            .iter()
+            .position(|c| c.ends_with(&format!("/{branch}")))
+            .unwrap_or(0);
+        self.dialog = Some(Dialog::SetUpstream {
+            repo,
+            branch,
+            choices,
+            chosen,
+        });
+    }
+
+    /// サイドバーの Pull <branch> from <upstream>…（macOS 版の `pullBranchWithConfirmation`）。今のブランチなら
+    /// Pull のダイアログ。ほかのブランチは、先にそのリモートを Fetch して、進めるだけで済めば checkout せずに進め、
+    /// 両方に新しいコミットがあれば checkout してから Pull のダイアログで取り込み方を選ぶ（`pull_branch_fetched`）。
+    fn pull_branch(&mut self, name: String, context: &ComponentContext<Self>) {
+        if self
+            .refs
+            .as_ref()
+            .and_then(|r| r.refs.head_branch.as_deref())
+            == Some(name.as_str())
+        {
+            return self.update(Message::Command("pull".to_owned()), context);
+        }
+        let upstream = self
+            .local_entry(&name)
+            .filter(|e| !e.gone)
+            .and_then(|e| e.detail.clone());
+        let (Some(repo), Some(upstream)) = (self.repo.clone(), upstream) else {
+            return beep();
+        };
+        let Some((remote, _)) = self.split_remote_branch(&upstream) else {
+            return beep();
+        };
+        self.busy = Some("Fetch…".to_owned());
+        context.spawn_background(move |_| {
+            let fetch = json!({ "op": "fetch", "remote": remote });
+            let reply: Value = serde_json::from_str(&repo.run_json(&fetch.to_string()))
+                .unwrap_or_else(|e| json!({ "error": e.to_string() }));
+            if reply["error"].is_string() {
+                return Message::OperationFailed(
+                    repo,
+                    crate::failure::Failure::from_reply(&reply, Some(fetch)),
+                );
+            }
+            let count = |base: &str, tip: &str| -> u64 {
+                let command = json!({ "op": "between", "base": base, "tip": tip, "limit": 1 });
+                let reply: Value =
+                    serde_json::from_str(&repo.run_json(&command.to_string())).unwrap_or_default();
+                reply["info"]["count"].as_u64().unwrap_or(0)
+            };
+            let incoming = count(&name, &upstream);
+            let outgoing = count(&upstream, &name);
+            // 進めるだけなら、前と後の絵。
+            let preview = if incoming > 0 && outgoing == 0 {
+                let query = json!({
+                    "op": "movePreview", "from": &name, "to": &upstream, "branch": &name,
+                });
+                serde_json::from_str::<Value>(&repo.run_json(&query.to_string()))
+                    .unwrap_or_default()["info"]
+                    .clone()
+            } else {
+                Value::Null
+            };
+            Message::PullBranchFetched(repo, name, upstream, incoming, outgoing, preview)
+        });
+    }
+
+    /// checkout していないブランチの上流を Fetch し終えた（`pull_branch`）: 新しいものがなければそう知らせ、進める
+    /// だけなら Pull として fast-forward を確かめ、両方に新しいコミットがあれば checkout してよいかを聞く。
+    fn pull_branch_fetched(
+        &mut self,
+        repo: Arc<Repository>,
+        branch: String,
+        upstream: String,
+        incoming: u64,
+        outgoing: u64,
+        preview: Value,
+    ) {
+        if incoming == 0 {
+            self.dialog = Some(Dialog::Failed {
+                title: tr!(
+                    "{branch} is up to date with {upstream}",
+                    branch = &branch,
+                    upstream = &upstream
+                ),
+                message: String::new(),
+            });
+        } else if outgoing == 0 {
+            self.dialog = Some(Dialog::ConfirmDrawn {
+                repo,
+                title: tr!(
+                    "Pull {branch} from {upstream}?",
+                    branch = &branch,
+                    upstream = &upstream
+                ),
+                message: format!(
+                    "{}{}{}",
+                    tr!("Moves {branch} forward (fast-forward).", branch = &branch),
+                    amonhen_model::i18n::sentence_gap(),
+                    tr!("You can Undo this (Ctrl+Alt+Z).")
+                ),
+                button: "Pull".to_owned(),
+                command: json!({ "op": "fastForward", "branch": &branch }),
+                preview,
+                how: Arc::new(crate::drawing::How::Move(crate::drawing::Move {
+                    moving: branch.clone(),
+                    kind: "local",
+                    after_title: tr!("After the pull"),
+                    lost_note: String::new(),
+                    lost_red: false,
+                    removes: false,
+                })),
+            });
+        } else {
+            // checkout し終えて ref を読んだら、Pull のダイアログを出す（`Message::Refs`）。
+            self.pull_after_checkout = Some(branch.clone());
+            self.dialog = Some(Dialog::Confirm {
+                repo,
+                title: tr!("Checkout {branch} to Pull?", branch = &branch),
+                message: tr!(
+                    "{branch} and {upstream} both have new commits. Merging or rebasing them needs {branch} checked out; Pull then asks how.",
+                    branch = &branch,
+                    upstream = &upstream
+                ),
+                button: "Checkout".to_owned(),
+                command: json!({ "op": "checkout", "branch": &branch }),
+            });
+        }
     }
 
     /// いくつも選んだブランチ・タグのメニュー（GTK4 版の `refops::several`）: 名前をコピー、今のブランチ以外を 1 つの
@@ -13917,6 +14689,16 @@ impl Root {
                         .iter()
                         .any(|w| w.branch.as_deref() == Some(n))
             };
+            // 上流より先にだけあるブランチは、まとめて上流へ Push する（1 つの確認で、名前と数を並べる）。
+            if locals.iter().all(|n| {
+                self.local_entry(n)
+                    .is_some_and(|e| e.detail.is_some() && !e.gone && e.ahead > 0 && e.behind == 0)
+            }) {
+                items.push(MenuItem::item(
+                    format!("push-several:{}", locals.join("\n")),
+                    tr!("Push {count} Branches…", count = locals.len()),
+                ));
+            }
             if !locals.iter().any(|n| used(n)) {
                 items.push(MenuItem::item(
                     format!("delete-several:{}", locals.join("\n")),
@@ -14246,7 +15028,7 @@ impl Root {
                             "Kept, it brings back the submodule’s commits and stashes when you add it again, including ones not pushed."
                         )
                     ),
-                    tr!("Remove"),
+                    tr!("Remove Submodule"),
                     Vec::new(),
                     vec![(
                         tr!(
@@ -14924,72 +15706,17 @@ impl Root {
         }
     }
 
-    /// チェックアウトしていないブランチを上流と合わせる項目（GTK4 版の `refops::sync_items`。最後の Fetch の
-    /// 時点）: 上流がなければ Publish、遅れているだけなら Fast-Forward（チェックアウトしないで進める）、先にある
-    /// だけなら Push。分かれていればチェックアウトして merge か rebase をする（上の項目）。
-    fn sync_items(&self, entry: &RefEntry) -> Vec<MenuItem> {
-        let name = &entry.name;
-        let mut items = Vec::new();
-        match &entry.detail {
-            Some(upstream) if !entry.gone => {
-                if (entry.ahead == 0) == (entry.behind == 0) {
-                    return items;
-                }
-                if entry.ahead > 0 {
-                    items.push(MenuItem::item(
-                        format!("push-branch:{name}"),
-                        tr!(
-                            "Push {branch} to {target}…",
-                            branch = name,
-                            target = upstream
-                        ),
-                    ));
-                } else if !self
-                    .worktrees
-                    .iter()
-                    .any(|w| w.branch.as_deref() == Some(name.as_str()))
-                {
-                    // ほかの worktree が checkout しているなら動かせない（その作業ツリーとずれる）。
-                    items.push(MenuItem::item(
-                        format!("fast-forward:{name}"),
-                        tr!(
-                            "Fast-Forward {name} to {upstream}…",
-                            name = name,
-                            upstream = upstream
-                        ),
-                    ));
-                }
-            }
-            _ => {
-                // リモートがなければ Publish の先がないので出さない（GTK4 版と同じ）。
-                let has_remote = self.refs.as_ref().is_some_and(|r| {
-                    r.refs
-                        .entries
-                        .iter()
-                        .any(|e| e.kind == amonhen_model::RefKind::Remote)
-                });
-                if !has_remote {
-                    return items;
-                }
-                items.push(MenuItem::item(
-                    format!("push-branch:{name}"),
-                    tr!("Publish {name}…", name = name),
-                ));
-            }
-        }
-        items.push(MenuItem::separator("-sync"));
-        items
-    }
-
-    /// 「Reset <今のブランチ> to <コミット>…」の確認（GTK4 版の `commitops::ask_reset`）。
-    fn reset(&mut self, oid: String) {
+    /// 「Reset <今のブランチ> to <コミット>…」の確認（GTK4 版の `commitops::ask_reset`）。`label` は見出しに出す
+    /// 名前（サイドバーのブランチ・タグから。なければ短い ID）。
+    fn reset(&mut self, oid: String, label: Option<&str>) {
         let Some(repo) = self.repo.clone() else {
             return beep();
         };
         let branch = self.head_name();
+        let id = label.unwrap_or(&oid[..oid.len().min(8)]).to_owned();
         self.dialog = Some(Dialog::Reset {
             repo,
-            title: tr!("Reset {branch} to {id}?", branch = branch, id = &oid[..8]),
+            title: tr!("Reset {branch} to {id}?", branch = branch, id = id),
             oid,
             mode: 1,
         });
@@ -15062,8 +15789,11 @@ impl Root {
                     remote = remote
                 ),
             ),
-            CheckoutTarget::Detach(oid) => (
-                tr!("Checkout {name}?", name = &oid[..oid.len().min(8)]),
+            CheckoutTarget::Detach(oid, name) => (
+                tr!(
+                    "Checkout {name}?",
+                    name = name.as_deref().unwrap_or(&oid[..oid.len().min(8)])
+                ),
                 json!({ "op": "detach", "oid": oid }),
                 tr!("HEAD is detached (on no branch)."),
             ),
@@ -21024,8 +21754,8 @@ enum CheckoutTarget {
     Branch(String),
     /// リモートのブランチを追跡するローカルブランチを作って切り替える。
     Track(String),
-    /// コミットを detached HEAD で。
-    Detach(String),
+    /// コミットを detached HEAD で（見出しに出す名前。タグなど。なければ短い ID）。
+    Detach(String, Option<String>),
 }
 
 /// 見出しに出す起点（全桁のコミット ID なら 8 桁に。GTK4 版の `titles::shown_start`）。
@@ -25810,16 +26540,8 @@ fn tree_item_key(from: &IInspectable) -> Option<(xaml::UIElement, String)> {
     None
 }
 
-/// 木の項目（TreeViewNode）の鍵。
-fn node_key(node: &IInspectable) -> Option<String> {
-    let unknown = node.cast::<windows_core_reactor::IUnknown>().ok()?;
-    windows_reactor::tree_node_key_by_identity(unknown.as_raw() as usize)
-}
-
-/// サイドバーの木のドラッグ（GTK4 版・macOS 版のお気に入りの並べ替え）。WinUI の TreeView は、もとから項目を引いて
-/// 別の項目の中・間へ動かせる。お気に入りのブランチだけを引けるようにし、Branches の中で落としたら、その並びを
-/// お気に入りの順にする（ほかの所なら何もしない）。どちらでも木は作り直す。
-fn hook_tree_drag() {
+/// サイドバーの木（TreeView）。木には参照を付けられないので、包む Grid から子をたどって探す。
+fn sidebar_tree() -> Option<xaml::TreeView> {
     fn find(node: &xaml::DependencyObject, depth: u32) -> Option<xaml::TreeView> {
         if let Ok(tree) = node.cast::<xaml::TreeView>() {
             return Some(tree);
@@ -25830,10 +26552,33 @@ fn hook_tree_drag() {
         let count = xaml::VisualTreeHelper::GetChildrenCount(node).ok()?;
         (0..count).find_map(|i| find(&xaml::VisualTreeHelper::GetChild(node, i).ok()?, depth - 1))
     }
-    let Some(tree) = SIDEBAR_ELEMENT
+    SIDEBAR_ELEMENT
         .with(|e| e.borrow().clone())
         .and_then(|ui| find(&ui.cast().ok()?, 6))
-    else {
+}
+
+/// サイドバーの木の鍵 `key` の項目を、その下の項目ごと開く・たたむ（macOS 版の Expand All・Collapse All）。木を
+/// 作り直すと、項目は作ったときの開き方に戻る。
+fn set_sidebar_expanded(key: &str, expanded: bool) {
+    let done = sidebar_tree()
+        .and_then(|tree| tree.cast::<IInspectable>().ok())
+        .is_some_and(|tree| windows_reactor::set_tree_node_expanded(&tree, key, expanded));
+    if !done {
+        beep();
+    }
+}
+
+/// 木の項目（TreeViewNode）の鍵。
+fn node_key(node: &IInspectable) -> Option<String> {
+    let unknown = node.cast::<windows_core_reactor::IUnknown>().ok()?;
+    windows_reactor::tree_node_key_by_identity(unknown.as_raw() as usize)
+}
+
+/// サイドバーの木のドラッグ（GTK4 版・macOS 版のお気に入りの並べ替え）。WinUI の TreeView は、もとから項目を引いて
+/// 別の項目の中・間へ動かせる。お気に入りのブランチだけを引けるようにし、Branches の中で落としたら、その並びを
+/// お気に入りの順にする（ほかの所なら何もしない）。どちらでも木は作り直す。
+fn hook_tree_drag() {
+    let Some(tree) = sidebar_tree() else {
         return;
     };
     let identity = tree
