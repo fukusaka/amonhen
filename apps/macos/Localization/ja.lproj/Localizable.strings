@@ -2192,4 +2192,4 @@
 "Everyone who fetches from %@ loses it; your branches stay." = "%@ から Fetch する全員から消えます。手元のブランチは残ります。";
 "Push %ld Branches…" = "%ld 本のブランチを Push…";
 "Push %ld branches?" = "%ld 本のブランチを Push しますか？";
-"%@ → %@ (%ld commits)" = "%1$@ → %2$@（%3$ld コミット）";
+"%@ → %@ (%@)" = "%1$@ → %2$@（%3$@）";

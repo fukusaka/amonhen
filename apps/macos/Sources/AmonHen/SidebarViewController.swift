@@ -1871,7 +1871,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     /// ブランチをまとめてそれぞれの上流へ送る前に確かめる（送ったものは Undo では戻せない）。
     private func confirmPushBranches(_ items: [RefItem], actions: Actions) {
-        let lines = items.map { L("%@ → %@ (%ld commits)", $0.name, $0.detail ?? "", $0.ahead) }
+        let lines = items.map { L("%@ → %@ (%@)", $0.name, $0.detail ?? "", L("%ld commits", $0.ahead)) }
         confirmDestructive(
             L("Push %ld branches?", items.count),
             message: lines.joined(separator: "\n") + "\n\n" + Actions.cantUndo,
