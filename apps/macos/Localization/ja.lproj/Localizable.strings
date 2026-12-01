@@ -384,7 +384,7 @@
 /* RepositorySettings.swift */
 "Points to" = "接続先";
 "Edit…" = "編集…";
-"Remove…" = "削除…";
+"Remove…" = "取り除く…";
 "Add Remote…" = "リモートを追加…";
 "Runs" = "動くとき";
 "Location: %@" = "場所: %@";
@@ -475,7 +475,7 @@
 "New name" = "新しい名前";
 "Edit URL" = "URL を編集";
 "URL for %@" = "%@ の URL";
-"Remove %@?" = "%@ を削除しますか？";
+"Remove %@?" = "%@ を取り除きますか？";
 "This removes the remote’s settings and its remote-tracking branches (%@/…). The remote repository isn’t touched." = "リモートの設定と、追跡しているリモートブランチ（%@/…）が消えます。リモートのリポジトリには触れません。";
 ".gitignore (at the top of the working tree; committed and shared)" = ".gitignore（作業ツリーの直下。コミットして共有する）";
 ".git/info/exclude (this repository only; not shared)" = ".git/info/exclude（このリポジトリだけ。共有しない）";
@@ -1131,7 +1131,7 @@
 "Can’t open the worktree" = "worktree を開けません";
 "Click to edit this worktree" = "押すと、この worktree を編集する";
 "Creates a branch from %@ and checks it out in a new folder." = "%@ からブランチを作り、新しいフォルダに checkout します。";
-"Edit This Worktree" = "この worktree を編集";
+"Switch to This Worktree" = "この worktree に切り替える";
 "Editing this worktree" = "この worktree を編集中";
 "Folder" = "フォルダ";
 "In the worktree “%@”." = "worktree「%@」で行います。";
@@ -1140,15 +1140,15 @@
 "Locked: %@" = "ロック中: %@";
 "New Worktree" = "新しい worktree";
 "Prune Worktrees" = "worktree を Prune";
-"Remove Worktree" = "削除";
-"Remove Worktree…" = "削除…";
-"Remove the worktree “%@”?" = "worktree「%@」を削除しますか？";
+"Remove Worktree" = "取り除く";
+"Remove Worktree…" = "取り除く…";
+"Remove the worktree “%@”?" = "worktree「%@」を取り除きますか？";
 "Removes the folder %@. The branch stays." = "フォルダ %@ を消します。ブランチは残ります。";
-"Unlock and Remove Worktree…" = "ロックを外して削除…";
-"Unlock and Remove" = "ロックを外して削除";
+"Unlock and Remove Worktree…" = "ロックを外して取り除く…";
+"Unlock and Remove" = "ロックを外して取り除く";
 "This worktree is locked." = "この worktree はロックしてあります。";
 "This worktree is locked: “%@”." = "この worktree はロックしてあります（理由:「%@」）。";
-"Removing it unlocks it first." = "ロックを外してから削除します。";
+"Removing it unlocks it first." = "ロックを外してから取り除きます。";
 "detached HEAD" = "detached HEAD";
 "locked" = "ロック中";
 "missing" = "なし";
@@ -1257,8 +1257,8 @@
 "Filter Branches…" = "ブランチを絞り込む…";
 "%ld branches" = "%ld 本のブランチ";
 "Copy %ld Names" = "%ld 個の名前をコピー";
-"Add %ld to Favorites" = "%ld 本をお気に入りに入れる";
-"Remove %ld from Favorites" = "%ld 本をお気に入りから外す";
+"Add %ld to Favorites" = "%ld 本のブランチをお気に入りに入れる";
+"Remove %ld from Favorites" = "%ld 本のブランチをお気に入りから外す";
 "Archive %ld Branches" = "%ld 本のブランチをアーカイブ";
 "Unarchive %ld Branches" = "%ld 本のブランチをアーカイブから戻す";
 "Delete %ld Branches…" = "%ld 本のブランチを削除…";
@@ -2167,3 +2167,25 @@
 "Fetching the contents…" = "中身を取ってきています…";
 "This file’s contents aren’t here yet." = "このファイルの中身はまだ手元にありません。";
 "This file’s contents aren’t here yet (partial clone)." = "partial clone なので、このファイルの中身がまだ手元にありません。";
+
+/* サイドバーの右クリックの組み直し */
+"Remove Remote" = "取り除く";
+"Remove Submodule" = "取り除く";
+"Current Branch (%@)" = "今のブランチ（%@）";
+"Rewrite %@" = "%@ を書き換える";
+"Pull %@ from %@…" = "%2$@ から %1$@ に Pull…";
+"Pull %@ from %@?" = "%2$@ から %1$@ に Pull しますか？";
+"Set Upstream of %@…" = "%@ の上流を設定…";
+"New" = "新規";
+"New Worktree from %@…" = "%@ から新しい worktree…";
+"Export" = "書き出す";
+"Stash Changes…" = "変更を stash…";
+"Reload" = "読み直す";
+"New Branch…" = "新しいブランチ…";
+"New Tag…" = "新しいタグ…";
+"Update %@" = "%@ を Update";
+"Update %@…" = "%@ を Update…";
+"%@ is up to date with %@" = "%1$@ は %2$@ と同じです";
+"Checkout %@ to Pull?" = "%@ を Checkout して Pull しますか？";
+"%@ and %@ both have new commits. Merging or rebasing them needs %@ checked out; Pull then asks how." = "%1$@ と %2$@ の両方に新しいコミットがあります。merge か rebase で合わせるには %3$@ を Checkout します。そのあとの Pull で取り込み方を選びます。";
+"Checks out %@ in a new folder." = "%@ を新しいフォルダに Checkout します。";

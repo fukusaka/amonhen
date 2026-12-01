@@ -28,7 +28,7 @@ enum RemoteSheet {
         alert.messageText = L("Remove %@?", name)
         alert.informativeText = L("This removes the remote’s settings and its remote-tracking branches (%@/…). The remote repository isn’t touched.", name) + sentenceGap + Actions.cantUndo
         // 戻せないので、赤く、↩ では押せない（↩ は Cancel）。
-        let delete = alert.addButton(withTitle: L("Remove"))
+        let delete = alert.addButton(withTitle: L("Remove Remote"))
         delete.markDestructive()
         alert.addButton(withTitle: L("Cancel")).keyEquivalent = "\r"
         guard let window else { return alert.runModal() == .alertFirstButtonReturn }
