@@ -7,6 +7,15 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- The sidebar's context menus no longer offer what git then refuses: Delete for a branch checked out in another
+  worktree, checking out a remote branch as a new local branch when that branch exists (it moves to it), and opening a
+  worktree whose folder is gone (it offers Locate Moved Folder…). Removing a locked worktree says so, with the reason,
+  and Edit This Worktree isn't offered on the worktree already being edited.
+
 ### [0.2.20] - 2026-11-30
 
 A small fix release: previews and image comparisons in History's Changes no longer draw over the pinned file header
