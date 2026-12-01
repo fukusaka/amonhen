@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.0] - 2026-12-02
+
+The sidebar's context menus are regrouped: branches, remote branches and tags share one shape with section headers
+and submenus, and add Reset, Pull on any branch, Set Upstream, New Worktree and Delete from a remote. Items that git
+would then refuse are no longer offered.
 
 #### Changed
 
