@@ -1545,6 +1545,13 @@ First release.
 
 ## VSCode extension
 
+### Unreleased
+
+#### Fixed
+
+- Abort closes the merge editors it opened even when it comes while a merge editor is still filling in its Result, as
+  on a slow machine; before, one could stay open.
+
 ### [0.2.13] - 2026-11-30
 
 The bundled macOS engine is signed with Developer ID and notarized again (0.2.7 to 0.2.12 were not). With the engine,
