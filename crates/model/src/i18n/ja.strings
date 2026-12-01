@@ -1144,7 +1144,7 @@
 "A path" = "パス";
 "SSH host {host}" = "SSH 先 {host}";
 "Other" = "その他";
-"Remove {name}?" = "{name} を削除しますか？";
+"Remove {name}?" = "{name} を取り除きますか？";
 "This removes the remote’s settings and its remote-tracking branches ({name}/…). The remote repository isn’t touched." = "リモートの設定と、追跡しているリモートブランチ（{name}/…）が消えます。リモートのリポジトリには触れません。";
 "Edit Remote" = "リモートを編集";
 "Same as the fetch URL" = "fetch と同じ";
@@ -1152,7 +1152,7 @@
 "Push URL" = "push の URL";
 "Points to" = "接続先";
 "Check Connection" = "接続を確認";
-"Remove…" = "削除…";
+"Remove…" = "取り除く…";
 "Connecting…" = "つないでいます…";
 "Reachable: {branches} branches, {tags} tags" = "つながりました: ブランチ {branches}、タグ {tags}";
 ", HEAD at {branch}" = "、HEAD は {branch}";
@@ -1343,8 +1343,8 @@
 "Copy Branch Name" = "ブランチ名をコピー";
 "Copy Tag Name" = "タグ名をコピー";
 "Copy {count} Names" = "{count} 個の名前をコピー";
-"Remove {count} from Favorites" = "{count} 本をお気に入りから外す";
-"Add {count} to Favorites" = "{count} 本をお気に入りに入れる";
+"Remove {count} from Favorites" = "{count} 本のブランチをお気に入りから外す";
+"Add {count} to Favorites" = "{count} 本のブランチをお気に入りに入れる";
 "Unarchive {count} Branches" = "{count} 本のブランチをアーカイブから戻す";
 "Archive {count} Branches" = "{count} 本のブランチをアーカイブ";
 "Delete {count} Branches…" = "{count} 本のブランチを削除…";
@@ -1388,10 +1388,10 @@
 "Fast-forward {branch} to {upstream}?" = "{branch} を {upstream} まで進めますか？";
 
 /* GTK4: リモートの追加・編集のシートと、サイドバーのリモートの操作 */
-"Remove…" = "削除…";
+"Remove…" = "取り除く…";
 "Rename…" = "名前を変更…";
 "Edit URL…" = "URL を編集…";
-"Remove {name}?" = "{name} を削除しますか？";
+"Remove {name}?" = "{name} を取り除きますか？";
 "This removes the remote’s settings and its remote-tracking branches ({name}/…). The remote repository isn’t touched." = "リモートの設定と、追跡しているリモートブランチ（{name}/…）が消えます。リモートのリポジトリには触れません。";
 "A path" = "パス";
 "SSH host {host}" = "SSH 先 {host}";
@@ -1618,17 +1618,17 @@
 "Creates a branch from {start} and checks it out in a new folder." = "{start} からブランチを作り、新しいフォルダに checkout します。";
 "Branch name" = "ブランチの名前";
 "Folder" = "フォルダ";
-"Edit This Worktree" = "この worktree を編集";
-"Remove Worktree" = "削除";
-"Remove Worktree…" = "削除…";
-"Remove the worktree “{name}”?" = "worktree「{name}」を削除しますか？";
+"Switch to This Worktree" = "この worktree に切り替える";
+"Remove Worktree" = "取り除く";
+"Remove Worktree…" = "取り除く…";
+"Remove the worktree “{name}”?" = "worktree「{name}」を取り除きますか？";
 "{path} has uncommitted changes in {count} files. They are lost with the folder. The branch stays." = "{path} には、コミットしていない変更が {count} ファイルあります。フォルダと一緒に失われます。ブランチは残ります。";
 "Removes the folder {path}. The branch stays." = "フォルダ {path} を消します。ブランチは残ります。";
-"Unlock and Remove Worktree…" = "ロックを外して削除…";
-"Unlock and Remove" = "ロックを外して削除";
+"Unlock and Remove Worktree…" = "ロックを外して取り除く…";
+"Unlock and Remove" = "ロックを外して取り除く";
 "This worktree is locked." = "この worktree はロックしてあります。";
 "This worktree is locked: “{reason}”." = "この worktree はロックしてあります（理由:「{reason}」）。";
-"Removing it unlocks it first." = "ロックを外してから削除します。";
+"Removing it unlocks it first." = "ロックを外してから取り除きます。";
 
 /* GTK4: Stashes・Reflog の worktree の帯 */
 "Applies to ✎ {name}" = "戻す先: ✎ {name}";
@@ -2612,3 +2612,31 @@
 "Couldn’t read the stash: {error}" = "stash を読めませんでした: {error}";
 "Couldn’t read the diff: {error}" = "差分を読めませんでした: {error}";
 "Couldn’t read the subjects: {error}" = "件名を読めませんでした: {error}";
+
+/* サイドバーの右クリックの組み直し */
+"Remove Remote" = "取り除く";
+"Remove Submodule" = "取り除く";
+"Current Branch ({name})" = "今のブランチ（{name}）";
+"Rewrite {name}" = "{name} を書き換える";
+"Pull {branch} from {upstream}…" = "{upstream} から {branch} に Pull…";
+"Pull {branch} from {upstream}?" = "{upstream} から {branch} に Pull しますか？";
+"Set Upstream of {branch}…" = "{branch} の上流を設定…";
+"New" = "新規";
+"New Worktree from {name}…" = "{name} から新しい worktree…";
+"Export" = "書き出す";
+"Stash Changes…" = "変更を stash…";
+"Reload" = "読み直す";
+"New Branch…" = "新しいブランチ…";
+"New Tag…" = "新しいタグ…";
+"Update {path}…" = "{path} を Update…";
+"{branch} is up to date with {upstream}" = "{branch} は {upstream} と同じです";
+"Checkout {branch} to Pull?" = "{branch} を Checkout して Pull しますか？";
+"{branch} and {upstream} both have new commits. Merging or rebasing them needs {branch} checked out; Pull then asks how." = "{branch} と {upstream} の両方に新しいコミットがあります。merge か rebase で合わせるには {branch} を Checkout します。そのあとの Pull で取り込み方を選びます。";
+"Checks out {name} in a new folder." = "{name} を新しいフォルダに Checkout します。";
+"Everyone who fetches from {remote} loses it; your branches stay." = "{remote} から Fetch する全員から消えます。手元のブランチは残ります。";
+"Push {count} Branches…" = "{count} 本のブランチを Push…";
+"Push {count} branches?" = "{count} 本のブランチを Push しますか？";
+"{branch} → {upstream} ({count} commits)" = "{branch} → {upstream}（{count} コミット）";
+"Moves {name} forward (fast-forward)." = "{name} を進めます（fast-forward）。";
+"Expand All" = "すべて開く";
+"Collapse All" = "すべて畳む";

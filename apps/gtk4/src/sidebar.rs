@@ -1823,10 +1823,46 @@ impl Inner {
                 None => Vec::new(),
             };
         }
+        // Pull Requests の見出し: Reload・Open in Browser（macOS 版と同じ）。
+        if data.key == PULL_REQUESTS_KEY {
+            return match self.actions.borrow().as_ref() {
+                Some(actions) => crate::github::pull_requests_menu(actions),
+                None => Vec::new(),
+            };
+        }
+        // 名前のフォルダ（feature/ や Inactive・Archived）: 中をまとめて開く・たたむ（macOS 版と同じ。リモートそのもの
+        // の行はリモートのメニュー）。
+        if matches!(data.item, Item::Folder)
+            && data.remote.is_none()
+            && let Some(row) = self.row_of_key(&data.key)
+            && row.is_expandable()
+        {
+            let open = row.clone();
+            let close = row;
+            return vec![
+                menu::action(tr!("Expand All"), move || {
+                    set_expanded_deep(&open, true, true)
+                }),
+                menu::action(tr!("Collapse All"), move || {
+                    set_expanded_deep(&close, false, true)
+                }),
+            ];
+        }
         match self.on_menu.borrow().as_ref() {
             Some(f) => f(data, known),
             None => Vec::new(),
         }
+    }
+
+    /// 鍵が `key` の行（開いている行の中から）。
+    fn row_of_key(&self, key: &str) -> Option<gtk::TreeListRow> {
+        (0..self.model.n_items())
+            .filter_map(|i| self.model.row(i))
+            .find(|r| {
+                r.item()
+                    .and_downcast::<Node>()
+                    .is_some_and(|n| n.imp().data.borrow().key == key)
+            })
     }
 
     /// 絞り込みの語を変える（変わったら作り直す）。

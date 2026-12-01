@@ -2206,6 +2206,8 @@ pub enum CheckoutTarget {
     Track(String),
     /// コミットを detached HEAD で。
     Detach(String),
+    /// コミット（16 進）を detached HEAD で。シートには短い ID の代わりに名前（タグなど）を出す。
+    DetachNamed(String, String),
 }
 
 /// Checkout の前に、何が起きるか（作業中の変更はそのまま持って行く、追跡ブランチを作る、detached になる）を見せる。
@@ -2252,6 +2254,11 @@ pub fn checkout(actions: &Rc<Actions>, target: CheckoutTarget) {
             ),
             CheckoutTarget::Detach(oid) => (
                 tr!("Checkout {name}?", name = &oid[..oid.len().min(8)]),
+                json!({ "op": "detach", "oid": oid }),
+                tr!("HEAD is detached (on no branch)."),
+            ),
+            CheckoutTarget::DetachNamed(oid, name) => (
+                tr!("Checkout {name}?", name = name),
                 json!({ "op": "detach", "oid": oid }),
                 tr!("HEAD is detached (on no branch)."),
             ),
@@ -2534,9 +2541,9 @@ pub fn pop(actions: &Rc<Actions>, name: &str, message: Option<&str>, pop: bool) 
     );
 }
 
-/// チェックアウトしていないブランチを上流まで進める前に確かめる（前と後の絵つき。macOS 版の
-/// `fastForwardWithConfirmation`）。
-pub fn fast_forward(actions: &Rc<Actions>, name: &str, upstream: &str) {
+/// ほかのブランチの Pull で、進めるだけで済むとき: checkout せずに上流まで進める前に確かめる（前と後の絵つき。
+/// macOS 版の `fastForwardWithConfirmation(_:to:pull:)`）。
+fn pull_fast_forward(actions: &Rc<Actions>, name: &str, upstream: &str) {
     let (actions, name, upstream) = (actions.clone(), name.to_owned(), upstream.to_owned());
     glib::spawn_future_local(async move {
         let Some(repo) = actions.repo() else { return };
@@ -2546,20 +2553,23 @@ pub fn fast_forward(actions: &Rc<Actions>, name: &str, upstream: &str) {
         )
         .await["info"]
             .clone();
-        let sheet = Sheet::unnamed(
-            parent(&actions).as_ref(),
-            &tr!(
-                "Fast-forward {branch} to {upstream}?",
-                branch = name,
-                upstream = upstream
-            ),
-            &can_undo(),
+        let title = tr!(
+            "Pull {branch} from {upstream}?",
+            branch = name,
+            upstream = upstream
         );
+        let message = format!(
+            "{}{}{}",
+            tr!("Moves {name} forward (fast-forward).", name = name),
+            amonhen_model::i18n::sentence_gap(),
+            can_undo()
+        );
+        let sheet = Sheet::unnamed(parent(&actions).as_ref(), &title, &message);
         if !preview["drawing"].is_null() {
             let (area, set) = crate::rewritedraw::new_move(crate::rewritedraw::Move {
                 moving: name.clone(),
                 kind: "local",
-                after_title: tr!("After the fast-forward"),
+                after_title: tr!("After the pull"),
                 lost_note: String::new(),
                 lost_red: false,
                 removes: false,
@@ -2567,10 +2577,87 @@ pub fn fast_forward(actions: &Rc<Actions>, name: &str, upstream: &str) {
             set(&preview);
             sheet.add(&area);
         }
-        sheet.buttons("Fast-Forward", false, None);
+        sheet.buttons("Pull", false, None);
         if sheet.run().await == Response::Ok {
             actions.perform_sequence(vec![json!({ "op": "fastForward", "branch": name })]);
         }
+    });
+}
+
+/// ローカルブランチ `name` に上流を Pull する。今のブランチなら Pull のシート（取り込み方を選ぶ）。ほかのブランチは、
+/// 先に Fetch して、進めるだけで済めば checkout せずに進める（作業ツリーがないので merge・rebase はできない）。両方に
+/// 新しいコミットがあれば、checkout してから Pull のシートで取り込み方を選ぶ（そう断ってから。macOS 版の
+/// `pullBranchWithConfirmation`）。
+pub fn pull_branch(actions: &Rc<Actions>, name: &str) {
+    if actions.head().as_deref() == Some(name) {
+        return pull(actions, "git");
+    }
+    let Some(target) = Target::current(actions) else {
+        return;
+    };
+    let (actions, name) = (actions.clone(), name.to_owned());
+    glib::spawn_future_local(async move {
+        let Some(before) = sync_state(&actions, &target, Some(name.clone())).await else {
+            return;
+        };
+        let Some((remote, _)) = before.upstream.as_deref().and_then(|u| u.split_once('/')) else {
+            return beep(&actions);
+        };
+        let fetch = json!({ "op": "fetch", "remote": remote });
+        let a = actions.clone();
+        actions.perform_with(vec![fetch], move |reply| {
+            let done = reply["ok"].as_bool() == Some(true)
+                && reply["outcome"].as_str().is_none_or(|o| o == "done");
+            if !done {
+                return;
+            }
+            glib::spawn_future_local(async move {
+                let Some(state) = sync_state(&a, &target, Some(name.clone())).await else {
+                    return;
+                };
+                let upstream = state.upstream.clone().unwrap_or_default();
+                if state.incoming.count == 0 {
+                    return target
+                        .inform(
+                            parent(&a).as_ref(),
+                            &tr!(
+                                "{branch} is up to date with {upstream}",
+                                branch = name,
+                                upstream = upstream
+                            ),
+                            "",
+                        )
+                        .await;
+                }
+                if state.outgoing.count == 0 {
+                    return pull_fast_forward(&a, &name, &upstream);
+                }
+                let sheet = Sheet::unnamed(
+                    parent(&a).as_ref(),
+                    &tr!("Checkout {branch} to Pull?", branch = name),
+                    &tr!(
+                        "{branch} and {upstream} both have new commits. Merging or rebasing them needs {branch} checked out; Pull then asks how.",
+                        branch = name,
+                        upstream = upstream
+                    ),
+                );
+                sheet.buttons("Checkout", false, None);
+                if sheet.run().await != Response::Ok {
+                    return;
+                }
+                let after = a.clone();
+                a.perform_with(
+                    vec![json!({ "op": "checkout", "branch": name })],
+                    move |reply| {
+                        let done = reply["ok"].as_bool() == Some(true)
+                            && reply["outcome"].as_str().is_none_or(|o| o == "done");
+                        if done {
+                            pull(&after, "git");
+                        }
+                    },
+                );
+            });
+        });
     });
 }
 

@@ -1952,10 +1952,19 @@ fn build_tab(
     let (a, h, o) = (actions.clone(), head.clone(), open_submodule.clone());
     let rdo = range_diff_opener.clone();
     let w = Rc::downgrade(&worktrees);
+    // worktree を新しい窓で開く（手元のものだけ。macOS 版と同じ）。
+    let open_worktree: Rc<dyn Fn(&str)> = {
+        let open = open.clone();
+        Rc::new(move |path: &str| open(PathBuf::from(path)))
+    };
     sidebar.set_actions(actions.clone());
     sidebar.connect_menu(move |data, known| match &data.item {
         sidebar::Item::Worktree(info) => match w.upgrade() {
-            Some(worktrees) => worktrees::menu(&a, &worktrees, info),
+            Some(worktrees) => worktrees::menu(&a, &worktrees, info, &open_worktree),
+            None => Vec::new(),
+        },
+        sidebar::Item::Page(sidebar::Page::WorkingCopy) => match w.upgrade() {
+            Some(worktrees) => worktrees::working_copy_menu(&a, &worktrees),
             None => Vec::new(),
         },
         _ => refops::menu(

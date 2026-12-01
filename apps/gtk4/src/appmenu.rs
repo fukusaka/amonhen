@@ -549,7 +549,7 @@ fn handlers() -> Vec<(&'static str, Handler)> {
                 {
                     start = head.to_string();
                 }
-                crate::worktrees::new_worktree(&p.actions, &p.worktrees, start);
+                crate::worktrees::new_worktree(&p.actions, &p.worktrees, start, false);
             }),
         ),
         (
@@ -1470,28 +1470,39 @@ fn set_upstream(p: &Rc<Parts>) {
     let Some(branch) = head_branch(p) else {
         return p.window().error_bell();
     };
-    let remotes: Vec<(String, String)> = p
-        .refs
-        .borrow()
-        .as_ref()
-        .map(|r| {
-            r.refs
-                .entries
-                .iter()
-                .filter(|e| e.kind == RefKind::Remote && !e.name.ends_with("/HEAD"))
-                .map(|e| (e.name.clone(), e.name.clone()))
-                .collect()
-        })
-        .unwrap_or_default();
-    if remotes.is_empty() {
-        return p.window().error_bell();
-    }
-    let same = remotes
-        .iter()
-        .position(|(n, _)| n.ends_with(&format!("/{branch}")))
-        .unwrap_or(0);
-    let actions = p.actions.clone();
+    set_upstream_of(&p.actions, &branch);
+}
+
+/// ローカルブランチ `branch` の上流を、リモートのブランチから選んで設定する（今のブランチでなくても。サイドバーの
+/// 「… の上流を設定…」。macOS 版の `setUpstream(of:)`）。
+pub fn set_upstream_of(actions: &Rc<crate::actions::Actions>, branch: &str) {
+    let Some(repo) = actions.repo() else { return };
+    let (actions, branch) = (actions.clone(), branch.to_owned());
     glib::spawn_future_local(async move {
+        let refs = gio::spawn_blocking(move || repo.load_refs().ok())
+            .await
+            .ok()
+            .flatten();
+        let remotes: Vec<(String, String)> = refs
+            .map(|r| {
+                r.refs
+                    .entries
+                    .iter()
+                    .filter(|e| e.kind == RefKind::Remote && !e.name.ends_with("/HEAD"))
+                    .map(|e| (e.name.clone(), e.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if remotes.is_empty() {
+            if let Some(w) = actions.window() {
+                w.error_bell();
+            }
+            return;
+        }
+        let same = remotes
+            .iter()
+            .position(|(n, _)| n.ends_with(&format!("/{branch}")))
+            .unwrap_or(0);
         let title = tr!("Upstream of {branch}", branch = branch);
         let Some(upstream) = actions
             .choose(

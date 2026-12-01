@@ -37,180 +37,377 @@ pub fn menu(
     let name = entry.name.clone();
     let current = head.unwrap_or("HEAD").to_owned();
     let mut items = Vec::new();
-    // 名前をコピー（ターミナルや PR に貼るため。リモートブランチは origin/ を付けたまま）。
-    if entry.kind != RefKind::Stash {
-        let title = match entry.kind {
-            RefKind::Local | RefKind::Remote => tr!("Copy Branch Name"),
-            RefKind::Tag => tr!("Copy Tag Name"),
-            _ => tr!("Copy Name"),
-        };
-        items.push(copy(title, name.clone()));
-        items.push(Item::Separator);
+    match entry.kind {
+        // Stashes の画面の一覧の行と同じメニュー。
+        RefKind::Stash => {
+            items.extend(crate::stashes::menu(
+                actions,
+                &name,
+                entry.detail.as_deref(),
+            ));
+            return items;
+        }
+        RefKind::Submodule => return submodule_menu(actions, &name, known, open_submodule),
+        _ => {}
     }
-    let run = |command: serde_json::Value| {
-        let actions = actions.clone();
-        move || actions.perform(command.clone())
+    // docs/ux.md の並び（コピー・移る・今のブランチに・上流と・新規・書き出す・管理・消す）。ブランチ・リモート
+    // ブランチ・タグで同じ形にし、git でできないものだけを出さない。よく使うものは見出しを付けて上に、あまり使わない
+    // ものは下に開くメニューに（macOS 版と同じ）。
+    // 名前をコピー（ターミナルや PR に貼るため。リモートブランチは origin/ を付けたまま）。
+    let title = match entry.kind {
+        RefKind::Local | RefKind::Remote => tr!("Copy Branch Name"),
+        _ => tr!("Copy Tag Name"),
     };
-    let merge = |items: &mut Vec<Item>| {
+    items.push(copy(title, name.clone()));
+    // コミットを指す ref の ID（16 進。Reset と detached の Checkout に渡す）。
+    let hex = entry.target.map(|t| t.to_string());
+    let other = actions.worktree_using(&name);
+    // ローカルブランチ `branch` へ移る項目。ほかの worktree が checkout しているブランチは checkout できない
+    // （git が断る）ので、その worktree を書き込む先にする。その worktree のフォルダがなければ開けないので、
+    // 移ったフォルダを探す（macOS 版と同じ）。
+    let checkout = |items: &mut Vec<Item>, branch: &str| match actions.worktree_using(branch) {
+        Some((worktree, path)) => {
+            let moved = worktrees.and_then(|w| {
+                let info = w.list().into_iter().find(|i| i.path == path)?;
+                info.prunable.is_some().then(|| (w.clone(), info))
+            });
+            match moved {
+                Some((w, info)) => {
+                    let a = actions.clone();
+                    items.push(menu::action(
+                        tr!("Locate Moved Folder of Worktree {name}…", name = worktree),
+                        move || crate::worktrees::locate(&a, &w, &info),
+                    ));
+                }
+                None => {
+                    let a = actions.clone();
+                    items.push(menu::action(
+                        tr!("Open Worktree {name}", name = worktree),
+                        move || a.edit_worktree(&path),
+                    ));
+                }
+            }
+        }
+        None => {
+            let (a, n) = (actions.clone(), branch.to_owned());
+            items.push(menu::action(titles::checkout(branch), move || {
+                sheets::checkout(&a, sheets::CheckoutTarget::Branch(n.clone()))
+            }));
+        }
+    };
+    // 移る。
+    let local_of_remote = (entry.kind == RefKind::Remote)
+        .then(|| known.local_of_remote(&name))
+        .flatten();
+    let movable = match entry.kind {
+        RefKind::Local => Some(name.as_str()) != head,
+        // 同じ名前のローカルブランチが今のブランチなら、移る先がない。
+        RefKind::Remote => local_of_remote.as_deref().is_none_or(|l| Some(l) != head),
+        _ => true,
+    };
+    if movable {
+        items.push(Item::Separator);
+        match entry.kind {
+            RefKind::Local => checkout(&mut items, &name),
+            // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
+            RefKind::Remote => match &local_of_remote {
+                Some(local) => checkout(&mut items, local),
+                None => {
+                    let (a, n) = (actions.clone(), name.clone());
+                    items.push(menu::action(titles::checkout(&name), move || {
+                        sheets::checkout(&a, sheets::CheckoutTarget::Track(n.clone()))
+                    }));
+                }
+            },
+            // タグは detached HEAD で（シートでそう断る）。
+            _ => {
+                if let Some(hex) = &hex {
+                    let (a, h, n) = (actions.clone(), hex.clone(), name.clone());
+                    items.push(menu::action(titles::checkout(&name), move || {
+                        sheets::checkout(
+                            &a,
+                            sheets::CheckoutTarget::DetachNamed(h.clone(), n.clone()),
+                        )
+                    }));
+                }
+            }
+        }
+    }
+    // 今のブランチに: この ref で今のブランチを書き換える。
+    if entry.kind != RefKind::Local || Some(name.as_str()) != head {
+        items.push(Item::Heading(tr!(
+            "Current Branch ({name})",
+            name = current
+        )));
         let (a, n, c) = (actions.clone(), name.clone(), current.clone());
         items.push(menu::action(titles::merge(&name, &current), move || {
             sheets::integrate(&a, &n, &c, false)
         }));
-    };
-    let rebase = |items: &mut Vec<Item>| {
         let (a, n, c) = (actions.clone(), name.clone(), current.clone());
         items.push(menu::action(titles::rebase(&current, &name), move || {
             sheets::integrate(&a, &n, &c, true)
         }));
-    };
-    // ローカルブランチ `branch` へ移る項目。ほかの worktree が checkout しているブランチは checkout できない
-    // （git が断る）ので、その worktree を書き込む先にする。その worktree のフォルダがなければ開けないので、
-    // 移ったフォルダを探す（macOS 版と同じ）。
-    let checkout = |items: &mut Vec<Item>, branch: &str| {
-        if Some(branch) == head {
-            return;
+        if let Some(hex) = &hex {
+            items.push(crate::commitops::reset_to_ref(actions, hex, &name));
         }
-        match actions.worktree_using(branch) {
-            Some((worktree, path)) => {
-                let moved = worktrees.and_then(|w| {
-                    let info = w.list().into_iter().find(|i| i.path == path)?;
-                    info.prunable.is_some().then(|| (w.clone(), info))
-                });
-                match moved {
-                    Some((w, info)) => {
-                        let a = actions.clone();
-                        items.push(menu::action(
-                            tr!("Locate Moved Folder of Worktree {name}…", name = worktree),
-                            move || crate::worktrees::locate(&a, &w, &info),
-                        ));
-                    }
-                    None => {
-                        let a = actions.clone();
-                        items.push(menu::action(
-                            tr!("Open Worktree {name}", name = worktree),
-                            move || a.edit_worktree(&path),
-                        ));
-                    }
+    }
+    // この ref を今のブランチで書き換える（ローカルブランチだけ。checkout していなくても、ドラッグと同じく
+    // fast-forward で済めばブランチだけ進め、そうでなければ先に checkout する）。
+    if entry.kind == RefKind::Local
+        && let Some(head) = head.filter(|h| *h != name)
+    {
+        let mut sub = Vec::new();
+        if let Some((_, path)) = &other {
+            let (a, p) = (actions.clone(), path.clone());
+            sub.push(menu::action(
+                tr!(
+                    "Open the Worktree of {branch} to Merge or Rebase",
+                    branch = name
+                ),
+                move || a.edit_worktree(&p),
+            ));
+        } else {
+            let (a, n, h) = (actions.clone(), name.clone(), head.to_owned());
+            sub.push(menu::action(titles::merge(head, &name), move || {
+                sheets::confirm_integrate(
+                    &a,
+                    tr!("Merge {rev} into {target}?", rev = h, target = n),
+                    "Merge",
+                    n.clone(),
+                    vec![h.clone()],
+                    false,
+                    vec![json!({ "op": "mergeInto", "target": n, "rev": h })],
+                )
+            }));
+            let (a, n, h) = (actions.clone(), name.clone(), head.to_owned());
+            sub.push(menu::action(titles::rebase(&name, head), move || {
+                sheets::confirm_integrate(
+                    &a,
+                    tr!("Rebase {target} onto {rev}?", target = n, rev = h),
+                    "Rebase",
+                    n.clone(),
+                    vec![h.clone()],
+                    true,
+                    vec![
+                        json!({ "op": "checkout", "branch": n }),
+                        json!({ "op": "rebase", "onto": h }),
+                    ],
+                )
+            }));
+        }
+        items.push(Item::Submenu(tr!("Rewrite {name}", name = name), sub));
+    }
+    // 上流と（ローカルブランチ）。Pull と Push はどのブランチでも同じシート。上流がなければ Publish。
+    if entry.kind == RefKind::Local {
+        items.push(Item::Heading(tr!("Upstream")));
+        let has_remotes = !known.remote_names().is_empty();
+        match &entry.detail {
+            Some(upstream) if !entry.gone => {
+                // ほかの worktree が checkout しているブランチは、ここでは動かせない（その作業ツリーとずれる）。上の
+                // Open Worktree から。
+                if entry.behind > 0 && other.is_none() {
+                    let (a, n) = (actions.clone(), name.clone());
+                    items.push(menu::action(
+                        tr!(
+                            "Pull {branch} from {upstream}…",
+                            branch = name,
+                            upstream = upstream
+                        ),
+                        move || sheets::pull_branch(&a, &n),
+                    ));
+                }
+                if entry.ahead > 0 {
+                    let (a, n) = (actions.clone(), name.clone());
+                    items.push(menu::action(titles::push(&name, upstream), move || {
+                        sheets::push(&a, Some(n.clone()), false, None)
+                    }));
                 }
             }
-            None => {
-                let (a, n) = (actions.clone(), branch.to_owned());
-                items.push(menu::action(titles::checkout(branch), move || {
-                    sheets::checkout(&a, sheets::CheckoutTarget::Branch(n.clone()))
-                }));
+            // リモートがなければ Publish の先がないので出さない（macOS 版と同じ）。
+            _ if has_remotes => {
+                let (a, n) = (actions.clone(), name.clone());
+                items.push(menu::action(
+                    tr!("Publish {name}…", name = name),
+                    move || sheets::publish(&a, &n, None),
+                ));
             }
+            _ => {}
         }
-    };
+        if has_remotes {
+            let (a, n) = (actions.clone(), name.clone());
+            items.push(menu::action(
+                tr!("Set Upstream of {branch}…", branch = name),
+                move || crate::appmenu::set_upstream_of(&a, &n),
+            ));
+        }
+        items.extend(pull_request_items(actions, &name, known));
+    }
+    items.push(Item::Separator);
+    // 新規。
+    let mut new = vec![new_branch(actions, &name)];
+    if entry.kind != RefKind::Tag {
+        new.push(new_tag(actions, &name));
+    }
+    // worktree: checkout していないローカルブランチはそのまま、それ以外は新しいブランチを作って。
+    if let Some(w) = worktrees
+        && (entry.kind != RefKind::Local || (Some(name.as_str()) != head && other.is_none()))
+    {
+        let (a, w, n, existing) = (
+            actions.clone(),
+            w.clone(),
+            name.clone(),
+            entry.kind == RefKind::Local,
+        );
+        new.push(menu::action(
+            tr!("New Worktree from {name}…", name = name),
+            move || crate::worktrees::new_worktree(&a, &w, n.clone(), existing),
+        ));
+    }
+    items.push(Item::Submenu(tr!("New"), new));
+    // 書き出す。
+    if crate::bundle::full_ref(entry.kind, &name).is_some() {
+        items.push(Item::Submenu(
+            tr!("Export"),
+            vec![
+                export_archive(actions, entry.kind, &name),
+                save_bundle(actions, entry.kind, &name),
+            ],
+        ));
+    }
     match entry.kind {
         RefKind::Local => {
-            let is_head = Some(name.as_str()) == head;
-            if !is_head {
-                checkout(&mut items, &name);
-                merge(&mut items);
-                rebase(&mut items);
-                items.push(Item::Separator);
-            }
-            items.extend(sync_items(actions, entry, is_head, known));
-            items.extend(favorite_items(actions, &name, known));
-            items.push(new_branch(actions, &name));
-            items.push(new_tag(actions, &name));
-            items.push(export_archive(actions, "refs/heads/", &name));
-            items.push(save_bundle(actions, entry.kind, &name));
+            // 管理。お気に入りとアーカイブは git の設定に書く（ブランチを消せば一緒に消え、名前を変えればついていく）。
+            items.push(Item::Separator);
             let (r, n) = (range_diff.clone(), name.clone());
             items.push(menu::action(
                 tr!("Compare with Previous Version"),
                 move || r.previous(Some(n.clone())),
             ));
+            items.extend(favorite_items(actions, &name, known));
             let (a, from) = (actions.clone(), name.clone());
             items.push(menu::action(tr!("Rename…"), move || {
                 ask_rename_branch(&a, &from)
             }));
             // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
-            if !is_head && actions.worktree_using(&name).is_none() {
+            if Some(name.as_str()) != head && other.is_none() {
+                items.push(Item::Separator);
                 let (a, n) = (actions.clone(), name.clone());
                 items.push(menu::action(titles::delete(&name), move || {
                     sheets::delete_branches(&a, vec![n.clone()])
                 }));
             }
-            items.extend(pull_request_items(actions, &name, known));
-        }
-        RefKind::Remote => {
-            // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
-            match known.local_of_remote(&name) {
-                Some(local) => checkout(&mut items, &local),
-                None => {
-                    let (a, n) = (actions.clone(), name.clone());
-                    items.push(menu::action(titles::checkout_as_local(&name), move || {
-                        sheets::checkout(&a, sheets::CheckoutTarget::Track(n.clone()))
-                    }));
-                }
-            }
-            merge(&mut items);
-            rebase(&mut items);
-            items.push(Item::Separator);
-            items.push(new_branch(actions, &name));
-            items.push(export_archive(actions, "refs/remotes/", &name));
-            items.push(save_bundle(actions, entry.kind, &name));
         }
         RefKind::Tag => {
-            merge(&mut items);
-            items.push(new_branch(actions, &name));
-            items.push(export_archive(actions, "refs/tags/", &name));
-            items.push(save_bundle(actions, entry.kind, &name));
             items.push(Item::Separator);
             items.extend(tag_items(actions, std::slice::from_ref(&name), known));
         }
-        // Stashes の画面の一覧の行と同じメニュー。
-        RefKind::Stash => items.extend(crate::stashes::menu(
-            actions,
-            &name,
-            entry.detail.as_deref(),
-        )),
-        RefKind::Submodule => {
-            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update… で変えられる（macOS 版と同じ）。
-            items.push(menu::action(
-                format!("Update {name}"),
-                run(json!({ "op": "updateSubmodules", "paths": [name] })),
-            ));
-            let (a, p) = (actions.clone(), name.clone());
-            items.push(menu::action("Update…", move || {
-                crate::submodulesheet::update(&a, vec![p.clone()])
-            }));
-            let state = known.submodules.get(&name).cloned();
-            if state.as_ref().is_none_or(|s| s.initialized) {
-                let (open, path) = (open_submodule.clone(), name.clone());
-                items.push(menu::action(tr!("Open in New Window"), move || open(&path)));
-            }
-            items.push(Item::Separator);
-            let state = state.unwrap_or_else(|| amonhen_model::SubmoduleState {
-                path: name.clone(),
-                name: name.clone(),
-                initialized: true,
-                ..Default::default()
-            });
-            let (a, s) = (actions.clone(), state.clone());
-            items.push(menu::action(tr!("Edit URL…"), move || {
-                crate::submodulesheet::set_url(&a, &s)
-            }));
-            let (a, s) = (actions.clone(), state.clone());
-            items.push(menu::action(tr!("Branch to Follow…"), move || {
-                crate::submodulesheet::set_branch(&a, &s)
-            }));
-            // 自分のフォルダにリポジトリのデータを持っていれば、.git/modules に移せる（macOS 版と同じ）。
-            if state.own_git_dir {
-                let (a, p) = (actions.clone(), state.path.clone());
+        RefKind::Remote => {
+            // リモートからブランチを消す（みんなから消え、戻せない）。見せたときのコミットのときだけ消す。
+            let remote = known
+                .remote_names()
+                .into_iter()
+                .chain(known.branch_remotes.iter().cloned())
+                .filter(|r| {
+                    name.strip_prefix(r.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+                })
+                .max_by_key(String::len);
+            if let Some(remote) = remote {
+                let branch = name[remote.len() + 1..].to_owned();
+                let mut command =
+                    json!({ "op": "deleteRemoteBranch", "remote": remote, "branch": branch });
+                if let Some(hex) = &hex {
+                    command["expect"] = json!(hex);
+                }
+                let question = tr!("Delete {tag} from {remote}?", tag = branch, remote = remote);
+                let message = format!(
+                    "{}{}{}",
+                    tr!(
+                        "Everyone who fetches from {remote} loses it; your branches stay.",
+                        remote = remote
+                    ),
+                    amonhen_model::i18n::sentence_gap(),
+                    sheets::cant_undo()
+                );
+                items.push(Item::Separator);
+                let a = actions.clone();
                 items.push(menu::action(
-                    tr!("Move Repository Data into .git/modules"),
-                    move || crate::submodulesheet::absorb(&a, &p),
+                    tr!("Delete {tag} from {remote}…", tag = branch, remote = remote),
+                    move || {
+                        sheets::confirm_ref_then(
+                            &a,
+                            question.clone(),
+                            message.clone(),
+                            tr!("Delete"),
+                            true,
+                            vec![command.clone()],
+                        )
+                    },
                 ));
             }
-            items.push(Item::Separator);
-            let (a, s) = (actions.clone(), state);
-            items.push(menu::action(tr!("Remove…"), move || {
-                crate::submodulesheet::remove(&a, &s)
-            }));
         }
+        _ => {}
     }
+    items
+}
+
+/// submodule の行のメニュー（macOS 版と同じ）: Copy Path・Copy URL、Update <path>（git の既定: 記録したコミット、
+/// 中の submodule には入らない）・Update <path>…（変えられる）・Open in New Window、URL と追うブランチ、Remove…。
+fn submodule_menu(
+    actions: &Rc<Actions>,
+    name: &str,
+    known: &Known,
+    open_submodule: &OpenSubmodule,
+) -> Vec<Item> {
+    let name = name.to_owned();
+    let state = known.submodules.get(&name).cloned();
+    let mut items = vec![copy(tr!("Copy Path"), name.clone())];
+    if let Some(url) = state.as_ref().and_then(|s| s.url.clone()) {
+        items.push(copy(tr!("Copy URL"), url));
+    }
+    items.push(Item::Separator);
+    let a = actions.clone();
+    let command = json!({ "op": "updateSubmodules", "paths": [name] });
+    items.push(menu::action(tr!("Update {path}", path = name), move || {
+        a.perform(command.clone())
+    }));
+    let (a, p) = (actions.clone(), name.clone());
+    items.push(menu::action(
+        tr!("Update {path}…", path = name),
+        move || crate::submodulesheet::update(&a, vec![p.clone()]),
+    ));
+    if state.as_ref().is_none_or(|s| s.initialized) {
+        let (open, path) = (open_submodule.clone(), name.clone());
+        items.push(menu::action(tr!("Open in New Window"), move || open(&path)));
+    }
+    items.push(Item::Separator);
+    let state = state.unwrap_or_else(|| amonhen_model::SubmoduleState {
+        path: name.clone(),
+        name: name.clone(),
+        initialized: true,
+        ..Default::default()
+    });
+    let (a, s) = (actions.clone(), state.clone());
+    items.push(menu::action(tr!("Edit URL…"), move || {
+        crate::submodulesheet::set_url(&a, &s)
+    }));
+    let (a, s) = (actions.clone(), state.clone());
+    items.push(menu::action(tr!("Branch to Follow…"), move || {
+        crate::submodulesheet::set_branch(&a, &s)
+    }));
+    // 自分のフォルダにリポジトリのデータを持っていれば、.git/modules に移せる（macOS 版と同じ）。
+    if state.own_git_dir {
+        let (a, p) = (actions.clone(), state.path.clone());
+        items.push(menu::action(
+            tr!("Move Repository Data into .git/modules"),
+            move || crate::submodulesheet::absorb(&a, &p),
+        ));
+    }
+    items.push(Item::Separator);
+    let (a, s) = (actions.clone(), state);
+    items.push(menu::action(tr!("Remove…"), move || {
+        crate::submodulesheet::remove(&a, &s)
+    }));
     items
 }
 
@@ -223,7 +420,12 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
             let (a, s) = (actions.clone(), subtree.clone());
             menu::action(title, move || f(&a, &s))
         };
-        return vec![
+        let mut items = vec![copy(tr!("Copy Path"), subtree.dir.clone())];
+        if let Some(url) = &subtree.url {
+            items.push(copy(tr!("Copy URL"), url.clone()));
+        }
+        items.push(Item::Separator);
+        items.extend([
             item("Pull…", |a, s| {
                 crate::subtreesheet::pull_or_push(a, s, false)
             }),
@@ -231,7 +433,8 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
                 crate::subtreesheet::pull_or_push(a, s, true)
             }),
             item("Split…", crate::subtreesheet::split),
-        ];
+        ]);
+        return items;
     }
     if matches!(data.item, sidebar::Item::Group) && data.title == "Subtrees" {
         let a = actions.clone();
@@ -240,6 +443,12 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
         })];
     }
     if let Some(remote) = &data.remote {
+        let (a, r) = (actions.clone(), remote.clone());
+        let copy_url = menu::action(tr!("Copy URL"), move || copy_remote_url(&a, &r));
+        let (a, r) = (actions.clone(), remote.clone());
+        let fetch = menu::action(format!("Fetch {remote}"), move || {
+            a.perform(json!({ "op": "fetch", "remote": r }))
+        });
         let (a, r) = (actions.clone(), remote.clone());
         let edit = menu::action(tr!("Edit…"), move || crate::remotesheet::edit(&a, &r));
         // Prune もリモートと話す（消えたブランチを読む）ので、先に聞く。
@@ -266,18 +475,36 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
         let remove = menu::action(tr!("Remove…"), move || {
             crate::remotesheet::confirm_remove(&a, &r)
         });
-        return vec![edit, prune, Item::Separator, remove];
+        return vec![
+            copy_url,
+            Item::Separator,
+            fetch,
+            edit,
+            prune,
+            Item::Separator,
+            remove,
+        ];
     }
     if matches!(data.item, sidebar::Item::Group) && data.title == "Branches" {
         let a = actions.clone();
-        return vec![menu::action(tr!("Clean Up Branches…"), move || {
-            a.clean_up_branches()
-        })];
+        let new = menu::action(tr!("New Branch…"), move || ask_new_branch(&a, "HEAD"));
+        let a = actions.clone();
+        let clean = menu::action(tr!("Clean Up Branches…"), move || a.clean_up_branches());
+        return vec![new, clean];
     }
     if matches!(data.item, sidebar::Item::Group) && data.title == "Remotes" {
         let a = actions.clone();
-        return vec![menu::action(tr!("Add Remote…"), move || {
-            crate::remotesheet::add(&a)
+        let fetch = menu::action(tr!("Fetch All"), move || {
+            a.perform(json!({ "op": "fetch" }))
+        });
+        let a = actions.clone();
+        let add = menu::action(tr!("Add Remote…"), move || crate::remotesheet::add(&a));
+        return vec![fetch, add];
+    }
+    if matches!(data.item, sidebar::Item::Group) && data.title == "Tags" {
+        let a = actions.clone();
+        return vec![menu::action(tr!("New Tag…"), move || {
+            ask_new_tag(&a, "HEAD")
         })];
     }
     // Submodules の見出し（macOS 版と同じ）。
@@ -309,56 +536,29 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
     Vec::new()
 }
 
-/// 上流と合わせる（最後の Fetch の時点）。上流がなければ Publish、遅れているだけなら Fast-Forward（チェックアウト
-/// しないで進める）、先にあるだけなら Push。チェックアウト中のブランチはツールバーの Pull・Push で。分かれていれば
-/// チェックアウトして merge か rebase をする（上の Checkout）。
-fn sync_items(
-    actions: &Rc<Actions>,
-    entry: &amonhen_model::RefEntry,
-    is_head: bool,
-    known: &Known,
-) -> Vec<Item> {
-    let name = entry.name.clone();
-    let mut items = Vec::new();
-    match &entry.detail {
-        Some(upstream) if !entry.gone => {
-            if is_head || (entry.ahead == 0) == (entry.behind == 0) {
-                return items;
-            }
-            let a = actions.clone();
-            if entry.ahead > 0 {
-                items.push(menu::action(titles::push(&name, upstream), move || {
-                    sheets::push(&a, Some(name.clone()), false, None)
-                }));
-            } else if actions.worktree_using(&name).is_none() {
-                // ほかの worktree が checkout しているなら動かせない（その作業ツリーとずれる）。上の Open Worktree
-                // から（macOS 版と同じ）。
-                let (n, u) = (name.clone(), upstream.to_owned());
-                items.push(menu::action(
-                    tr!(
-                        "Fast-Forward {name} to {upstream}…",
-                        name = name,
-                        upstream = upstream
-                    ),
-                    move || sheets::fast_forward(&a, &n, &u),
-                ));
+/// リモート `name` の URL（fetch の）をクリップボードに入れる（なければ鳴らす）。
+fn copy_remote_url(actions: &Rc<Actions>, name: &str) {
+    let (actions, name) = (actions.clone(), name.to_owned());
+    glib::spawn_future_local(async move {
+        let Some(repo) = actions.repo() else { return };
+        let reply = sheets::run(&repo, json!({ "op": "remotes" })).await;
+        let url = reply["info"]["remotes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["name"].as_str() == Some(name.as_str()))
+            .and_then(|r| r["fetchUrl"].as_str().map(str::to_owned));
+        match (url, gtk::gdk::Display::default()) {
+            (Some(url), Some(display)) => display.clipboard().set_text(&url),
+            _ => {
+                if let Some(w) = actions.window() {
+                    w.error_bell();
+                }
             }
         }
-        // リモートがなければ Publish の先がないので出さない（macOS 版と同じ）。
-        _ if known.remote_names().is_empty() => return items,
-        _ => {
-            let a = actions.clone();
-            items.push(menu::action(
-                tr!("Publish {name}…", name = name),
-                move || sheets::publish(&a, &name, None),
-            ));
-        }
-    }
-    items.push(Item::Separator);
-    items
+    });
 }
 
-/// `text` をクリップボードに入れる項目。
 /// ブランチのプルリクエストの項目（macOS 版と同じ）: 既定のブランチ以外から。開いているものがあれば作らずに
 /// それを開く。
 fn pull_request_items(actions: &Rc<Actions>, name: &str, known: &Known) -> Vec<Item> {
@@ -380,9 +580,10 @@ fn pull_request_items(actions: &Rc<Actions>, name: &str, known: &Known) -> Vec<I
             })
         }
     };
-    vec![Item::Separator, item]
+    vec![item]
 }
 
+/// `text` をクリップボードに入れる項目。
 fn copy(title: String, text: String) -> Item {
     menu::action(title, move || {
         if let Some(display) = gtk::gdk::Display::default() {
@@ -474,6 +675,22 @@ fn several(actions: &Rc<Actions>, known: &Known, head: Option<&str>) -> Vec<Item
             },
             move || a.perform_sequence(commands.clone()),
         ));
+        // 上流より先にだけあるブランチは、まとめて上流へ Push する（1 つの確認で、名前と数を並べる。macOS 版と同じ）。
+        let branches: Vec<amonhen_model::RefEntry> = selected
+            .iter()
+            .filter(|e| e.kind == RefKind::Local)
+            .cloned()
+            .collect();
+        if branches
+            .iter()
+            .all(|e| e.detail.is_some() && !e.gone && e.ahead > 0 && e.behind == 0)
+        {
+            let a = actions.clone();
+            items.push(menu::action(
+                tr!("Push {count} Branches…", count = branches.len()),
+                move || confirm_push_branches(&a, &branches),
+            ));
+        }
         // 今のブランチと、ほかの worktree が checkout しているブランチは消せない（git が断る）。
         if locals
             .iter()
@@ -659,6 +876,39 @@ fn tag_items(actions: &Rc<Actions>, names: &[String], known: &Known) -> Vec<Item
         }));
     }
     items
+}
+
+/// ブランチをまとめてそれぞれの上流へ送る前に確かめる（送ったものは Undo では戻せない。macOS 版と同じ）。
+fn confirm_push_branches(actions: &Rc<Actions>, branches: &[amonhen_model::RefEntry]) {
+    let lines: Vec<String> = branches
+        .iter()
+        .map(|e| {
+            tr!(
+                "{branch} → {upstream} ({count} commits)",
+                branch = e.name,
+                upstream = e.detail.as_deref().unwrap_or_default(),
+                count = e.ahead
+            )
+        })
+        .collect();
+    let commands: Vec<serde_json::Value> = branches
+        .iter()
+        .filter_map(|e| {
+            let (remote, branch) = e.detail.as_deref()?.split_once('/')?;
+            Some(json!({
+                "op": "push", "remote": remote, "branch": e.name, "remoteBranch": branch,
+                "force": false, "setUpstream": false,
+            }))
+        })
+        .collect();
+    sheets::confirm_ref_then(
+        actions,
+        tr!("Push {count} branches?", count = branches.len()),
+        format!("{}\n\n{}", lines.join("\n"), sheets::cant_undo()),
+        "Push".to_owned(),
+        false,
+        commands,
+    );
 }
 
 /// タグをリモートへ送る前に確かめる（リモートと話す操作は先に聞く。送ったものは Undo では戻せない。macOS 版と同じ）。
@@ -850,9 +1100,10 @@ pub fn ask_rename_branch(actions: &Rc<Actions>, name: &str) {
     });
 }
 
-/// Export Archive…: ref（`kind` は `refs/heads/` など。同じ名前のブランチとタグを取り違えない）の時点を書き出す。
-fn export_archive(actions: &Rc<Actions>, kind: &str, name: &str) -> Item {
-    let (a, rev, label) = (actions.clone(), format!("{kind}{name}"), name.to_owned());
+/// Export Archive…: ref（完全な名前で。同じ名前のブランチとタグを取り違えない）の時点を書き出す。
+fn export_archive(actions: &Rc<Actions>, kind: RefKind, name: &str) -> Item {
+    let rev = crate::bundle::full_ref(kind, name).unwrap_or_else(|| name.to_owned());
+    let (a, label) = (actions.clone(), name.to_owned());
     menu::action(tr!("Export Archive…"), move || {
         crate::archive::export(&a, rev.clone(), label.clone())
     })
