@@ -9,6 +9,7 @@ import type { Repository } from '../state/repository.ts';
 import { groupChanges } from '../state/changes.ts';
 import { shortName } from '../state/operations.ts';
 import type { ViewName } from '../view/protocol.ts';
+import type { Node } from './sidebar.ts';
 import { rebaseAction, runAction } from './dragDrop.ts';
 import { MainPanel } from './mainPanel.ts';
 import { refusedMidSequence } from './sequenceCommands.ts';
@@ -43,7 +44,12 @@ export function registerMenuCommands(manager: RepositoryManager, show: (view?: V
         await stageChanges(repo, changes, 'stage');
       }),
     ),
-    vscode.commands.registerCommand('amonhen.setUpstream', withRepo(setUpstream)),
+    // サイドバーのブランチの行からは、そのブランチの上流（今のブランチでなくても）
+    vscode.commands.registerCommand('amonhen.setUpstream', async (node?: Node) => {
+      const repo = manager.current;
+      if (!repo) return;
+      await setUpstream(repo, node?.kind === 'branch' && !node.remote ? node.ref.name : undefined);
+    }),
     vscode.commands.registerCommand('amonhen.rebase', withRepo(rebase)),
     vscode.commands.registerCommand('amonhen.history.goToHead', () => {
       if (!manager.current) return;
@@ -58,9 +64,11 @@ export function registerMenuCommands(manager: RepositoryManager, show: (view?: V
   );
 }
 
-/** 今のブランチの上流をリモートのブランチから選ぶ（`git branch --set-upstream-to`） */
-async function setUpstream(repo: Repository): Promise<void> {
-  const head = (await repo.backend.head()).branch;
+/**
+ * ブランチ（`refs/heads/...`。なければ今のブランチ）の上流をリモートのブランチから選ぶ（`git branch --set-upstream-to`）
+ */
+async function setUpstream(repo: Repository, branch?: string): Promise<void> {
+  const head = branch ?? (await repo.backend.head()).branch;
   if (!head) {
     void vscode.window.showWarningMessage('Set Upstream… needs a branch checked out (HEAD is detached).');
     return;

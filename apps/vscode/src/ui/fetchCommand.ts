@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { RepositoryManager } from '../state/manager.ts';
 import type { Repository } from '../state/repository.ts';
 import { pruneLine } from '../sync/fetchPlan.ts';
+import type { Node } from './sidebar.ts';
 import { showError } from './stageCommands.ts';
 
 /**
@@ -37,13 +38,7 @@ async function chooseRemote(repo: Repository): Promise<{ remote?: string } | und
 }
 
 export function registerFetchCommand(manager: RepositoryManager, fetched?: () => Promise<void>): vscode.Disposable {
-  return vscode.commands.registerCommand('amonhen.fetch', async () => {
-    const repo = manager.current;
-    if (!repo) {
-      return;
-    }
-    const chosen = await chooseRemote(repo);
-    if (!chosen) return;
+  const fetch = async (repo: Repository, chosen: { remote?: string }): Promise<void> => {
     const run = async (): Promise<void> => {
       try {
         await vscode.window.withProgress(
@@ -58,5 +53,22 @@ export function registerFetchCommand(manager: RepositoryManager, fetched?: () =>
       }
     };
     await run();
-  });
+  };
+  return vscode.Disposable.from(
+    vscode.commands.registerCommand('amonhen.fetch', async () => {
+      const repo = manager.current;
+      if (!repo) return;
+      const chosen = await chooseRemote(repo);
+      if (chosen) await fetch(repo, chosen);
+    }),
+    // サイドバーのリモートの行（Fetch）と Remotes の見出し（Fetch All）。どこから取るかは項目で選んだので、聞かずに取る
+    vscode.commands.registerCommand('amonhen.remote.fetch', async (node?: Node) => {
+      const repo = manager.current;
+      if (repo && node?.kind === 'remote') await fetch(repo, { remote: node.remote.name });
+    }),
+    vscode.commands.registerCommand('amonhen.remotes.fetchAll', async () => {
+      const repo = manager.current;
+      if (repo) await fetch(repo, {});
+    }),
+  );
 }

@@ -272,6 +272,11 @@ export interface RepositoryBackend {
   rebaseTodo(base: string | null, todoPath: string, messagePath?: string | null): Promise<RebaseResult>;
   /** ローカルブランチ branch を remote の remoteBranch へ push する */
   push(remote: string, branch: string, remoteBranch: string, opts?: PushOptions): Promise<void>;
+  /**
+   * remote のブランチ branch（短い名前）をリモートから消す。expect があれば、リモートのブランチがまだそのコミットの
+   * ときだけ（`--force-with-lease`）。戻せない
+   */
+  deleteRemoteBranch(remote: string, branch: string, expect?: string): Promise<void>;
   /** base から tip までに足したファイル（バイナリか。名前の変更は数えない） */
   addedFiles(base: string, tip: string): Promise<{ path: string; binary: boolean }[]>;
   /**
@@ -1019,6 +1024,14 @@ export class CliBackend implements RepositoryBackend {
     if (opts.force) args.push(opts.expect ? `--force-with-lease=refs/heads/${remoteBranch}:${opts.expect}` : '--force-with-lease');
     if (opts.setUpstream) args.push('--set-upstream');
     args.push(remote, `refs/heads/${branch}:refs/heads/${remoteBranch}`);
+    await this.git.exec(args, { cwd: this.root, network: true });
+  }
+
+  async deleteRemoteBranch(remote: string, branch: string, expect?: string): Promise<void> {
+    const args = ['push'];
+    // 見せたときのコミットのときだけ消す（ほかの人が足したコミットを黙って消さない）
+    if (expect) args.push(`--force-with-lease=refs/heads/${branch}:${expect}`);
+    args.push(remote, `:refs/heads/${branch}`);
     await this.git.exec(args, { cwd: this.root, network: true });
   }
 
