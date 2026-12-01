@@ -626,7 +626,14 @@ export class SidebarProvider implements vscode.TreeDataProvider<Node>, vscode.Di
         const facts = node.remote ? undefined : this.branchFacts.info;
         // worktree が 2 つ以上なら、今のブランチ（書き込む先のもの）に ✎ を添える
         const editing = !node.remote && node.ref.isHead && this.engine && this.worktrees.worktrees.length > 1;
-        return branchItem(node, other, facts && branchFlags(facts, shortName(node.ref.name)), editing);
+        const item = branchItem(node, other, facts && branchFlags(facts, shortName(node.ref.name)), editing);
+        // 同じ名前のローカルブランチがあるリモートブランチは、追跡するブランチを作れない（git が断る）。そのブランチへ移る
+        const local = node.remote && repo ? localBranchOf(node, repo.current.branches) : undefined;
+        if (local && repo) {
+          const elsewhere = local.isHead ? undefined : this.worktrees.checkedOutElsewhere(shortName(local.name), repo.root);
+          item.contextValue = `remoteBranch;local${local.isHead ? ';current' : ''}${elsewhereContext(elsewhere)}`;
+        }
+        return item;
       }
       case 'worktree':
         return this.worktreeItem(node.worktree);
@@ -900,17 +907,33 @@ function branchItem(node: Extract<Node, { kind: 'branch' }>, other?: Worktree, f
   if (other) lines.push(`Checked out in the worktree “${worktreeName(other)}” (${other.path})`);
   if (merged) lines.push(flags!.pullRequest !== undefined ? `Merged by pull request #${flags!.pullRequest}` : 'Merged into the default branch');
   item.tooltip = lines.join('\n');
-  // `;elsewhere` はほかの worktree が checkout している（Checkout・Fast-Forward の代わりに Open Worktree）
+  // `;elsewhere` はほかの worktree が checkout している（Checkout・Fast-Forward・Delete の代わりに Open Worktree）
   item.contextValue = node.remote
     ? 'remoteBranch'
     : (ref.isHead ? 'branch.current' : 'branch') +
       syncState(ref) +
       (node.pinned ? ';pinned' : '') +
       (flags?.archived ? ';archived' : '') +
-      (other ? ';elsewhere' : '');
+      elsewhereContext(other);
   // 選ぶと、そのブランチの履歴をメインビューに出す
   item.command = { command: 'amonhen.showRef', title: 'Show History', arguments: [ref.name] };
   return item;
+}
+
+/**
+ * ほかの worktree が checkout している印。`;elsewhere` は Open Worktree、その worktree のフォルダが消えていれば
+ * （`;prunable`）開けないので、代わりに移したフォルダを探す
+ */
+function elsewhereContext(other: Worktree | undefined): string {
+  if (!other) return '';
+  return other.prunable !== null ? ';elsewhere;prunable' : ';elsewhere';
+}
+
+/** リモートブランチ（`origin/main`）と同じ名前のローカルブランチ（`main`）。ローカルブランチの行ならそのもの */
+export function localBranchOf(node: Extract<Node, { kind: 'branch' }>, branches: readonly Ref[] | undefined): Ref | undefined {
+  if (!node.remote) return node.ref;
+  const name = shortName(node.ref.name).slice(node.remote.length + 1);
+  return (branches ?? []).find((b) => b.name === `refs/heads/${name}`);
 }
 
 /**

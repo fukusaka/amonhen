@@ -996,7 +996,9 @@ What git says, and what the app keeps:
   discard, merge, rebase, pull, reset, cherry-pick, revert, stash (push and pop) and Undo. Repository-wide commands
   (fetch, creating, renaming or deleting branches and tags, remotes) work the same from any worktree.
 - A branch can be checked out in only one worktree. The app never forces it (`--ignore-other-worktrees`): choosing a
-  branch that another worktree has checked out moves the edited worktree there instead.
+  branch that another worktree has checked out moves the edited worktree there instead (if that worktree's folder is
+  gone, it offers Locate Moved Folder… instead). Such a branch can't be deleted, so Delete isn't offered for it, and
+  checking out a remote branch whose local branch already exists moves to that local branch.
 - "The current branch" is the edited worktree's branch: bold with an accent icon in Branches, the filled label in
   History, the toolbar's Branch. Three marks tell worktrees apart everywhere: ✎ the edited worktree, ⌂ the main
   worktree (the one holding `.git`), ⑂ a linked worktree. In Branches, the current branch gets ✎, the main worktree's
@@ -1006,8 +1008,9 @@ What git says, and what the app keeps:
   History.
 - Worktrees are created and removed with git (`git worktree add`, `remove`, `prune`; listed with
   `git worktree list --porcelain`), never by editing `.git/worktrees`. Removing one with changes asks, then uses
-  `--force`; locked worktrees are shown as locked and never pruned; a worktree whose folder is gone is shown as
-  prunable.
+  `--force`; locked worktrees are shown as locked and never pruned; removing a locked one is named Unlock and Remove
+  Worktree…, and its sheet gives the lock's reason; a worktree whose folder is gone is shown as prunable. Edit This
+  Worktree isn't offered on the worktree already being edited.
 - The other worktrees are not opened just to count their changes: the opened repository's engine runs `git status`
   in each of them (eight at a time) and answers for all of them in one request (`worktreeChanges`; over SSH one
   connection serves every worktree). The engine remembers the counts and counts again only the worktrees that changed:

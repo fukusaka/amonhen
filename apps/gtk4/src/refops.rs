@@ -25,6 +25,7 @@ pub fn menu(
     head: Option<&str>,
     open_submodule: &OpenSubmodule,
     range_diff: &crate::rangediff::Opener,
+    worktrees: Option<&Rc<crate::worktrees::Worktrees>>,
 ) -> Vec<Item> {
     let sidebar::Item::Ref(entry) = &data.item else {
         return remote_menu(actions, data);
@@ -62,28 +63,49 @@ pub fn menu(
             sheets::integrate(&a, &n, &c, true)
         }));
     };
-    match entry.kind {
-        RefKind::Local => {
-            let is_head = Some(name.as_str()) == head;
-            let elsewhere = actions.worktree_using(&name);
-            if !is_head {
-                match &elsewhere {
-                    // ほかの worktree が checkout しているブランチは checkout できない（git が断る）。その
-                    // worktree を書き込む先にする。
-                    Some((worktree, path)) => {
-                        let (a, p) = (actions.clone(), path.clone());
+    // ローカルブランチ `branch` へ移る項目。ほかの worktree が checkout しているブランチは checkout できない
+    // （git が断る）ので、その worktree を書き込む先にする。その worktree のフォルダがなければ開けないので、
+    // 移ったフォルダを探す（macOS 版と同じ）。
+    let checkout = |items: &mut Vec<Item>, branch: &str| {
+        if Some(branch) == head {
+            return;
+        }
+        match actions.worktree_using(branch) {
+            Some((worktree, path)) => {
+                let moved = worktrees.and_then(|w| {
+                    let info = w.list().into_iter().find(|i| i.path == path)?;
+                    info.prunable.is_some().then(|| (w.clone(), info))
+                });
+                match moved {
+                    Some((w, info)) => {
+                        let a = actions.clone();
                         items.push(menu::action(
-                            tr!("Open Worktree {name}", name = worktree),
-                            move || a.edit_worktree(&p),
+                            tr!("Locate Moved Folder of Worktree {name}…", name = worktree),
+                            move || crate::worktrees::locate(&a, &w, &info),
                         ));
                     }
                     None => {
-                        let (a, n) = (actions.clone(), name.clone());
-                        items.push(menu::action(titles::checkout(&name), move || {
-                            sheets::checkout(&a, sheets::CheckoutTarget::Branch(n.clone()))
-                        }));
+                        let a = actions.clone();
+                        items.push(menu::action(
+                            tr!("Open Worktree {name}", name = worktree),
+                            move || a.edit_worktree(&path),
+                        ));
                     }
                 }
+            }
+            None => {
+                let (a, n) = (actions.clone(), branch.to_owned());
+                items.push(menu::action(titles::checkout(branch), move || {
+                    sheets::checkout(&a, sheets::CheckoutTarget::Branch(n.clone()))
+                }));
+            }
+        }
+    };
+    match entry.kind {
+        RefKind::Local => {
+            let is_head = Some(name.as_str()) == head;
+            if !is_head {
+                checkout(&mut items, &name);
                 merge(&mut items);
                 rebase(&mut items);
                 items.push(Item::Separator);
@@ -103,8 +125,8 @@ pub fn menu(
             items.push(menu::action(tr!("Rename…"), move || {
                 ask_rename_branch(&a, &from)
             }));
-            // ほかの worktree が checkout しているブランチも出す（git が断る。macOS 版と同じ）。
-            if !is_head {
+            // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
+            if !is_head && actions.worktree_using(&name).is_none() {
                 let (a, n) = (actions.clone(), name.clone());
                 items.push(menu::action(titles::delete(&name), move || {
                     sheets::delete_branches(&a, vec![n.clone()])
@@ -113,10 +135,16 @@ pub fn menu(
             items.extend(pull_request_items(actions, &name, known));
         }
         RefKind::Remote => {
-            let (a, n) = (actions.clone(), name.clone());
-            items.push(menu::action(titles::checkout_as_local(&name), move || {
-                sheets::checkout(&a, sheets::CheckoutTarget::Track(n.clone()))
-            }));
+            // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
+            match known.local_of_remote(&name) {
+                Some(local) => checkout(&mut items, &local),
+                None => {
+                    let (a, n) = (actions.clone(), name.clone());
+                    items.push(menu::action(titles::checkout_as_local(&name), move || {
+                        sheets::checkout(&a, sheets::CheckoutTarget::Track(n.clone()))
+                    }));
+                }
+            }
             merge(&mut items);
             rebase(&mut items);
             items.push(Item::Separator);

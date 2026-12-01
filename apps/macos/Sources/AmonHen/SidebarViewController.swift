@@ -1342,7 +1342,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if let w = (outline.item(atRow: outline.clickedRow) as? Node)?.worktree {
             let path = w.path
             if w.prunable == nil {
-                menu.addItem(ClosureMenuItem(title: L("Edit This Worktree")) { [weak self] in self?.onSelectWorktree?(path) })
+                // 今編集している worktree なら、切り替える先がない。
+                if editingWorktree.map(WorktreeInfo.canonical) != WorktreeInfo.canonical(path) {
+                    menu.addItem(ClosureMenuItem(title: L("Edit This Worktree")) { [weak self] in self?.onSelectWorktree?(path) })
+                }
                 if worktreesAreLocal {
                     menu.addItem(ClosureMenuItem(title: L("Show in Finder")) { [weak self] in self?.onWorktreeAction?(path, .reveal) })
                     menu.addItem(ClosureMenuItem(title: L("Open in Terminal")) { [weak self] in self?.onWorktreeAction?(path, .terminal) })
@@ -1365,7 +1368,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                         menu.addItem(ClosureMenuItem(title: L("Lock…")) { [weak self] in self?.onWorktreeAction?(path, .lock) })
                         menu.addItem(ClosureMenuItem(title: L("Move…")) { [weak self] in self?.onWorktreeAction?(path, .move) })
                     }
-                    menu.addItem(ClosureMenuItem(title: L("Remove Worktree…")) { [weak self] in self?.onWorktreeAction?(path, .remove) })
+                    // ロックを外さずに消せるように見せない（シートでロックの理由を見せて、外してから消す）。
+                    let remove = w.locked != nil ? L("Unlock and Remove Worktree…") : L("Remove Worktree…")
+                    menu.addItem(ClosureMenuItem(title: remove) { [weak self] in self?.onWorktreeAction?(path, .remove) })
                 }
             }
             return
@@ -1514,15 +1519,26 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             NSPasteboard.general.setString(name, forType: .string)
         }
         menu.addItem(.separator())
+        // ローカルブランチ `branch` へ移る項目。ほかの worktree が checkout しているブランチは checkout できない（git が
+        // 断る）ので、その worktree を開く。その worktree のフォルダがなければ開けないので、移ったフォルダを探す。
+        func addCheckout(_ branch: String) {
+            guard branch != headBranch else { return }
+            if let other = otherWorktree(using: branch) {
+                if other.prunable != nil {
+                    add(L("Locate Moved Folder of Worktree %@…", other.name)) { [weak self] in
+                        self?.onWorktreeAction?(other.path, .locate)
+                    }
+                } else {
+                    add(L("Open Worktree %@", other.name)) { [weak self] in self?.onSelectWorktree?(other.path) }
+                }
+            } else {
+                add(Titles.checkout(branch)) { actions.checkoutWithConfirmation(.branch(branch)) }
+            }
+        }
         switch item.kind {
         case .local:
             if name != headBranch {
-                if let other = otherWorktree(using: name) {
-                    // ほかの worktree が checkout しているブランチは checkout できない（git が断る）。その worktree を開く。
-                    add(L("Open Worktree %@", other.name)) { [weak self] in self?.onSelectWorktree?(other.path) }
-                } else {
-                    add(Titles.checkout(name)) { actions.checkoutWithConfirmation(.branch(name)) }
-                }
+                addCheckout(name)
                 add(Titles.merge(name, into: current)) { actions.mergeWithConfirmation(name, into: current) }
                 add(Titles.rebase(current, onto: name)) { actions.rebaseWithConfirmation(current, onto: name) }
                 menu.addItem(.separator())
@@ -1564,7 +1580,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             add(L("Save as Bundle…")) { actions.saveBundle(refs: ["refs/heads/\(name)"], names: [name], label: name) }
             add(L("Compare with Previous Version")) { [weak self] in self?.onCompareWithPrevious?(name) }
             add(L("Rename…")) { actions.renameBranch(name) }
-            if name != headBranch {
+            // ほかの worktree が checkout しているブランチは、git が消すのを断る（まとめて消すときと同じ）。
+            if name != headBranch, otherWorktree(using: name) == nil {
                 add(L("Delete %@…", name)) { actions.deleteBranchWithConfirmation(item) }
             }
             // プルリクエスト: 既定のブランチ以外から（fork なら既定のブランチからも）。開いているものがあれば作らずに
@@ -1578,7 +1595,14 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 }
             }
         case .remote:
-            add(Titles.checkoutAsLocal(name)) { actions.checkoutWithConfirmation(.track(name)) }
+            // 同じ名前のローカルブランチがあれば作れない（git が断る）ので、そのブランチへ移る。
+            let local = remoteNames.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count }
+                .map { String(name.dropFirst($0.count + 1)) }
+            if let local, refs?.items.contains(where: { $0.kind == .local && $0.name == local }) == true {
+                addCheckout(local)
+            } else {
+                add(Titles.checkoutAsLocal(name)) { actions.checkoutWithConfirmation(.track(name)) }
+            }
             add(Titles.merge(name, into: current)) { actions.mergeWithConfirmation(name, into: current) }
             add(Titles.rebase(current, onto: name)) { actions.rebaseWithConfirmation(current, onto: name) }
             menu.addItem(.separator())

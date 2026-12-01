@@ -1144,6 +1144,11 @@
 "Remove Worktree…" = "削除…";
 "Remove the worktree “%@”?" = "worktree「%@」を削除しますか？";
 "Removes the folder %@. The branch stays." = "フォルダ %@ を消します。ブランチは残ります。";
+"Unlock and Remove Worktree…" = "ロックを外して削除…";
+"Unlock and Remove" = "ロックを外して削除";
+"This worktree is locked." = "この worktree はロックしてあります。";
+"This worktree is locked: “%@”." = "この worktree はロックしてあります（理由:「%@」）。";
+"Removing it unlocks it first." = "ロックを外してから削除します。";
 "detached HEAD" = "detached HEAD";
 "locked" = "ロック中";
 "missing" = "なし";
@@ -1856,6 +1861,7 @@
 
 /* worktree lock, move, repair */
 "Locate Moved Folder…" = "移したフォルダを探す…";
+"Locate Moved Folder of Worktree %@…" = "worktree %@ の移したフォルダを探す…";
 "Unlock" = "ロックを外す";
 "Lock…" = "ロック…";
 "Move…" = "移す…";

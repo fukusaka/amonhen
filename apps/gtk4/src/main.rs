@@ -1958,7 +1958,15 @@ fn build_tab(
             Some(worktrees) => worktrees::menu(&a, &worktrees, info),
             None => Vec::new(),
         },
-        _ => refops::menu(&a, data, known, h().as_deref(), &o, &rdo),
+        _ => refops::menu(
+            &a,
+            data,
+            known,
+            h().as_deref(),
+            &o,
+            &rdo,
+            w.upgrade().as_ref(),
+        ),
     });
     let (a, h) = (actions.clone(), head.clone());
     sidebar.connect_drop(move |dragged, data, widget, x, y| {
@@ -2726,6 +2734,7 @@ fn build_tab(
                                 refs.refs.head_branch.as_deref(),
                                 &open_submodule,
                                 &range_diff_opener,
+                                Some(&worktrees),
                             );
                             eprintln!("{}", menu::titles(&items).join("\n"));
                             menu::popup(&sidebar.root, 24.0, 120.0, items);

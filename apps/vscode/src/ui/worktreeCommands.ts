@@ -12,7 +12,7 @@ import { samePath, worktreeName, type Worktree } from '../git/worktrees.ts';
 import type { RepositoryManager } from '../state/manager.ts';
 import { shortName } from '../state/operations.ts';
 import type { Repository } from '../state/repository.ts';
-import type { Node, SidebarProvider } from './sidebar.ts';
+import { localBranchOf, type Node, type SidebarProvider } from './sidebar.ts';
 import { showError } from './stageCommands.ts';
 
 /** コアの命令を実行する。うまくいかなければ投げる */
@@ -48,6 +48,52 @@ export function registerWorktreeCommands(manager: RepositoryManager, sidebar: Si
     manager.select(repo);
     vscode.window.setStatusBarMessage(`$(edit) Editing the worktree ${basename(path)}`, 5000);
   };
+  /** ブランチの行（リモートブランチなら同じ名前のローカルブランチ）を checkout している、書き込む先以外の worktree */
+  const elsewhere = (node?: Node): Worktree | undefined => {
+    const repo = manager.current;
+    if (!repo || node?.kind !== 'branch') return undefined;
+    const local = localBranchOf(node, repo.current.branches);
+    return local && sidebar.worktrees.checkedOutElsewhere(shortName(local.name), repo.root);
+  };
+  /** worktree を消す。ロックしてあれば、その理由と、外してから消すことを確かめる */
+  const remove = async (w: Worktree, repo: Repository): Promise<void> => {
+    if (w.main) return;
+    // 消すと戻せないので、覚えている数ではなく、今の数を数えて確かめる
+    const changes = await sidebar.worktrees.freshChanges(w);
+    const lock =
+      w.locked === null
+        ? ''
+        : `${w.locked ? `This worktree is locked: “${w.locked}”.` : 'This worktree is locked.'} Removing it unlocks it first. `;
+    const button = w.locked !== null ? 'Unlock and Remove' : 'Remove Worktree';
+    const answer = await vscode.window.showWarningMessage(
+      `Remove the worktree “${worktreeName(w)}”?`,
+      {
+        modal: true,
+        detail:
+          lock +
+          (changes > 0
+            ? `${w.path} has uncommitted changes in ${changes} files. They are lost with the folder. The branch stays. This can’t be undone.`
+            : `Removes the folder ${w.path}. The branch stays.`),
+      },
+      button,
+    );
+    if (answer !== button) return;
+    // 書き込む先を消すなら、先にメインの作業ツリー（なければほかのリポジトリ）に戻る
+    let from = repo;
+    if (samePath(w.path, repo.root)) {
+      const main = sidebar.worktrees.worktrees.find((m) => m.main);
+      const back = (main && (await manager.openPath(main.path))) ?? manager.repositories.find((r) => r !== repo);
+      if (!back) throw new Error('Open another worktree before removing this one');
+      manager.select(back);
+      from = back;
+    }
+    // 開いていれば閉じる（git の常駐の cat-file と daemon へのつながり。Windows では、使っているフォルダーを消せない）
+    const opened = manager.repositories.find((r) => samePath(r.root, w.path));
+    await manager.forget(w.path);
+    if (opened) closeDaemonClient(opened.root);
+    await run(from, { op: 'worktreeRemove', path: w.path, force: changes > 0 || w.locked !== null }, `Remove worktree ${worktreeName(w)}`);
+    await sidebar.worktrees.reload();
+  };
   const command = (id: string, fn: (w: Worktree, repo: Repository) => Promise<void> | void) =>
     vscode.commands.registerCommand(id, async (arg?: unknown) => {
       const w = worktreeOf(arg);
@@ -61,12 +107,16 @@ export function registerWorktreeCommands(manager: RepositoryManager, sidebar: Si
     });
 
   return vscode.Disposable.from(
-    // ほかの worktree が checkout しているブランチは、ここでは checkout できない（git が断る）。その worktree を開く
+    // ほかの worktree が checkout しているブランチは、ここでは checkout できない（git が断る）。その worktree を開く。
+    // リモートブランチの行なら、同じ名前のローカルブランチの worktree
     vscode.commands.registerCommand('amonhen.branch.openWorktree', async (node?: Node) => {
-      const repo = manager.current;
-      if (!repo || node?.kind !== 'branch' || node.remote) return;
-      const other = sidebar.worktrees.checkedOutElsewhere(shortName(node.ref.name), repo.root);
-      if (other) await edit(other.path).catch(showError);
+      const other = elsewhere(node);
+      if (other && other.prunable === null) await edit(other.path).catch(showError);
+    }),
+    // その worktree のフォルダが消えていれば開けない。移したフォルダを探す（worktree の行の Locate Moved Folder…）
+    vscode.commands.registerCommand('amonhen.branch.locateWorktree', async (node?: Node) => {
+      const other = elsewhere(node);
+      if (other) await vscode.commands.executeCommand('amonhen.worktree.repair', { kind: 'worktree', worktree: other });
     }),
     command('amonhen.worktree.edit', (w) => edit(w.path)),
     command('amonhen.worktree.openInNewWindow', async (w) => {
@@ -83,38 +133,9 @@ export function registerWorktreeCommands(manager: RepositoryManager, sidebar: Si
       vscode.window.setStatusBarMessage(`$(copy) ${w.path}`, 3000);
     }),
     // 変更が残っていれば、それも捨てると確かめてから --force（ロックしたものも）。ブランチは残る
-    command('amonhen.worktree.remove', async (w, repo) => {
-      if (w.main) return;
-      // 消すと戻せないので、覚えている数ではなく、今の数を数えて確かめる
-      const changes = await sidebar.worktrees.freshChanges(w);
-      const answer = await vscode.window.showWarningMessage(
-        `Remove the worktree “${worktreeName(w)}”?`,
-        {
-          modal: true,
-          detail:
-            changes > 0
-              ? `${w.path} has uncommitted changes in ${changes} files. They are lost with the folder. The branch stays. This can’t be undone.`
-              : `Removes the folder ${w.path}. The branch stays.`,
-        },
-        'Remove Worktree',
-      );
-      if (answer !== 'Remove Worktree') return;
-      // 書き込む先を消すなら、先にメインの作業ツリー（なければほかのリポジトリ）に戻る
-      let from = repo;
-      if (samePath(w.path, repo.root)) {
-        const main = sidebar.worktrees.worktrees.find((m) => m.main);
-        const back = (main && (await manager.openPath(main.path))) ?? manager.repositories.find((r) => r !== repo);
-        if (!back) throw new Error('Open another worktree before removing this one');
-        manager.select(back);
-        from = back;
-      }
-      // 開いていれば閉じる（git の常駐の cat-file と daemon へのつながり。Windows では、使っているフォルダーを消せない）
-      const opened = manager.repositories.find((r) => samePath(r.root, w.path));
-      await manager.forget(w.path);
-      if (opened) closeDaemonClient(opened.root);
-      await run(from, { op: 'worktreeRemove', path: w.path, force: changes > 0 || w.locked !== null }, `Remove worktree ${worktreeName(w)}`);
-      await sidebar.worktrees.reload();
-    }),
+    command('amonhen.worktree.remove', (w, repo) => remove(w, repo)),
+    // ロックしたものは題を変える（ロックは消されないための印。外して消すことをはっきりさせる）
+    command('amonhen.worktree.unlockAndRemove', (w, repo) => remove(w, repo)),
     // ロックすると、git は prune・remove・move で消さない（理由は書いても書かなくてもよい）
     command('amonhen.worktree.lock', async (w, repo) => {
       const reason = await vscode.window.showInputBox({

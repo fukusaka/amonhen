@@ -846,6 +846,11 @@
         "category": "Amon Hen"
       },
       {
+        "command": "amonhen.worktree.unlockAndRemove",
+        "title": "Unlock and Remove Worktree…",
+        "category": "Amon Hen"
+      },
+      {
         "command": "amonhen.worktree.prune",
         "title": "Prune Worktrees",
         "category": "Amon Hen"
@@ -1310,8 +1315,18 @@
         "category": "Amon Hen"
       },
       {
+        "command": "amonhen.branch.locateWorktree",
+        "title": "Locate Moved Folder of Worktree…",
+        "category": "Amon Hen"
+      },
+      {
         "command": "amonhen.nav.checkoutAsLocal",
         "title": "Checkout as Local Branch…",
+        "category": "Amon Hen"
+      },
+      {
+        "command": "amonhen.nav.checkoutLocal",
+        "title": "Checkout Local Branch…",
         "category": "Amon Hen"
       },
       {
@@ -1843,7 +1858,12 @@
         },
         {
           "command": "amonhen.worktree.remove",
-          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable))/",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable|locked))/",
+          "group": "4_worktree@1"
+        },
+        {
+          "command": "amonhen.worktree.unlockAndRemove",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^worktree(?!.*;(main|prunable))(;\\w+)*;locked/",
           "group": "4_worktree@1"
         },
         {
@@ -1853,7 +1873,7 @@
         },
         {
           "command": "amonhen.showRefs",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch|tag(;\\w+)*)$/ && listMultiSelection",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && listMultiSelection",
           "group": "1_navigation@1"
         },
         {
@@ -1963,7 +1983,7 @@
         },
         {
           "command": "amonhen.branch.copyName",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch)$/ && !listMultiSelection",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*)$/ && !listMultiSelection",
           "group": "0_copy@1"
         },
         {
@@ -1973,7 +1993,7 @@
         },
         {
           "command": "amonhen.refs.copyNames",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch|tag(;\\w+)*)$/ && listMultiSelection",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && listMultiSelection",
           "group": "0_copy@1"
         },
         {
@@ -1983,12 +2003,22 @@
         },
         {
           "command": "amonhen.branch.openWorktree",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(;\\w+)*;elsewhere/ && !listMultiSelection",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch;local);elsewhere$/ && !listMultiSelection",
+          "group": "1_ref@1"
+        },
+        {
+          "command": "amonhen.branch.locateWorktree",
+          "when": "view == amonhen.sidebar && amonhen.engine && viewItem =~ /^(branch(;\\w+)*|remoteBranch;local);elsewhere;prunable$/ && !listMultiSelection",
           "group": "1_ref@1"
         },
         {
           "command": "amonhen.nav.checkoutAsLocal",
           "when": "view == amonhen.sidebar && viewItem == remoteBranch && !listMultiSelection",
+          "group": "1_ref@1"
+        },
+        {
+          "command": "amonhen.nav.checkoutLocal",
+          "when": "view == amonhen.sidebar && viewItem =~ /^remoteBranch;local$/ && !listMultiSelection",
           "group": "1_ref@1"
         },
         {
@@ -2008,22 +2038,22 @@
         },
         {
           "command": "amonhen.nav.merge",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch|tag(;\\w+)*)$/",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/",
           "group": "2_ref@1"
         },
         {
           "command": "amonhen.nav.rebase",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch)$/ && !listMultiSelection",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(;\\w+)*|remoteBranch(;\\w+)*)$/ && !listMultiSelection",
           "group": "2_ref@2"
         },
         {
           "command": "amonhen.nav.delete",
-          "when": "view == amonhen.sidebar && viewItem =~ /^branch(;\\w+)*$/",
+          "when": "view == amonhen.sidebar && viewItem =~ /^branch(?!.*;elsewhere)(;\\w+)*$/",
           "group": "3_ref@1"
         },
         {
           "command": "amonhen.newBranch",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch|tag(;\\w+)*)$/ && !listMultiSelection",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection",
           "group": "4_create@1"
         },
         {
@@ -2208,12 +2238,12 @@
         },
         {
           "command": "amonhen.exportArchive",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch|tag(;\\w+)*)$/ && !listMultiSelection && amonhen.engine",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && !listMultiSelection && amonhen.engine",
           "group": "6_export@1"
         },
         {
           "command": "amonhen.saveBundle",
-          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch|tag(;\\w+)*)$/ && amonhen.engine",
+          "when": "view == amonhen.sidebar && viewItem =~ /^(branch(\\.current)?(;\\w+)*|remoteBranch(;\\w+)*|tag(;\\w+)*)$/ && amonhen.engine",
           "group": "6_export@2"
         }
       ],
@@ -2364,6 +2394,10 @@
         },
         {
           "command": "amonhen.nav.checkoutAsLocal",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.nav.checkoutLocal",
           "when": "false"
         },
         {
@@ -2587,6 +2621,10 @@
           "when": "false"
         },
         {
+          "command": "amonhen.branch.locateWorktree",
+          "when": "false"
+        },
+        {
           "command": "amonhen.tag.copyName",
           "when": "false"
         },
@@ -2676,6 +2714,10 @@
         },
         {
           "command": "amonhen.worktree.remove",
+          "when": "false"
+        },
+        {
+          "command": "amonhen.worktree.unlockAndRemove",
           "when": "false"
         },
         {

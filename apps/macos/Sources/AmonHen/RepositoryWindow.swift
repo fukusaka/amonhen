@@ -1015,8 +1015,13 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             ? L("%@ has uncommitted changes in %ld files. They are lost with the folder. The branch stays.", info.path, changes)
                 + sentenceGap + Actions.cantUndo
             : L("Removes the folder %@. The branch stays.", info.path) + sentenceGap + Actions.cantUndo
+        // ロックは消されないための印。理由を見せ、外して消すことをはっきりさせる。
+        if let reason = info.locked {
+            alert.informativeText = (reason.isEmpty ? L("This worktree is locked.") : L("This worktree is locked: “%@”.", reason))
+                + sentenceGap + L("Removing it unlocks it first.") + sentenceGap + alert.informativeText
+        }
         // 消えたフォルダは戻せない（赤く、↩ では押せない）。
-        alert.addButton(withTitle: L("Remove Worktree")).markDestructive()
+        alert.addButton(withTitle: info.locked != nil ? L("Unlock and Remove") : L("Remove Worktree")).markDestructive()
         alert.addButton(withTitle: L("Cancel")).keyEquivalent = "\r"
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }

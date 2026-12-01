@@ -890,7 +890,9 @@ git の考え方と、アプリが守ること:
   merge・rebase・pull・reset・cherry-pick・revert・stash（退避と pop）・Undo。リポジトリ全体の命令（fetch、
   ブランチ・タグの作成・名前の変更・削除、リモート）は、どの worktree からでも同じに働く。
 - 1 つのブランチは 1 つの worktree でしか checkout できない。アプリは押し通さない（`--ignore-other-worktrees` は
-  使わない）: ほかの worktree が checkout しているブランチを選んだら、書き込む先をその worktree に移す。
+  使わない）: ほかの worktree が checkout しているブランチを選んだら、書き込む先をその worktree に移す（その worktree の
+  フォルダがなければ、代わりに移したフォルダを探す…を出す）。そのブランチは消せないので削除…は出さない。ローカルブランチが
+  すでにあるリモートブランチの Checkout は、そのローカルブランチへ移る。
 - 「今のブランチ」は書き込む先の worktree のブランチ: Branches で太字・色付きのアイコン、History で塗った札、
   ツールバーの Branch。worktree はどこでも 3 つの印で見分ける: ✎ 書き込む先、⌂ メインの作業ツリー（`.git` を持つ
   もの）、⑂ 追加した worktree。Branches では、今のブランチに ✎、メインの作業ツリーのブランチに ⌂、追加した worktree が
@@ -899,7 +901,9 @@ git の考え方と、アプリが守ること:
   worktree はブランチがないので、Worktrees と History にだけ出る。
 - worktree の作成・削除は git で行う（`git worktree add`・`remove`・`prune`、一覧は
   `git worktree list --porcelain`）。`.git/worktrees` を直接いじらない。変更が残っている worktree の削除は確かめて
-  から `--force`。ロック中のものはロック中と見せ、片付けない。フォルダがなくなったものは片付け待ちと見せる。
+  から `--force`。ロック中のものはロック中と見せ、片付けない。ロック中のものの削除は「ロックを外して削除…」とし、シートに
+  ロックの理由を出す。フォルダがなくなったものは片付け待ちと見せる。書き込む先の worktree には「この worktree を編集」を
+  出さない。
 - ほかの worktree は、変更を数えるためだけには開かない。開いたリポジトリのエンジンが、それぞれの中で `git status`
   を動かし（8 つずつ）、1 回の要求でまとめて答える（`worktreeChanges`。SSH 先でも 1 本のつながりで全部の worktree
   を扱う）。エンジンは数を覚えておき、変わった worktree だけを数え直す: すべての worktree の HEAD と index
