@@ -5,7 +5,7 @@ import type { RepositoryManager } from '../state/manager.ts';
 import { fastForwardBranch, mergeInto, pushTarget, shortName } from '../state/operations.ts';
 import type { Repository } from '../state/repository.ts';
 import { rebaseAction, runAction } from './dragDrop.ts';
-import type { Node } from './sidebar.ts';
+import { localBranchOf, type Node } from './sidebar.ts';
 import { showError } from './stageCommands.ts';
 import type { MergeMode } from '../git/backend.ts';
 import { mergeBranches } from './mergeBranches.ts';
@@ -61,6 +61,12 @@ export function registerNavCommands(manager: RepositoryManager, mergedBy: Merged
     vscode.commands.registerCommand('amonhen.refs.copyNames', copyNames),
     command('amonhen.nav.checkout', (repo, ref) => checkoutRef(repo, ref)),
     command('amonhen.nav.checkoutAsLocal', (repo, ref) => checkoutRef(repo, ref)),
+    // 同じ名前のローカルブランチがあるリモートブランチの行から、そのローカルブランチへ（追跡するブランチは作れない）
+    vscode.commands.registerCommand('amonhen.nav.checkoutLocal', async (node?: Node) => {
+      const repo = manager.current;
+      const local = repo && node?.kind === 'branch' ? localBranchOf(node, repo.current.branches) : undefined;
+      if (repo && local && !local.isHead) await checkoutRef(repo, local.name);
+    }),
     several(
       'amonhen.nav.merge',
       async (repo, ref, head) => {

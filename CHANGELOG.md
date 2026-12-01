@@ -1554,6 +1554,14 @@ First release.
 
 ## VSCode extension
 
+### Unreleased
+
+#### Fixed
+
+- The sidebar no longer offers Delete for a branch checked out in another worktree, checks out the existing local
+  branch from a remote branch of the same name instead of failing to create it, offers Locate Moved Folder… for a
+  branch whose worktree folder is gone, and names the removal of a locked worktree Unlock and Remove Worktree….
+
 ### [0.2.13] - 2026-11-30
 
 The bundled macOS engine is signed with Developer ID and notarized again (0.2.7 to 0.2.12 were not). With the engine,

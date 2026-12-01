@@ -58,6 +58,48 @@ test('the sidebar offers the app’s items on branches, remote branches and tags
   }
 });
 
+// git が断る・何もしない項目を出さない（アプリの SidebarViewController と同じ）
+test('branch and worktree menus offer only what git can do', () => {
+  const has = (viewItem: string, id: string) => sidebarItems(viewItem).includes(id);
+  // ほかの worktree が checkout しているブランチは消せない・checkout できない。その worktree を開く
+  for (const item of ['branch;elsewhere', 'branch;ahead;pinned;elsewhere']) {
+    assert.ok(!has(item, 'amonhen.nav.delete'), item);
+    assert.ok(!has(item, 'amonhen.nav.checkout'), item);
+    assert.ok(has(item, 'amonhen.branch.openWorktree'), item);
+    assert.ok(!has(item, 'amonhen.branch.locateWorktree'), item);
+  }
+  assert.ok(has('branch', 'amonhen.nav.delete'));
+  // その worktree のフォルダが消えていれば、開く代わりに移したフォルダを探す
+  for (const item of ['branch;elsewhere;prunable', 'remoteBranch;local;elsewhere;prunable']) {
+    assert.ok(!has(item, 'amonhen.branch.openWorktree'), item);
+    assert.ok(has(item, 'amonhen.branch.locateWorktree'), item);
+    assert.ok(!has(item, 'amonhen.nav.delete'), item);
+  }
+  // 同じ名前のローカルブランチがあるリモートブランチは、追跡するブランチを作らず、そのブランチへ移る
+  const moves = ['amonhen.nav.checkoutAsLocal', 'amonhen.nav.checkoutLocal', 'amonhen.branch.openWorktree', 'amonhen.branch.locateWorktree'];
+  const offered = (item: string) => moves.filter((id) => has(item, id));
+  assert.deepEqual(offered('remoteBranch'), ['amonhen.nav.checkoutAsLocal']);
+  assert.deepEqual(offered('remoteBranch;local'), ['amonhen.nav.checkoutLocal']);
+  assert.deepEqual(offered('remoteBranch;local;current'), []);
+  assert.deepEqual(offered('remoteBranch;local;elsewhere'), ['amonhen.branch.openWorktree']);
+  assert.deepEqual(offered('remoteBranch;local;elsewhere;prunable'), ['amonhen.branch.locateWorktree']);
+  for (const item of ['remoteBranch;local', 'remoteBranch;local;current']) {
+    assert.ok(has(item, 'amonhen.nav.merge'), item);
+    assert.ok(has(item, 'amonhen.branch.copyName'), item);
+  }
+  // ロックした worktree は、外してから消すと題で言う
+  assert.ok(has('worktree', 'amonhen.worktree.remove'));
+  assert.ok(!has('worktree', 'amonhen.worktree.unlockAndRemove'));
+  for (const item of ['worktree;locked', 'worktree;editing;locked']) {
+    assert.ok(!has(item, 'amonhen.worktree.remove'), item);
+    assert.ok(has(item, 'amonhen.worktree.unlockAndRemove'), item);
+  }
+  assert.ok(!has('worktree;main;locked', 'amonhen.worktree.unlockAndRemove'));
+  // 今編集している worktree には切り替えない
+  assert.ok(has('worktree', 'amonhen.worktree.edit'));
+  assert.ok(!has('worktree;editing', 'amonhen.worktree.edit'));
+});
+
 const when = (menu: string, command: string) => (menus[menu] ?? []).find((i) => i.command === command)?.when ?? '';
 
 // リモートがなければ Publish の先がない（アプリは押せなくし、ブランチの行には出さない）
