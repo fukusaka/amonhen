@@ -13,6 +13,13 @@ becomes the GitHub Release notes.
 
 - The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
   libadwaita and git.
+- macOS: commit messages can be translated with Apple Translation, on the Mac and without an AI (macOS 15 and
+  later). Settings > AI chooses Apple Translation, the default, or the AI.
+
+#### Changed
+
+- macOS: a translated message shows where the message is, with Show Original above the subject, instead of opening
+  in a panel. Show the Message Translated is also in the commit details' context menu.
 
 ### [0.3.1] - 2026-12-02
 
