@@ -343,7 +343,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — |  |
 | Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a |  |
-| Translation shown in place of the message, with Show Original | ✓ | — | — | — | — | — |  |
+| Translation shown in place of the message, with Show Original | ✓ | ✓ | — | — | — | — |  |
 | Explain a commit or a selection | ✓ | ✓ | — | — | — | — |  |
 | Suggest a commit message | ✓ | ✓ | — | — | — | — |  |
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — |  |

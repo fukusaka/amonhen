@@ -1730,7 +1730,6 @@
 "Done ({model})" = "できました（{model}）";
 "Collapse" = "畳む";
 "Expand" = "開く";
-"AI: Translate the message." = "AI: メッセージを翻訳する";
 "AI: Explain this commit (or the combined diff of the selected commits)." = "AI: このコミット（複数選んでいればまとめた差分）を解説する";
 "The message ({count} characters)" = "メッセージ {count} 文字";
 "Translation" = "翻訳";
@@ -2412,7 +2411,10 @@
 "Show Whole File" = "ファイル全体を表示";
 "Open File at This Commit" = "この時点のファイルを開く";
 "AI: Explain This Commit" = "AI: このコミットを解説";
-"AI: Translate the Message" = "AI: メッセージを翻訳";
+"Show the Message Translated" = "メッセージを訳して表示";
+"Translating…" = "翻訳しています…";
+"Translated with {engine}" = "訳: {engine}";
+"Show Original" = "原文に戻す";
 "Back" = "戻る";
 "Back to the files" = "ファイルの一覧に戻る";
 "Show This Change" = "この変更を見る";
