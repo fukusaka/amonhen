@@ -108,7 +108,7 @@ GTK4 のアプリは macOS のアプリと同じふるまいをめざす。わ�
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| 窓の高さを選んだタブの中身に合わせる | ✓ | ✓ | — | n/a | n/a | n/a | macOS: macOS 15 以降。14 は手で大きさを変える。<br>GTK4: タブを選んだときと、窓を出している間は 0.4 秒ごとに測る。 |
+| 窓の高さを選んだタブの中身に合わせる | ✓ | ✓ | n/a | n/a | n/a | n/a | macOS: macOS 15 以降。14 は手で大きさを変える。<br>GTK4: タブを選んだときと、窓を出している間は 0.4 秒ごとに測る。<br>Windows: 設定は本体の窓の中の 1 ページ（Ctrl+,）で、WinUI のアプリの設定ページと同じく独立した窓ではない。 |
 | General: 開いたリポジトリをブックマークする | ✓ | ✓ | ✓ | n/a | n/a | n/a | TUI: 設定のページはない。設定はアプリと `amonhen run` が変え、TUI は読む。マウスの既定は `settings.json` の `tui.mouse`。 |
 | General: 起動時に開き直す・既定はタブか窓か | — | — | — | n/a | n/a | n/a | macOS: いつも開き直し、切り替えはない。<br>GTK4: いつも開き直し、切り替えはない。 |
 | General: 自動で fetch | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: VSCode の `git.autofetch` が代わり。<br>Windows: Windows: 失敗はステータスバーに添える。 |
@@ -119,7 +119,7 @@ GTK4 のアプリは macOS のアプリと同じふるまいをめざす。わ�
 | Git > Programs: git・gpg・ssh-keygen・gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | VSCode: 拡張は、ここで機械に選んだ git を動かし、選んでいなければ VSCode の `git.path`。gpg・ssh-keygen は git の設定で決まる。<br>CLI: `amonhen run`（`programs`・`setMachineGit`）から。<br>Windows: Settings の Git に。 |
 | Git > この機械の Environment Variables（渡す・秘密を隠す） | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。 |
 | Environment Variables: ログインシェルのものを使う（Read Again・SSH agent） | ✓ | — | — | n/a | n/a | n/a | GTK4: 外した。Linux のセッションはすでに持っている。<br>Windows: 外した。Windows はログインシェルを経ずに利用者の環境をアプリに渡す。<br>VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。 |
-| Git: ローカル（この機械）と SSH 先を 1 つのタブに | ✓ | ✓ | — | n/a | n/a | n/a | Windows: SSH Hosts は別のタブ。 |
+| Git: ローカル（この機械）と SSH 先を 1 つのタブに | ✓ | ✓ | ✓ | n/a | n/a | n/a | Windows: 設定の 1 ページ。ローカルのページは Git と環境変数。 |
 | SSH Hosts: + / − の付いたホスト、届かないものは薄く | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: Remote-SSH が受け持つ。 |
 | SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a |  |
 | SSH Hosts > Connection: 署名の確かめ方 | ✓ | ✓ | ✓ | n/a | n/a | n/a |  |

@@ -21,7 +21,7 @@ becomes the GitHub Release notes.
 - ✨ in Working Copy puts the suggested message straight into Summary and Description as it streams, instead of
   opening a window (macOS and GTK4). One Undo brings back the message before, and ✨ stops a suggestion.
 - Settings > Git and Settings > SSH Hosts are one Git tab, listing Local (this machine) first and then the SSH hosts
-  (macOS and GTK4).
+  (macOS, GTK4 and Windows).
 - The Settings window's height follows the selected tab's content (macOS 15 and later, and GTK4).
 - AI prompts are edited in place in Settings > AI, with a tab per purpose, and saved as you type (macOS and GTK4).
 

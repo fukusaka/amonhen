@@ -108,7 +108,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Window height follows the selected tab's content | ✓ | ✓ | — | n/a | n/a | n/a | macOS: macOS 15 and later; on 14 the window is resizable.<br>GTK4: Measured when a tab is selected and every 0.4 s while the window is open. |
+| Window height follows the selected tab's content | ✓ | ✓ | n/a | n/a | n/a | n/a | macOS: macOS 15 and later; on 14 the window is resizable.<br>GTK4: Measured when a tab is selected and every 0.4 s while the window is open.<br>Windows: Settings is a page in the main window (Ctrl+,), as WinUI apps' settings pages are, not a window of its own. |
 | General: bookmark opened repositories | ✓ | ✓ | ✓ | n/a | n/a | n/a | TUI: No settings pages: the apps and `amonhen run` change the settings, which the TUI reads; `settings.json` `tui.mouse` sets the mouse default. |
 | General: reopen at launch, tab or window by default | — | — | — | n/a | n/a | n/a | macOS: Always reopens; no switch.<br>GTK4: Always reopens; no switch. |
 | General: fetch automatically | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: VSCode's own `git.autofetch`.<br>Windows: Windows: A failure is added to the status bar. |
@@ -119,7 +119,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Git > Programs: git, gpg, ssh-keygen, gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | VSCode: The extension runs the git chosen here for the machine, and VSCode's `git.path` only when none is chosen; gpg and ssh-keygen come from git's settings.<br>CLI: Via `amonhen run` (`programs`, `setMachineGit`).<br>Windows: In Settings > Git. |
 | Git > Environment Variables of this machine (pass, masked secrets) | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: VSCode's own environment, which the extension passes to the daemon. |
 | Environment Variables: use the login shell's (Read Again, SSH agent) | ✓ | — | — | n/a | n/a | n/a | GTK4: Left out: Linux sessions already carry it.<br>Windows: Left out: Windows gives apps the user's environment without a login shell.<br>VSCode: VSCode's own environment, which the extension passes to the daemon. |
-| Git: Local (this machine) and the SSH hosts in one tab | ✓ | ✓ | — | n/a | n/a | n/a | Windows: SSH Hosts is a tab of its own. |
+| Git: Local (this machine) and the SSH hosts in one tab | ✓ | ✓ | ✓ | n/a | n/a | n/a | Windows: One page of Settings, with Git and Environment Variables for Local. |
 | SSH Hosts: hosts with + / −, unreachable dimmed | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: Remote-SSH takes this role. |
 | SSH Hosts > Connection: state, Check Connection, engine | ✓ | ✓ | ✓ | n/a | n/a | n/a |  |
 | SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a |  |
