@@ -2208,7 +2208,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     private var request = 0
     private var headerRequest = 0
     /// 表示しているコミットの情報と、裏で読んだ詳細（見せ方を変えたときに描き直す）。
-    private var info: CommitInfo?
+    private var info: CommitInfo? {
+        // ほかのコミットに移ったら、原文に戻す（訳すのは選んだコミットごと）。
+        didSet { if info?.oid != oldValue?.oid { resetTranslation() } }
+    }
     private var extras: CommitExtras? {
         didSet {
             // ファイルの多いコミットで、まだ差分を取っていないファイルの行数は、詳細と一緒に読んだもので出す。
@@ -2293,6 +2296,11 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             y: headerContainer.bounds.height - expandButton.frame.height - 6)
         expandButton.autoresizingMask = [.minXMargin, .minYMargin]
         headerContainer.addSubview(expandButton)
+        if #available(macOS 15.0, *), !isPreview {
+            let host = AppleTranslationHost()
+            appleTranslation = host
+            headerContainer.addSubview(host.view)
+        }
         styleControl.selectedSegment = isPreview ? CommitHeaderStyle.standard.rawValue : CommitHeaderStyle.saved.rawValue
         if CommitHeaderStyle.saved == .compact, !isPreview {
             // 簡潔で始めるなら、最初から低くしておく。
@@ -2326,6 +2334,8 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             self, selector: #selector(fileTreeChanged), name: .historyFileTreeChanged, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(messageStyleChanged), name: .commitMessageStyleChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(translationSettingsChanged), name: .assistantChanged, object: nil)
         // アバターを読み終えたら、表示中のコミットの人なら描き直す。
         Avatars.shared.onLoad.append { [weak self] email in
             guard let self, let info,
@@ -2404,9 +2414,15 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         }
         menu.insertItem(.separator(), at: items.count)
         // 書き直すのは History の詳細だけ（`onReword` があるもの。Reflog・Range Diff では保存先がない）。
+        var next = items.count + 1
         if onReword != nil, extras?.headDistance != nil, info.parents.count <= 1 {
-            menu.insertItem(ClosureMenuItem(title: L("Edit Message…")) { [weak self] in self?.beginReword() }, at: items.count + 1)
-            menu.insertItem(.separator(), at: items.count + 2)
+            menu.insertItem(ClosureMenuItem(title: L("Edit Message…")) { [weak self] in self?.beginReword() }, at: next)
+            menu.insertItem(.separator(), at: next + 1)
+            next += 2
+        }
+        if canTranslate {
+            menu.insertItem(translateMenuItem(), at: next)
+            menu.insertItem(.separator(), at: next + 1)
         }
         return menu
     }
@@ -2914,6 +2930,20 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         renderer.linksRefs = onSelectRef != nil
         renderer.linksAuthor = onSearch != nil
         renderer.notesFirstParentDiff = shownCommit.map { !$0.stash } ?? false
+        // 訳しているあいだと訳したあとは、件名の上の一行に状態と「原文に戻す」を出す（右上には置かない）。
+        switch translation {
+        case .working(let partial):
+            renderer.translation = partial
+            renderer.messageNote = (L("Translating…"), false)
+        case .done(let text, let engine):
+            renderer.translation = text
+            renderer.messageNote = (L("Translated with %@", engine), false)
+        case .failed(let message):
+            renderer.messageNote = (message, true)
+        case nil:
+            break
+        }
+        if translation != nil { renderer.messageNoteLink = (L("Show Original"), Self.originalScheme) }
         peopleStrip.selectable = onSearch != nil
         let text = NSMutableAttributedString(attributedString: renderer.render())
         let showPeople = style != .compact
@@ -3024,14 +3054,88 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     /// メッセージ（複数のコミットを選んでいれば、上の欄の一覧）。
     private var shownMessage: String { info?.message ?? header.string }
 
+    // MARK: - 翻訳（原文の箇所に出し、セグメントで原文と切り替える）
+
+    private enum TranslationState: Equatable {
+        /// 訳している（AI なら流れてきた途中の訳）。
+        case working(String?)
+        /// 訳したもの（`engine` は訳したものの名前。件名の上の一行に出す）。
+        case done(String, engine: String)
+        case failed(String)
+    }
+
+    /// 件名の上の一行の「原文に戻す」のリンク。
+    private static let originalScheme = "amonhen-translation:original"
+    /// nil なら原文を出している。
+    private var translation: TranslationState?
+    private var translationTask: Task<Void, Never>?
+    /// Apple の翻訳の口（macOS 15 から。型は `AppleTranslationHost`）。
+    private var appleTranslation: AnyObject?
+
+    /// 訳せるもの（Settings の翻訳に使うもの）があり、コミットを 1 つ出しているとき。
+    private var canTranslate: Bool { !isPreview && info != nil && Translator.engine != nil }
+
+    @objc private func translationSettingsChanged() {
+        // 使うものが変わったら、今の訳は捨てて原文に戻す。
+        guard translation != nil else { return }
+        showOriginal()
+    }
+
+    private func resetTranslation() {
+        translationTask?.cancel()
+        translationTask = nil
+        translation = nil
+    }
+
+    /// 原文に戻す（件名の上の「原文に戻す」、訳を出しているときのメニュー）。
+    private func showOriginal() {
+        resetTranslation()
+        renderHeader()
+    }
+
+    /// 表示の設定・詳細の右クリックの「メッセージを訳して表示」（訳を出していれば原文に戻す）。
     @objc private func translateMessage() {
-        let message = shownMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty, Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("The message (%ld characters)", message.count))
-        else { return }
-        let workdir = repository.workdir
-        AssistantPanel.show(title: L("Translation"), over: view.window) { useCache, onText in
-            try await Assistant.run(.translate, variables: ["message": message], workdir: workdir, useCache: useCache, onText: onText)
+        if translation != nil { showOriginal() } else { startTranslation() }
+    }
+
+    private func startTranslation() {
+        guard let info, let engine = Translator.engine else { return }
+        let message = CommitHeaderRenderer(info: info, extras: nil, style: .standard).translatableMessage
+        guard !message.isEmpty else { return }
+        if engine == .ai,
+           !Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("The message (%ld characters)", message.count)) {
+            return
         }
+        let name = engine == .apple ? L("Apple Translation") : Settings.assistant.title
+        let workdir = repository.workdir, oid = info.oid
+        translation = .working(nil)
+        renderHeader()
+        translationTask?.cancel()
+        translationTask = Task { [weak self] in
+            do {
+                let text = try await Translator.translate(
+                    message, workdir: workdir, host: self?.appleTranslation
+                ) { partial in
+                    guard let self, self.info?.oid == oid, case .working = self.translation else { return }
+                    self.translation = .working(partial)
+                    self.renderHeader()
+                }
+                guard let self, !Task.isCancelled, self.info?.oid == oid, self.translation != nil else { return }
+                translation = .done(text, engine: name)
+            } catch {
+                guard let self, !Task.isCancelled, self.info?.oid == oid, self.translation != nil,
+                      !(error is CancellationError) else { return }
+                translation = .failed((error as? Assistant.Failure)?.description ?? error.localizedDescription)
+            }
+            self?.renderHeader()
+        }
+    }
+
+    /// 詳細の右クリックと表示の設定に出す「メッセージを訳して表示」（訳を出しているあいだはチェックを付ける）。
+    private func translateMenuItem() -> NSMenuItem {
+        let item = ClosureMenuItem(title: L("Show the Message Translated")) { [weak self] in self?.translateMessage() }
+        item.state = translation != nil ? .on : .off
+        return item
     }
 
     /// 差分の右クリック > AI でこの hunk を解説。
@@ -3151,6 +3255,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let s = (link as? String) ?? (link as? URL)?.absoluteString else { return false }
+        if s == Self.originalScheme {
+            showOriginal()
+            return true
+        }
         if s.hasPrefix(Self.pairScheme), let selection = shownSelection,
            let raw = UInt8(s.dropFirst(Self.pairScheme.count)), let mode = PairMode(rawValue: raw) {
             show(selection: selection.rows, in: selection.history, pair: mode)
@@ -3339,10 +3447,14 @@ extension CommitDetailViewController {
         let wrap = DiffViewController.wrapLinesMenuItem()
         wrap.indentationLevel = 1
         menu.addItem(wrap)
-        guard Assistant.isConfigured, !isPreview else { return }
+        guard !isPreview else { return }
+        if canTranslate {
+            menu.addItem(.separator())
+            menu.addItem(translateMenuItem())
+        }
+        guard Assistant.isConfigured else { return }
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: L("AI: Explain This Commit")) { [weak self] in self?.explainCommit() })
-        menu.addItem(ClosureMenuItem(title: L("AI: Translate the Message")) { [weak self] in self?.translateMessage() })
     }
 
     @objc fileprivate func findInDiff() { diffView.showFindBar() }

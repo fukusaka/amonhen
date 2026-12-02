@@ -610,6 +610,7 @@ final class SettingsModel {
         didSet { Settings.setAssistantModel(assistantModel, for: assistant) }
     }
     var assistantLanguage = Settings.assistantLanguage { didSet { Settings.assistantLanguage = assistantLanguage } }
+    var translationEngine = Settings.translationEngine { didSet { Settings.translationEngine = translationEngine } }
     var assistantVersion: String?
     var backdrop = BackdropSettings.app { didSet { if backdrop != oldValue { BackdropSettings.app = backdrop } } }
     var syntaxThemeLight = Settings.syntaxThemeLight { didSet { Settings.syntaxThemeLight = syntaxThemeLight } }
@@ -986,7 +987,6 @@ private struct AISettings: View {
                     } else {
                         Note(L("Runs on this Mac and sends nothing out."))
                     }
-                    TextField(L("Language for translations and explanations"), text: $model.assistantLanguage)
                 } else if model.assistant != .none {
                     if let path = model.assistant.path {
                         Note(model.assistantVersion.map { L("%@ (%@)", path, $0) } ?? path)
@@ -1013,11 +1013,27 @@ private struct AISettings: View {
                     if custom || otherModel {
                         TextField(L("Model name"), text: $model.assistantModel, prompt: Text(L("CLI default")))
                     }
-                    TextField(L("Language for translations and explanations"), text: $model.assistantLanguage)
                 }
             } footer: {
                 if model.assistant.sendsOut {
                     Note(L("Asks before sending anything from a repository the first time."))
+                }
+            }
+            Section(L("Translation")) {
+                Picker(L("Translate messages with"), selection: $model.translationEngine) {
+                    ForEach(TranslationEngine.allCases) { Text($0.title).tag($0) }
+                }
+                if model.translationEngine == .apple, !Translator.appleSupported {
+                    Note(L("Apple Translation needs macOS 15 or later. The AI above is used instead.")).foregroundStyle(.red)
+                } else if model.translationEngine == .apple {
+                    Note(L("Translates on this Mac. Languages are downloaded the first time they are used."))
+                } else if !model.assistant.isAvailable {
+                    Note(L("No AI is available. Apple Translation is used instead.")).foregroundStyle(.red)
+                }
+                TextField(L("Language for translations and explanations"), text: $model.assistantLanguage)
+                if model.translationEngine == .apple, Translator.resolveLanguage(model.assistantLanguage) == nil {
+                    Note(L("Apple Translation doesn’t know this language and uses the app’s language."))
+                        .foregroundStyle(.orange)
                 }
             }
             Section(L("Prompts by Purpose")) {
