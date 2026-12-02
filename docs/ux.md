@@ -828,8 +828,8 @@ The equivalent of JetBrains' "Apply non-conflicting changes" and "Resolve simple
 
 | Where | Purpose (control) | What it does |
 | --- | --- | --- |
-| History details | Translate Commit Message (Original Text / Translation at the top right of the details, or Show the Message Translated in View Options) | Translates the subject and body (not the trailers) into the language from settings and shows the translation where the message is; Original Text switches back. Translating… or the error shows above the subject, and an AI's answer streams in place. Moving to another commit goes back to the original. Done with Apple Translation or the AI, as Settings > AI says |
-| History details | Explain Commit (✨ in the details header) | Summarizes "what changed and why" and "places likely affected" from the commit's diff and message. With several selected, the whole range |
+| History details | Translate Commit Message (Show the Message Translated in the details' context menu or in View Options) | Translates the subject and body (not the trailers) into the language from settings and shows the translation where the message is. A line above the subject says what translated it (or Translating…, or the error) with Show Original, which goes back; an AI's answer streams in place. Moving to another commit goes back to the original. Nothing is added to the top right of the details. Done with Apple Translation or the AI, as Settings > AI says |
+| History details | Explain Commit (AI: Explain This Commit in View Options) | Summarizes "what changed and why" and "places likely affected" from the commit's diff and message. With several selected, the whole range |
 | Working Copy | Suggest Commit Message (✨ next to Commit) | Suggests a message from the staged diff (matching how the repository has written them before); Use Message puts it in |
 | A diff hunk | Explain Hunk (Explain This Hunk with AI on the hunk's context menu) | Just that hunk |
 | Merge editor | Resolve Conflict (Resolve with AI) | Suggests a resolution for the selected conflict (see "Conflict resolution" below) |

@@ -16,8 +16,8 @@ becomes the GitHub Release notes.
 
 #### Changed
 
-- macOS: a translated message shows where the message is, and Original Text / Translation at the top right of the
-  commit details switches between them, instead of opening in a panel.
+- macOS: a translated message shows where the message is, with Show Original above the subject, instead of opening
+  in a panel. Show the Message Translated is also in the commit details' context menu.
 
 ### [0.3.1] - 2026-12-02
 
