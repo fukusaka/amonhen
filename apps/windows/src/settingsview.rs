@@ -43,7 +43,8 @@ pub struct State {
     pub templates: Vec<crate::templates::Template>,
     /// 一覧で選んだテンプレート（−・Edit… が使う）。
     pub template_selected: Option<usize>,
-    /// SSH Hosts（ページを初めて出したときに作る。選んだ SSH 先につなぎに行くので、出すまではつながない）。
+    /// Settings > Git の機械の一覧（Git のページを初めて出したときに作る。選んだ SSH 先につなぎに行くので、出すまでは
+    /// つながない）。
     pub ssh: Option<crate::sshhosts::State>,
     /// Git の部品（`git`・`global`・`programs`）が読み書きする先: この機械なら None、SSH Hosts の Git のページなら
     /// その SSH 先。変えるたびに `git_epoch` を増やし、前の先から遅れて届いた答えを捨てる。
@@ -921,10 +922,9 @@ fn accounts(callbacks: &Callbacks) -> View {
 }
 
 /// Settings のページ（左の一覧の見出し。訳は `tr!` と同じ表から）。
-pub const PAGES: [&str; 7] = [
+pub const PAGES: [&str; 6] = [
     "General",
     "Git",
-    "SSH Hosts",
     "Accounts",
     "Appearance",
     "Diff & Merge",
@@ -969,7 +969,10 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
         .margin(Thickness::new(0.0, 8.0, 0.0, 0.0))
         .content(bookmark);
     // ページ（GTK4 版・macOS 版のタブ。Windows 版にあるものだけ）。左の一覧で選んだものを出す。
-    let ssh = match &state.ssh {
+    // Git: 機械の一覧（先頭にローカル、その下に SSH 先。macOS 版・GTK4 版と同じ）。ローカルの Git のページは
+    // この機械の Settings > Git の部品、環境変数のページはこの機械の環境変数。
+    let local_git: View = StackPanel::new().children((git, git_choices, shared_templates));
+    let git_page: View = match &state.ssh {
         Some(ssh) => {
             // SSH 先の Git のページ: Settings > Git の部品のうち、その SSH 先の `--global` に効くもの（読む先が
             // その SSH 先に変わって、読み終えたときだけ）。
@@ -982,11 +985,12 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
                     crate::settingsview::git_choices(state, &callbacks),
                 ))
             });
-            crate::sshhosts::view(ssh, &callbacks.ssh, git)
+            crate::sshhosts::view(ssh, &callbacks.ssh, git, local_git, env)
         }
-        None => View::empty(),
+        // 一覧を作るまで（Git のページを初めて出したときに作る）は、ローカルの部品だけ。
+        None => StackPanel::new().children((heading("Git".to_owned()), local_git, env)),
     };
-    let pages: [View; 7] = [
+    let pages: [View; 6] = [
         StackPanel::new().children((
             heading(tr!("General")),
             StackPanel::new()
@@ -1035,11 +1039,7 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
                 )),
             bookmark,
         )),
-        StackPanel::new().children((
-            heading("Git".to_owned()),
-            StackPanel::new().children((git, git_choices, shared_templates, env)),
-        )),
-        ssh,
+        git_page,
         accounts,
         appearance,
         StackPanel::new().children((
@@ -1195,8 +1195,8 @@ pub fn view(state: &State, callbacks: Callbacks) -> View {
                 .content(View::keyed_fragment([(
                     format!("page-{page}"),
                     Border::new()
-                        // SSH Hosts は SSH 先の一覧と接続のページを並べるので広く。
-                        .max_width(if page == 2 { 820.0 } else { 560.0 })
+                        // Git は機械の一覧とページを並べるので広く。
+                        .max_width(if page == 1 { 820.0 } else { 560.0 })
                         .horizontal_alignment(HorizontalAlignment::Left)
                         .margin(Thickness::new(24.0, 0.0, 24.0, 24.0))
                         .content(content),

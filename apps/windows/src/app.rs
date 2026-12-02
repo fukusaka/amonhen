@@ -8708,20 +8708,22 @@ impl Root {
             Message::SettingsPage(page) => {
                 if let (Some(state), Some(page)) = (self.settings.as_mut(), page) {
                     state.page = page;
-                    // Settings > Git はこの機械の git（SSH Hosts で SSH 先の git を出していたら読み直す）。
+                    // Settings > Git: 機械の一覧は初めて出したときに作る（選んだ SSH 先につなぐ）。部品は選んでいる
+                    // 機械に向ける（ローカルならこの機械の git）。
                     if crate::settingsview::PAGES.get(page) == Some(&"Git") {
-                        self.retarget_git(None, context);
-                        return;
-                    }
-                    // SSH Hosts は初めて出したときに作り、選んだ SSH 先につなぐ。
-                    if crate::settingsview::PAGES.get(page) == Some(&"SSH Hosts")
-                        && state.ssh.is_none()
-                    {
-                        let (ssh, jobs) = crate::sshhosts::State::new();
-                        state.ssh = Some(ssh);
-                        for job in jobs {
-                            context.spawn_background(move |_| Message::SshHosts(job.run()));
+                        if state.ssh.is_none() {
+                            let (ssh, jobs) = crate::sshhosts::State::new();
+                            state.ssh = Some(ssh);
+                            for job in jobs {
+                                context.spawn_background(move |_| Message::SshHosts(job.run()));
+                            }
                         }
+                        let target = state
+                            .ssh
+                            .as_ref()
+                            .and_then(|s| s.git_target())
+                            .unwrap_or(None);
+                        self.retarget_git(target, context);
                     }
                 }
             }
@@ -8784,9 +8786,10 @@ impl Root {
                     context.spawn_background(move |_| Message::Picker(job.run()));
                     return;
                 }
-                // SSH 先の Git のページなら、Settings > Git の部品をその SSH 先のエンジンに向ける。
-                if let Some(host) = ssh.git_host() {
-                    self.retarget_git(Some(host), context);
+                // Git のページなら、Settings > Git の部品を選んでいる機械に向ける（SSH 先ならそのエンジン、
+                // ローカルならこの機械）。
+                if let Some(target) = ssh.git_target() {
+                    self.retarget_git(target, context);
                 }
             }
             Message::SettingsGitChoice(id, Some(index)) if id.starts_with("program:") => {
@@ -11487,7 +11490,7 @@ impl Root {
                         StackPanel::new().spacing(8.0).width(440.0).children((
                             TextBlock::new()
                                 .text(tr!(
-                                    "To open repositories on this host, Amon Hen puts its engine (amonhen, {size} MB, {platform}) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on in Settings > SSH Hosts.",
+                                    "To open repositories on this host, Amon Hen puts its engine (amonhen, {size} MB, {platform}) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on for the host in Settings > Git.",
                                     size = consent.megabytes(),
                                     platform = consent.platform
                                 ))
