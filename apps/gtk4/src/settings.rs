@@ -739,9 +739,8 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
         &tr!("Performance"),
     );
 
-    // 上にアイコン付きのタブ（macOS 版のツールバーのタブ）。窓の大きさはどのタブでも同じで、中身は窓いっぱいに
-    // 広がり、長ければ中でスクロールする（macOS 版と同じく、最小 960×400、初めは 960×720）。
-    // 高さはページごと（短いページはスクロールしない）。
+    // 上にアイコン付きのタブ（macOS 版のツールバーのタブ）。高さは選んでいるタブの中身に合わせ（`fit_height`。
+    // macOS 版と同じ）、画面に収まらないときだけ中でスクロールする。幅は手で変えられる（最小 960）。
     stack.set_vhomogeneous(false);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&stack)
@@ -761,7 +760,7 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
         .child(&content)
         .hide_on_close(true)
         .build();
-    window.set_size_request(960, 488);
+    window.set_size_request(960, 200);
     window.set_titlebar(Some(&header));
     // 窓のタイトルは選んでいるタブの名前（macOS 標準の設定画面と同じ）。
     let retitle = {
@@ -792,9 +791,46 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
     crate::tabs::add_app_window_actions(&actions, window.upcast_ref());
     window.insert_action_group("win", Some(&actions));
     window.set_display(&WidgetExt::display(near));
-    // 大きさは覚えておく（macOS 版は位置も。GTK では窓の位置はウィンドウマネージャーが決める）。
+    // 幅は覚えておく（高さは中身に合わせる。macOS 版は位置も。GTK では窓の位置はウィンドウマネージャーが決める）。
     if let Some((w, h)) = string(WINDOW_SIZE).as_deref().and_then(parse_size) {
         window.set_default_size(w, h);
+    }
+    // 高さを選んでいるタブの中身に合わせる: タブを替えたとき、窓を出したとき、出している間は中身が変わったときに
+    // （GTK には中身の高さが変わった知らせがないので、出している間だけ 0.4 秒ごとに測る）。手で高さを変えても戻す。
+    {
+        let fit = {
+            let (w, st, sc) = (window.downgrade(), stack.downgrade(), scrolled.downgrade());
+            Rc::new(move || {
+                if let (Some(w), Some(st), Some(sc)) = (w.upgrade(), st.upgrade(), sc.upgrade()) {
+                    fit_height(&w, &st, &sc);
+                }
+            })
+        };
+        let f = fit.clone();
+        stack.connect_visible_child_notify(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+        let f = fit.clone();
+        window.connect_default_height_notify(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+        let f = fit.clone();
+        window.connect_map(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+        let w = window.downgrade();
+        glib::timeout_add_local(std::time::Duration::from_millis(400), move || {
+            let Some(w) = w.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if w.is_visible() {
+                fit();
+            }
+            glib::ControlFlow::Continue
+        });
     }
     window.connect_close_request(|window| {
         let (w, h) = window.default_size();
@@ -809,6 +845,75 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
     STACK.with(|s| s.replace(stack.downgrade()));
     join_application(&window, near);
     window.present();
+}
+
+/// 窓の高さを、選んでいるタブの中身に合わせる（macOS 版の `applyFit`）。ページの本文の、縦にスクロールする欄
+/// （いちばん幅の広いもの。なければ外側の欄）の中身の高さを測り、窓の高さ − その欄の高さ ＋ 中身の高さにする。表の
+/// ページは中身で高さが決まらないので 560。画面に収まらなければ収まる高さに。
+fn fit_height(window: &gtk::Window, stack: &gtk::Stack, outer: &gtk::ScrolledWindow) {
+    if !window.is_mapped() || window.is_maximized() || window.is_fullscreen() {
+        return;
+    }
+    let Some(page) = stack.visible_child() else {
+        return;
+    };
+    let scroller = widest_scroller(page.upcast_ref()).unwrap_or_else(|| outer.clone());
+    let Some(child) = scroller.child() else {
+        return;
+    };
+    let needed = if is_table(&child) {
+        560
+    } else {
+        child
+            .measure(gtk::Orientation::Vertical, scroller.width().max(1))
+            .1
+    };
+    let mut height = window.height() - scroller.height() + needed;
+    // 画面に収まる高さまで。
+    if let Some(monitor) = window
+        .surface()
+        .and_then(|s| WidgetExt::display(window).monitor_at_surface(&s))
+    {
+        height = height.min(monitor.geometry().height() - 48);
+    }
+    let height = height.max(200);
+    if (height - window.height()).abs() > 1 {
+        window.set_default_size(window.width(), height);
+    }
+}
+
+/// `widget` の中の、縦に伸びてスクロールする欄のうち、出ていていちばん幅の広いもの。
+fn widest_scroller(widget: &gtk::Widget) -> Option<gtk::ScrolledWindow> {
+    let mut best: Option<gtk::ScrolledWindow> = None;
+    let mut stack = vec![widget.clone()];
+    while let Some(w) = stack.pop() {
+        if !w.is_mapped() {
+            continue;
+        }
+        // ページの本文の欄は縦に伸びる（決まった高さの欄、AI のプロンプトなどは除く）。
+        if let Some(s) = w.downcast_ref::<gtk::ScrolledWindow>()
+            && s.vscrollbar_policy() != gtk::PolicyType::Never
+            && s.vexpands()
+            && best.as_ref().is_none_or(|b| s.width() > b.width())
+        {
+            best = Some(s.clone());
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            child = c.next_sibling();
+            stack.push(c);
+        }
+    }
+    best
+}
+
+/// 中身で高さが決まらない表か（そのまま、または Viewport の中の ColumnView・ListView）。
+fn is_table(child: &gtk::Widget) -> bool {
+    let inner = child
+        .downcast_ref::<gtk::Viewport>()
+        .and_then(|v| v.child())
+        .unwrap_or_else(|| child.clone());
+    inner.is::<gtk::ColumnView>() || inner.is::<gtk::ListView>() || inner.is::<gtk::GridView>()
 }
 
 /// 設定の窓の上のタブ（アイコンと名前。macOS 版の `tabStyle = .toolbar`）。押すとそのページを出す。
