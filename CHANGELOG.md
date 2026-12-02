@@ -7,7 +7,21 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.1] - 2026-12-02
+
+Fixes a crash on macOS when a formatted Markdown preview shows a table inside a quote, an alert, or a diff
+preview's change bar.
+
+#### Fixed
+
+- macOS: a formatted Markdown preview no longer crashes the app when a table is inside a quote, an alert, or a
+  change bar of a diff preview.
+
+### [0.3.0] - 2026-12-02
+
+The sidebar's context menus are regrouped: branches, remote branches and tags share one shape with section headers
+and submenus, and add Reset, Pull on any branch, Set Upstream, New Worktree and Delete from a remote. Items that git
+would then refuse are no longer offered.
 
 #### Added
 
@@ -1568,7 +1582,11 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.3.0] - 2026-12-02
+
+The sidebar's context menus follow the app's new order, with Rewrite This Branch, New and Export submenus, and add
+Reset, Pull on any branch, Set Upstream, New Worktree and Delete from Remote. Items that git would then refuse are no
+longer offered, and Abort closes the merge editors it opened even on a slow machine.
 
 #### Changed
 

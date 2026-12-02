@@ -937,11 +937,21 @@ private struct MarkdownBuilder {
         NSAttributedString(string: "\n", attributes: [.paragraphStyle: style, .font: NSFont.systemFont(ofSize: bodySize)])
     }
 
-    /// 引用・囲みの枠（左に縦の線）。
-    private func quoteBlock(_ color: NSColor) -> NSTextBlock {
-        let block = NSTextBlock()
+    /// 中に表を入れられる枠（1 升だけの表）。ふつうの NSTextBlock の中に表を入れると、NSTextTable は表の枠を描くときに
+    /// 外の枠にも `table` を送って落ちる（表の中の表なら描ける）。
+    private static func frameBlock() -> NSTextTableBlock {
+        let table = NSTextTable()
+        table.numberOfColumns = 1
+        table.setValue(100, type: .percentageValueType, for: .width)
+        let block = NSTextTableBlock(table: table, startingRow: 0, rowSpan: 1, startingColumn: 0, columnSpan: 1)
         // 幅を決めないと、枠の中の幅が 0 になる。
         block.setValue(100, type: .percentageValueType, for: .width)
+        return block
+    }
+
+    /// 引用・囲みの枠（左に縦の線）。
+    private func quoteBlock(_ color: NSColor) -> NSTextBlock {
+        let block = Self.frameBlock()
         block.setWidth(4, type: .absoluteValueType, for: .border, edge: .minX)
         block.setBorderColor(color, for: .minX)
         block.setWidth(12, type: .absoluteValueType, for: .padding, edge: .minX)
@@ -967,8 +977,7 @@ private struct MarkdownBuilder {
         case .changed: color = .systemBlue
         case .removed: color = .systemRed
         }
-        let box = NSTextBlock()
-        box.setValue(100, type: .percentageValueType, for: .width)
+        let box = Self.frameBlock()
         box.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
         box.setBorderColor(color, for: .minX)
         box.backgroundColor = color.withAlphaComponent(0.07)
