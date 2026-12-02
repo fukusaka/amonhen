@@ -157,7 +157,7 @@
 "{path} ({how}, {size} MB)" = "{path}（{how}、{size} MB）";
 "{path} ({how})" = "{path}（{how}）";
 "Can’t read {path}: {e}" = "{path} を読めません: {e}";
-"No usable engine on the SSH host ({host}), and sending one is turned off (Settings > SSH Hosts, or AMONHEN_PUSH=0). Install amonhen on the host’s PATH, or set its location with AMONHEN_REMOTE_ENGINE" = "SSH 先（{host}）に使えるエンジンがなく、送り込みは止めてあります（設定 > SSH ホスト、または AMONHEN_PUSH=0）。SSH 先の PATH に amonhen を入れるか、AMONHEN_REMOTE_ENGINE で場所を指定してください";
+"No usable engine on the SSH host ({host}), and sending one is turned off (the host’s settings, or AMONHEN_PUSH=0). Install amonhen on the host’s PATH, or set its location with AMONHEN_REMOTE_ENGINE" = "SSH 先（{host}）に使えるエンジンがなく、送り込みは止めてあります（設定のその SSH 先、または AMONHEN_PUSH=0）。SSH 先の PATH に amonhen を入れるか、AMONHEN_REMOTE_ENGINE で場所を指定してください";
 "Send the Amon Hen engine ({size} MB, {platform}) to {host}? [y/N] " = "Amon Hen のエンジン（{size} MB、{platform}）を {host} に送りますか？ [y/N] ";
 "Send a new version of the Amon Hen engine ({size} MB, {platform}) to {host}? [y/N] " = "Amon Hen のエンジンの新しい版（{size} MB、{platform}）を {host} に送りますか？ [y/N] ";
 "Didn’t send the engine to {host}, so it can’t be opened" = "{host} にエンジンを送らなかったので、開けません";
@@ -335,8 +335,8 @@
 "It changes how Amon Hen itself works" = "Amon Hen 自身の動きを変えます";
 
 /* SSH 先の設定（Settings > SSH Hosts） */
-"No amonhen on the PATH of the SSH host ({host}). Settings > SSH Hosts chooses the one on the PATH; choose another engine there, or install this build on the host" = "SSH 先（{host}）の PATH に amonhen がありません。設定 > SSH ホストで PATH のものを選んでいます。そこでほかのエンジンを選ぶか、SSH 先にこのビルドを入れてください";
-"The amonhen on the PATH of the SSH host ({host}) is another build ({version}). Settings > SSH Hosts chooses the one on the PATH; choose another engine there, or install this build on the host" = "SSH 先（{host}）の PATH の amonhen は別のビルドです（{version}）。設定 > SSH ホストで PATH のものを選んでいます。そこでほかのエンジンを選ぶか、SSH 先にこのビルドを入れてください";
+"No amonhen on the PATH of the SSH host ({host}). The host’s settings choose the one on the PATH; choose another engine there, or install this build on the host" = "SSH 先（{host}）の PATH に amonhen がありません。設定のその SSH 先で PATH のものを選んでいます。そこでほかのエンジンを選ぶか、SSH 先にこのビルドを入れてください";
+"The amonhen on the PATH of the SSH host ({host}) is another build ({version}). The host’s settings choose the one on the PATH; choose another engine there, or install this build on the host" = "SSH 先（{host}）の PATH の amonhen は別のビルドです（{version}）。設定のその SSH 先で PATH のものを選んでいます。そこでほかのエンジンを選ぶか、SSH 先にこのビルドを入れてください";
 "Couldn’t prepare the settings repository at {path}: {error}" = "設定のリポジトリを {path} に用意できませんでした: {error}";
 "The settings repository’s path isn’t UTF-8: {path}" = "設定のリポジトリのパスが UTF-8 ではありません: {path}";
 "Can’t read the excludes file here" = "ここでは無視するパターンのファイルを読めません";
@@ -1072,7 +1072,7 @@
 "system-wide" = "システム全体";
 "On" = "オン";
 "Off" = "オフ";
-"The git on {host} runs this repository. Every repository on that host uses it. See it in Settings > SSH Hosts." = "{host} の git がこのリポジトリを動かしています。その SSH 先のすべてのリポジトリが同じものを使います。設定 > SSH ホストで見られます。";
+"The git on {host} runs this repository. Every repository on that host uses it. See it under that host in Settings > Git." = "{host} の git がこのリポジトリを動かしています。その SSH 先のすべてのリポジトリが同じものを使います。設定 > Git のその SSH 先で見られます。";
 "This computer’s git runs this repository. Choose it in Settings > Git." = "このコンピューターの git がこのリポジトリを動かしています。設定 > Git で選びます。";
 "This computer" = "このコンピューター";
 "git’s default" = "git の既定";
@@ -1137,8 +1137,8 @@
 "Allowed signers" = "許可する署名者";
 "Public keys trusted to verify SSH signatures." = "SSH の署名の検証で信用する公開鍵です。";
 "Choose an allowed signers file" = "許可する署名者のファイルを選ぶ";
-"Signatures on this host are checked with this computer’s keys, so this setting isn’t used. Set it in Settings > Git on this computer, or choose The host’s git and keys for Verify with in Settings > SSH Hosts." = "この SSH 先の署名はこのコンピューターの鍵で検証するので、ここでの設定は使われません。このコンピューターの設定 > Git で設定するか、設定 > SSH ホストの「検証に使う鍵」を「SSH 先の git と鍵」にしてください。";
-"Open SSH Hosts" = "SSH ホストを開く";
+"Signatures on this host are checked with this computer’s keys, so this setting isn’t used. Set it for Local in Settings > Git, or choose The host’s git and keys for Verify with under the host in Settings > Git." = "この SSH 先の署名はこのコンピューターの鍵で検証するので、ここでの設定は使われません。設定 > Git のローカルで設定するか、設定 > Git のその SSH 先で「検証に使う鍵」を「SSH 先の git と鍵」にしてください。";
+"Open Git Settings for the Host" = "Git の設定でこの SSH 先を開く";
 "A file…" = "ファイル…";
 "Choose" = "選ぶ";
 "A path" = "パス";
@@ -1538,7 +1538,8 @@
 "Checked variables go to the git and ssh this app runs, through the shared daemon too, but not to SSH hosts. Always passed, when the shell sets them: {names}." = "チェックした変数を、このアプリが動かす git と ssh に渡します（共有の daemon 越しも。SSH 先には渡りません）。シェルにあればいつも渡すもの（外せません）: {names}。";
 "The engine’s environment, which git on {host} gets" = "エンジンの環境（{host} の git にそのまま渡ります）";
 
-/* GTK4 の FE: Settings > SSH Hosts */
+/* Settings > Git の機械の一覧（GTK4）と、Windows の SSH Hosts のタブ */
+"Local" = "ローカル";
 "SSH Hosts" = "SSH ホスト";
 "Add an SSH host" = "SSH 先を追加";
 "Forget this host" = "この SSH 先を忘れる";
@@ -1581,7 +1582,7 @@
 "Don’t send one" = "送らない";
 "Send the engine to {host}?" = "{host} にエンジンを送りますか？";
 "Send a new version of the engine to {host}?" = "{host} にエンジンの新しい版を送りますか？";
-"To open repositories on this host, Amon Hen puts its engine (amonhen, {size} MB, {platform}) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on in Settings > SSH Hosts." = "このホストのリポジトリを開くために、Amon Hen はエンジン（amonhen、{size} MB、{platform}）をホストに置いて動かします。送らない場合、設定 > SSH ホストで戻すまで、このホストにはエンジンを送りません。";
+"To open repositories on this host, Amon Hen puts its engine (amonhen, {size} MB, {platform}) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on for the host in Settings > Git." = "このホストのリポジトリを開くために、Amon Hen はエンジン（amonhen、{size} MB、{platform}）をホストに置いて動かします。送らない場合、設定 > Git のこのホストで戻すまで、このホストにはエンジンを送りません。";
 "Send without asking to this host from now on" = "今後このホストには聞かずに送る";
 "The git chosen in Programs is {git}." = "プログラムで選んだ git は {git} です。";
 "Use the git on the PATH" = "PATH の git に戻す";
@@ -1690,6 +1691,8 @@
 /* AI（amonhen-assist） */
 "Translate Commit Message" = "コミットメッセージの翻訳";
 "Explain Commit" = "コミットの解説";
+"Translate Message" = "メッセージの翻訳";
+"Suggest Message" = "メッセージの提案";
 "Explain Hunk" = "hunk の解説";
 "Suggest Commit Message" = "コミットメッセージの提案";
 "Resolve Conflict" = "コンフリクトの解消";
@@ -1856,7 +1859,7 @@
 "Verifying the signature." = "署名を検証しています。";
 "{label} — {explanation} (Click for details.)" = "{label} — {explanation}（押して詳しく見る）";
 "the repository is on this computer" = "リポジトリがこのコンピューターにある";
-"chosen in Settings > SSH Hosts" = "設定 > SSH ホストで選択";
+"chosen for the host in Settings > Git" = "設定 > Git のその SSH 先で選択";
 "this computer" = "このコンピューター";
 "{host} (SSH host)" = "{host}（SSH 先）";
 "Checked on {place}" = "{place}で検証";

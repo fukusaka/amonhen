@@ -55,6 +55,18 @@ impl Purpose {
         }
     }
 
+    /// Settings > AI の用途のタブに出す短い名前（macOS 版の `shortTitle`）。
+    pub fn short_title(self) -> String {
+        match self {
+            Purpose::Translate => tr!("Translate Message"),
+            Purpose::ExplainCommit => tr!("Explain Commit"),
+            Purpose::ExplainHunk => tr!("Explain Hunk"),
+            Purpose::SuggestMessage => tr!("Suggest Message"),
+            Purpose::ResolveConflict => tr!("Resolve Conflict"),
+            Purpose::ExplainConflict => tr!("Explain Conflict"),
+        }
+    }
+
     /// プロンプトで使える変数。
     pub fn variables(self) -> &'static [&'static str] {
         match self {

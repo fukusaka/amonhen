@@ -253,7 +253,7 @@ impl Place {
         match crate::sshhosts::host_of(location) {
             Some(host) => Self {
                 host: (!crate::sshhosts::checks_signatures_locally(location)).then_some(host),
-                detail: tr!("chosen in Settings > SSH Hosts"),
+                detail: tr!("chosen for the host in Settings > Git"),
             },
             None => Self::default(),
         }

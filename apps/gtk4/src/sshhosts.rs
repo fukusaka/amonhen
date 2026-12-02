@@ -1,7 +1,8 @@
-//! Settings > SSH Hosts（macOS 版の `SSHHostsSettings.swift`・`SSHHosts.swift`。docs/ux.md の 3 章「SSH Hosts」）:
-//! SSH 先ごとの設定。3 列: 左に SSH 先の一覧（＋／−）、真ん中に選んだ SSH 先のページ（接続と、そこにあるすべての
-//! リポジトリに効く Settings > Git と同じページ）、右にその中身。git のページは、SSH 先でリポジトリなしに動かした
-//! エンジン（`ssh://host`）を通して SSH 先の `--global` を読み書きする。
+//! Settings > Git（macOS 版の `GitSettings.swift`・`SSHHosts.swift`。docs/ux.md の 3 章「Git: machines」）: 機械
+//! ごとの git の設定。3 列: 左に機械の一覧（先頭に「ローカル」、その下に SSH 先。＋／−は SSH 先だけ）、真ん中に選んだ
+//! 機械のページ（SSH 先は接続と、どちらもそこにあるすべてのリポジトリに効く git の設定のページ）、右にその中身。
+//! ローカルの git のページは手元の空のリポジトリ（settings-repo）を通して `--global` を、SSH 先のものは SSH 先で
+//! リポジトリなしに動かしたエンジン（`ssh://host`）を通して SSH 先の `--global` を読み書きする。
 //!
 //! SSH 先ごとの選択（エンジン・送り込むか・ログインシェル。コアの `HostOptions`）と、署名をどちらの鍵で検証するかは
 //! アプリの設定に置き、リポジトリを開くとき（`main.rs` の `open_remote`）に使う。開くのは裏の糸なので、設定の写しを
@@ -32,6 +33,8 @@ const HOST_OPTIONS: &str = "sshHostOptions";
 pub const SIGNATURE_BY_HOST: &str = "checkRemoteSignaturesLocallyByHost";
 /// 「その他…」の項目の値。
 const OTHER: &str = "\u{1}other";
+/// 機械の一覧の「ローカル」の名前（SSH 先の名前には `/` が入らないので、かぶらない）。
+pub const LOCAL: &str = "/local";
 
 /// 裏の糸から読む設定の写し（リポジトリを開くとき）。
 #[derive(Default)]
@@ -145,7 +148,7 @@ async fn ask_send_engine(host: &str, consent: &amonhen_remote::ssh::EngineConsen
         parent.as_ref().map(|w| w.upcast_ref()),
         &title,
         &tr!(
-            "To open repositories on this host, Amon Hen puts its engine (amonhen, {size} MB, {platform}) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on in Settings > SSH Hosts.",
+            "To open repositories on this host, Amon Hen puts its engine (amonhen, {size} MB, {platform}) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on for the host in Settings > Git.",
             size = consent.megabytes(),
             platform = consent.platform
         ),
@@ -520,7 +523,7 @@ impl HostSession {
     }
 }
 
-/// Settings > SSH Hosts のタブ。
+/// Settings > Git のタブ（ローカルと SSH 先）。
 pub struct SshHosts {
     pub widget: gtk::Box,
     hosts: RefCell<Vec<String>>,
@@ -530,6 +533,9 @@ pub struct SshHosts {
     /// 出している接続のページの中身（[`HostSession::connection_key`]）。
     connection_key: RefCell<Option<String>>,
     sessions: RefCell<HashMap<String, Rc<HostSession>>>,
+    /// ローカルの git の設定（初めて出すときに作る）と、作れなかったわけ。
+    local: RefCell<Option<Rc<RepoSettings>>>,
+    local_error: RefCell<Option<String>>,
     host_list: gtk::ListBox,
     page_list: gtk::ListBox,
     footer: gtk::Label,
@@ -645,6 +651,8 @@ impl SshHosts {
             page: RefCell::new("connection".into()),
             connection_key: RefCell::default(),
             sessions: RefCell::default(),
+            local: RefCell::default(),
+            local_error: RefCell::default(),
             host_list,
             page_list,
             footer,
@@ -698,17 +706,23 @@ impl SshHosts {
                 added.push(host.clone());
                 set_added_hosts(&added);
             }
-            self.selected.replace(Some(host));
-            self.page.replace(if page.is_empty() {
-                "connection".into()
-            } else {
-                page
+            self.page.replace(match (page.is_empty(), host == LOCAL) {
+                (false, _) => page,
+                (true, true) => "author".into(),
+                (true, false) => "connection".into(),
             });
+            self.selected.replace(Some(host));
         }
         let hosts = known_hosts();
         let selected = self.selected.borrow().clone();
-        if selected.as_ref().is_none_or(|h| !hosts.contains(h)) {
-            self.selected.replace(hosts.first().cloned());
+        if selected
+            .as_ref()
+            .is_none_or(|h| h != LOCAL && !hosts.contains(h))
+        {
+            self.selected.replace(Some(LOCAL.to_owned()));
+        }
+        if let Some(local) = self.local.borrow().as_ref() {
+            local.load();
         }
         self.hosts.replace(hosts);
         self.fill_hosts();
@@ -722,6 +736,18 @@ impl SshHosts {
             self.host_list.remove(&row);
         }
         let selected = self.selected.borrow().clone();
+        // 先頭に「ローカル」（この機械。消せない）。
+        let local = gtk::ListBoxRow::new();
+        local.set_widget_name(LOCAL);
+        let name = label(&tr!("Local"), &[]);
+        name.set_margin_start(6);
+        name.set_margin_top(3);
+        name.set_margin_bottom(3);
+        local.set_child(Some(&name));
+        self.host_list.append(&local);
+        if selected.as_deref() == Some(LOCAL) {
+            self.host_list.select_row(Some(&local));
+        }
         for host in self.hosts.borrow().iter() {
             let unreachable = self.sessions.borrow().get(host).is_some_and(|s| s.failed());
             let b = gtk::Box::new(gtk::Orientation::Vertical, 1);
@@ -749,9 +775,23 @@ impl SshHosts {
     /// 選んだ SSH 先が変わった（初めて選んだならつなぐ）。
     fn select_changed(self: &Rc<Self>) {
         let host = self.selected.borrow().clone();
-        self.remove.set_sensitive(host.is_some());
+        let local = host.as_deref() == Some(LOCAL);
+        self.remove.set_sensitive(host.is_some() && !local);
         self.page_list.set_sensitive(host.is_some());
-        if let Some(host) = &host {
+        // ローカルには接続のページがない。
+        let mut child = self.page_list.first_child();
+        while let Some(c) = child {
+            if c.widget_name() == "connection" {
+                c.set_visible(!local);
+            }
+            child = c.next_sibling();
+        }
+        if local {
+            if *self.page.borrow() == "connection" {
+                self.page.replace("author".into());
+            }
+            self.open_local();
+        } else if let Some(host) = &host {
             self.session(host);
         }
         self.filling.set(true);
@@ -767,6 +807,113 @@ impl SshHosts {
         }
         self.filling.set(false);
         self.render();
+    }
+
+    /// ローカルの git の設定を作る（手元の空のリポジトリ settings-repo の、すべてのリポジトリの段。作ってあれば何も
+    /// しない）。
+    fn open_local(self: &Rc<Self>) {
+        if self.local.borrow().is_some() || self.local_error.borrow().is_some() {
+            return;
+        }
+        let w = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(|| -> Result<(Repository, String), String> {
+                let dir = glib::user_data_dir().join("amonhen").join("settings-repo");
+                if !dir.join(".git").exists() {
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let ok = amonhen_model::process::command("git")
+                        .args(["init", "-q"])
+                        .current_dir(&dir)
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if !ok {
+                        return Err(tr!("Couldn’t prepare the settings repository"));
+                    }
+                }
+                let repo = crate::open(&dir)?;
+                Ok((repo, dir.to_string_lossy().into_owned()))
+            })
+            .await
+            .unwrap_or_else(|_| Err(String::new()));
+            let Some(s) = w.upgrade() else { return };
+            match result {
+                Ok((repo, location)) => {
+                    let settings =
+                        RepoSettings::new(Arc::new(repo), &location, Level::AllRepositories);
+                    // ページの一覧は真ん中の列に出すので、部品の左の一覧と区切りは隠す（SSH 先と同じ）。
+                    if let Some(left) = settings.widget.first_child() {
+                        left.set_visible(false);
+                        if let Some(sep) = left.next_sibling() {
+                            sep.set_visible(false);
+                        }
+                    }
+                    s.local.replace(Some(settings.clone()));
+                    // 読み終えたら、真ん中の列の下の git の版を出し直す。
+                    let w = Rc::downgrade(&s);
+                    settings.on_refresh(move |_| {
+                        if let Some(s) = w.upgrade()
+                            && s.selected.borrow().as_deref() == Some(LOCAL)
+                        {
+                            s.update_local_footer();
+                        }
+                    });
+                    if s.selected.borrow().as_deref() == Some(LOCAL) {
+                        s.render();
+                    }
+                    crate::settings::local_settings_ready(&settings);
+                }
+                Err(e) => {
+                    s.local_error.replace(Some(e));
+                    if s.selected.borrow().as_deref() == Some(LOCAL) {
+                        s.render();
+                    }
+                }
+            }
+        });
+    }
+
+    /// 真ん中の列の下: この機械の git。
+    fn update_local_footer(&self) {
+        let version = self
+            .local
+            .borrow()
+            .as_ref()
+            .and_then(|s| s.state.borrow().git_version.clone())
+            .unwrap_or_else(|| "?".into());
+        self.footer
+            .set_text(&format!("git {version} · {}", tr!("Local")));
+    }
+
+    /// ローカルを選んでいるときの中身。
+    fn render_local(&self) {
+        let page = self.page.borrow().clone();
+        let local = self.local.borrow().clone();
+        self.update_local_footer();
+        if let Some(settings) = local {
+            if let Some(parent) = settings.widget.parent()
+                && let Some(parent) = parent.downcast_ref::<gtk::Box>()
+            {
+                parent.remove(&settings.widget);
+            }
+            settings.widget.set_vexpand(true);
+            settings.select(&page);
+            self.content.append(&settings.widget);
+        } else if let Some(error) = self.local_error.borrow().as_ref() {
+            let l = label(error, &["settings-error"]);
+            l.set_wrap(true);
+            l.set_margin_top(24);
+            l.set_margin_start(24);
+            l.set_margin_end(24);
+            self.content.append(&l);
+        } else {
+            let spinner = gtk::Spinner::builder()
+                .spinning(true)
+                .halign(gtk::Align::Center)
+                .valign(gtk::Align::Center)
+                .vexpand(true)
+                .build();
+            self.content.append(&spinner);
+        }
     }
 
     /// その SSH 先のつながり（なければつなぐ）。
@@ -825,6 +972,10 @@ impl SshHosts {
     fn render(self: &Rc<Self>) {
         while let Some(c) = self.content.first_child() {
             self.content.remove(&c);
+        }
+        if self.selected.borrow().as_deref() == Some(LOCAL) {
+            self.render_local();
+            return;
         }
         let Some(host) = self.selected.borrow().clone() else {
             self.footer.set_text("");
@@ -1153,7 +1304,7 @@ impl SshHosts {
     /// 選んだ SSH 先を忘れる。リポジトリやスキャンするフォルダーがあれば、Places から外すのと同じ確認をして同じ
     /// ように外す（SSH 先には触れない。macOS 版と同じ）。
     fn remove_selected(self: &Rc<Self>) {
-        let Some(host) = self.selected.borrow().clone() else {
+        let Some(host) = self.selected.borrow().clone().filter(|h| h != LOCAL) else {
             return;
         };
         let parent = self.widget.root().and_downcast::<gtk::Window>();
