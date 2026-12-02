@@ -350,7 +350,11 @@ fn fill_prompts(b: &gtk::Box) {
     )));
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     line.append(&vars);
-    for w in [tag.upcast_ref::<gtk::Widget>(), reset.upcast_ref(), try_button.upcast_ref()] {
+    for w in [
+        tag.upcast_ref::<gtk::Widget>(),
+        reset.upcast_ref(),
+        try_button.upcast_ref(),
+    ] {
         w.set_valign(gtk::Align::Center);
         line.append(w);
     }

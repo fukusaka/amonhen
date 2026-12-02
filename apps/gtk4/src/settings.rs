@@ -23,11 +23,9 @@ thread_local! {
     static WINDOW: RefCell<glib::WeakRef<gtk::Window>> = RefCell::default();
     /// 設定の窓のタブの中身（`select` が切り替える）。
     static STACK: RefCell<glib::WeakRef<gtk::Stack>> = RefCell::default();
-    /// Git のタブで、読み終えたら開くページ（`--settings git/programs`）。
-    static GIT_PAGE: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// Git のタブの中身（読み終えて作ったら。窓が開いている間に `select("git/<page>")` されたらそのページへ）。
-    static GIT_SETTINGS: RefCell<std::rc::Weak<crate::reposettings::RepoSettings>> =
-        RefCell::default();
+    /// ローカルの git の設定を作ったら、確認用の手順を動かすか（`--settings git/<page>` と
+    /// `AMONHEN_SETTINGS_SCRIPT`）。
+    static GIT_SCRIPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// 鍵の名前（macOS 版の UserDefaults と同じ）。
@@ -484,9 +482,6 @@ fn page(sections: &[gtk::Box]) -> adw::Clamp {
 pub fn show(near: &impl IsA<gtk::Widget>) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         // 出し直すたびに読み直す（端末やほかの窓で変えた git の設定・新しい SSH 先。macOS 版と同じ）。
-        if let Some(settings) = GIT_SETTINGS.with(|s| s.borrow().upgrade()) {
-            settings.load();
-        }
         crate::sshhosts::reload_shown();
         join_application(&w, near);
         w.present();
@@ -543,99 +538,32 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
         &tr!("General"),
     );
 
-    // Git: すべてのリポジトリの段（`--global`）の、Repository Settings と同じページ。git の設定は手元の空の
-    // リポジトリ（settings-repo）から読み書きする（macOS 版の `MachineSettings` と同じ）。
+    // Git: 機械ごとの git の設定（先頭にローカル、その下に SSH 先。macOS 版と同じ）。開いたときに作る（選んだ SSH 先に
+    // つなぎに行くので、タブを出すまではつながない）。
     let git = gtk::Box::new(gtk::Orientation::Vertical, 0);
     git.set_vexpand(true);
     stack.add_titled(&git, Some("git"), "Git");
-    // 読むまでは回る印（macOS 版の ProgressView）。
-    let loading = gtk::Spinner::builder()
-        .spinning(true)
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Center)
-        .vexpand(true)
-        .build();
-    git.append(&loading);
-    let g = git.downgrade();
-    glib::spawn_future_local(async move {
-        let result =
-            gio::spawn_blocking(|| -> Result<(amonhen_core::Repository, String), String> {
-                let dir = glib::user_data_dir().join("amonhen").join("settings-repo");
-                if !dir.join(".git").exists() {
-                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    let ok = amonhen_model::process::command("git")
-                        .args(["init", "-q"])
-                        .current_dir(&dir)
-                        .status()
-                        .is_ok_and(|s| s.success());
-                    if !ok {
-                        return Err(tr!("Couldn’t prepare the settings repository"));
-                    }
-                }
-                let repo = crate::open(&dir)?;
-                Ok((repo, dir.to_string_lossy().into_owned()))
-            })
-            .await
-            .unwrap_or_else(|_| Err(String::new()));
-        let Some(git) = g.upgrade() else { return };
-        git.remove(&loading);
-        match result {
-            Ok((repo, location)) => {
-                let settings = crate::reposettings::RepoSettings::new(
-                    std::sync::Arc::new(repo),
-                    &location,
-                    crate::reposettings::Level::AllRepositories,
-                );
-                settings.widget.set_vexpand(true);
-                GIT_SETTINGS.with(|s| s.replace(Rc::downgrade(&settings)));
-                if let Some(page) = GIT_PAGE.with(|p| p.take()) {
-                    settings.select(&page);
-                    // 確認用の手順（`--settings git/<page>` と一緒に）。
-                    if let Ok(script) = std::env::var("AMONHEN_SETTINGS_SCRIPT") {
-                        settings.run_script(&script);
-                    }
-                }
-                git.append(&settings.widget);
-                // 窓を閉じるまで持っておく。
-                unsafe { git.set_data("settings", settings) };
+    let build_git = {
+        let git = git.downgrade();
+        move |stack: &gtk::Stack| {
+            let Some(git) = git.upgrade() else { return };
+            if stack.visible_child_name().as_deref() != Some("git") {
+                return;
             }
-            // 読めなければ赤で（macOS 版と同じ）。
-            Err(e) => {
-                let l = gtk::Label::new(Some(&e));
-                l.set_wrap(true);
-                l.add_css_class("error");
-                l.set_margin_top(24);
-                l.set_margin_start(24);
-                l.set_margin_end(24);
-                git.append(&l);
+            // タブを出し直したら読み直す（macOS 版と同じ）。
+            if git.first_child().is_some() {
+                crate::sshhosts::reload_shown();
+                return;
             }
-        }
-    });
-
-    // SSH Hosts: 開いたときに作る（選んだ SSH 先につなぎに行くので、タブを出すまではつながない）。
-    let hosts = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    stack.add_titled(&hosts, Some("ssh-hosts"), &tr!("SSH Hosts"));
-    stack.connect_visible_child_name_notify(move |stack| {
-        // タブを出し直したら読み直す（macOS 版と同じ）。
-        match stack.visible_child_name().as_deref() {
-            Some("git") => {
-                if let Some(settings) = GIT_SETTINGS.with(|s| s.borrow().upgrade()) {
-                    settings.load();
-                }
-            }
-            Some("ssh-hosts") if hosts.first_child().is_some() => crate::sshhosts::reload_shown(),
-            _ => {}
-        }
-        if stack.visible_child_name().as_deref() == Some("ssh-hosts")
-            && hosts.first_child().is_none()
-        {
             let tab = crate::sshhosts::SshHosts::new();
             tab.widget.set_vexpand(true);
-            hosts.append(&tab.widget);
+            git.append(&tab.widget);
             // 窓を閉じるまで持っておく。
-            unsafe { hosts.set_data("tab", tab) };
+            unsafe { git.set_data("tab", tab) };
         }
-    });
+    };
+    build_git(&stack);
+    stack.connect_visible_child_name_notify(build_git);
 
     // Accounts: 外部サービス。今は GitHub の表示だけ（macOS 版と同じ）。
     stack.add_titled(&accounts(), Some("accounts"), &tr!("Accounts"));
@@ -893,7 +821,6 @@ fn tab_bar(stack: &gtk::Stack) -> gtk::Box {
     let icons = [
         ("general", Kind::Gear),
         ("git", Kind::Branch),
-        ("ssh-hosts", Kind::Remote),
         ("accounts", Kind::Person),
         ("appearance", Kind::Brush),
         ("theme", Kind::Palette),
@@ -978,25 +905,39 @@ fn parse_size(s: &str) -> Option<(i32, i32)> {
     (w > 200 && h > 150).then_some((w, h))
 }
 
-/// 開いている設定の窓のタブ（`git` など）を選ぶ（確認用）。`git/programs` なら Git のタブのそのページ、
-/// `ssh-hosts/<SSH 先>/<ページ>` なら SSH Hosts のタブでその SSH 先（なければ加える）のページ。
+/// 開いている設定の窓のタブ（`git` など）を選ぶ。`git/programs` なら Git のタブでローカルのそのページ、
+/// `ssh-hosts/<SSH 先>/<ページ>` なら Git のタブでその SSH 先（なければ加える）のページ（SSH Hosts のタブは
+/// Git のタブにまとめた）。
 pub fn select(tab: &str) {
     let (tab, page) = tab.split_once('/').unwrap_or((tab, ""));
-    if tab == "git" && !page.is_empty() {
-        // もう作ってあればそのページへ。まだなら、作ったときに開く。
-        match GIT_SETTINGS.with(|s| s.borrow().upgrade()) {
-            Some(settings) => settings.select(page),
-            None => {
-                GIT_PAGE.with(|p| p.replace(Some(page.to_owned())));
+    let tab = match tab {
+        "git" => {
+            if !page.is_empty() {
+                GIT_SCRIPT.with(|s| s.set(true));
+                crate::sshhosts::select_pending(crate::sshhosts::LOCAL, page);
             }
+            "git"
         }
-    }
-    if tab == "ssh-hosts" && !page.is_empty() {
-        let (host, page) = page.split_once('/').unwrap_or((page, ""));
-        crate::sshhosts::select_pending(host, page);
-    }
+        "ssh-hosts" => {
+            let (host, page) = page.split_once('/').unwrap_or((page, ""));
+            if !host.is_empty() {
+                crate::sshhosts::select_pending(host, page);
+            }
+            "git"
+        }
+        other => other,
+    };
     if let Some(stack) = STACK.with(|s| s.borrow().upgrade()) {
         stack.set_visible_child_name(tab);
+    }
+}
+
+/// ローカルの git の設定を作った（Git のタブ）。`--settings git/<page>` で開いたなら、確認用の手順を動かす。
+pub(crate) fn local_settings_ready(settings: &Rc<crate::reposettings::RepoSettings>) {
+    if GIT_SCRIPT.with(|s| s.replace(false))
+        && let Ok(script) = std::env::var("AMONHEN_SETTINGS_SCRIPT")
+    {
+        settings.run_script(&script);
     }
 }
 
