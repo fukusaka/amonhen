@@ -18,6 +18,8 @@ becomes the GitHub Release notes.
 
 - A translated message shows where the message is, with Show Original above the subject, instead of opening in a
   panel (macOS and GTK4). Show the Message Translated is also in the commit details' context menu.
+- ✨ in Working Copy puts the suggested message straight into Summary and Description as it streams, instead of
+  opening a window (macOS). One Undo brings back the message before, and ✨ stops a suggestion.
 
 ### [0.3.1] - 2026-12-02
 

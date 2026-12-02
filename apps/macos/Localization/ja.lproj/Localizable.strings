@@ -868,8 +868,6 @@
 "Discard the working tree changes and return to the content of the next commit (the index)" = "作業ツリーの変更を捨て、次のコミットに含める内容（index）に戻す";
 "Discard the selected lines’ changes from the working tree (included lines are excluded first)" = "選んだ行の変更を作業ツリーから捨てる（含めている行は先に外す）";
 "The diff of %ld staged files" = "stage 済みの %ld ファイルの差分";
-"Suggested Commit Message" = "コミットメッセージの提案";
-"Use Message" = "メッセージに入れる";
 "Committed (hooks output)" = "コミットしました（hooks の出力）";
 "Couldn’t Commit" = "コミットできませんでした";
 "Not loaded yet" = "まだ読めていません";
@@ -2210,3 +2208,9 @@
 "The languages weren’t downloaded. Choose Translation again to download them." = "言語のデータがダウンロードされていません。もう一度「翻訳」を選ぶとダウンロードできます。";
 "Translated with %@" = "訳: %@";
 "Show Original" = "原文に戻す";
+
+/* AI のメッセージの提案（Summary と Description に直接入れる） */
+"Suggesting…" = "提案しています…";
+"Stop Suggesting" = "提案をやめる";
+"Stop and go back to the message before" = "提案をやめて、前のメッセージに戻す";
+"Couldn’t suggest a commit message" = "コミットメッセージを提案できませんでした";
