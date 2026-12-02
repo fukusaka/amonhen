@@ -123,7 +123,7 @@ struct FetchingPage: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .disabled(model.operationRunning)
         .overlay(alignment: .bottomTrailing) {
             if model.operationRunning { ProgressView().controlSize(.small).padding() }

@@ -96,7 +96,7 @@ nonisolated struct EngineConsent: Decodable, Sendable {
             ? L("Send a new version of the engine to %@?", host)
             : L("Send the engine to %@?", host)
         alert.informativeText = L(
-            "To open repositories on this host, Amon Hen puts its engine (amonhen, %@ MB, %@) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on in Settings > SSH Hosts.",
+            "To open repositories on this host, Amon Hen puts its engine (amonhen, %@ MB, %@) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on for the host in Settings > Git.",
             size, consent.platform)
         alert.addButton(withTitle: L("Send"))
         alert.addButton(withTitle: L("Don’t Send"))

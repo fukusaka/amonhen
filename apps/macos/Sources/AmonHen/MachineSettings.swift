@@ -2,55 +2,23 @@ import AmonhenKit
 import AppKit
 import SwiftUI
 
-/// Settings > Git: 機械ごとの git の設定。リポジトリの設定と同じ画面（同じページ、同じ行）を「すべてのリポジトリ」の段で
-/// 開いたもので、`git config --global` に書く。段のために空のリポジトリ（Application Support の中）を握る。
-/// SSH 先は 4.8 の段階 7 で。
-struct GitSettings: View {
-    @Bindable var model: SettingsModel
-    @State private var settings: RepositorySettingsModel?
-    @State private var error: String?
-
-    /// 次に Git タブを出すときに開くページ（リポジトリの設定から開くとき）。
-    static var pendingPage: SettingsPage?
-    /// 出ている Git タブのページを変える（`object` は `SettingsPage`）。
-    static let showPage = Notification.Name("GitSettings.showPage")
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let settings {
-                RepositorySettingsView(model: settings, page: Self.pendingPage
-                    ?? AppDelegate.option("--settings-page").flatMap(SettingsPage.init) ?? .author)
-                    .onAppear { Self.pendingPage = nil }
-            } else if let error {
-                Text(error).foregroundStyle(.red).padding()
-            } else {
-                ProgressView().padding()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear(perform: open)
-    }
-
+/// Settings > Git の「ローカル」: この Mac の git の設定（`git config --global`）。リポジトリの設定と同じページを
+/// 「すべてのリポジトリ」の段で開くために、空のリポジトリ（Application Support の中）を握る。
+enum LocalGitSettings {
     /// 空のリポジトリを用意して（なければ `git init`）、その設定のモデルをすべてのリポジトリの段で作る。
-    private func open() {
-        if let settings { settings.load(); return }
-        Task {
-            let result: Result<(Repository, String), Error> = await Task.detached(priority: .userInitiated) {
-                do {
-                    let dir = try Self.hiddenRepository()
-                    return .success((try Repository(path: dir), dir))
-                } catch {
-                    return .failure(error)
-                }
-            }.value
-            switch result {
-            case .success(let (repository, dir)):
-                let model = RepositorySettingsModel(repository: repository, location: dir, level: .allRepositories)
-                settings = model
-                model.load()
-            case .failure(let e):
-                error = "\(e)"
+    static func open() async -> Result<RepositorySettingsModel, Error> {
+        let result: Result<(Repository, String), Error> = await Task.detached(priority: .userInitiated) {
+            do {
+                let dir = try Self.hiddenRepository()
+                return .success((try Repository(path: dir), dir))
+            } catch {
+                return .failure(error)
             }
+        }.value
+        return result.map { repository, dir in
+            let model = RepositorySettingsModel(repository: repository, location: dir, level: .allRepositories)
+            model.load()
+            return model
         }
     }
 
@@ -94,7 +62,7 @@ struct ProgramsPage: View {
                 configRow("gpgsm", keys: ["gpg.x509.program"])
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task {
             await readGit()
             let names = ["git", "gpg", "ssh-keygen", "gpgsm"]

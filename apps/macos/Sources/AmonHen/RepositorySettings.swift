@@ -491,6 +491,8 @@ struct GroupedPage<Content: View>: View {
             Form { EmptyView() }.formStyle(.grouped)
             content.padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        // 表のページは中身の高さが決まらないので、設定の窓では決まった高さにする。
+        .settingsFixedHeight(560)
     }
 }
 
@@ -1408,7 +1410,7 @@ private struct BranchesPage: View {
                 DefaultBranchRow(model: model)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -1439,7 +1441,7 @@ private struct AuthorSigningPage: View {
                 Text("mailmap")
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task { for f in SigningRow.formats { model.loadSigningKeys(f) } }
     }
 }
@@ -1527,10 +1529,10 @@ private struct AllowedSignersRow: View {
             }
             if let host = hostCheckedHere {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("⚠ " + L("Signatures on this host are checked with this Mac’s keys, so this setting isn’t used. Set it in Settings > Git on this Mac, or choose The host’s git and keys for Verify with in Settings > SSH Hosts."))
+                    Text("⚠ " + L("Signatures on this host are checked with this Mac’s keys, so this setting isn’t used. Set it for Local in Settings > Git, or choose The host’s git and keys for Verify with under the host in Settings > Git."))
                         .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                    Button(L("Open SSH Hosts")) {
-                        SettingsWindowController.shared.show(tab: L("SSH Hosts"), host: host)
+                    Button(L("Open Git Settings for the Host")) {
+                        SettingsWindowController.shared.show(tab: "Git", host: host)
                     }
                     .buttonStyle(.link)
                 }
@@ -1746,7 +1748,7 @@ private struct CommitsPage: View {
                 TemplateLibrarySection()
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task(id: model.effective(TemplateRow.fileKey)?.value ?? "") { preview = await filePreview() }
         }
     }
@@ -1956,7 +1958,7 @@ private struct OperationsPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -1993,7 +1995,7 @@ private struct WorkingCopyPage: View {
                 Text(model.level == .repository ? L("Ignore in this repository only") : L("Ignore everywhere"))
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         }
     }
 }
@@ -2244,7 +2246,7 @@ struct RepositorySettingsView: View {
                     // （Settings > Git か、Settings > SSH Hosts のその SSH 先）。
                     Button {
                         if let host = Settings.sshHost(of: model.location) {
-                            SettingsWindowController.shared.show(tab: L("SSH Hosts"), page: .programs, host: host)
+                            SettingsWindowController.shared.show(tab: "Git", page: .programs, host: host)
                         } else {
                             SettingsWindowController.shared.show(tab: "Git", page: .programs)
                         }
@@ -2255,7 +2257,7 @@ struct RepositorySettingsView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(model.host.map { L("The git on %@ runs this repository. Every repository on that host uses it. See it in Settings > SSH Hosts.", $0) }
+                    .help(model.host.map { L("The git on %@ runs this repository. Every repository on that host uses it. See it under that host in Settings > Git.", $0) }
                         ?? L("This Mac’s git runs this repository. Choose it in Settings > Git."))
                     .padding(.horizontal, 14).padding(.top, 8)
                     .padding(.bottom, model.form?.items.isEmpty == false ? 2 : 8)
@@ -2298,9 +2300,6 @@ struct RepositorySettingsView: View {
         .onChange(of: page) { model.shownPage = page }
         .onAppear { if let p = model.requestedPage { page = p } }
         .onChange(of: model.pageRequests) { if let p = model.requestedPage { page = p } }
-        .onReceive(NotificationCenter.default.publisher(for: GitSettings.showPage)) { note in
-            if model.level == .allRepositories, let p = note.object as? SettingsPage { page = p }
-        }
     }
 
 }

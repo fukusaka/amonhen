@@ -1198,8 +1198,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     private func updateSignaturePlace() {
         let place = if let host = RepositoryLocation.host(location) {
             Settings.checkSignaturesLocally(on: Settings.sshHost(of: location) ?? host)
-                ? SignaturePlace(local: true, detail: L("chosen in Settings > SSH Hosts"))
-                : SignaturePlace(local: false, host: host, detail: L("chosen in Settings > SSH Hosts"))
+                ? SignaturePlace(local: true, detail: L("chosen for the host in Settings > Git"))
+                : SignaturePlace(local: false, host: host, detail: L("chosen for the host in Settings > Git"))
         } else {
             SignaturePlace(local: true, detail: L("the repository is on this Mac"))
         }

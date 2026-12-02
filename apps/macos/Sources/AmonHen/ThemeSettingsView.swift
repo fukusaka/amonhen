@@ -87,7 +87,7 @@ struct ThemeSettings: View {
             BackdropSections(settings: $model.backdrop)
             SyntaxThemeSection(model: model)
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -331,7 +331,7 @@ struct RepositoryBackdropView: View {
                 }
                 if override { BackdropSections(settings: $settings) }
             }
-            .formStyle(.grouped)
+            .settingsForm()
             HStack {
                 Spacer()
                 Button(L("Done")) { onClose() }.keyboardShortcut(.defaultAction)
