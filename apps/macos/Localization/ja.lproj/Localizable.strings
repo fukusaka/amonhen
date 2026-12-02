@@ -983,6 +983,8 @@
 "View" = "表示";
 "Reload History, branches and Working Copy (they normally reload on their own when something changes)" = "History・ブランチ・Working Copy を読み直す（ふだんは変化を検知して自動で読み直す）";
 "Show Sidebar" = "サイドバーを表示";
+"Hide Sidebar" = "サイドバーを隠す";
+"Show or hide the sidebar" = "サイドバーを表示する・隠す";
 "Show Tab Bar" = "タブバーを表示";
 "Hide Tab Bar" = "タブバーを隠す";
 "One Line per Commit" = "コミットを 1 行で表示";

@@ -21,6 +21,10 @@ becomes the GitHub Release notes.
 - ✨ in Working Copy puts the suggested message straight into Summary and Description as it streams, instead of
   opening a window (macOS and GTK4). One Undo brings back the message before, and ✨ stops a suggestion.
 
+#### Fixed
+
+- macOS: the toolbar's Sidebar button and View > Show Sidebar work again when the window background is see-through.
+
 ### [0.3.1] - 2026-12-02
 
 Fixes a crash on macOS when a formatted Markdown preview shows a table inside a quote, an alert, or a diff

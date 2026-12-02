@@ -2845,10 +2845,16 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         #selector(undoOperation(_:)),
     ]
 
+    /// サイドバーを開け閉めする（ツールバーの「Sidebar」と表示 > サイドバーを表示）。`toggleSidebar(_:)` のまま
+    /// 送ると、手前の分割（History と詳細など、サイドバーのないもの）に届き、窓の後ろを透かすときは押せなくなるので、
+    /// 窓がまとめて外側の分割に渡す。
+    @objc func toggleMainSidebar(_ sender: Any?) { mainSplit?.toggleSidebar(sender) }
+
     private func validate(_ action: Selector?) -> Bool {
         let sequence = workingCopy.sequence
         if commitEditor != nil, let action, Self.movesHead.contains(action) { return false }
         switch action {
+        case #selector(toggleMainSidebar(_:)): return mainSplit != nil
         case #selector(findNext(_:)), #selector(findPrevious(_:)): return history.hasSearch
         case #selector(continueSequence(_:)), #selector(abortSequence(_:)): return sequence != nil
         case #selector(skipSequence(_:)): return sequence.map { $0.hasPrefix("rebase") || $0 == "cherry-pick" || $0 == "am" } ?? false
@@ -2945,6 +2951,8 @@ extension RepositoryWindow {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleMainSidebar(_:)):
+            item.title = mainSplit?.splitViewItems.first?.isCollapsed == true ? L("Show Sidebar") : L("Hide Sidebar")
         case #selector(openInEditor(_:)):
             item.toolTip = ExternalEditor.toolTip
         case #selector(undoOperation(_:)):
