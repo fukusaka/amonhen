@@ -7,7 +7,10 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.1] - 2026-12-02
+
+Fixes a crash on macOS when a formatted Markdown preview shows a table inside a quote, an alert, or a diff
+preview's change bar.
 
 #### Fixed
 
