@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.2] - 2026-12-03
+
+Commit messages can be translated on the Mac with Apple Translation, and translations and ✨ suggestions now appear
+in place instead of in a window. Settings puts Git and SSH Hosts in one tab and fits its height to each tab, and the
+Sidebar button works again with a see-through background.
 
 #### Added
 
