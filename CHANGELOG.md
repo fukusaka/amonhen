@@ -25,6 +25,11 @@ becomes the GitHub Release notes.
 - The Settings window's height follows the selected tab's content (macOS 15 and later, and GTK4).
 - AI prompts are edited in place in Settings > AI, with a tab per purpose, and saved as you type (macOS and GTK4).
 
+#### Fixed
+
+- macOS: the toolbar's Sidebar button and View > Show Sidebar work again when the window background is see-through,
+  and the toolbar's divider follows the sidebar's width there.
+
 ### [0.3.1] - 2026-12-02
 
 Fixes a crash on macOS when a formatted Markdown preview shows a table inside a quote, an alert, or a diff
