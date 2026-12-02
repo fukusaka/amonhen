@@ -20,10 +20,10 @@ becomes the GitHub Release notes.
   panel (macOS and GTK4). Show the Message Translated is also in the commit details' context menu.
 - ✨ in Working Copy puts the suggested message straight into Summary and Description as it streams, instead of
   opening a window (macOS and GTK4). One Undo brings back the message before, and ✨ stops a suggestion.
-- macOS: Settings > Git and Settings > SSH Hosts are one Git tab, listing Local (this Mac) first and then the SSH
-  hosts.
-- macOS: the Settings window's height follows the selected tab's content (macOS 15 and later).
-- macOS: AI prompts are edited in place in Settings > AI, with a tab per purpose, and saved as you type.
+- Settings > Git and Settings > SSH Hosts are one Git tab, listing Local (this machine) first and then the SSH hosts
+  (macOS and GTK4).
+- The Settings window's height follows the selected tab's content (macOS 15 and later, and GTK4).
+- AI prompts are edited in place in Settings > AI, with a tab per purpose, and saved as you type (macOS and GTK4).
 
 ### [0.3.1] - 2026-12-02
 
