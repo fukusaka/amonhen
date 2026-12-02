@@ -972,6 +972,9 @@ private struct PerformanceSettings: View {
 private struct AISettings: View {
     @Bindable var model: SettingsModel
     @State private var customized: Set<String> = []
+    /// プロンプトを書き換えている用途と、その中身。
+    @State private var purpose: AssistPurpose = .translate
+    @State private var promptText = ""
     /// モデルの「その他…」を選んだ（名前を書く欄を出す）。
     @State private var otherModel = false
 
@@ -1037,36 +1040,44 @@ private struct AISettings: View {
                 }
             }
             Section(L("Prompts by Purpose")) {
-                ForEach(AssistPurpose.allCases) { purpose in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(purpose.title)
-                            Note(L("Variables: %@", purpose.variables.map { "{{\($0)}}" }.joined(separator: " ")))
-                        }
-                        Spacer()
-                        if customized.contains(purpose.rawValue) { Text(L("Customized")).font(.caption).foregroundStyle(.orange) }
-                        Button(L("Edit…")) {
-                            if let file = try? Assistant.editablePromptFile(purpose) { NSWorkspace.shared.open(file) }
-                            refresh()
-                        }
-                        Button(L("Restore Default")) {
-                            Assistant.resetPrompt(purpose)
-                            refresh()
-                        }
-                        .disabled(!customized.contains(purpose.rawValue))
-                        Button(L("Try")) {
-                            // 見本の値で、今のプロンプト（書き換えていればそれ）を送る。キャッシュは使わない。
-                            AssistantPanel.show(title: L("%@ (Try with Sample)", purpose.title), over: NSApp.keyWindow) { _, onText in
-                                try await Assistant.run(
-                                    purpose, variables: purpose.sampleVariables, workdir: nil, useCache: false, onText: onText)
-                            }
-                        }
-                        .disabled(!model.assistant.isAvailable)
-                        .help(L("Send the current prompt with a sample diff and message, and see the reply."))
+                // 用途は横のタブで切り替え、プロンプトはその下で直接書き換える（打つたびに保存）。
+                Picker(L("Purpose"), selection: $purpose) {
+                    ForEach(AssistPurpose.allCases) { Text($0.shortTitle).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                TextEditor(text: Binding(get: { promptText }, set: { text in
+                    promptText = text
+                    Assistant.savePrompt(purpose, text)
+                    refresh()
+                }))
+                .font(.system(size: 12, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .frame(height: 240)
+                HStack {
+                    Note(L("Variables: %@", purpose.variables.map { "{{\($0)}}" }.joined(separator: " ")))
+                    Spacer()
+                    if customized.contains(purpose.rawValue) { Text(L("Customized")).font(.caption).foregroundStyle(.orange) }
+                    Button(L("Restore Default")) {
+                        Assistant.resetPrompt(purpose)
+                        promptText = purpose.defaultPrompt
+                        refresh()
                     }
+                    .disabled(!customized.contains(purpose.rawValue))
+                    Button(L("Try")) {
+                        // 見本の値で、今のプロンプト（書き換えていればそれ）を送る。キャッシュは使わない。
+                        let purpose = purpose
+                        AssistantPanel.show(title: L("%@ (Try with Sample)", purpose.title), over: NSApp.keyWindow) { _, onText in
+                            try await Assistant.run(
+                                purpose, variables: purpose.sampleVariables, workdir: nil, useCache: false, onText: onText)
+                        }
+                    }
+                    .disabled(!model.assistant.isAvailable)
+                    .help(L("Send the current prompt with a sample diff and message, and see the reply."))
                 }
                 Note(L("Stored in ~/Library/Application Support/Amon Hen/prompts."))
             }
+            .onChange(of: purpose, initial: true) { _, now in promptText = Assistant.userPrompt(now) }
             Section {
                 Button(L("Forget Per-Repository Permissions")) { Assistant.forgetRepositoryDecisions() }
             }

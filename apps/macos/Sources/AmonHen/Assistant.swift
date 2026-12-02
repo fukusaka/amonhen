@@ -22,6 +22,18 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Settings > AI の用途のタブに出す短い名前。
+    var shortTitle: String {
+        switch self {
+        case .translate: L("Translate Message")
+        case .explainCommit: L("Explain Commit")
+        case .explainHunk: L("Explain Hunk")
+        case .suggestMessage: L("Suggest Message")
+        case .resolveConflict: L("Resolve Conflict")
+        case .explainConflict: L("Explain Conflict")
+        }
+    }
+
     /// プロンプトで使える変数。
     var variables: [String] {
         switch self {
@@ -281,14 +293,15 @@ enum Assistant {
         FileManager.default.fileExists(atPath: promptFile(purpose).path)
     }
 
-    /// 書き換えるためにファイルを作り（なければ組み込みのものを書く）、その場所を返す。
-    static func editablePromptFile(_ purpose: AssistPurpose) throws -> URL {
-        let file = promptFile(purpose)
-        if !FileManager.default.fileExists(atPath: file.path) {
-            try FileManager.default.createDirectory(at: promptsDirectory, withIntermediateDirectories: true)
-            try purpose.defaultPrompt.write(to: file, atomically: true, encoding: .utf8)
+    /// Settings > AI のテキストエリアで書き換えたプロンプトを書く。組み込みのものと同じならファイルを消す（書き換えて
+    /// いないことにする）。
+    static func savePrompt(_ purpose: AssistPurpose, _ text: String) {
+        if text == purpose.defaultPrompt {
+            resetPrompt(purpose)
+            return
         }
-        return file
+        try? FileManager.default.createDirectory(at: promptsDirectory, withIntermediateDirectories: true)
+        try? text.write(to: promptFile(purpose), atomically: true, encoding: .utf8)
     }
 
     static func resetPrompt(_ purpose: AssistPurpose) {

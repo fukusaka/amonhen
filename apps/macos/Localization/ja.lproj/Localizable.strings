@@ -2214,3 +2214,8 @@
 "Stop Suggesting" = "提案をやめる";
 "Stop and go back to the message before" = "提案をやめて、前のメッセージに戻す";
 "Couldn’t suggest a commit message" = "コミットメッセージを提案できませんでした";
+
+/* Settings > AI のプロンプト（用途のタブとテキストエリア） */
+"Purpose" = "用途";
+"Translate Message" = "メッセージの翻訳";
+"Suggest Message" = "メッセージの提案";
