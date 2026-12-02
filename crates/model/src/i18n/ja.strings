@@ -1690,6 +1690,8 @@
 /* AI（amonhen-assist） */
 "Translate Commit Message" = "コミットメッセージの翻訳";
 "Explain Commit" = "コミットの解説";
+"Translate Message" = "メッセージの翻訳";
+"Suggest Message" = "メッセージの提案";
 "Explain Hunk" = "hunk の解説";
 "Suggest Commit Message" = "コミットメッセージの提案";
 "Resolve Conflict" = "コンフリクトの解消";
