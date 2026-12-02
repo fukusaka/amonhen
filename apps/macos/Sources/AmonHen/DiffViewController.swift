@@ -3068,7 +3068,11 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         let control = NSSegmentedControl(
             labels: [L("Original Text"), L("Translation")], trackingMode: .selectOne,
             target: self, action: #selector(translationControlChanged))
-        control.controlSize = .small
+        // 詳細の中の控えめな切り替え: 小さく、選んだ側も青ではなく灰色にする（差分の帯の「変更｜すべてのファイル」
+        // より目立たせない）。
+        control.controlSize = .mini
+        control.font = .systemFont(ofSize: NSFont.smallSystemFontSize - 1)
+        control.selectedSegmentBezelColor = .tertiaryLabelColor
         control.selectedSegment = 0
         control.toolTip = L("Show the message translated, or the original")
         return control
@@ -3138,7 +3142,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
                 translation = .done(text)
             } catch {
                 guard let self, !Task.isCancelled, self.info?.oid == oid, !(error is CancellationError) else { return }
-                translation = .failed(String(describing: error))
+                translation = .failed((error as? Assistant.Failure)?.description ?? error.localizedDescription)
             }
             guard let self, self.translationControl.selectedSegment == 1 else { return }
             renderHeader()
