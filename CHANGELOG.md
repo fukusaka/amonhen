@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
+  libadwaita and git.
+
 ### [0.3.1] - 2026-12-02
 
 Fixes a crash on macOS when a formatted Markdown preview shows a table inside a quote, an alert, or a diff
@@ -22,11 +29,6 @@ preview's change bar.
 The sidebar's context menus are regrouped: branches, remote branches and tags share one shape with section headers
 and submenus, and add Reset, Pull on any branch, Set Upstream, New Worktree and Delete from a remote. Items that git
 would then refuse are no longer offered.
-
-#### Added
-
-- The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
-  libadwaita and git.
 
 #### Changed
 
