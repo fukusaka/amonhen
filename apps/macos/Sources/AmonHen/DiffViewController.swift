@@ -2296,19 +2296,11 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             y: headerContainer.bounds.height - expandButton.frame.height - 6)
         expandButton.autoresizingMask = [.minXMargin, .minYMargin]
         headerContainer.addSubview(expandButton)
-        // 原文と翻訳の切り替え: 広げるボタンの左。
-        translationControl.sizeToFit()
-        translationControl.frame.origin = NSPoint(
-            x: expandButton.frame.minX - translationControl.frame.width - 6,
-            y: headerContainer.bounds.height - translationControl.frame.height - 6)
-        translationControl.autoresizingMask = [.minXMargin, .minYMargin]
-        headerContainer.addSubview(translationControl)
         if #available(macOS 15.0, *), !isPreview {
             let host = AppleTranslationHost()
             appleTranslation = host
             headerContainer.addSubview(host.view)
         }
-        updateTranslationControl()
         styleControl.selectedSegment = isPreview ? CommitHeaderStyle.standard.rawValue : CommitHeaderStyle.saved.rawValue
         if CommitHeaderStyle.saved == .compact, !isPreview {
             // 簡潔で始めるなら、最初から低くしておく。
@@ -2422,9 +2414,15 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         }
         menu.insertItem(.separator(), at: items.count)
         // 書き直すのは History の詳細だけ（`onReword` があるもの。Reflog・Range Diff では保存先がない）。
+        var next = items.count + 1
         if onReword != nil, extras?.headDistance != nil, info.parents.count <= 1 {
-            menu.insertItem(ClosureMenuItem(title: L("Edit Message…")) { [weak self] in self?.beginReword() }, at: items.count + 1)
-            menu.insertItem(.separator(), at: items.count + 2)
+            menu.insertItem(ClosureMenuItem(title: L("Edit Message…")) { [weak self] in self?.beginReword() }, at: next)
+            menu.insertItem(.separator(), at: next + 1)
+            next += 2
+        }
+        if canTranslate {
+            menu.insertItem(translateMenuItem(), at: next)
+            menu.insertItem(.separator(), at: next + 1)
         }
         return menu
     }
@@ -2932,19 +2930,20 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         renderer.linksRefs = onSelectRef != nil
         renderer.linksAuthor = onSearch != nil
         renderer.notesFirstParentDiff = shownCommit.map { !$0.stash } ?? false
-        if translationControl.selectedSegment == 1 {
-            switch translation {
-            case .working(let partial):
-                renderer.translation = partial
-                renderer.messageNote = (L("Translating…"), false)
-            case .done(let text):
-                renderer.translation = text
-            case .failed(let message):
-                renderer.messageNote = (message, true)
-            case nil:
-                break
-            }
+        // 訳しているあいだと訳したあとは、件名の上の一行に状態と「原文に戻す」を出す（右上には置かない）。
+        switch translation {
+        case .working(let partial):
+            renderer.translation = partial
+            renderer.messageNote = (L("Translating…"), false)
+        case .done(let text, let engine):
+            renderer.translation = text
+            renderer.messageNote = (L("Translated with %@", engine), false)
+        case .failed(let message):
+            renderer.messageNote = (message, true)
+        case nil:
+            break
         }
+        if translation != nil { renderer.messageNoteLink = (L("Show Original"), Self.originalScheme) }
         peopleStrip.selectable = onSearch != nil
         let text = NSMutableAttributedString(attributedString: renderer.render())
         let showPeople = style != .compact
@@ -3057,74 +3056,57 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
 
     // MARK: - 翻訳（原文の箇所に出し、セグメントで原文と切り替える）
 
-    private enum TranslationState {
+    private enum TranslationState: Equatable {
         /// 訳している（AI なら流れてきた途中の訳）。
         case working(String?)
-        case done(String)
+        /// 訳したもの（`engine` は訳したものの名前。件名の上の一行に出す）。
+        case done(String, engine: String)
         case failed(String)
     }
 
-    private lazy var translationControl: NSSegmentedControl = {
-        let control = NSSegmentedControl(
-            labels: [L("Original Text"), L("Translation")], trackingMode: .selectOne,
-            target: self, action: #selector(translationControlChanged))
-        // 詳細の中の控えめな切り替え: 小さく、選んだ側も青ではなく灰色にする（差分の帯の「変更｜すべてのファイル」
-        // より目立たせない）。
-        control.controlSize = .mini
-        control.font = .systemFont(ofSize: NSFont.smallSystemFontSize - 1)
-        control.selectedSegmentBezelColor = .tertiaryLabelColor
-        control.selectedSegment = 0
-        control.toolTip = L("Show the message translated, or the original")
-        return control
-    }()
+    /// 件名の上の一行の「原文に戻す」のリンク。
+    private static let originalScheme = "amonhen-translation:original"
+    /// nil なら原文を出している。
     private var translation: TranslationState?
     private var translationTask: Task<Void, Never>?
     /// Apple の翻訳の口（macOS 15 から。型は `AppleTranslationHost`）。
     private var appleTranslation: AnyObject?
 
-    /// 訳せるもの（Settings の翻訳に使うもの）があり、コミットを 1 つ出しているときだけ切り替えを出す。
-    private func updateTranslationControl() {
-        translationControl.isHidden = isPreview || info == nil || Translator.engine == nil
-    }
+    /// 訳せるもの（Settings の翻訳に使うもの）があり、コミットを 1 つ出しているとき。
+    private var canTranslate: Bool { !isPreview && info != nil && Translator.engine != nil }
 
     @objc private func translationSettingsChanged() {
-        updateTranslationControl()
         // 使うものが変わったら、今の訳は捨てて原文に戻す。
-        if translationControl.selectedSegment == 1 { resetTranslation(); renderHeader() }
+        guard translation != nil else { return }
+        showOriginal()
     }
 
     private func resetTranslation() {
         translationTask?.cancel()
         translationTask = nil
         translation = nil
-        translationControl.selectedSegment = 0
-        updateTranslationControl()
     }
 
-    @objc private func translationControlChanged() {
-        if translationControl.selectedSegment == 1 { startTranslation() } else { renderHeader() }
+    /// 原文に戻す（件名の上の「原文に戻す」、訳を出しているときのメニュー）。
+    private func showOriginal() {
+        resetTranslation()
+        renderHeader()
     }
 
-    /// 表示の設定のメニューの「メッセージを翻訳」: 翻訳の側に切り替える（翻訳を出していれば原文に戻す）。
+    /// 表示の設定・詳細の右クリックの「メッセージを訳して表示」（訳を出していれば原文に戻す）。
     @objc private func translateMessage() {
-        translationControl.selectedSegment = translationControl.selectedSegment == 1 ? 0 : 1
-        translationControlChanged()
+        if translation != nil { showOriginal() } else { startTranslation() }
     }
 
     private func startTranslation() {
-        guard let info else { return }
-        // 訳し終えたもの・訳している途中のものは、そのまま出す（切り替えるたびに訳し直さない）。
-        if let translation, !{ if case .failed = translation { true } else { false } }() {
-            renderHeader()
-            return
-        }
+        guard let info, let engine = Translator.engine else { return }
         let message = CommitHeaderRenderer(info: info, extras: nil, style: .standard).translatableMessage
         guard !message.isEmpty else { return }
-        if Translator.engine == .ai,
+        if engine == .ai,
            !Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("The message (%ld characters)", message.count)) {
-            translationControl.selectedSegment = 0
             return
         }
+        let name = engine == .apple ? L("Apple Translation") : Settings.assistant.title
         let workdir = repository.workdir, oid = info.oid
         translation = .working(nil)
         renderHeader()
@@ -3136,17 +3118,24 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
                 ) { partial in
                     guard let self, self.info?.oid == oid, case .working = self.translation else { return }
                     self.translation = .working(partial)
-                    if self.translationControl.selectedSegment == 1 { self.renderHeader() }
+                    self.renderHeader()
                 }
-                guard let self, !Task.isCancelled, self.info?.oid == oid else { return }
-                translation = .done(text)
+                guard let self, !Task.isCancelled, self.info?.oid == oid, self.translation != nil else { return }
+                translation = .done(text, engine: name)
             } catch {
-                guard let self, !Task.isCancelled, self.info?.oid == oid, !(error is CancellationError) else { return }
+                guard let self, !Task.isCancelled, self.info?.oid == oid, self.translation != nil,
+                      !(error is CancellationError) else { return }
                 translation = .failed((error as? Assistant.Failure)?.description ?? error.localizedDescription)
             }
-            guard let self, self.translationControl.selectedSegment == 1 else { return }
-            renderHeader()
+            self?.renderHeader()
         }
+    }
+
+    /// 詳細の右クリックと表示の設定に出す「メッセージを訳して表示」（訳を出しているあいだはチェックを付ける）。
+    private func translateMenuItem() -> NSMenuItem {
+        let item = ClosureMenuItem(title: L("Show the Message Translated")) { [weak self] in self?.translateMessage() }
+        item.state = translation != nil ? .on : .off
+        return item
     }
 
     /// 差分の右クリック > AI でこの hunk を解説。
@@ -3266,6 +3255,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let s = (link as? String) ?? (link as? URL)?.absoluteString else { return false }
+        if s == Self.originalScheme {
+            showOriginal()
+            return true
+        }
         if s.hasPrefix(Self.pairScheme), let selection = shownSelection,
            let raw = UInt8(s.dropFirst(Self.pairScheme.count)), let mode = PairMode(rawValue: raw) {
             show(selection: selection.rows, in: selection.history, pair: mode)
@@ -3455,11 +3448,9 @@ extension CommitDetailViewController {
         wrap.indentationLevel = 1
         menu.addItem(wrap)
         guard !isPreview else { return }
-        if info != nil, Translator.engine != nil {
+        if canTranslate {
             menu.addItem(.separator())
-            let translate = ClosureMenuItem(title: L("Show the Message Translated")) { [weak self] in self?.translateMessage() }
-            translate.state = translationControl.selectedSegment == 1 ? .on : .off
-            menu.addItem(translate)
+            menu.addItem(translateMenuItem())
         }
         guard Assistant.isConfigured else { return }
         menu.addItem(.separator())

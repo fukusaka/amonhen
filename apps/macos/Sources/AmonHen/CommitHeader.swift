@@ -81,6 +81,8 @@ struct CommitHeaderRenderer {
     var translation: String?
     /// 件名の上に出す一言（「翻訳しています…」・翻訳のエラー）。`isError` なら赤。
     var messageNote: (text: String, isError: Bool)?
+    /// 一言の後ろに「 · 」で並べるリンク（「原文に戻す」）。
+    var messageNoteLink: (title: String, url: String)?
 
 
     init(info: CommitInfo, extras: CommitExtras?, style: CommitHeaderStyle) {
@@ -133,10 +135,16 @@ struct CommitHeaderRenderer {
 
     private func addMessageNote() {
         guard let messageNote else { return }
-        add(messageNote.text + "\n", [
+        let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 11),
             .foregroundColor: messageNote.isError ? NSColor.systemRed : NSColor.secondaryLabelColor,
-        ])
+        ]
+        add(messageNote.text, attrs)
+        if let link = messageNoteLink {
+            add(" · ", dim)
+            add(link.title, [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.linkColor, .link: link.url])
+        }
+        add("\n", attrs)
     }
 
     /// 本文から、最後の段落のトレーラー（`Signed-off-by:` など）を除いたもの。トレーラーは別に並べる。
