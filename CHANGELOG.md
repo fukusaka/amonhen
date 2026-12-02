@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- macOS: a formatted Markdown preview no longer crashes the app when a table is inside a quote, an alert, or a
+  change bar of a diff preview.
+
 ### [0.3.0] - 2026-12-02
 
 The sidebar's context menus are regrouped: branches, remote branches and tags share one shape with section headers
