@@ -2048,7 +2048,6 @@
 "View Options" = "表示の設定";
 "Monospaced Message" = "メッセージを等幅で";
 "AI: Explain This Commit" = "AI: このコミットを解説";
-"AI: Translate the Message" = "AI: メッセージを翻訳";
 "Open at Commit" = "この時点で開く";
 "Blame" = "Blame";
 "History" = "履歴";
@@ -2193,3 +2192,20 @@
 "Push %ld Branches…" = "%ld 本のブランチを Push…";
 "Push %ld branches?" = "%ld 本のブランチを Push しますか？";
 "%@ → %@ (%@)" = "%1$@ → %2$@（%3$@）";
+
+/* コミットメッセージの翻訳（Apple の翻訳・原文と翻訳の切り替え） */
+"Apple Translation" = "Apple の翻訳";
+"The AI Above" = "上で選んだ AI";
+"Needs macOS 15 or later." = "macOS 15 以降が必要です。";
+"Nothing to translate with. Choose one in Settings > AI." = "翻訳に使えるものがありません。設定 > AI で選んでください。";
+"The message is already in %@." = "メッセージはすでに%@です。";
+"Apple Translation can’t translate %@ into %@." = "Apple の翻訳では、%@から%@には訳せません。";
+"Translating…" = "翻訳しています…";
+"Original Text" = "原文";
+"Show the message translated, or the original" = "メッセージを訳したものと原文を切り替える";
+"Show the Message Translated" = "メッセージを訳して表示";
+"Translate messages with" = "メッセージの翻訳に使うもの";
+"Apple Translation needs macOS 15 or later. The AI above is used instead." = "Apple の翻訳には macOS 15 以降が必要です。代わりに上で選んだ AI を使います。";
+"Translates on this Mac. Languages are downloaded the first time they are used." = "この Mac の中で訳します。言語のデータは初めて使うときにダウンロードします。";
+"No AI is available. Apple Translation is used instead." = "使える AI がありません。代わりに Apple の翻訳を使います。";
+"Apple Translation doesn’t know this language and uses the app’s language." = "Apple の翻訳はこの言語が分からないので、アプリの表示の言語に訳します。";
