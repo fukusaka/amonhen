@@ -2,20 +2,27 @@ import AmonhenKit
 import AppKit
 import SwiftUI
 
-/// Settings > SSH Hosts: SSH 先ごとの設定（docs/ux.md の 3 章「SSH Hosts」）。3 列: 左に SSH 先の一覧（＋／−）、
-/// 真ん中に選んだ SSH 先のページ（接続と、そこにあるすべてのリポジトリに効く Settings > Git と同じページ）、右にその中身。
-/// git のページは、SSH 先でリポジトリなしに動かしたエンジン（`ssh://host`）を通して SSH 先の `--global` を読み書きする。
-struct SSHHostsSettings: View {
+/// Settings > Git: 機械ごとの git の設定（docs/ux.md の 3 章「Git」）。3 列: 左に機械の一覧（先頭に「ローカル」、
+/// その下に SSH 先。＋／−は SSH 先だけ）、真ん中に選んだ機械のページ（SSH 先は接続と、どちらもそこにあるすべての
+/// リポジトリに効く git の設定のページ）、右にその中身。ローカルの git のページは `git config --global`、SSH 先のものは
+/// SSH 先でリポジトリなしに動かしたエンジン（`ssh://host`）を通して SSH 先の `--global` を読み書きする。
+struct GitSettings: View {
     @Bindable var model: SettingsModel
     @State private var hosts: [String] = []
-    @State private var selected: String?
+    /// 選んでいる機械（`GitSettings.local` か SSH 先の名前）。
+    @State private var selected: String? = GitSettings.local
+    /// ローカルの git の設定のモデル（初めて出すときに作る）と、作れなかったわけ。
+    @State private var local: RepositorySettingsModel?
+    @State private var localError: String?
     @State private var page: HostPage = .connection
     @State private var sessions: [String: HostSession] = [:]
     @State private var appliedOption = false
     @Environment(\.undoManager) private var undoManager
-    /// Places やリポジトリの設定から開くときに選ぶ SSH 先と、あればページ。
+    /// Places やリポジトリの設定から開くときに選ぶ機械（`local` か SSH 先）と、あればページ。
     static var pendingHost: (host: String, page: SettingsPage?)?
-    static let showHost = Notification.Name("SSHHostsSettings.showHost")
+    static let showHost = Notification.Name("GitSettings.showHost")
+    /// 一覧の「ローカル」の印（SSH 先の名前には `/`・空白・NUL が入らないので、かぶらない）。
+    static let local = "\u{0}local"
 
     enum HostPage: Hashable {
         case connection
@@ -34,7 +41,24 @@ struct SSHHostsSettings: View {
         .onAppear(perform: reload)
         .onReceive(NotificationCenter.default.publisher(for: Self.showHost)) { _ in reload() }
         .onChange(of: selected) { _, host in
-            if let host { session(for: host) }
+            if host == Self.local {
+                // ローカルには接続のページがない。
+                if page == .connection { page = .git(.author) }
+                openLocal()
+            } else if let host {
+                session(for: host)
+            }
+        }
+    }
+
+    /// ローカルの git の設定のモデルを作る（作ってあれば読み直す）。
+    private func openLocal() {
+        if let local { local.load(); return }
+        Task {
+            switch await LocalGitSettings.open() {
+            case .success(let model): local = model
+            case .failure(let e): localError = "\(e)"
+            }
         }
     }
 
@@ -54,16 +78,21 @@ struct SSHHostsSettings: View {
         }
         if let pending = Self.pendingHost {
             Self.pendingHost = nil
-            if !hosts.contains(pending.host) {
+            if pending.host != Self.local, !hosts.contains(pending.host) {
                 Settings.sshHosts.append(pending.host)
                 hosts = Self.knownHosts()
             }
             selected = pending.host
-            page = pending.page.map { .git($0) } ?? .connection
-        } else if selected == nil || !hosts.contains(selected!) {
-            selected = hosts.first
+            page = pending.page.map { .git($0) } ?? (pending.host == Self.local ? .git(.author) : .connection)
+        } else if selected == nil || (selected != Self.local && !hosts.contains(selected!)) {
+            selected = Self.local
         }
-        if let selected { session(for: selected) }
+        if selected == Self.local {
+            if page == .connection { page = .git(.author) }
+            openLocal()
+        } else if let selected {
+            session(for: selected)
+        }
     }
 
     /// その SSH 先につなぐ（初めて選んだとき）。
@@ -79,6 +108,7 @@ struct SSHHostsSettings: View {
     private var hostList: some View {
         VStack(spacing: 0) {
             List(selection: $selected) {
+                Text(L("Local")).tag(Self.local)
                 ForEach(hosts, id: \.self) { host in
                     let unreachable = if case .failed = sessions[host]?.state { true } else { false }
                     // 幅が狭いので、つながらないことは名前の下に小さく。
@@ -97,7 +127,7 @@ struct SSHHostsSettings: View {
                 Button { addHost() } label: { Image(systemName: "plus") }
                     .help(L("Add an SSH host"))
                 Button { removeSelected() } label: { Image(systemName: "minus") }
-                    .disabled(selected == nil)
+                    .disabled(selected == nil || selected == Self.local)
                     .help(L("Forget this host"))
                 Spacer()
             }
@@ -136,7 +166,7 @@ struct SSHHostsSettings: View {
 
     /// 選んだ SSH 先を忘れる。リポジトリやスキャンするフォルダがあれば、Places から外すのと同じ確認をして同じように外す。
     private func removeSelected() {
-        guard let host = selected else { return }
+        guard let host = selected, host != Self.local else { return }
         let paths = Bookmarks.shared.allLocations.filter { Settings.sshHost(of: $0) == host }
         let roots = Bookmarks.shared.data.scanRoots.map(\.path).filter { Settings.sshHost(of: $0) == host }
         Task { @MainActor in
@@ -152,7 +182,7 @@ struct SSHHostsSettings: View {
             }
             Settings.sshHosts.removeAll { $0 == host }
             sessions[host] = nil
-            selected = nil
+            selected = Self.local
             reload()
         }
     }
@@ -162,12 +192,17 @@ struct SSHHostsSettings: View {
     private var pageList: some View {
         VStack(spacing: 0) {
             List(selection: Binding(get: { Optional(page) }, set: { if let p = $0 { page = p } })) {
-                Text(L("Connection")).tag(HostPage.connection)
+                if selected != Self.local { Text(L("Connection")).tag(HostPage.connection) }
                 ForEach(SettingsPage.cases(for: .allRepositories)) { Text($0.title).tag(HostPage.git($0)) }
             }
             .listStyle(.sidebar)
             .disabled(selected == nil)
-            if let selected {
+            if selected == Self.local {
+                Text("git \(local?.gitVersion ?? "?") · \(L("Local"))")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+            } else if let selected {
                 Text("git \(sessions[selected]?.model?.gitVersion ?? "?") · \(selected)")
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -178,8 +213,32 @@ struct SSHHostsSettings: View {
 
     // MARK: - 右: 中身
 
+    /// ローカルの git の設定のページ（`git config --global`）。
+    @ViewBuilder private var localContent: some View {
+        if let local, case let .git(gitPage) = page {
+            VStack(spacing: 0) {
+                SettingsPageContent(model: local, page: gitPage)
+                if let error = local.error, gitPage != .programs || error != local.gitProblem {
+                    HStack {
+                        Text(error).foregroundStyle(.red).lineLimit(2)
+                        Spacer()
+                    }
+                    .padding([.horizontal, .bottom])
+                }
+            }
+            .task(id: ObjectIdentifier(local)) { local.undo = undoManager }
+            .onChange(of: undoManager) { _, now in local.undo = now }
+        } else if let localError {
+            Text(localError).foregroundStyle(.red).padding()
+        } else {
+            ProgressView().padding()
+        }
+    }
+
     @ViewBuilder private var content: some View {
-        if let selected, let session = sessions[selected] {
+        if selected == Self.local {
+            localContent
+        } else if let selected, let session = sessions[selected] {
             switch page {
             case .connection:
                 ConnectionPage(session: session)

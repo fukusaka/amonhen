@@ -1213,7 +1213,6 @@ final class SettingsWindowController: NSWindowController {
         }
         add(L("General"), "gearshape", GeneralSettings(model: model))
         add("Git", "arrow.triangle.branch", GitSettings(model: model))
-        add(L("SSH Hosts"), "network", SSHHostsSettings(model: model))
         add(L("Accounts"), "person.crop.circle", AccountsSettings(model: model))
         add(L("Appearance"), "paintbrush", AppearanceSettings(model: model))
         add(L("Theme"), "swatchpalette", ThemeSettings(model: model))
@@ -1270,11 +1269,12 @@ final class SettingsWindowController: NSWindowController {
     /// `host` を渡すと、SSH Hosts のタブでその SSH 先を（`page` があればそのページを）選ぶ。
     func show(tab: String? = nil, page: SettingsPage? = nil, host: String? = nil) {
         if let host {
-            SSHHostsSettings.pendingHost = (host, page)
-            NotificationCenter.default.post(name: SSHHostsSettings.showHost, object: nil)
+            GitSettings.pendingHost = (host, page)
+            NotificationCenter.default.post(name: GitSettings.showHost, object: nil)
         } else if let page {
-            GitSettings.pendingPage = page
-            NotificationCenter.default.post(name: GitSettings.showPage, object: page)
+            // 機械を言わずにページだけなら、ローカルのそのページ。
+            GitSettings.pendingHost = (GitSettings.local, page)
+            NotificationCenter.default.post(name: GitSettings.showHost, object: nil)
         }
         model.reload()
         if window?.isVisible != true { window?.center() }
