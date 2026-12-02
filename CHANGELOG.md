@@ -23,7 +23,8 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
-- macOS: the toolbar's Sidebar button and View > Show Sidebar work again when the window background is see-through.
+- macOS: the toolbar's Sidebar button and View > Show Sidebar work again when the window background is see-through,
+  and the toolbar's divider follows the sidebar's width there.
 
 ### [0.3.1] - 2026-12-02
 

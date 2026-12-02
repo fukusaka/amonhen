@@ -347,6 +347,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         reflog.actions = actions
         connectSettings()
         loadForm()
+        toolbar.trackedSplitView = mainSplit?.splitView
         window.toolbar = toolbar.toolbar
         toolbar.setRepository(window.title)
     }
