@@ -57,6 +57,13 @@ struct TranslatorTests {
         #expect(found.contains { $0.hasPrefix("https://example.com/x") })
     }
 
+    @Test func restoresTheCaseOfWhatIsNotTranslated() {
+        let source = "Add a counter in src/cache.rs, see https://example.com/x"
+        let translated = "Src/cache.rs にカウンタを追加。Https://example.com/x を参照"
+        #expect(Translator.restoreUntranslated(translated, source: source)
+            == "src/cache.rs にカウンタを追加。https://example.com/x を参照")
+    }
+
     @Test func readsLanguageNamesAndCodes() {
         #expect(Translator.resolveLanguage("ja")?.languageCode == "ja")
         #expect(Translator.resolveLanguage("日本語")?.languageCode == "ja")

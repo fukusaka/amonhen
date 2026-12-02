@@ -2209,3 +2209,4 @@
 "Translates on this Mac. Languages are downloaded the first time they are used." = "この Mac の中で訳します。言語のデータは初めて使うときにダウンロードします。";
 "No AI is available. Apple Translation is used instead." = "使える AI がありません。代わりに Apple の翻訳を使います。";
 "Apple Translation doesn’t know this language and uses the app’s language." = "Apple の翻訳はこの言語が分からないので、アプリの表示の言語に訳します。";
+"The languages weren’t downloaded. Choose Translation again to download them." = "言語のデータがダウンロードされていません。もう一度「翻訳」を選ぶとダウンロードできます。";

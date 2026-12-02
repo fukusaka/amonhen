@@ -165,6 +165,22 @@ enum Translator {
         }.joined(separator: "\n")
     }
 
+    /// 訳さない部分を原文の書き方に戻す。訳さない印を付けても、文頭に動いたパスや URL の頭が大文字になる
+    /// （`Src/cache.rs`）ので、大文字・小文字だけが違うものを原文の綴りにする。
+    nonisolated static func restoreUntranslated(_ translated: String, source: String) -> String {
+        var out = translated
+        for range in untranslatedRanges(in: source) {
+            let kept = String(source[range])
+            var search = out.startIndex..<out.endIndex
+            while let found = out.range(of: kept, options: .caseInsensitive, range: search) {
+                if out[found] != kept { out.replaceSubrange(found, with: kept) }
+                guard let next = out.range(of: kept, range: found.lowerBound..<out.endIndex) else { break }
+                search = next.upperBound..<out.endIndex
+            }
+        }
+        return out
+    }
+
     /// 訳さない部分（`` `コード` ``・URL・コミット ID・パス）の範囲。macOS 26.4 から、この印を付けて渡す。
     nonisolated static func untranslatedRanges(in text: String) -> [Range<String.Index>] {
         let pattern = #"`[^`\n]+`|https?://\S+|\b[0-9a-f]{7,40}\b|(?:[\w.-]+/)+[\w.-]+"#
@@ -229,7 +245,13 @@ final class AppleTranslationHost {
         let pieces = Translator.pieces(of: message)
         let texts = pieces.filter(\.translates).map(\.text)
         let started = CACurrentMediaTime()
-        let translated = try await host.run(texts, source: source, target: target)
+        let translated: [String]
+        do {
+            translated = try await host.run(texts, source: source, target: target)
+        } catch let error as CocoaError where error.code == .userCancelled {
+            // ダウンロードのシートを閉じた。
+            throw Assistant.Failure(description: L("The languages weren’t downloaded. Choose Translation again to download them."))
+        }
         PerformanceLog.record("Translation (Apple)", ms: (CACurrentMediaTime() - started) * 1000)
         let result = Translator.join(pieces, translated: translated)
         cache[key] = result
@@ -283,7 +305,7 @@ final class AppleTranslationHost {
         var out = texts
         for response in responses {
             if let id = response.clientIdentifier.flatMap(Int.init), out.indices.contains(id) {
-                out[id] = response.targetText
+                out[id] = Translator.restoreUntranslated(response.targetText, source: texts[id])
             }
         }
         return out
