@@ -1803,7 +1803,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             : L("Discard the selected lines’ changes from the working tree (included lines are excluded first)")
         let count = stagedCount
         // コミットしている間は押せない（2 回目の ⌘↩ が、もう 1 つ git commit を始めないように）。
-        commitButton.isEnabled = !committing && !(count == 0 && amend.state == .off) && !composedMessage.isEmpty
+        // 提案を流し込んでいる間は押せない（途中の文でコミットしない）。
+        commitButton.isEnabled = !committing && suggestTask == nil && !(count == 0 && amend.state == .off)
+            && !composedMessage.isEmpty
         // 押せないときは、ツールチップでわけを言う（docs/ux.md の決まり）。
         commitButton.toolTip = commitDisabledReason(staged: count, amend: amend.state == .on)
             ?? L("Commit the checked files (⌘↩)")
@@ -1813,8 +1815,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             : count == 0 ? "Commit" : count == 1 ? "Commit 1 File" : "Commit \(count) Files"
         // 1 行目の長さ。72 文字を超えたら目立たせる（git の慣習）。
         let length = summary.stringValue.count
-        summaryCount.stringValue = length == 0 ? "" : "\(length)"
-        summaryCount.textColor = length > 72 ? .systemOrange : length > 50 ? .systemYellow : .tertiaryLabelColor
+        summaryCount.stringValue = suggestTask != nil ? L("Suggesting…") : length == 0 ? "" : "\(length)"
+        summaryCount.textColor = suggestTask != nil ? .secondaryLabelColor
+            : length > 72 ? .systemOrange : length > 50 ? .systemYellow : .tertiaryLabelColor
     }
 
     /// Commit を押せないわけ（押せるときは nil）。
@@ -2154,8 +2157,20 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         suggestButton.isHidden = !Assistant.isConfigured
     }
 
-    /// AI: stage 済みの変更からメッセージを提案し、「メッセージに入れる」で Summary と Description に入れる。
+    // MARK: - AI のメッセージの提案（別の窓を開かず、Summary と Description に直接入れる）
+
+    /// 提案している問い合わせ（その間は欄を読み取り専用にし、✨ を「止める」にする）。
+    private var suggestTask: Task<Void, Never>?
+    /// 最後に入れた提案（欄がまだその文なら、✨ をもう一度押したときにキャッシュを使わずに頼み直す）。
+    private var lastSuggestion: String?
+
+    /// AI: stage 済みの変更からメッセージを提案し、流れてくるまま Summary と Description に入れる。前の文は
+    /// ⌘Z 1 回で戻る。提案している間にもう一度押すと止め、前の文に戻す。
     @objc private func suggestMessage() {
+        if suggestTask != nil {
+            suggestTask?.cancel()
+            return
+        }
         guard let status else { return }
         let staged = status.items.filter { $0.isStaged && $0.kind != .unmerged }
         guard !staged.isEmpty else {
@@ -2167,28 +2182,116 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         let repository = self.repository, workdir = repository.workdir
         // 書き方の手本: 最近のコミットのメッセージ（まだ読めていなければ直前のもの）。
         let examples = recentCommits.prefix(10).map(\.message).joined(separator: "\n---\n")
-        AssistantPanel.show(title: L("Suggested Commit Message"), over: view.window, useTitle: L("Use Message"), onUse: { [weak self] text in
-            guard let self else { return }
-            let parts = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-            summary.stringValue = String(parts.first ?? "")
-            message.string = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
-            updateButtons()
-        }) { useCache, onText in
-            let (diff, recent) = await Task.detached(priority: .userInitiated) { () -> (String, String) in
-                var out = ""
-                for item in staged where out.utf8.count < DiffText.limit {
-                    if let d = try? status.diff(of: item, staged: true) { out += DiffText.make(d, path: item.path) }
+        // 入れた提案のままもう一度押したら、別の提案を頼む。
+        let useCache = lastSuggestion == nil || lastSuggestion != composedMessage
+        let before = (summary.stringValue, message.string)
+        setSuggesting(true)
+        // 打った分の Undo は、入れ替えた後の文に当たらないので捨てる（`string` で入れ替えると捨てる）。
+        message.string = message.string
+        suggestTask = Task { [weak self] in
+            defer { RunningOperations.end() }
+            RunningOperations.begin()
+            do {
+                let (diff, recent) = await Task.detached(priority: .userInitiated) { () -> (String, String) in
+                    var out = ""
+                    for item in staged where out.utf8.count < DiffText.limit {
+                        if let d = try? status.diff(of: item, staged: true) { out += DiffText.make(d, path: item.path) }
+                    }
+                    if !examples.isEmpty { return (out, examples) }
+                    let head = (try? repository.run(["op": "commitMessage", "oid": "HEAD"]).text) ?? nil
+                    return (out, head ?? "")
+                }.value
+                let final = try await Assistant.run(
+                    .suggestMessage,
+                    variables: ["diff": diff, "files": staged.map(\.path).joined(separator: "\n"), "recent_messages": recent],
+                    workdir: workdir, useCache: useCache
+                ) { [weak self] partial in
+                    guard let self, suggestTask != nil, !Task.isCancelled else { return }
+                    putSuggestion(partial)
                 }
-                if !examples.isEmpty { return (out, examples) }
-                let head = (try? repository.run(["op": "commitMessage", "oid": "HEAD"]).text) ?? nil
-                return (out, head ?? "")
-            }.value
-            return try await Assistant.run(
-                .suggestMessage,
-                variables: ["diff": diff, "files": staged.map(\.path).joined(separator: "\n"), "recent_messages": recent],
-                workdir: workdir, useCache: useCache, onText: onText)
+                guard let self else { return }
+                try Task.checkCancellation()
+                putSuggestion(final)
+                lastSuggestion = composedMessage
+                registerSuggestionUndo(before: before, after: (summary.stringValue, message.string))
+                setSuggesting(false)
+            } catch {
+                guard let self else { return }
+                // 止めた・失敗した: 前の文に戻す。
+                putFields(before)
+                setSuggesting(false)
+                if !(error is CancellationError) {
+                    let alert = NSAlert()
+                    alert.messageText = L("Couldn’t suggest a commit message")
+                    alert.informativeText = (error as? Assistant.Failure)?.description ?? error.localizedDescription
+                    if let window = view.window { alert.beginSheetModal(for: window, completionHandler: nil) } else { alert.runModal() }
+                }
+            }
         }
+        // 文字数の所を「提案しています…」に（`suggestTask` を入れてから）。
+        updateButtons()
+    }
+
+    /// 提案している間: 欄を読み取り専用に、✨ を「止める」に、文字数の所に「提案しています…」。
+    private func setSuggesting(_ on: Bool) {
+        if on {
+            // 打ちかけの欄から外す（読み取り専用にした欄の編集を終える）。
+            if let responder = view.window?.firstResponder as? NSView,
+               responder === message || responder.isDescendant(of: summary) {
+                view.window?.makeFirstResponder(nil)
+            }
+        } else {
+            suggestTask = nil
+        }
+        summary.isEditable = !on
+        message.isEditable = !on
+        suggestButton.image = on
+            ? AppIcons.image(symbol: "stop.circle", label: L("Stop Suggesting"))
+            : AppIcons.image(symbol: "sparkles", label: L("Suggest a message with AI"))
+        suggestButton.toolTip = on ? L("Stop and go back to the message before")
+            : L("AI: suggest a commit message from the staged changes")
+        updateButtons()
+    }
+
+    /// 返事（それまでの全文）を、1 行目は Summary に、残りは Description に入れる。本文があれば Description を開く。
+    private func putSuggestion(_ text: String) {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let body = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        putFields((String(parts.first ?? ""), body))
+        if !body.isEmpty, commitCollapsed { toggleCommitCollapsed() }
+    }
+
+    /// 欄の中身を入れ替える（Description は打った分の Undo を残したまま。Undo の範囲は呼ぶ側で扱う）。
+    private func putFields(_ fields: (summary: String, body: String)) {
+        summary.stringValue = fields.summary
+        message.replaceCharacters(in: NSRange(location: 0, length: (message.string as NSString).length), with: fields.body)
+        message.needsDisplay = true
+        updateButtons()
+        saveDraft()
+    }
+
+    /// 提案を入れる前の文に、⌘Z 1 回で戻す。Summary（窓の Undo）と Description（欄だけの Undo）のどちらで
+    /// ⌘Z を押しても戻るよう両方に積み、片方で戻したらもう片方からは消す。やり直しは戻した側の ⌘⇧Z で。
+    private func registerSuggestionUndo(before: (String, String), after: (String, String)) {
+        for manager in [message.undoManager, view.window?.undoManager].compactMap({ $0 }) {
+            manager.registerUndo(withTarget: self) { target in
+                target.applySuggestionUndo(to: before, redo: after, in: manager)
+            }
+            manager.setActionName(L("Suggest Commit Message"))
+        }
+    }
+
+    private func applySuggestionUndo(to state: (String, String), redo other: (String, String), in manager: UndoManager) {
+        for m in [message.undoManager, view.window?.undoManager].compactMap({ $0 }) where m !== manager {
+            m.removeAllActions(withTarget: self)
+        }
+        putFields(state)
+        lastSuggestion = nil
+        manager.registerUndo(withTarget: self) { target in
+            target.applySuggestionUndo(to: other, redo: state, in: manager)
+        }
+        manager.setActionName(L("Suggest Commit Message"))
     }
 
     /// Summary と Description をつないだメッセージ。
