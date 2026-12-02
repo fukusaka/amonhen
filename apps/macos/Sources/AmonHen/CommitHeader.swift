@@ -77,6 +77,10 @@ struct CommitHeaderRenderer {
     var linksAuthor = true
     /// merge のコミットで、差分が最初の親との差分だと書き添える（History でコミットの差分を出すとき。stash では付けない）。
     var notesFirstParentDiff = false
+    /// 件名と本文（トレーラーを除く）の代わりに出す訳。トレーラーは原文のまま並べる。
+    var translation: String?
+    /// 件名の上に出す一言（「翻訳しています…」・翻訳のエラー）。`isError` なら赤。
+    var messageNote: (text: String, isError: Bool)?
 
 
     init(info: CommitInfo, extras: CommitExtras?, style: CommitHeaderStyle) {
@@ -96,6 +100,7 @@ struct CommitHeaderRenderer {
 
     /// 件名・本文（トレーラーは除く）・トレーラー・notes。どの見せ方でも最後に置く。
     private func renderMessage(notes: Bool) {
+        addMessageNote()
         let messageStart = text.length
         add(subject, subjectAttrs)
         // 本文は長くても畳まずに全文を出す（欄の中でスクロールする。⤢ で欄を広げられる）。
@@ -126,10 +131,19 @@ struct CommitHeaderRenderer {
         highlightTerms(from: messageStart)
     }
 
+    private func addMessageNote() {
+        guard let messageNote else { return }
+        add(messageNote.text + "\n", [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: messageNote.isError ? NSColor.systemRed : NSColor.secondaryLabelColor,
+        ])
+    }
+
     /// 本文から、最後の段落のトレーラー（`Signed-off-by:` など）を除いたもの。トレーラーは別に並べる。
     private var bodyWithoutTrailers: String {
         let body = bodyText
-        guard !info.trailers.isEmpty else { return body }
+        // 訳はトレーラーを除いたものから作る。
+        guard translation == nil, !info.trailers.isEmpty else { return body }
         guard let split = body.range(of: "\n\n", options: .backwards) else {
             // 本文がトレーラーだけ。
             return ""
@@ -190,7 +204,15 @@ struct CommitHeaderRenderer {
         text.append(NSAttributedString(string: s, attributes: attrs))
     }
 
-    private var message: String { info.message.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var message: String { (translation ?? info.message).trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// 訳すもの: 件名と、トレーラーを除いた本文。
+    var translatableMessage: String {
+        var copy = self
+        copy.translation = nil
+        let body = copy.bodyWithoutTrailers
+        return body.isEmpty ? copy.subject : copy.subject + "\n\n" + body
+    }
 
     private var subject: String {
         message.firstIndex(of: "\n").map { String(message[..<$0]) } ?? message
@@ -386,6 +408,7 @@ struct CommitHeaderRenderer {
             parentLinks(length: 12, separator: ", ")
         }
         add("\n", dim)
+        addMessageNote()
         let start = text.length
         add(subject, subjectAttrs)
         highlightTerms(from: start)
