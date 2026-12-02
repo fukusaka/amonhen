@@ -491,6 +491,8 @@ struct GroupedPage<Content: View>: View {
             Form { EmptyView() }.formStyle(.grouped)
             content.padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        // 表のページは中身の高さが決まらないので、設定の窓では決まった高さにする。
+        .settingsFixedHeight(560)
     }
 }
 
@@ -1408,7 +1410,7 @@ private struct BranchesPage: View {
                 DefaultBranchRow(model: model)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -1439,7 +1441,7 @@ private struct AuthorSigningPage: View {
                 Text("mailmap")
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task { for f in SigningRow.formats { model.loadSigningKeys(f) } }
     }
 }
@@ -1746,7 +1748,7 @@ private struct CommitsPage: View {
                 TemplateLibrarySection()
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task(id: model.effective(TemplateRow.fileKey)?.value ?? "") { preview = await filePreview() }
         }
     }
@@ -1956,7 +1958,7 @@ private struct OperationsPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -1993,7 +1995,7 @@ private struct WorkingCopyPage: View {
                 Text(model.level == .repository ? L("Ignore in this repository only") : L("Ignore everywhere"))
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         }
     }
 }

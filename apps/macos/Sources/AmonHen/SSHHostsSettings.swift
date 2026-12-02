@@ -364,7 +364,7 @@ private struct ConnectionPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .onAppear(perform: refresh)
         // ほかの SSH 先を選んでも、このページは作り直されない。
         .onChange(of: session.host) { refresh() }

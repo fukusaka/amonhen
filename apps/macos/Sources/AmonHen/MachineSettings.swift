@@ -94,7 +94,7 @@ struct ProgramsPage: View {
                 configRow("gpgsm", keys: ["gpg.x509.program"])
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .task {
             await readGit()
             let names = ["git", "gpg", "ssh-keygen", "gpgsm"]

@@ -700,7 +700,7 @@ struct GeneralSettings: View {
                 UpdateSettingsSection(updater: updater)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .onAppear { installed = ExternalEditor.installed }
     }
 
@@ -742,7 +742,7 @@ private struct AccountsSettings: View {
                     .disabled(!model.gitHubAvatars)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -770,7 +770,7 @@ private struct DiffMergeSettings: View {
                 Toggle(L("Resolve unambiguous conflicts when the merge editor opens"), isOn: $model.autoMagicMerge)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -865,7 +865,7 @@ private struct AppearanceSettings: View {
                 Toggle(L("Show merge commits"), isOn: $model.fileHistoryMerges)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -965,7 +965,7 @@ private struct PerformanceSettings: View {
                          size: Assistant.cacheSize, clear: Assistant.clearCache)
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
     }
 }
 
@@ -1082,7 +1082,7 @@ private struct AISettings: View {
                 Button(L("Forget Per-Repository Permissions")) { Assistant.forgetRepositoryDecisions() }
             }
         }
-        .formStyle(.grouped)
+        .settingsForm()
         .onAppear { refresh() }
         .task(id: model.assistant) {
             otherModel = false
@@ -1095,17 +1095,114 @@ private struct AISettings: View {
     }
 }
 
+// MARK: - 窓の高さをタブの中身に合わせる
+
+/// 設定の窓のタブの名前（そのタブの Form が、中身の高さを窓に知らせるのに使う）。設定の窓の外（リポジトリの設定）では nil。
+private struct SettingsTabKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var settingsTab: String? {
+        get { self[SettingsTabKey.self] }
+        set { self[SettingsTabKey.self] = newValue }
+    }
+}
+
+/// Form のスクロールの中身の高さ（インセットを含む）と、見えている高さ。
+struct SettingsFit: Equatable {
+    var needed: CGFloat
+    var visible: CGFloat
+}
+
+/// タブごとの Form の中身の高さ。窓を作っている途中（`SettingsWindowController.shared` を作っている間）にも届くので、
+/// 窓は直接呼ばず、ここに置いて知らせる。
+@MainActor
+enum SettingsFits {
+    /// タブごとの、最後に届いた中身の高さと見えている高さ。見えている高さは、そのあと窓の高さを変えるまで正しい
+    /// （窓の高さを変えると、Form がまた知らせる）。
+    static var fits: [String: SettingsFit] = [:]
+    /// 届いたら呼ぶ（窓ができてから入れる）。
+    static var onChange: ((String) -> Void)?
+
+    static func report(tab: String, _ fit: SettingsFit) {
+        fits[tab] = fit
+        onChange?(tab)
+    }
+}
+
+/// 設定の Form: 中身の高さを窓に知らせ、窓の高さをタブの中身に合わせる（macOS 15 から。14 は窓の大きさを手で変える）。
+private struct SettingsFormHeight: ViewModifier {
+    @Environment(\.settingsTab) private var tab
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *), let tab {
+            content.onScrollGeometryChange(for: SettingsFit.self) { geometry in
+                SettingsFit(
+                    needed: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                    visible: geometry.containerSize.height)
+            } action: { _, fit in
+                SettingsFits.report(tab: tab, fit)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// 中身の高さが決まらないページ（表）: 設定の窓では、決まった高さを知らせる。
+private struct SettingsFixedHeight: ViewModifier {
+    let height: CGFloat
+    @Environment(\.settingsTab) private var tab
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *), let tab {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visible in
+                SettingsFits.report(tab: tab, SettingsFit(needed: height, visible: visible))
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// 設定の窓で、このページの高さを `height` にする（中身の高さが決まらない表のページ）。
+    func settingsFixedHeight(_ height: CGFloat) -> some View {
+        modifier(SettingsFixedHeight(height: height))
+    }
+
+    /// 設定の画面の Form の見た目（grouped）と、窓の高さを中身に合わせる知らせ。
+    func settingsForm() -> some View {
+        formStyle(.grouped).modifier(SettingsFormHeight())
+    }
+}
+
+/// タブを選んだら知らせる（窓の高さを、そのタブの中身に合わせ直す）。
+private final class SettingsTabs: NSTabViewController {
+    var onSelect: (() -> Void)?
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        onSelect?()
+    }
+}
+
 /// Settings ウィンドウ。上に項目の分類のタブを並べる（macOS 標準の形）。
 final class SettingsWindowController: NSWindowController {
     static let shared = SettingsWindowController()
     private let model = SettingsModel()
+    private static let minimumWidth: CGFloat = 960
 
     private init() {
-        let tabs = NSTabViewController()
+        let tabs = SettingsTabs()
         tabs.tabStyle = .toolbar
-        // 窓は大きさを変えられ、タブを切り替えても保つ（中身は窓いっぱいに広がり、長ければ中でスクロールする）。
+        // 高さはタブの中身に合わせ（macOS 標準の設定画面と同じ。手では変えない）、幅は手で変えられる。中身が画面に
+        // 収まらないときだけ、中でスクロールする。
         func add(_ title: String, _ symbol: String, _ view: some View) {
-            let host = NSHostingController(rootView: view.frame(minWidth: 960, maxWidth: .infinity, minHeight: 400, maxHeight: .infinity))
+            let host = NSHostingController(rootView: view
+                .environment(\.settingsTab, title)
+                .frame(minWidth: Self.minimumWidth, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity))
             host.sizingOptions = []
             // タブを選ぶと、ウィンドウのタイトルがタブの名前になる（macOS 標準の設定画面と同じ）。
             host.title = title
@@ -1127,10 +1224,14 @@ final class SettingsWindowController: NSWindowController {
         window.styleMask = [.titled, .closable, .resizable]
         // タイトルは選んでいるタブの名前（初めは先頭のタブ）。
         window.title = tabs.tabViewItems.first?.label ?? L("Settings")
-        window.contentMinSize = NSSize(width: 960, height: 400)
+        window.contentMinSize = NSSize(width: Self.minimumWidth, height: 200)
         window.setContentSize(NSSize(width: 960, height: 720))
         window.setFrameAutosaveName("Settings")
         super.init(window: window)
+        tabs.onSelect = { [weak self] in self?.applyFit(animate: true) }
+        SettingsFits.onChange = { [weak self] tab in
+            if tab == self?.selectedTab { self?.applyFit(animate: false) }
+        }
         // 開いている間に View・File History のメニューで変えた分も拾う（古い値のまま書き戻さない）。
         for name in [Notification.Name.historyRowsChanged, .historyOrderChanged, .fileHistoryMergesChanged,
                      .highlightAncestorsChanged, .commitMessageStyleChanged,
@@ -1142,6 +1243,29 @@ final class SettingsWindowController: NSWindowController {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private var selectedTab: String? {
+        (window?.contentViewController as? NSTabViewController)?.tabView.selectedTabViewItem?.label
+    }
+
+    /// 選んでいるタブの中身に、窓の高さを合わせる（上の端を保つ）。画面に収まらなければ収まる高さに。
+    private func applyFit(animate: Bool) {
+        guard let window, let tab = selectedTab, let fit = SettingsFits.fits[tab] else { return }
+        let current = window.contentLayoutRect.height
+        // Form の外の高さ（タブの中の帯や説明）は、窓の中身の高さ − Form の見えている高さ。
+        let chrome = current - fit.visible
+        // 窓の枠とツールバーの分。
+        let frameExtra = window.frame.height - current
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+        let height = max(200, min((fit.needed + chrome).rounded(.up), screen - frameExtra))
+        window.contentMinSize = NSSize(width: Self.minimumWidth, height: height)
+        window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: height)
+        guard abs(height - current) >= 1 else { return }
+        var frame = window.frame
+        frame.origin.y -= height - current
+        frame.size.height += height - current
+        window.setFrame(frame, display: true, animate: animate)
+    }
 
     /// `host` を渡すと、SSH Hosts のタブでその SSH 先を（`page` があればそのページを）選ぶ。
     func show(tab: String? = nil, page: SettingsPage? = nil, host: String? = nil) {
@@ -1160,6 +1284,7 @@ final class SettingsWindowController: NSWindowController {
            let index = tabs.tabViewItems.firstIndex(where: { $0.label == tab }) {
             tabs.selectedTabViewItemIndex = index
         }
+        applyFit(animate: false)
     }
 
     /// 出している画面を撮る（`--app-settings` と `--snapshot`。見た目の確認用）。
