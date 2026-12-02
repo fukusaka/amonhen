@@ -1740,8 +1740,9 @@
 "Hunk Explanation" = "hunk の解説";
 "AI: suggest a commit message from the staged changes" = "AI: stage 済みの変更からコミットメッセージを提案する";
 "The diff of {count} staged files" = "stage 済みの {count} ファイルの差分";
-"Suggested Commit Message" = "コミットメッセージの提案";
-"Use Message" = "メッセージに入れる";
+"Suggesting…" = "提案しています…";
+"Stop and go back to the message before" = "提案をやめて、前のメッセージに戻す";
+"Couldn’t suggest a commit message: {reason}" = "コミットメッセージを提案できませんでした: {reason}";
 "Resolve with AI" = "AI で解消";
 "Explain with AI" = "AI で解説";
 "AI: Suggest a resolution for the selected conflict (Result doesn’t change until you accept it)." = "AI: 選んだコンフリクトの解消を提案する（採用するまで Result は変わらない）";

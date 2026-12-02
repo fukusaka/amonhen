@@ -215,6 +215,15 @@ struct Inner {
     /// 件名の文字数。
     summary_count: gtk::Label,
     message: gtk::Label,
+    /// AI でメッセージを提案するボタンとそのアイコン（提案している間は「止める」）。
+    suggest: gtk::Button,
+    suggest_icon: crate::icon::Icon,
+    /// 提案している問い合わせを止める印（提案している間だけ）。
+    suggesting: RefCell<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    /// 最後に入れた提案（欄がまだその文なら、もう一度押したときにキャッシュを使わずに頼み直す）。
+    last_suggestion: RefCell<Option<String>>,
+    /// 本文の欄を畳む・開く（提案に本文があれば開く）。
+    commit_collapse: CommitCollapse,
     diff: DiffWidget,
     /// 差分の中を探す帯（Ctrl+F）。
     find: crate::difffind::DiffFind,
@@ -777,6 +786,11 @@ impl WorkingCopy {
             committing: RefCell::default(),
             summary_count,
             message,
+            suggest: suggest.clone(),
+            suggest_icon: icon.clone(),
+            suggesting: RefCell::default(),
+            last_suggestion: RefCell::default(),
+            commit_collapse: commit_collapse.clone(),
             diff,
             find,
             path,
@@ -1725,8 +1739,13 @@ impl Inner {
         )
     }
 
-    /// AI: stage 済みの変更からメッセージを提案し、「メッセージに入れる」で Summary と Description に入れる。
+    /// AI: stage 済みの変更からメッセージを提案し、流れてくるまま Summary と Description に入れる（別の窓は
+    /// 開かない。macOS 版と同じ）。前の文は Ctrl+Z 1 回で戻る。提案している間にもう一度押すと止め、前の文に戻す。
     fn suggest_message(this: &Rc<Self>) {
+        if let Some(cancel) = this.suggesting.borrow().as_ref() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         let (Some(repo), Some(status)) = (this.repo(), this.status.borrow().clone()) else {
             return;
         };
@@ -1752,78 +1771,133 @@ impl Inner {
             if !crate::assist::confirm(parent.as_ref(), &key, &summary).await {
                 return;
             }
-            // 提案を頼んだ worktree に入れる（窓を開いたまま書き込む先を替えたら、その worktree の下書きに。
-            // macOS 版は頼んだ Working Copy に入れる）。
+            let Some(this) = weak.upgrade() else { return };
+            // 入れた提案のままもう一度押したら、キャッシュを使わずに別の提案を頼む。
+            let use_cache = this
+                .last_suggestion
+                .borrow()
+                .as_ref()
+                .is_none_or(|s| *s != this.composed_message());
+            let before = this.aids.fields();
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            this.suggesting.replace(Some(cancel.clone()));
+            Inner::set_suggesting(&this, true);
+            drop(this);
+            // 提案を頼んだ worktree に入れる（途中で書き込む先を替えたら、流れてくる分は入れず、できた提案を
+            // その worktree の下書きに。macOS 版は頼んだ Working Copy に入れる）。
             let source = repo.clone();
-            let on_use: Rc<dyn Fn(&str)> = Rc::new(move |text: &str| {
-                let Some(this) = weak.upgrade() else { return };
-                let text = text.trim();
-                let (subject, body) = text.split_once('\n').unwrap_or((text, ""));
-                if this.is_on(&source) {
-                    this.aids.fill(subject.trim(), Some(body.trim()));
-                    this.update_buttons();
-                } else {
-                    this.aids
-                        .store_draft_of(&source, subject.trim(), body.trim());
+            let (w, s) = (weak.clone(), source.clone());
+            let on_text: crate::assist::OnText = Rc::new(move |text: &str| {
+                let Some(this) = w.upgrade() else { return };
+                if this.suggesting.borrow().is_some() && this.is_on(&s) {
+                    Inner::put_suggestion(&this, text);
                 }
             });
-            let p = parent.clone();
-            crate::assist::panel(
-                parent.as_ref(),
-                &tr!("Suggested Commit Message"),
-                Some(&tr!("Use Message")),
-                Some(on_use),
-                crate::assist::work(move |run: crate::assist::Run| {
-                    let (repo, staged, examples, workdir, p) = (
-                        repo.clone(),
-                        staged.clone(),
-                        examples.clone(),
-                        workdir.clone(),
-                        p.clone(),
-                    );
-                    async move {
-                        let files: Vec<String> = staged.iter().map(|e| e.path.clone()).collect();
-                        // 差分の文字は裏で作る（大きければ切る）。
-                        let (diff, recent) = gio::spawn_blocking(move || {
-                            let mut out = amonhen_assist::DiffText::new();
-                            for e in &staged {
-                                if out.is_full() {
-                                    break;
-                                }
-                                if let Ok(d) = repo.working_diff(e, true, &FrontendProfile::GTK) {
-                                    crate::diff::ai_text(&d.view, Some(&e.path), &mut out);
-                                }
-                            }
-                            let recent = if examples.is_empty() {
-                                let reply: Value = serde_json::from_str(
-                                    &repo.run_json(r#"{"op":"commitMessage","oid":"HEAD"}"#),
-                                )
-                                .unwrap_or_default();
-                                reply["text"].as_str().unwrap_or_default().to_owned()
-                            } else {
-                                examples
-                            };
-                            (out.finish(), recent)
-                        })
-                        .await
-                        .unwrap_or_default();
-                        let vars = crate::assist::variables([
-                            ("diff", diff),
-                            ("files", files.join("\n")),
-                            ("recent_messages", recent),
-                        ]);
-                        crate::assist::run_with(
-                            p,
-                            amonhen_assist::Purpose::SuggestMessage,
-                            vars,
-                            workdir,
-                            run,
-                        )
-                        .await
+            let files: Vec<String> = staged.iter().map(|e| e.path.clone()).collect();
+            // 差分の文字は裏で作る（大きければ切る）。
+            let (diff, recent) = gio::spawn_blocking(move || {
+                let mut out = amonhen_assist::DiffText::new();
+                for e in &staged {
+                    if out.is_full() {
+                        break;
                     }
-                }),
-            );
+                    if let Ok(d) = repo.working_diff(e, true, &FrontendProfile::GTK) {
+                        crate::diff::ai_text(&d.view, Some(&e.path), &mut out);
+                    }
+                }
+                let recent = if examples.is_empty() {
+                    let reply: Value = serde_json::from_str(
+                        &repo.run_json(r#"{"op":"commitMessage","oid":"HEAD"}"#),
+                    )
+                    .unwrap_or_default();
+                    reply["text"].as_str().unwrap_or_default().to_owned()
+                } else {
+                    examples
+                };
+                (out.finish(), recent)
+            })
+            .await
+            .unwrap_or_default();
+            let vars = crate::assist::variables([
+                ("diff", diff),
+                ("files", files.join("\n")),
+                ("recent_messages", recent),
+            ]);
+            let result = crate::assist::run(
+                parent,
+                amonhen_assist::Purpose::SuggestMessage,
+                vars,
+                workdir,
+                use_cache,
+                cancel.clone(),
+                on_text,
+            )
+            .await;
+            let Some(this) = weak.upgrade() else { return };
+            this.suggesting.replace(None);
+            let stopped = cancel.load(std::sync::atomic::Ordering::Relaxed);
+            match result {
+                Ok(text) if !stopped => {
+                    if this.is_on(&source) {
+                        Inner::put_suggestion(&this, &text);
+                        this.last_suggestion.replace(Some(this.composed_message()));
+                        this.aids.remember_suggestion(before);
+                    } else {
+                        let text = text.trim();
+                        let (subject, body) = text.split_once('\n').unwrap_or((text, ""));
+                        this.aids
+                            .store_draft_of(&source, subject.trim(), body.trim());
+                    }
+                }
+                result => {
+                    // 止めた・失敗した: 前の文に戻す。
+                    if this.is_on(&source) {
+                        this.aids.put_suggestion(&before.0, &before.1);
+                    }
+                    if let (Err(e), false) = (result, stopped) {
+                        this.show_error(&tr!(
+                            "Couldn’t suggest a commit message: {reason}",
+                            reason = e
+                        ));
+                    }
+                }
+            }
+            Inner::set_suggesting(&this, false);
         });
+    }
+
+    /// 提案している間: 件名と本文を読み取り専用に、✨ を「止める」に、文字数の所に「提案しています…」。
+    fn set_suggesting(this: &Rc<Self>, on: bool) {
+        this.aids.set_editable(!on);
+        this.suggest_icon.set(
+            if on {
+                crate::icon::Kind::StopCircle
+            } else {
+                crate::icon::Kind::Sparkles
+            },
+            false,
+        );
+        this.suggest.set_tooltip_text(Some(&if on {
+            tr!("Stop and go back to the message before")
+        } else {
+            tr!("AI: suggest a commit message from the staged changes")
+        }));
+        if on {
+            this.message.set_visible(false);
+        }
+        this.update_buttons();
+    }
+
+    /// 返事（それまでの全文）を、1 行目は件名に、残りは本文に入れる。本文があれば Description を開く。
+    fn put_suggestion(this: &Rc<Self>, text: &str) {
+        let text = text.trim();
+        let (subject, body) = text.split_once('\n').unwrap_or((text, ""));
+        let body = body.trim();
+        this.aids.put_suggestion(subject.trim(), body);
+        if !body.is_empty() && this.commit_collapse.collapsed.get() {
+            this.commit_collapse.toggle();
+        }
+        this.update_buttons();
     }
 
     /// `source` で読んだ status を出す。その間に書き込む先の worktree を替えていたら捨てる（古い worktree の
@@ -5034,7 +5108,11 @@ impl Inner {
         let staged = staged_files > 0;
         let has_message = !self.composed_message().is_empty();
         let amend = self.amend.is_active();
-        let can_commit = !self.is_committing() && has_message && (staged || amend);
+        // 提案を流し込んでいる間は押せない（途中の文でコミットしない）。
+        let can_commit = !self.is_committing()
+            && self.suggesting.borrow().is_none()
+            && has_message
+            && (staged || amend);
         self.commit.set_sensitive(can_commit);
         // 押せないときは、ツールチップでわけを言う（docs/ux.md の決まり。macOS 版と同じ）。
         let mut reasons = Vec::new();
@@ -5074,8 +5152,13 @@ impl Inner {
                 f.can_stage_all = can_stage_all;
             });
         }
-        // 件名の文字数（空なら出さない）。
-        let length = self.subject.text().chars().count();
+        // 件名の文字数（空なら出さない）。提案している間は「提案しています…」。
+        let suggesting = self.suggesting.borrow().is_some();
+        let length = if suggesting {
+            0
+        } else {
+            self.subject.text().chars().count()
+        };
         let color = if length > 72 {
             Some("#e66100")
         } else if length > 50 {
@@ -5091,6 +5174,12 @@ impl Inner {
             (n, None) => self
                 .summary_count
                 .set_markup(&format!("<span alpha=\"45%\">{n}</span>")),
+        }
+        if suggesting {
+            self.summary_count.set_markup(&format!(
+                "<span alpha=\"60%\">{}</span>",
+                glib::markup_escape_text(&tr!("Suggesting…"))
+            ));
         }
 
         let current = self.current.borrow();
