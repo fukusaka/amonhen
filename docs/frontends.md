@@ -24,7 +24,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 - The app quits when its last window closes.
 - No import of the login shell's environment (Linux sessions already carry it).
 - On Linux and the BSDs, fsmonitor uses Watchman when installed, with git 2.26 or later (git has no fsmonitor--daemon on the BSDs, and on Linux only from git 2.55, which Amon Hen does not use yet).
-- No Apple Intelligence; Claude Code and Codex only.
+- No Apple Intelligence or Apple Translation; Claude Code and Codex only.
 - Files (the desktop's file manager) instead of Finder; external editors are found by their desktop entries.
 - The header bar shows icons only, with tooltips; toolbar customization has no icon/text choice.
 - History search is GNOME's search bar: a toggle in the header bar and Ctrl+F reveal a bar above History, and typing in History opens it with what was typed (type-to-search; not with Space, arrows or Ctrl/Alt keys). With a Japanese input method on, the first key stays Latin, because the input method only works once the field has focus; use Ctrl+F first to type Japanese.
@@ -342,6 +342,8 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Claude Code and Codex | ✓ | ✓ | — | — | — | — |  |
 | Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — |  |
+| Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a |  |
+| Translation in place, switched with Original Text / Translation | ✓ | — | — | — | — | — |  |
 | Explain a commit or a selection | ✓ | ✓ | — | — | — | — |  |
 | Suggest a commit message | ✓ | ✓ | — | — | — | — |  |
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — |  |

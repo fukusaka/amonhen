@@ -7,6 +7,18 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- macOS: commit messages can be translated with Apple Translation, on the Mac and without an AI (macOS 15 and
+  later). Settings > AI chooses Apple Translation, the default, or the AI.
+
+#### Changed
+
+- macOS: a translated message shows where the message is, and Original Text / Translation at the top right of the
+  commit details switches between them, instead of opening in a panel.
+
 ### [0.3.1] - 2026-12-02
 
 Fixes a crash on macOS when a formatted Markdown preview shows a table inside a quote, an alert, or a diff
