@@ -2087,13 +2087,43 @@ impl Repository {
             .ok()
             .and_then(|r| r.refs.head_branch.clone())
             .unwrap_or_default();
+        // rebase の apply の作り（git 2.25 までの既定）は `rebase-merge/done` を書かないので、止まっているコミットは
+        // どちらの作りも書く `REBASE_HEAD` から読む。
+        let rebase_head = || -> Option<(String, Option<String>)> {
+            let data = self
+                .backend()
+                .files()
+                .read(Root::GitDir, "REBASE_HEAD")
+                .ok()??;
+            let oid = Oid::from_hex(String::from_utf8_lossy(&data).trim())?;
+            let subject = self
+                .backend()
+                .commit_texts(std::slice::from_ref(&oid))
+                .ok()
+                .and_then(|mut t| t.pop())
+                .and_then(|t| {
+                    let range = t.subject.start as usize..t.subject.end as usize;
+                    t.raw
+                        .get(range)
+                        .map(|s| String::from_utf8_lossy(s).into_owned())
+                });
+            Some((oid.to_string(), subject))
+        };
         let step = |role: &str| {
-            let oid = info["step"]["oid"].as_str().unwrap_or_default();
+            let mut oid = info["step"]["oid"].as_str().unwrap_or_default().to_owned();
+            let mut subject = info["step"]["subject"].as_str().map(str::to_owned);
+            if oid.is_empty()
+                && sequence == Some(Sequence::Rebase)
+                && let Some((head, head_subject)) = rebase_head()
+            {
+                oid = head;
+                subject = head_subject;
+            }
             let mut label = serde_json::json!({
-                "name": oid.get(..7).unwrap_or(oid),
+                "name": oid.get(..7).unwrap_or(&oid),
                 "role": role,
             });
-            if let Some(subject) = info["step"]["subject"].as_str() {
+            if let Some(subject) = subject {
                 label["subject"] = subject.into();
             }
             label
@@ -10877,6 +10907,14 @@ mod tests {
                 "current": {"name": "main", "role": "onto"},
                 "incoming": {"name": short("topic"), "role": "replayedCommit", "subject": "Change on topic"},
             })
+        );
+        git(dir, &["rebase", "--abort"]);
+
+        // apply の作り（git 2.25 までの既定）でも、載せ直すコミットに名前が付く。
+        stop(&["-c", "rebase.backend=apply", "rebase", "main"]);
+        assert_eq!(
+            labels(&repo)["incoming"],
+            serde_json::json!({"name": short("topic"), "role": "replayedCommit", "subject": "Change on topic"})
         );
         git(dir, &["rebase", "--abort"]);
     }
