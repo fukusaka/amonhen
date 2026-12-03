@@ -353,6 +353,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — |  |
 | Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — |  |
 | Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — |  |
+| AI conversations beside the main view (right column or floating card) | ✓ | — | — | — | — | — |  |
 | Continue an AI conversation in Claude Code | ✓ | ✓ | — | — | — | — |  |
 | Resolve a conflict with AI | ✓ | ✓ | — | — | — | — |  |
 | Resolve every file with AI | — | — | — | — | — | — | Designed in docs/ux.md (chapter 9), not built: the merge editor resolves one conflict at a time. |

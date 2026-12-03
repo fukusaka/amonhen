@@ -16,6 +16,8 @@ becomes the GitHub Release notes.
   Message Translated (⌃⌘T, Alt+T in GTK4) translate a commit message in one step (macOS and GTK4).
 - The AI panel takes follow-up questions, sent with the conversation so far, and Continue in Claude Code carries the
   conversation over to Claude Code in a terminal at the repository (macOS and GTK4).
+- macOS: AI conversations open beside the main view instead of in a window of their own, in a right column or a
+  floating card that can be moved, resized and collapsed (Settings > AI, or View > Show AI, ⌥⌘0).
 
 ### [0.3.3] - 2026-12-03
 

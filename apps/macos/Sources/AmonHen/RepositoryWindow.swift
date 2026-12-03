@@ -168,6 +168,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         let host = BackdropHostController(content: split)
         backdropHost = host
         window.contentViewController = host
+        // AI の会話の欄（右の列は外側の分割に、浮くカードはステータスバーを含む中身の上に）。
+        AssistantDock.register(window: window, split: split, overlay: status.view)
         applyBackdrop()
         NotificationCenter.default.addObserver(
             self, selector: #selector(backdropSettingChanged), name: .backdropChanged, object: nil)
@@ -2854,11 +2856,15 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     /// 窓がまとめて外側の分割に渡す。
     @objc func toggleMainSidebar(_ sender: Any?) { mainSplit?.toggleSidebar(sender) }
 
+    /// AI の会話の欄を開け閉めする（表示 > AI を表示・ツールバーの AI）。
+    @objc func toggleAssistant(_ sender: Any?) { AssistantDock.existing(for: window)?.toggle() }
+
     private func validate(_ action: Selector?) -> Bool {
         let sequence = workingCopy.sequence
         if commitEditor != nil, let action, Self.movesHead.contains(action) { return false }
         switch action {
         case #selector(toggleMainSidebar(_:)): return mainSplit != nil
+        case #selector(toggleAssistant(_:)): return AssistantDock.existing(for: window) != nil
         case #selector(findNext(_:)), #selector(findPrevious(_:)): return history.hasSearch
         case #selector(continueSequence(_:)), #selector(abortSequence(_:)): return sequence != nil
         case #selector(skipSequence(_:)): return sequence.map { $0.hasPrefix("rebase") || $0 == "cherry-pick" || $0 == "am" } ?? false
@@ -2958,6 +2964,8 @@ extension RepositoryWindow {
         switch item.action {
         case #selector(toggleMainSidebar(_:)):
             item.title = mainSplit?.splitViewItems.first?.isCollapsed == true ? L("Show Sidebar") : L("Hide Sidebar")
+        case #selector(toggleAssistant(_:)):
+            item.title = AssistantDock.existing(for: window)?.isShown == true ? L("Hide AI") : L("Show AI")
         case #selector(openInEditor(_:)):
             item.toolTip = ExternalEditor.toolTip
         case #selector(undoOperation(_:)):

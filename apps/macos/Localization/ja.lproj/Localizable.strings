@@ -605,6 +605,14 @@
 "Explain This Hunk with AI" = "AI でこの hunk を解説";
 "Explain" = "解説";
 "Ask a follow-up…" = "続けて聞く…";
+"Right Column" = "右の列";
+"Floating Card" = "浮くカード";
+"Close Conversation" = "会話を閉じる";
+"Conversations and Layout" = "会話と出し方";
+"Use ✨ on a hunk or a commit to ask the AI." = "hunk やコミットの ✨ で AI に聞けます。";
+"Stopped" = "止めました";
+"Show conversations in" = "会話の出し方";
+"Show or hide the AI conversations (⌥⌘0)" = "AI の会話を表示・非表示（⌥⌘0）";
 "Continue in Claude Code" = "Claude Code で続ける";
 "Open Claude Code in Terminal at the repository with this conversation" = "この問答を持たせて、リポジトリの場所の Claude Code を Terminal で開く";
 "Couldn’t open Terminal: %@" = "Terminal を開けませんでした: %@";
@@ -990,6 +998,8 @@
 "Reload History, branches and Working Copy (they normally reload on their own when something changes)" = "History・ブランチ・Working Copy を読み直す（ふだんは変化を検知して自動で読み直す）";
 "Show Sidebar" = "サイドバーを表示";
 "Hide Sidebar" = "サイドバーを隠す";
+"Show AI" = "AI を表示";
+"Hide AI" = "AI を隠す";
 "Show or hide the sidebar" = "サイドバーを表示する・隠す";
 "Show Tab Bar" = "タブバーを表示";
 "Hide Tab Bar" = "タブバーを隠す";

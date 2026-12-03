@@ -836,13 +836,27 @@ The equivalent of JetBrains' "Apply non-conflicting changes" and "Resolve simple
 
 ### The AI panel: follow-up questions and Claude Code
 
-Explanations (of a hunk, a commit or a conflict) and conflict resolutions open in a panel over the window.
+Explanations (of a hunk, a commit or a conflict) and conflict resolutions open as a conversation in the window's
+AI pane, beside the main view, not in a window of their own.
+
+- Settings > AI (Show conversations in) chooses where the pane goes: Right Column (the default; an inspector column
+  at the window's right, resizable, its width remembered) or Floating Card (a card over the main view, at the
+  bottom right at first; dragged by its header, resized from its edges, and collapsed with − to a small AI pill that
+  can also be dragged and opens the card again). The card's place is kept per window and its size across windows;
+  both stay inside the window as it is resized. The pane's ⋯ menu switches between the two too (the same setting).
+- View > Show AI (⌥⌘0, also an AI toolbar item) shows and hides the pane. Each window (tab) has its own pane and
+  keeps its last ten conversations, listed in the ⋯ menu; a new explanation starts a new conversation and shows it.
+  Close Conversation in the menu, or Use, removes one, and the pane hides when none is left.
+- Questions are right-aligned bubbles (the first is what was asked for, such as Hunk Explanation) with their
+  answers under them. Each answer has Copy, and the last one Regenerate.
+- Outside a repository window (Try in Settings > AI, the merge editor and the File History and Blame tabs), the
+  conversation opens in a small window as before.
 
 - A field under the answer asks a follow-up. The earlier questions and answers are sent with the original prompt
   (the CLIs are started without a session, and Apple Intelligence has none), so it works the same with every AI, and
   the cache keeps working per question. Return sends, ⌥Return or ⇧Return adds a line, and Use (Put in Result)
-  moves to ⌘Return (Ctrl+Return in GTK4). Questions show in bold above their answers. Regenerate asks the last question again without the
-  cache, and Copy and Use take the last answer. A follow-up to a resolution keeps the JSON format, so Put in Result
+  moves to ⌘Return (Ctrl+Return in GTK4). Regenerate asks the last question again without the cache, and Use takes
+  the last answer. A follow-up to a resolution keeps the JSON format, so Put in Result
   takes the revised suggestion. A follow-up that fails is left out of the conversation and put back in the field.
 - Continue in Claude Code (when Claude Code is found and the repository is local) opens Terminal at the repository
   with an interactive Claude Code, its first message being the last prompt, the last answer and a note to

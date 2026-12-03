@@ -154,6 +154,9 @@ enum CommandTable {
     static let wrapLongLines = Entry(
         id: "wrap-long-lines", title: "Wrap Long Lines", localized: true, key: "z", modifiers: [.option],
         toolTip: "Wrap lines wider than the diff instead of scrolling sideways (in every diff)", app: true)
+    static let showAssistant = Entry(
+        id: "show-assistant", title: "Show AI", localized: true, key: "0", modifiers: [.command, .option],
+        toolTip: nil, app: false)
     static let translateMessage = Entry(
         id: "translate-message", title: "Show the Message Translated", localized: true, key: "t", modifiers: [.command, .control],
         toolTip: nil, app: false)
@@ -201,7 +204,7 @@ enum CommandTable {
     static let viewMenu: [[Entry]] = [
         [showWorkingCopy, showHistory, showStashes, showReflog],
         [refresh, rebuildHistory, verifySignaturesAgain],
-        [showSidebar, wrapLongLines, translateMessage],
+        [showSidebar, showAssistant, wrapLongLines, translateMessage],
     ]
     static let navigateMenu: [[Entry]] = [
         [switchBranch, filterBranches, goToHead, goToParent, goToChild],
