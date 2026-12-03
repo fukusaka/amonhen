@@ -447,6 +447,8 @@
 "Zoom" = "拡大／縮小";
 "Bring All to Front" = "すべてを手前に移動";
 "Hide Sidebar" = "サイドバーを隠す";
+"Show AI" = "AI を表示";
+"Hide AI" = "AI を隠す";
 "Window" = "ウインドウ";
 "Show in Files" = "ファイルで表示";
 

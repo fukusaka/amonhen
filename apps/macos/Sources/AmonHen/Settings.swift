@@ -609,6 +609,7 @@ final class SettingsModel {
     var assistantModel = Settings.assistantModel(Settings.assistant) {
         didSet { Settings.setAssistantModel(assistantModel, for: assistant) }
     }
+    var assistantLayout = Settings.assistantLayout { didSet { Settings.assistantLayout = assistantLayout } }
     var assistantLanguage = Settings.assistantLanguage { didSet { Settings.assistantLanguage = assistantLanguage } }
     var translationEngine = Settings.translationEngine { didSet { Settings.translationEngine = translationEngine } }
     var assistantVersion: String?
@@ -1016,6 +1017,12 @@ private struct AISettings: View {
                     if custom || otherModel {
                         TextField(L("Model name"), text: $model.assistantModel, prompt: Text(L("CLI default")))
                     }
+                }
+                Picker(L("Show conversations in"), selection: $model.assistantLayout) {
+                    ForEach(AssistantLayout.allCases) { Text($0.title).tag($0) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .assistantLayoutChanged)) { _ in
+                    if model.assistantLayout != Settings.assistantLayout { model.assistantLayout = Settings.assistantLayout }
                 }
             } footer: {
                 if model.assistant.sendsOut {

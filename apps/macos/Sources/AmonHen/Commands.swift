@@ -89,6 +89,7 @@ enum Commands {
     static let rebuildHistory = Command(CommandTable.rebuildHistory, action: #selector(RepositoryWindow.rebuildHistory(_:)))
     static let verifySignaturesAgain = Command(CommandTable.verifySignaturesAgain, action: #selector(RepositoryWindow.verifySignaturesAgain(_:)))
     static let showSidebar = Command(CommandTable.showSidebar, action: #selector(RepositoryWindow.toggleMainSidebar(_:)))
+    static let showAssistant = Command(CommandTable.showAssistant, action: #selector(RepositoryWindow.toggleAssistant(_:)))
     static let wrapLongLines = Command(CommandTable.wrapLongLines, action: #selector(AppDelegate.toggleWrapLongLines(_:)))
     static let translateMessage = Command(CommandTable.translateMessage, action: #selector(RepositoryWindow.translateMessage(_:)))
     static let filterBranches = Command(CommandTable.filterBranches, action: #selector(RepositoryWindow.filterBranches(_:)))
@@ -151,6 +152,7 @@ enum Commands {
         rebuildHistory,
         verifySignaturesAgain,
         showSidebar,
+        showAssistant,
         wrapLongLines,
         translateMessage,
         filterBranches,

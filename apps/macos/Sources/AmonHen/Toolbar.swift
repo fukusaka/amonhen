@@ -245,11 +245,11 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.sidebar, .repositories, .sidebarSeparator, .repository, .branch, .fetch, .pull, .push, .space, .merge, .rebase, .space, .stash, .pop,
-         .flexibleSpace, .activity, .refresh, .undo, .search, .more]
+         .flexibleSpace, .activity, .refresh, .undo, .assistant, .search, .more]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebar, .sidebarSeparator, .more, .repositories, .repository, .branch, .search, .fetch, .pull, .push, .merge, .rebase, .stash, .pop, .newBranch, .activity, .refresh, .undo, .terminal, .editor, .finder,
+        [.sidebar, .sidebarSeparator, .more, .repositories, .repository, .branch, .search, .fetch, .pull, .push, .merge, .rebase, .stash, .pop, .newBranch, .activity, .refresh, .undo, .assistant, .terminal, .editor, .finder,
          .space, .flexibleSpace]
     }
 
@@ -311,6 +311,9 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         case .finder:
             (item, label, symbol, action, tip) = (NSToolbarItem(itemIdentifier: id), "Finder", "sf:folder",
                                                   #selector(RepositoryWindow.revealInFinder(_:)), Titles.showInFinder)
+        case .assistant:
+            (item, label, symbol, action, tip) = (NSToolbarItem(itemIdentifier: id), "AI", "sf:sparkles",
+                                                  #selector(RepositoryWindow.toggleAssistant(_:)), L("Show or hide the AI conversations (⌥⌘0)"))
         default:
             return nil
         }
@@ -405,6 +408,7 @@ extension NSToolbarItem.Identifier {
     static let terminal = Self("terminal")
     static let editor = Self("editor")
     static let finder = Self("finder")
+    static let assistant = Self("assistant")
     static let activity = Self("activity")
     static let branch = Self("branch")
     static let repository = Self("repository")
