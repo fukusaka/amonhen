@@ -1964,8 +1964,11 @@ private struct OperationsPage: View {
 
 private struct WorkingCopyPage: View {
     @Bindable var model: RepositorySettingsModel
+    /// 設定の窓（Settings > Git）か。そこでは窓の高さを中身に合わせるので、欄は決まった高さにする。
+    @Environment(\.settingsTab) private var settingsTab
     var body: some View {
-        // exclude の欄は窓の高さいっぱいに（上の 2 行と見出し・ボタンの分を引いた残り）。
+        // exclude の欄は窓の高さいっぱいに（上の 2 行と見出し・ボタンの分を引いた残り）。設定の窓では、窓に合わせると
+        // 欄が縮み、それに窓を合わせるとまた縮むので、決まった高さ。
         GeometryReader { geometry in
         Form {
             Section {
@@ -1983,7 +1986,7 @@ private struct WorkingCopyPage: View {
                     TextEditor(text: $model.exclude)
                         .font(.system(.body, design: .monospaced))
                         .scrollContentBackground(.hidden)
-                        .frame(height: max(160, geometry.size.height - 330))
+                        .frame(height: settingsTab != nil ? 240 : max(160, geometry.size.height - 330))
                     HStack {
                         Spacer()
                         Button(L("Revert")) { model.revertIgnore() }.disabled(!model.ignoreChanged)

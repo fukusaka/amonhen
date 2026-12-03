@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- macOS: switching pages in Settings > Git no longer crashes the app. The window's height settles on the page's
+  content instead of swinging back and forth.
+
 ### [0.3.2] - 2026-12-03
 
 Commit messages can be translated on the Mac with Apple Translation, and translations and ✨ suggestions now appear
