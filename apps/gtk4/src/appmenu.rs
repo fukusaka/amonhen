@@ -387,7 +387,7 @@ const PAGE_ACTIONS: &[(&str, &str)] = &[
 ];
 
 /// 表にあって、この FE にまだ機能のない操作（メニューに出さない）。
-pub const PENDING: &[&str] = &["translate-message"];
+pub const PENDING: &[&str] = &[];
 
 /// 状態を持つので [`handlers`] とは別に登録する操作。
 #[cfg(test)]
@@ -515,6 +515,7 @@ fn handlers() -> Vec<(&'static str, Handler)> {
         ),
         ("go-to-head", Box::new(go_to_head)),
         ("go-to-parent", Box::new(|p| go_to_relative(p, true))),
+        ("translate-message", Box::new(translate_message)),
         ("go-to-child", Box::new(|p| go_to_relative(p, false))),
         // Repository
         ("fetch", Box::new(|p| crate::sheets::fetch(&p.actions))),
@@ -1595,6 +1596,18 @@ fn go_to_head(p: &Rc<Parts>) {
             (p.go_to)(id);
         }
         None => p.window().error_bell(),
+    }
+}
+
+/// View > Show the Message Translated（Alt+T）: History の詳細のメッセージを訳す・原文に戻す（macOS 版の ⌃⌘T）。
+fn translate_message(p: &Rc<Parts>) {
+    let toggled = p
+        .details
+        .upgrade()
+        .filter(|d| d.root.is_mapped())
+        .is_some_and(|d| d.toggle_translation());
+    if !toggled {
+        p.window().error_bell();
     }
 }
 

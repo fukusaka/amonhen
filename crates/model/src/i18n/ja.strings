@@ -2419,6 +2419,7 @@
 "Translating…" = "翻訳しています…";
 "Translated with {engine}" = "訳: {engine}";
 "Show Original" = "原文に戻す";
+"Translate" = "訳す";
 "Explain" = "解説";
 "Back" = "戻る";
 "Back to the files" = "ファイルの一覧に戻る";
