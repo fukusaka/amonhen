@@ -533,7 +533,7 @@ pub enum Command {
     },
     /// マージエディタの中身（`info`）。`current`・`incoming`・`base`（diff3 のときだけ）は、すべての
     /// コンフリクトをその側にした `text` と、各コンフリクトの行範囲 `regions`（`[開始, 終わり)`、0 始まり）。
-    /// `result` は今の作業ツリーの内容（マーカーつき）。
+    /// `result` は今の作業ツリーの内容（マーカーつき）。`labels` は両側の名前と役割（`merge_labels`）。
     MergeSides {
         path: String,
     },
@@ -2069,6 +2069,59 @@ impl Repository {
     }
 
     /// rerere が `path` に前の解決を当てた（rerere が使われていて、見張りのパスから消えている）か。
+    /// マージエディタの左右（Current・Incoming）の名前と役割。`{"current": {"name", "role"}, "incoming": {"name",
+    /// "role", "subject"?}}`。`name` はブランチ名かコミットの短い ID（わからなければ空）、`role` は FE が訳す鍵:
+    /// `currentBranch`（今のブランチ）・`onto`（rebase で載せる先）・`mergedBranch`（merge で取り込むもの）・
+    /// `replayedCommit`（rebase で載せ直すコミット）・`pickedCommit`（cherry-pick で拾うコミット）・
+    /// `revertedCommit`（revert で打ち消すコミット）・`patch`（am で当てるパッチ）・`other`（stash の適用など、
+    /// 途中の操作がないとき）。rebase では git の ours（Current）が載せる先になるので、名前で取り違えないようにする。
+    fn merge_labels(&self, sequence: Option<amonhen_model::Sequence>) -> Result<serde_json::Value> {
+        use amonhen_model::Sequence;
+        let info = match sequence {
+            Some(s) => self.sequence_info(s, None)?,
+            None => serde_json::json!({}),
+        };
+        let text = |key: &str| info[key].as_str().unwrap_or_default().to_owned();
+        let head = self
+            .refs()
+            .ok()
+            .and_then(|r| r.refs.head_branch.clone())
+            .unwrap_or_default();
+        let step = |role: &str| {
+            let oid = info["step"]["oid"].as_str().unwrap_or_default();
+            let mut label = serde_json::json!({
+                "name": oid.get(..7).unwrap_or(oid),
+                "role": role,
+            });
+            if let Some(subject) = info["step"]["subject"].as_str() {
+                label["subject"] = subject.into();
+            }
+            label
+        };
+        let branch = |name: String, role: &str| serde_json::json!({ "name": name, "role": role });
+        let (current, incoming) = match sequence {
+            Some(Sequence::Rebase) => (branch(text("onto"), "onto"), step("replayedCommit")),
+            Some(Sequence::Merge | Sequence::Squash) => (
+                branch(head, "currentBranch"),
+                branch(text("from"), "mergedBranch"),
+            ),
+            Some(Sequence::CherryPick) => (branch(head, "currentBranch"), step("pickedCommit")),
+            Some(Sequence::Revert) => (branch(head, "currentBranch"), step("revertedCommit")),
+            Some(Sequence::Am) => {
+                let mut patch = branch(String::new(), "patch");
+                if let Some(subject) = info["step"]["subject"].as_str() {
+                    patch["subject"] = subject.into();
+                }
+                (branch(head, "currentBranch"), patch)
+            }
+            None => (
+                branch(head, "currentBranch"),
+                branch(String::new(), "other"),
+            ),
+        };
+        Ok(serde_json::json!({ "current": current, "incoming": incoming }))
+    }
+
     fn rerere_applied(tracked: &Option<std::collections::HashSet<String>>, path: &str) -> bool {
         tracked.as_ref().is_some_and(|t| !t.contains(path))
     }
@@ -4808,6 +4861,7 @@ impl Repository {
                     (side(Choice::Ours), side(Choice::Theirs), side(Choice::Base))
                 });
                 let rerere = markers == 0 && Self::rerere_applied(&self.rerere_tracked()?, &path);
+                let labels = self.merge_labels(ops.sequence_in_progress()?)?;
                 Ok(Response {
                     ok: true,
                     info: Some(serde_json::json!({
@@ -4817,6 +4871,7 @@ impl Repository {
                         "result": String::from_utf8_lossy(&data),
                         "markers": markers,
                         "rerere": rerere,
+                        "labels": labels,
                     })),
                     ..Default::default()
                 })
@@ -10759,6 +10814,71 @@ mod tests {
         );
         assert_eq!(sides["info"]["markers"], 1);
         assert_eq!(sides["info"]["rerere"], false);
+    }
+
+    /// マージエディタの左右の名前と役割は、途中の操作で変わる（rebase では Current が載せる先）。
+    #[test]
+    fn merge_sides_name_both_sides_by_the_operation() {
+        let (tmp, repo) = setup();
+        let dir = tmp.path();
+        let commit = |text: &str, message: &str| {
+            std::fs::write(dir.join("a.txt"), text).unwrap();
+            git(dir, &["commit", "-q", "-am", message]);
+        };
+        git(dir, &["switch", "-q", "-c", "topic"]);
+        commit("1\nTOPIC\n3\n", "Change on topic");
+        git(dir, &["switch", "-q", "main"]);
+        commit("1\nMAIN\n3\n", "Change on main");
+        let short = |rev: &str| git(dir, &["rev-parse", "--short=7", rev]);
+        // コンフリクトで止まる git（失敗で終わる）。
+        let stop = |args: &[&str]| {
+            let out = Process::new("git")
+                .args(args)
+                .current_dir(dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(
+                !out.status.success(),
+                "git {args:?} should stop on the conflict"
+            );
+        };
+        let labels = |repo: &Repository| {
+            repo.load_status().unwrap();
+            run(repo, r#"{"op":"mergeSides","path":"a.txt"}"#)["info"]["labels"].clone()
+        };
+
+        stop(&["merge", "-q", "topic"]);
+        assert_eq!(
+            labels(&repo),
+            serde_json::json!({
+                "current": {"name": "main", "role": "currentBranch"},
+                "incoming": {"name": "topic", "role": "mergedBranch"},
+            })
+        );
+        git(dir, &["merge", "--abort"]);
+
+        stop(&["cherry-pick", "topic"]);
+        assert_eq!(
+            labels(&repo),
+            serde_json::json!({
+                "current": {"name": "main", "role": "currentBranch"},
+                "incoming": {"name": short("topic"), "role": "pickedCommit", "subject": "Change on topic"},
+            })
+        );
+        git(dir, &["cherry-pick", "--abort"]);
+
+        git(dir, &["switch", "-q", "topic"]);
+        stop(&["rebase", "main"]);
+        assert_eq!(
+            labels(&repo),
+            serde_json::json!({
+                "current": {"name": "main", "role": "onto"},
+                "incoming": {"name": short("topic"), "role": "replayedCommit", "subject": "Change on topic"},
+            })
+        );
+        git(dir, &["rebase", "--abort"]);
     }
 
     #[test]
