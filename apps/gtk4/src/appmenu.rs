@@ -387,7 +387,7 @@ const PAGE_ACTIONS: &[(&str, &str)] = &[
 ];
 
 /// 表にあって、この FE にまだ機能のない操作（メニューに出さない）。
-pub const PENDING: &[&str] = &[];
+pub const PENDING: &[&str] = &["show-assistant"];
 
 /// 状態を持つので [`handlers`] とは別に登録する操作。
 #[cfg(test)]

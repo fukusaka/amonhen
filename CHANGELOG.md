@@ -13,11 +13,31 @@ becomes the GitHub Release notes.
 
 - The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
   libadwaita and git.
+- macOS: New Conversation in the AI pane asks free questions about the repository, and the AI can read the
+  repository's files (the whole file of an explained hunk is sent; Claude Code and Codex may only read).
+
+#### Changed
+
+- macOS: the AI pane looks like common AI chats: Markdown answers, a rounded question box with the model and Stop,
+  and a line saying what the AI is reading. The right column splits the toolbar like Xcode's inspector, holds the
+  conversation controls, and follows a see-through window.
+- The first AI use in each repository is asked again, since the AI can now read its files.
+
+### [0.3.4] - 2026-12-03
+
+AI conversations on the Mac now sit beside the main view, in a right column or a floating card you can move, resize
+and collapse. A hunk is explained with one click on its header, a commit message is translated with one click, and
+the AI answers follow-up questions or hands the conversation over to Claude Code.
+
+#### Added
+
 - ✨ Explain on a hunk's header (while the pointer is on it) explains that hunk with AI in one click (macOS and GTK4).
 - A Translate button at the end of the subject (while the pointer is over the commit details) and View > Show the
   Message Translated (⌃⌘T, Alt+T in GTK4) translate a commit message in one step (macOS and GTK4).
 - The AI panel takes follow-up questions, sent with the conversation so far, and Continue in Claude Code carries the
   conversation over to Claude Code in a terminal at the repository (macOS and GTK4).
+- macOS: AI conversations open beside the main view instead of in a window of their own, in a right column or a
+  floating card that can be moved, resized and collapsed (Settings > AI, or View > Show AI, ⌥⌘0).
 
 ### [0.3.3] - 2026-12-03
 

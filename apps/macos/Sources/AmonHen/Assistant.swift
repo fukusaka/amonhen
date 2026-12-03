@@ -8,7 +8,7 @@ import CryptoKit
 
 /// AI に頼むこと。用途ごとにプロンプトを持ち、利用者が書き換えられる。
 enum AssistPurpose: String, CaseIterable, Identifiable {
-    case translate, explainCommit, explainHunk, suggestMessage, resolveConflict, explainConflict
+    case translate, explainCommit, explainHunk, suggestMessage, resolveConflict, explainConflict, ask
     var id: String { rawValue }
 
     var title: String {
@@ -19,6 +19,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .suggestMessage: L("Suggest Commit Message")
         case .resolveConflict: L("Resolve Conflict")
         case .explainConflict: L("Explain Conflict")
+        case .ask: L("Question")
         }
     }
 
@@ -31,6 +32,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .suggestMessage: L("Suggest Message")
         case .resolveConflict: L("Resolve Conflict")
         case .explainConflict: L("Explain Conflict")
+        case .ask: L("Question")
         }
     }
 
@@ -42,6 +44,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .explainHunk: ["path", "hunk", "message", "language"]
         case .suggestMessage: ["diff", "files", "recent_messages", "language"]
         case .resolveConflict, .explainConflict: ["path", "ours", "theirs", "base", "language"]
+        case .ask: ["question", "language"]
         }
     }
 
@@ -65,6 +68,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .suggestMessage: ["diff": diff, "files": "src/cache.rs", "recent_messages": "Add a size limit to the cache\n---\nFix eviction order"]
         case .resolveConflict, .explainConflict:
             ["path": "src/cache.rs", "ours": "let limit = 100;", "theirs": "let limit = config.limit;", "base": "let limit = 64;"]
+        case .ask: ["question": "What does Cache::get count, and where is the count read?"]
         }
     }
 
@@ -152,6 +156,14 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
 
             # Incoming
             {{theirs}}
+            """
+        case .ask:
+            """
+            このリポジトリについての次の問いに{{language}}で答えてください。必要ならリポジトリのファイルを読んで確かめ、\
+            根拠にしたファイルと行を示してください。推測は推測と書いてください。
+
+            # 問い
+            {{question}}
             """
         }
     }
@@ -370,12 +382,12 @@ enum Assistant {
     static func confirm(repository key: String, summary: String) -> Bool {
         // 端末内のモデルなら、どこにも送らないので聞かない。
         guard Settings.assistant.sendsOut else { return true }
-        var allowed = UserDefaults.standard.dictionary(forKey: "assistantRepositories") as? [String: Bool] ?? [:]
+        var allowed = UserDefaults.standard.dictionary(forKey: decisionsKey) as? [String: Bool] ?? [:]
         if let decided = allowed[key] { return decided }
         let alert = NSAlert()
         alert.messageText = L("Use AI in this repository?")
         alert.informativeText = L(
-            "Sends to %@: %@\nThis repository’s content (messages and diffs) goes to an external service through the CLI.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI.",
+            "Sends to %@: %@\nThis repository’s content (messages, diffs and files) goes to an external service through the CLI, and the AI can read the repository’s files to answer.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI.",
             Settings.assistant.title, summary)
         alert.addButton(withTitle: L("Use"))
         alert.addButton(withTitle: L("Don’t Use in This Repository"))
@@ -385,13 +397,18 @@ enum Assistant {
         case .alertSecondButtonReturn: allowed[key] = false
         default: return false
         }
-        UserDefaults.standard.set(allowed, forKey: "assistantRepositories")
+        UserDefaults.standard.set(allowed, forKey: decisionsKey)
         return allowed[key] ?? false
     }
 
     static func forgetRepositoryDecisions() {
+        UserDefaults.standard.removeObject(forKey: decisionsKey)
         UserDefaults.standard.removeObject(forKey: "assistantRepositories")
     }
+
+    /// リポジトリごとの許可の置き場所。AI がファイルを読めるようにしたので、前の許可（差分とメッセージだけ）とは
+    /// 分けて、もう一度確かめる。
+    private static let decisionsKey = "assistantRepositories.v2"
 
     // MARK: - キャッシュ
 
@@ -427,8 +444,11 @@ enum Assistant {
         vars["language"] = vars["language"] ?? Settings.assistantLanguage
         let template = prompt(purpose, workdir: workdir)
         let conversation = session?.conversation
+        var files = session?.files ?? []
         func build(_ vars: [String: String]) throws -> String {
             var prompt = try fill(template, vars, purpose: purpose)
+            // 会話に添えたファイル（hunk のあるファイルの全体など）。
+            if !files.isEmpty { prompt += AssistFile.section(files) }
             // 続けて聞くときは、それまでの問答と新しい問いを足す（返させる形の指定は最後に置いたまま）。
             if let conversation {
                 prompt += conversation.section(language: vars["language"] ?? "", keepsFormat: purpose.outputContract != nil)
@@ -437,6 +457,11 @@ enum Assistant {
             return prompt
         }
         var prompt = try build(vars)
+        // 端末内のモデルで長すぎれば、添えたファイルから外す（ファイルを読むツールもない）。
+        if cli == .apple, prompt.count > AppleModel.promptCharacters, !files.isEmpty {
+            files = []
+            prompt = try build(vars)
+        }
         // 端末内のモデルは一度に読める量が小さい（入力と出力で約 4,000 トークン）。長ければ、いちばん長い変数
         // （差分など）を詰める。
         if cli == .apple, prompt.count > AppleModel.promptCharacters,
@@ -456,7 +481,9 @@ enum Assistant {
         let started = CACurrentMediaTime()
         let result = cli == .apple
             ? try await AppleModel.stream(prompt: prompt, purpose: purpose, onText: onText)
-            : try await stream(cli: cli, executable: cli.path ?? "", model: model, prompt: prompt, onText: onText)
+            : try await stream(
+                cli: cli, executable: cli.path ?? "", model: model, prompt: prompt, repository: session?.repository,
+                onActivity: session?.onActivity, onText: onText)
         PerformanceLog.record("AI: \(purpose.title)", ms: (CACurrentMediaTime() - started) * 1000)
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         try? result.write(to: cacheFile, atomically: true, encoding: .utf8)
@@ -464,20 +491,28 @@ enum Assistant {
     }
 
     /// CLI を起動して、標準出力の JSON の行から文字を拾う。
+    /// `repository`（手元のリポジトリ）を渡すと、そこで動かし、ファイルを読むことだけを許す（書く・コマンドを
+    /// 実行するのは許さない）。`onActivity` には、読んでいるファイルなどの一言を渡す。
     private static func stream(
-        cli: AssistantCLI, executable: String, model: String, prompt: String,
-        onText: @escaping @MainActor (String) -> Void
+        cli: AssistantCLI, executable: String, model: String, prompt: String, repository: String? = nil,
+        onActivity: (@MainActor (String) -> Void)? = nil, onText: @escaping @MainActor (String) -> Void
     ) async throws -> String {
+        var isDirectory: ObjCBool = false
+        let reads = repository.map { FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && isDirectory.boolValue } ?? false
         var args: [String]
         switch cli {
         case .claude:
-            // ツールは使わせない（解説・翻訳でファイルを書いたりコマンドを実行したりする必要はない）。
+            // 読むツール（Read・Grep・Glob）だけ。リポジトリがなければツールは使わせない（解説・翻訳でファイルを
+            // 書いたりコマンドを実行したりする必要はない）。プロジェクトの設定（フックなど）は読まない。
+            let tools = reads ? "Read,Grep,Glob" : ""
             args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                    "--tools", "", "--no-session-persistence"]
+                    "--tools", tools, "--no-session-persistence", "--setting-sources", "user"]
+            if reads { args += ["--allowedTools", tools] }
             if !model.isEmpty { args += ["--model", model] }
         case .codex:
             // sandbox は読み取りだけ。プロンプトは標準入力（-）。
             args = ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
+            if reads, let repository { args += ["-C", repository] }
             if !model.isEmpty { args += ["-m", model] }
             args.append("-")
         case .none, .apple:
@@ -491,7 +526,7 @@ enum Assistant {
             .appendingPathComponent("amonhen-assist-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: emptyDir) }
-        process.currentDirectoryURL = emptyDir
+        process.currentDirectoryURL = reads ? URL(fileURLWithPath: repository ?? "") : emptyDir
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
         process.environment = env
@@ -522,6 +557,9 @@ enum Assistant {
                 var text = "", final: String?, failure: String?, buffer = Data()
                 func handle(_ line: Data) {
                     guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+                    if let onActivity, let activity = Self.activity(json, cli: cli) {
+                        Task { @MainActor in onActivity(activity) }
+                    }
                     if let delta = Self.delta(json, cli: cli) {
                         text += delta
                         let snapshot = text
@@ -558,6 +596,26 @@ enum Assistant {
         }
         onText(result)
         return result
+    }
+
+    /// 読んでいるファイル・探している言葉（Claude Code のツールの呼び出し）。
+    nonisolated private static func activity(_ json: [String: Any], cli: AssistantCLI) -> String? {
+        guard cli == .claude, json["type"] as? String == "assistant", let message = json["message"] as? [String: Any],
+              let content = message["content"] as? [[String: Any]] else { return nil }
+        for item in content where item["type"] as? String == "tool_use" {
+            let input = item["input"] as? [String: Any] ?? [:]
+            switch item["name"] as? String {
+            case "Read":
+                if let path = input["file_path"] as? String { return L("Reading %@…", (path as NSString).lastPathComponent) }
+            case "Grep":
+                if let pattern = input["pattern"] as? String { return L("Searching for %@…", pattern) }
+            case "Glob":
+                if let pattern = input["pattern"] as? String { return L("Looking for %@…", pattern) }
+            default:
+                break
+            }
+        }
+        return nil
     }
 
     /// 流れてくる途中の文字。
@@ -762,259 +820,36 @@ struct AssistConversation: Sendable {
     var conversation: AssistConversation?
     /// 最後に送ったプロンプト（Claude Code に引き継ぐときに使う）。
     var prompt = ""
+    /// 会話に添えるファイル（hunk のあるファイルの全体など）。どの問いのプロンプトにも入れる。
+    var files: [AssistFile] = []
+    /// 手元のリポジトリ。Claude Code・Codex をそこで動かし、ファイルを読ませる（nil なら読ませない）。
+    var repository: String?
+    /// 読んでいるファイルなどの一言（会話に出す）。
+    var onActivity: (@MainActor (String) -> Void)?
 }
 
-/// AI の返事を流しながら見せるパネル。コピー・作り直し（キャッシュを使わない）と、用途ごとの「使う」ボタン。
-/// 下の欄で続けて聞ける（前の問答をプロンプトに含めて送る）。Claude Code があれば、問答を持たせて端末の
-/// Claude Code に引き継げる。
-final class AssistantPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
-    typealias Work = (_ useCache: Bool, _ session: AssistSession, _ onText: @escaping @MainActor (String) -> Void) async throws -> String
+/// 会話に添えるファイルの中身。
+struct AssistFile: Sendable {
+    var path: String
+    var text: String
 
-    private static var open: [AssistantPanel] = []
+    /// 1 つのファイルで送る大きさの上限（文字）。超えた分は切る。
+    static let limit = 60_000
 
-    private let panel: NSPanel
-    private let text = NSTextView()
-    private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
-    private let regenerate = NSButton(title: L("Regenerate"), target: nil, action: nil)
-    private let useButton = NSButton(title: L("Use"), target: nil, action: nil)
-    private let handOff = NSButton(title: L("Continue in Claude Code"), target: nil, action: nil)
-    private let input = NSTextField()
-    private let send = NSButton()
-    private let work: Work
-    private let onUse: ((String) -> Void)?
-    /// Claude Code に引き継ぐときの場所（手元のリポジトリ。なければ引き継げない）。
-    private let directory: String?
-    private let session = AssistSession()
-    /// これまでの問答（最後のものは、流している途中なら途中の答え）。
-    private var turns: [AssistTurn] = []
-    private var running = false
-    private var task: Task<Void, Never>?
+    init(path: String, text: String) {
+        self.path = path
+        self.text = text.count > Self.limit
+            ? String(text.prefix(Self.limit)) + "\n" + L("…(the rest is left out: too long)") + "\n"
+            : text
+    }
 
-    /// `work` を実行して返事を出す。`useTitle` と `onUse` を渡すと「使う」ボタンを出す（結果を画面に入れる）。
-    /// `directory`（手元のリポジトリ）を渡すと、Claude Code に引き継げる。
-    @discardableResult
-    static func show(
-        title: String, over window: NSWindow?, directory: String?, useTitle: String? = nil, onUse: ((String) -> Void)? = nil,
-        work: @escaping Work
-    ) -> AssistantPanel {
-        let p = AssistantPanel(title: title, directory: directory, useTitle: useTitle, onUse: onUse, work: work)
-        open.append(p)
-        if let window {
-            let frame = window.frame
-            p.panel.setFrameOrigin(NSPoint(x: frame.midX - p.panel.frame.width / 2, y: frame.midY - p.panel.frame.height / 2))
-        } else {
-            p.panel.center()
+    /// プロンプトに足す節。
+    static func section(_ files: [AssistFile]) -> String {
+        var out = "\n\n# 参照するファイル（全体）\n"
+        for file in files {
+            out += "\n## \(file.path)\n```\n\(file.text)\n```\n"
         }
-        p.panel.makeKeyAndOrderFront(nil)
-        p.start(question: nil, useCache: true)
-        return p
-    }
-
-    private init(title: String, directory: String?, useTitle: String?, onUse: ((String) -> Void)?, work: @escaping Work) {
-        self.work = work
-        self.onUse = onUse
-        self.directory = directory
-        panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 500),
-            styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
-        super.init()
-        panel.title = "\(title) — \(Settings.assistant.title)"
-        panel.isReleasedWhenClosed = false
-        panel.delegate = self
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        text.isEditable = false
-        text.isSelectable = true
-        text.isRichText = false
-        text.font = .systemFont(ofSize: 13)
-        text.textContainerInset = NSSize(width: 8, height: 8)
-        text.autoresizingMask = [.width]
-        scroll.documentView = text
-        spinner.style = .spinning
-        spinner.controlSize = .small
-        spinner.isDisplayedWhenStopped = false
-        status.textColor = .secondaryLabelColor
-        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        status.lineBreakMode = .byTruncatingTail
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let copy = NSButton(title: L("Copy"), target: self, action: #selector(copyResult))
-        regenerate.target = self
-        regenerate.action = #selector(regenerateResult)
-        regenerate.toolTip = L("Ask again without using the previous result")
-        handOff.target = self
-        handOff.action = #selector(handOffToClaudeCode)
-        handOff.toolTip = L("Open Claude Code in Terminal at the repository with this conversation")
-        handOff.isHidden = directory == nil || AssistantCLI.claude.path == nil
-        useButton.title = useTitle ?? ""
-        useButton.isHidden = onUse == nil
-        useButton.target = self
-        useButton.action = #selector(useResult)
-        // Return は続けての問いを送るので、「使う」は ⌘Return。
-        useButton.keyEquivalent = "\r"
-        useButton.keyEquivalentModifierMask = [.command]
-        let bar = NSStackView(views: [spinner, status, NSView(), handOff, copy, regenerate, useButton])
-        bar.spacing = 8
-        input.placeholderString = L("Ask a follow-up…")
-        input.delegate = self
-        input.target = self
-        input.action = #selector(sendFollowUp)
-        input.lineBreakMode = .byWordWrapping
-        input.usesSingleLineMode = false
-        input.cell?.wraps = true
-        input.cell?.isScrollable = false
-        send.image = NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: L("Send"))
-        send.isBordered = false
-        send.imageScaling = .scaleProportionallyUpOrDown
-        send.target = self
-        send.action = #selector(sendFollowUp)
-        send.toolTip = L("Send")
-        let ask = NSStackView(views: [input, send])
-        ask.spacing = 6
-        for v in [scroll, ask, bar] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            panel.contentView?.addSubview(v)
-        }
-        guard let content = panel.contentView else { return }
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: content.topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            ask.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 8),
-            ask.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            ask.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            send.widthAnchor.constraint(equalToConstant: 22),
-            send.heightAnchor.constraint(equalToConstant: 22),
-            bar.topAnchor.constraint(equalTo: ask.bottomAnchor, constant: 8),
-            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
-        ])
-    }
-
-    /// 最後の答え（流している途中なら途中まで）。
-    private var latestAnswer: String { turns.last?.answer ?? "" }
-
-    /// 問答をパネルに出す（問いは太字で、答えの前に区切る）。
-    private func showTurns() {
-        let out = NSMutableAttributedString()
-        let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
-        let asked: [NSAttributedString.Key: Any] = [
-            .font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-        for (i, turn) in turns.enumerated() {
-            if let question = turn.question {
-                if i > 0 { out.append(NSAttributedString(string: "\n\n", attributes: body)) }
-                out.append(NSAttributedString(string: "› " + question + "\n\n", attributes: asked))
-            }
-            out.append(NSAttributedString(string: turn.answer, attributes: body))
-        }
-        text.textStorage?.setAttributedString(out)
-        text.scrollToEndOfDocument(nil)
-    }
-
-    /// 問い合わせる。`question` があれば続けての問い（それまでの問答を含めて送る）、なければ最初の問い合わせ。
-    private func start(question: String?, useCache: Bool) {
-        task?.cancel()
-        session.conversation = question.map { AssistConversation(turns: turns, question: $0) }
-        turns.append(AssistTurn(question: question, answer: ""))
-        showTurns()
-        status.stringValue = L("Waiting…")
-        setRunning(true)
-        RunningOperations.begin()
-        task = Task { [weak self] in
-            defer { RunningOperations.end() }
-            guard let self else { return }
-            do {
-                let final = try await work(useCache, session) { [weak self] partial in
-                    guard let self, !self.turns.isEmpty else { return }
-                    self.turns[self.turns.count - 1].answer = partial
-                    self.showTurns()
-                    self.status.stringValue = L("Receiving…")
-                }
-                guard !Task.isCancelled else { return }
-                turns[turns.count - 1].answer = final
-                showTurns()
-                status.stringValue = L("Done (%@)", Settings.assistantModel(Settings.assistant).isEmpty ? Settings.assistant.title : Settings.assistantModel(Settings.assistant))
-                useButton.isEnabled = true
-            } catch {
-                guard !Task.isCancelled else { return }
-                status.stringValue = L("Failed")
-                // 失敗した問いは問答から外す（続けて聞くときに送らない）。最初の問い合わせなら文言を出す。
-                let failed = turns.removeLast()
-                showTurns()
-                let message = (turns.isEmpty ? "" : "\n\n") + (failed.question.map { "› \($0)\n\n" } ?? "") + "\(error)"
-                text.textStorage?.append(NSAttributedString(
-                    string: message, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.systemRed]))
-                if let question = failed.question, input.stringValue.isEmpty { input.stringValue = question }
-                useButton.isEnabled = !turns.isEmpty
-            }
-            setRunning(false)
-        }
-    }
-
-    private func setRunning(_ on: Bool) {
-        running = on
-        if on { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-        regenerate.isEnabled = !on
-        useButton.isEnabled = !on && !turns.isEmpty && !latestAnswer.isEmpty
-        handOff.isEnabled = !on && !turns.isEmpty
-        send.isEnabled = !on
-    }
-
-    @objc private func sendFollowUp() {
-        let question = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !running, !turns.isEmpty else { return }
-        input.stringValue = ""
-        start(question: question, useCache: true)
-    }
-
-    /// 欄の中の Return は送る、⌥Return・⇧Return は改行。
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
-        let flags = NSApp.currentEvent?.modifierFlags ?? []
-        if flags.contains(.option) || flags.contains(.shift) {
-            textView.insertNewlineIgnoringFieldEditor(nil)
-        } else {
-            sendFollowUp()
-        }
-        return true
-    }
-
-    @objc private func copyResult() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(latestAnswer.isEmpty ? text.string : latestAnswer, forType: .string)
-    }
-
-    /// 最後の問いを、前の結果を使わずに聞き直す。
-    @objc private func regenerateResult() {
-        guard !running else { return }
-        let question = turns.popLast()?.question
-        start(question: question, useCache: false)
-    }
-
-    @objc private func useResult() {
-        onUse?(latestAnswer)
-        panel.close()
-    }
-
-    /// 問答を持たせて、端末で Claude Code を開く（リポジトリの場所で、ツールも使える普通の会話として）。
-    @objc private func handOffToClaudeCode() {
-        guard let directory, let claude = AssistantCLI.claude.path, !turns.isEmpty else { return NSSound.beep() }
-        let context = session.prompt + "\n\n# あなたの答え\n" + latestAnswer + "\n\n---\n"
-            + "ここまでは Amon Hen の AI のパネルでのやりとりです。ここからは Claude Code で続けます。"
-            + "このリポジトリのファイルを読んでかまいません。上で出力の形を指定していても、ここからは普通に答えてください。"
-            + "まず、ここまでの要点を 1〜2 文で述べ、私の次の問いを待ってください。"
-        do {
-            try ClaudeCodeHandOff.open(context: context, directory: directory, claude: claude)
-        } catch {
-            status.stringValue = L("Couldn’t open Terminal: %@", "\(error)")
-        }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        task?.cancel()
-        Self.open.removeAll { $0 === self }
+        return out
     }
 }
 

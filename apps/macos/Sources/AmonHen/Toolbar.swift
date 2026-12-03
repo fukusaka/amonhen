@@ -6,6 +6,14 @@ import AppKit
 final class MainToolbar: NSObject, NSToolbarDelegate {
     /// 並びを変えたら名前を変える（保存した並びに新しい項目が出てこないため）。前の名前の並びは引き継ぐ。
     let toolbar = MainToolbar.migrateConfiguration()
+    /// 窓の AI の欄（右の列の上に、会話の名前・履歴・新しい会話を出す）。
+    weak var assistantDock: AssistantDock?
+    private let assistantTitleItem = NSToolbarItem(itemIdentifier: .assistantTitle)
+    private let assistantTitleLabel = NSTextField(labelWithString: "AI")
+    private let assistantHistoryItem = NSMenuToolbarItem(itemIdentifier: .assistantHistory)
+    private let assistantNewItem = NSToolbarItem(itemIdentifier: .assistantNew)
+    /// 右の列が見えているか（見えている間だけ、列の上の項目を出す）。
+    private var assistantShown = false
     private let repositoryItem = NSToolbarItem(itemIdentifier: .repository)
     private let repositoryButton = NSButton()
     private let branchItem = NSToolbarItem(itemIdentifier: .branch)
@@ -55,6 +63,25 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
     /// 前の並び（AppKit の「Sidebar」と区切りを使っていた `main.v6`）を、自前のものに替えて引き継ぐ。
     private static func migrateConfiguration() -> NSToolbar {
         let defaults = UserDefaults.standard
+        migrateV6()
+        // v8: 右の列の上の区切りと項目（会話の名前・履歴・新しい会話）を、保存した並びの最後に足す。
+        let v7 = "NSToolbar Configuration main.v7", v8 = "NSToolbar Configuration main.v8"
+        if defaults.object(forKey: v8) == nil, var config = defaults.dictionary(forKey: v7) {
+            if var ids = config["TB Item Identifiers"] as? [String] {
+                // AI の開け閉め（0.3.4 で検索欄の前に足した）は、Xcode のインスペクタのボタンのように右端へ移す。
+                let section: [NSToolbarItem.Identifier] = [.assistantSeparator, .assistantTitle, .assistantHistory, .assistantNew, .assistant]
+                ids.removeAll { id in section.contains { $0.rawValue == id } }
+                ids += section.map(\.rawValue)
+                config["TB Item Identifiers"] = ids
+            }
+            defaults.set(config, forKey: v8)
+        }
+        return NSToolbar(identifier: "main.v8")
+    }
+
+    /// 前の並び（AppKit の「Sidebar」と区切りを使っていた `main.v6`）を、自前のものに替えて `main.v7` に引き継ぐ。
+    private static func migrateV6() {
+        let defaults = UserDefaults.standard
         let old = "NSToolbar Configuration main.v6", new = "NSToolbar Configuration main.v7"
         if defaults.object(forKey: new) == nil, var config = defaults.dictionary(forKey: old) {
             if let ids = config["TB Item Identifiers"] as? [String] {
@@ -66,7 +93,6 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
             }
             defaults.set(config, forKey: new)
         }
-        return NSToolbar(identifier: "main.v7")
     }
 
     override init() {
@@ -245,11 +271,13 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.sidebar, .repositories, .sidebarSeparator, .repository, .branch, .fetch, .pull, .push, .space, .merge, .rebase, .space, .stash, .pop,
-         .flexibleSpace, .activity, .refresh, .undo, .search, .more]
+         .flexibleSpace, .activity, .refresh, .undo, .search, .more,
+         .assistantSeparator, .assistantTitle, .assistantHistory, .assistantNew, .assistant]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebar, .sidebarSeparator, .more, .repositories, .repository, .branch, .search, .fetch, .pull, .push, .merge, .rebase, .stash, .pop, .newBranch, .activity, .refresh, .undo, .terminal, .editor, .finder,
+        [.sidebar, .sidebarSeparator, .more, .repositories, .repository, .branch, .search, .fetch, .pull, .push, .merge, .rebase, .stash, .pop, .newBranch, .activity, .refresh, .undo, .assistant, .terminal, .editor, .finder,
+         .assistantSeparator, .assistantTitle, .assistantHistory, .assistantNew,
          .space, .flexibleSpace]
     }
 
@@ -263,6 +291,41 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         if id == .more { return moreItem() }
         if id == .refresh { return refreshItem() }
         if id == .sidebar { return sidebarItem() }
+
+        if id == .assistantTitle {
+            assistantTitleLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+            assistantTitleLabel.lineBreakMode = .byTruncatingTail
+            assistantTitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            assistantTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+            assistantTitleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+            assistantTitleItem.view = assistantTitleLabel
+            assistantTitleItem.label = ""
+            assistantTitleItem.paletteLabel = L("Conversation")
+            updateAssistantItems()
+            return assistantTitleItem
+        }
+        if id == .assistantHistory {
+            let menu = NSMenu()
+            menu.delegate = self
+            assistantHistoryItem.menu = menu
+            assistantHistoryItem.showsIndicator = false
+            assistantHistoryItem.image = AppIcons.image(symbol: "clock.arrow.circlepath", label: L("Conversations"))
+            assistantHistoryItem.label = L("Conversations")
+            assistantHistoryItem.paletteLabel = L("Conversations")
+            assistantHistoryItem.toolTip = L("Conversations and Layout")
+            updateAssistantItems()
+            return assistantHistoryItem
+        }
+        if id == .assistantNew {
+            assistantNewItem.image = AppIcons.image(symbol: "square.and.pencil", label: L("New Conversation"))
+            assistantNewItem.label = L("New")
+            assistantNewItem.paletteLabel = L("New Conversation")
+            assistantNewItem.toolTip = L("New Conversation")
+            assistantNewItem.target = self
+            assistantNewItem.action = #selector(newAssistantConversation)
+            updateAssistantItems()
+            return assistantNewItem
+        }
         if id == .sidebarSeparator {
             // 窓の外側の分割の最初の境目を追う。分割のない窓（ほかのタブのツールバー）では、動かない区切り。
             return NSTrackingSeparatorToolbarItem(
@@ -311,6 +374,9 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         case .finder:
             (item, label, symbol, action, tip) = (NSToolbarItem(itemIdentifier: id), "Finder", "sf:folder",
                                                   #selector(RepositoryWindow.revealInFinder(_:)), Titles.showInFinder)
+        case .assistant:
+            (item, label, symbol, action, tip) = (NSToolbarItem(itemIdentifier: id), "AI", "sf:sparkles",
+                                                  #selector(RepositoryWindow.toggleAssistant(_:)), L("Show or hide the AI conversations (⌥⌘0)"))
         default:
             return nil
         }
@@ -405,9 +471,51 @@ extension NSToolbarItem.Identifier {
     static let terminal = Self("terminal")
     static let editor = Self("editor")
     static let finder = Self("finder")
+    static let assistant = Self("assistant")
+    static let assistantSeparator = Self.inspectorTrackingSeparator
+    static let assistantTitle = Self("assistantTitle")
+    static let assistantHistory = Self("assistantHistory")
+    static let assistantNew = Self("assistantNew")
     static let activity = Self("activity")
     static let branch = Self("branch")
     static let repository = Self("repository")
     static let repositories = Self("repositories")
     static let search = Self("search")
+}
+
+// MARK: - 右の列の上の項目
+
+extension MainToolbar: NSMenuDelegate {
+    /// 右の列が見えている間だけ、列の上の項目（会話の名前・履歴・新しい会話）を出す。
+    func setAssistantSection(shown: Bool, title: String) {
+        assistantShown = shown
+        assistantTitleLabel.stringValue = title
+        assistantTitleLabel.toolTip = title
+        updateAssistantItems()
+    }
+
+    private func updateAssistantItems() {
+        for item in [assistantTitleItem, assistantHistoryItem, assistantNewItem] as [NSToolbarItem] {
+            // 幅が足りないときは、左のほうの項目を先に ≫ に回し、右の列の上の項目は残す。
+            item.visibilityPriority = .high
+            if #available(macOS 15.0, *) {
+                item.isHidden = !assistantShown
+            } else {
+                item.isEnabled = assistantShown
+                item.view?.isHidden = !assistantShown
+            }
+        }
+    }
+
+    @objc private func newAssistantConversation() { assistantDock?.newConversation() }
+
+    /// 履歴のメニューは、開くたびに今の会話の一覧で作り直す。
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard let source = assistantDock?.menu() else { return }
+        for item in source.items {
+            source.removeItem(item)
+            menu.addItem(item)
+        }
+    }
 }
