@@ -1717,6 +1717,56 @@ pub fn terminal_at(dir: &std::path::Path) -> bool {
     false
 }
 
+/// `dir` で端末を開き、`script` を sh で動かす（AI の問答を Claude Code に引き継ぐとき）。開けなければ false。
+pub fn terminal_running(dir: &std::path::Path, script: &std::path::Path) -> bool {
+    let dir_arg = dir.display().to_string();
+    let script_arg = script.display().to_string();
+    let run = vec!["sh".to_owned(), script_arg.clone()];
+    let after = |mut head: Vec<String>, sep: &str| {
+        head.push(sep.to_owned());
+        head.extend(run.iter().cloned());
+        head
+    };
+    let candidates: Vec<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
+        // Terminal は .command を開くと動かす。
+        vec![("open", vec!["-a".into(), "Terminal".into(), script_arg])]
+    } else {
+        vec![
+            ("xdg-terminal-exec", run.clone()),
+            (
+                "ptyxis",
+                after(vec![format!("--working-directory={dir_arg}")], "--"),
+            ),
+            (
+                "gnome-terminal",
+                after(vec![format!("--working-directory={dir_arg}")], "--"),
+            ),
+            (
+                "kgx",
+                after(vec![format!("--working-directory={dir_arg}")], "--"),
+            ),
+            (
+                "konsole",
+                after(vec!["--workdir".into(), dir_arg.clone()], "-e"),
+            ),
+            ("x-terminal-emulator", after(vec![], "-e")),
+        ]
+    };
+    for (program, args) in candidates {
+        let started = amonhen_model::process::command(program)
+            .args(&args)
+            .current_dir(dir)
+            .spawn();
+        if let Ok(mut child) = started {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return true;
+        }
+    }
+    false
+}
+
 /// 作業ツリーを、ファイルマネージャーで（親のフォルダの中で選んだ状態で）見せる。
 fn reveal_in_files(p: &Rc<Parts>) {
     let Some(dir) = local_workdir(p) else {

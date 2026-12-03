@@ -129,6 +129,7 @@ pub fn details(
             assist::panel(
                 parent.as_ref(),
                 &tr!("Explanation"),
+                workdir.clone(),
                 None,
                 None,
                 assist::work(move |run: Run| {

@@ -13,5 +13,5 @@ mod store;
 
 pub use cli::{Assistant, ClaudeCode, Cli, Codex, Parser, codex_models, stream, version};
 pub use difftext::{DiffText, Line};
-pub use purpose::{Proposal, Purpose, Variables, build, fill};
+pub use purpose::{Conversation, Proposal, Purpose, Turn, Variables, build, build_with, fill};
 pub use store::{Cache, Prompts, cache_key, repository_prompt, sha256_hex};

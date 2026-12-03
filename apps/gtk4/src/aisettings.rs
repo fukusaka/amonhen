@@ -452,6 +452,7 @@ fn fill_prompts(b: &gtk::Box) {
                 &tr!("{purpose} (Try with Sample)", purpose = purpose.title()),
                 None,
                 None,
+                None,
                 assist::work(move |run: assist::Run| {
                     let run = assist::Run {
                         use_cache: false,
