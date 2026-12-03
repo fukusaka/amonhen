@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.4] - 2026-12-03
+
+AI conversations on the Mac now sit beside the main view, in a right column or a floating card you can move, resize
+and collapse. A hunk is explained with one click on its header, a commit message is translated with one click, and
+the AI answers follow-up questions or hands the conversation over to Claude Code.
 
 #### Added
 
