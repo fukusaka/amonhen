@@ -790,23 +790,27 @@ the sidebar is wider.
 3. When everything is resolved, Continue on the bar is highlighted. For a rebase, Continue moves on to the next commit, and if there are new conflicts it goes straight on to open the next file.
 4. Abort from the bar at any time (it stays in the oplog, so Undo can also revert it).
 
-### Editor layout (matching JetBrains)
+### Editor layout
 
 ```
- Conflict 1 of 1  ∧ ∨  ✨ Magic Merge  Resolve with AI  Explain with AI  Accept Current  Accept Incoming  Accept Both  Accept Base  ☐ Base   ⧉  Save  [Save & Mark Resolved]
-┌ Current (your branch) ─┬ Result (editable) ───────┬ Incoming (being merged in) ┐
-│                        │                          │                            │
-│  Change A   ≫ ✕ ───────┼──▶                       │                            │
-│                        │      ◀───────────────────┼─ ✕ ≪   Change B            │
-│  Conflict   ≫ ✕ ═══════╪══ ⚠ Conflict ════════════╪═ ✕ ≪   Conflict            │
-└────────────────────────┴──────────────────────────┴────────────────────────────┘
+ 2 of 3 left  ∧ ∨  ✨ Magic Merge                              …  ⧉  ⚙  [Save & Mark Resolved]
+┌ ■ main  current branch ─┬───┬ Result  saved to the file ───┬───┬ ■ topic  being merged in ┐
+│                         │   │                              │   │                          │
+│  ours lines             │ › │ ⚠ Press a circle on the      │ ‹ │  theirs lines            │
+│                         │   │   bands, or drag a side here │   │                          │
+│  ours lines (taken)     │ ‹ │ 1▌ours lines                 │ ‹ │  theirs lines (taken)    │
+│                         │   │ 2▌theirs lines               │   │                          │
+└─────────────────────────┴───┴──────────────────────────────┴───┴──────────────────────────┘
 ```
 
-- Connect the three columns with a band (curve) per change, with colors for the kind: green for additions, blue for modifications, grey for deletions, red for conflicts.
-- Each change has "≫ / ≪ take" and "✕ discard". For a conflict, taking both puts them one after the other (⌥ chooses which comes first).
-- Result can be edited directly (`NSTextView`, with the OS's standard Japanese input).
-- Base is hidden by default. When the file has a common ancestor, Accept Base and the Base checkbox appear, and the checkbox adds Base (common ancestor) as a column on the left. ⧉ is Open in a Separate Window.
-- Drop today's "three panes on top, Result below" layout and use only three columns. Vertical scrolling of the three columns is kept in sync, aligning the changes (differences in line counts are absorbed by the bands).
+- The column headings name each side by the operation in progress: during a merge the current branch and the branch being merged in; during a rebase the branch being rebased onto (git's ours) and your commit being rebased; during a cherry-pick or revert the current branch and that commit (the core's `mergeSides` gives the names and roles). The left side is blue and the right side purple everywhere.
+- Result shows no conflict markers. An unresolved conflict is a dashed box in its place; saving with conflicts left writes the markers back.
+- The bands between the columns connect each conflict with its place in Result, with a round button in the middle. Before a side is taken, its arrow points at Result and pressing it puts that side in. Taken sides are added below what is already there, so pressing both decides the order. A taken side's circle is filled and its arrow points back at its column; pressing it takes that side back out (with nothing left, the box comes back). ⌥⌘← and ⌥⌘→ do the same for the selected conflict.
+- A side can also be dragged from its column into Result. A line and a label show whether it goes above or below what is already there. Dragging a taken group within Result reorders it, and dragging it back to its column takes it out.
+- Lines put in Result carry a mark in the colour of where they came from (grey for Magic Merge and AI), numbered when a conflict has two.
+- Result can be edited directly (`NSTextView`, with the OS's standard Japanese input). Undo also undoes taking and removing sides.
+- The … menu holds Resolve with AI, Explain with AI, Use Base for This Conflict and Show Base Column (when the file has a common ancestor), and Save. ⧉ is Open in a Separate Window.
+- Vertical scrolling of the three columns is kept in sync, aligning the conflicts (differences in line counts are absorbed by the bands).
 
 ### Magic Merge (clean up automatically)
 
@@ -819,9 +823,9 @@ The equivalent of JetBrains' "Apply non-conflicting changes" and "Resolve simple
 5. Where both sides only added lines such as imports at the same place (`import`, `use`, `#include`, `require(` and the like) and the ordering conflicts, put both (Current's first, a line both added only once).
 
 - Only 1 and 2 are applied automatically when a file is opened (can be turned off in settings). The number of remaining conflicts is shown in the list and the tab.
-- All computation is in the core (added to `mergeSides`, `resolveText`, `conflictRegions`). Word-level merging and the checks are pinned down with tests.
+- The rules are computed in the core (`magicMerge`, one conflict at a time). Word-level merging and the checks are pinned down with tests.
 - For the whole file, Working Copy's bar above the editor has Take Current File, Take Incoming File and Mark Resolved.
-- Conflicts left after Magic Merge can get a resolution suggested by AI (chapter 9). Resolve with AI and Explain with AI sit next to ✨ Magic Merge on the editor's bar, above the columns.
+- Conflicts left after Magic Merge can get a resolution suggested by AI (chapter 9), from Resolve with AI and Explain with AI in the editor's … menu.
 
 ## 9. AI (translation, explanation, message suggestions, conflict resolution)
 

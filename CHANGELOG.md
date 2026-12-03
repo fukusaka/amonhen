@@ -7,6 +7,16 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Changed
+
+- macOS: The merge editor no longer shows conflict markers in Result. Each unresolved conflict is a box; the round
+  buttons on the bands, or dragging a side into Result, put that side in, in the order you choose, and pressing a
+  taken side's button takes it back out.
+- macOS: The merge editor's columns are named after the branches or commits of the operation in progress (during a
+  rebase, the left side is the branch you rebase onto), and AI, Base and Save moved to the … menu.
+
 ### [0.3.4] - 2026-12-03
 
 AI conversations on the Mac now sit beside the main view, in a right column or a floating card you can move, resize
