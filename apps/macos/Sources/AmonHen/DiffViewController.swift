@@ -3233,8 +3233,24 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     private func explainHunk(path: String, hunk: String) {
         guard Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("One hunk of %@", path)) else { return }
         let message = shownMessage, workdir = repository.workdir
+        let stacked = self.stacked, changes = self.changes
+        // 名前の一覧は遅れて作るので、ここ（メインのスレッド）で引く。
+        let stackedIndex = stacked?.names.firstIndex(of: path)
         AssistantPanel.show(title: L("Hunk Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
-            try await Assistant.run(
+            // 続けての問いでも前後のコードが分かるよう、そのファイルの（コミットの後の）全体を添える。
+            if session.files.isEmpty {
+                let text = await Task.detached(priority: .userInitiated) { () -> String? in
+                    var data: Data?
+                    if let stacked, let i = stackedIndex {
+                        data = stacked.blob(i, after: true)
+                    } else if let changes, let i = changes.items.firstIndex(where: { $0.path == path }) {
+                        data = changes.blob(at: i, after: true)
+                    }
+                    return data.flatMap { String(data: $0, encoding: .utf8) }
+                }.value
+                if let text { session.files = [AssistFile(path: path, text: text)] }
+            }
+            return try await Assistant.run(
                 .explainHunk, variables: ["path": path, "hunk": hunk, "message": message], workdir: workdir,
                 useCache: useCache, session: session, onText: onText)
         }

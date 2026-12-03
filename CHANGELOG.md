@@ -7,6 +7,20 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- macOS: New Conversation in the AI pane asks free questions about the repository, and the AI can read the
+  repository's files (the whole file of an explained hunk is sent; Claude Code and Codex may only read).
+
+#### Changed
+
+- macOS: the AI pane looks like common AI chats: Markdown answers, a rounded question box with the model and Stop,
+  and a line saying what the AI is reading. The right column splits the toolbar like Xcode's inspector, holds the
+  conversation controls, and follows a see-through window.
+- The first AI use in each repository is asked again, since the AI can now read its files.
+
 ### [0.3.4] - 2026-12-03
 
 AI conversations on the Mac now sit beside the main view, in a right column or a floating card you can move, resize

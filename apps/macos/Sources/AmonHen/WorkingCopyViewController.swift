@@ -515,7 +515,12 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             guard let self, Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("One hunk of %@", path)) else { return }
             let workdir = repository.workdir
             AssistantPanel.show(title: L("Hunk Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
-                try await Assistant.run(
+                // 続けての問いでも前後のコードが分かるよう、作業ツリーのそのファイルの全体を添える。
+                if session.files.isEmpty, let workdir,
+                   let text = try? String(contentsOfFile: (workdir as NSString).appendingPathComponent(path), encoding: .utf8) {
+                    session.files = [AssistFile(path: path, text: text)]
+                }
+                return try await Assistant.run(
                     .explainHunk, variables: ["path": path, "hunk": hunk, "message": ""], workdir: workdir,
                     useCache: useCache, session: session, onText: onText)
             }
