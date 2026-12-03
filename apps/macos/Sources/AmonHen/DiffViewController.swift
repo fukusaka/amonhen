@@ -2306,6 +2306,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             y: headerContainer.bounds.height - expandButton.frame.height - 6)
         expandButton.autoresizingMask = [.minXMargin, .minYMargin]
         headerContainer.addSubview(expandButton)
+        if !isPreview { setUpTranslateButton(in: headerContainer) }
         if #available(macOS 15.0, *), !isPreview {
             let host = AppleTranslationHost()
             appleTranslation = host
@@ -2787,6 +2788,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         layoutPeopleStrip(visible: false)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
+        placeTranslateButton()
     }
 
     /// 選んだコミットの数・差分の取り方・各コミットの 1 行。
@@ -2837,6 +2839,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         layoutPeopleStrip(visible: false)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
+        placeTranslateButton()
     }
 
     // MARK: - 全ファイルを縦に並べた差分
@@ -2962,6 +2965,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         layoutPeopleStrip(visible: showPeople)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
+        placeTranslateButton()
     }
 
     private var headerFitPending = false
@@ -3078,12 +3082,18 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     private static let originalScheme = "amonhen-translation:original"
     /// nil なら原文を出している。
     private var translation: TranslationState?
+    /// 件名の行末の「訳す」と、メッセージの欄にマウスが乗っているか。
+    private let translateButton = NSButton(title: "", target: nil, action: nil)
+    private var translateTracker: HoverTracker?
+    private var pointerInHeader = false
     private var translationTask: Task<Void, Never>?
     /// Apple の翻訳の口（macOS 15 から。型は `AppleTranslationHost`）。
     private var appleTranslation: AnyObject?
 
     /// 訳せるもの（Settings の翻訳に使うもの）があり、コミットを 1 つ出しているとき。
-    private var canTranslate: Bool { !isPreview && info != nil && Translator.engine != nil }
+    var canTranslate: Bool { !isPreview && info != nil && Translator.engine != nil }
+    /// 訳を出しているか（訳している途中・失敗も含む。メニューの印）。
+    var isTranslated: Bool { translation != nil }
 
     @objc private func translationSettingsChanged() {
         // 使うものが変わったら、今の訳は捨てて原文に戻す。
@@ -3103,8 +3113,9 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         renderHeader()
     }
 
-    /// 表示の設定・詳細の右クリックの「メッセージを訳して表示」（訳を出していれば原文に戻す）。
-    @objc private func translateMessage() {
+    /// 表示の設定・詳細の右クリック・件名の「訳す」・View メニュー（⌃⌘T）の「メッセージを訳して表示」
+    /// （訳を出していれば原文に戻す）。
+    @objc func translateMessage() {
         if translation != nil { showOriginal() } else { startTranslation() }
     }
 
@@ -3146,6 +3157,76 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         let item = ClosureMenuItem(title: L("Show the Message Translated")) { [weak self] in self?.translateMessage() }
         item.state = translation != nil ? .on : .off
         return item
+    }
+
+    // MARK: - 件名の「訳す」
+
+    /// メッセージにマウスが乗っている間だけ、件名の行末に出す「訳す」（訳していれば「原文に戻す」）。右上には
+    /// 置かない（右上は ⤢ だけ）。
+    private func setUpTranslateButton(in container: NSView) {
+        translateButton.bezelStyle = .inline
+        translateButton.controlSize = .small
+        translateButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        translateButton.image = NSImage(systemSymbolName: "translate", accessibilityDescription: nil)
+        translateButton.imagePosition = .imageLeading
+        translateButton.target = self
+        translateButton.action = #selector(translateButtonPressed)
+        translateButton.isHidden = true
+        header.addSubview(translateButton)
+        let tracker = HoverTracker { [weak self] inside in
+            self?.pointerInHeader = inside
+            self?.placeTranslateButton()
+        }
+        translateTracker = tracker
+        container.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: tracker))
+        header.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(headerFrameChanged), name: NSView.frameDidChangeNotification, object: header)
+    }
+
+    @objc private func headerFrameChanged() { placeTranslateButton() }
+
+    @objc private func translateButtonPressed() { translateMessage() }
+
+    /// 「訳す」を件名の最後の文字の右に置く（入らなければ行の右端に、件名に重ねて）。訳せないとき・マウスが
+    /// 外にあるときは隠す。
+    private func placeTranslateButton() {
+        guard !isPreview else { return }
+        guard pointerInHeader, canTranslate, let storage = header.textStorage, let layout = header.layoutManager,
+              let container = header.textContainer else {
+            translateButton.isHidden = true
+            return
+        }
+        var subject: NSRange?
+        storage.enumerateAttribute(
+            CommitHeaderRenderer.subjectKey, in: NSRange(location: 0, length: storage.length)
+        ) { value, range, stop in
+            guard value != nil, range.length > 0 else { return }
+            subject = range
+            stop.pointee = true
+        }
+        guard let subject else {
+            translateButton.isHidden = true
+            return
+        }
+        let title = translation == nil ? L("Translate") : L("Show Original")
+        if translateButton.title != title {
+            translateButton.title = title
+            translateButton.toolTip = (translation == nil ? L("Show the Message Translated") : L("Show Original")) + " (⌃⌘T)"
+        }
+        translateButton.sizeToFit()
+        let glyphs = layout.glyphRange(
+            forCharacterRange: NSRange(location: NSMaxRange(subject) - 1, length: 1), actualCharacterRange: nil)
+        let last = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        let origin = header.textContainerOrigin
+        let size = translateButton.frame.size
+        // 右上の ⤢ と縦のスクロールバーの分は空ける。
+        let limit = header.bounds.width - size.width - 36
+        let x = min(origin.x + last.maxX + 8, limit)
+        let y = origin.y + last.midY - size.height / 2
+        translateButton.frame.origin = NSPoint(x: max(origin.x, x), y: y)
+        translateButton.isHidden = false
     }
 
     /// 差分の右クリック > AI でこの hunk を解説。
@@ -4601,4 +4682,19 @@ enum GapFit {
         }
         return Result(pillX: pillX, short: short, chips: placed, overflows: placed.count < chips.count)
     }
+}
+
+/// 追跡の範囲にマウスが入った・出たを知らせる（`NSTrackingArea` の持ち主）。
+final class HoverTracker: NSResponder {
+    private let onChange: (Bool) -> Void
+
+    init(_ onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func mouseEntered(with event: NSEvent) { onChange(true) }
+    override func mouseExited(with event: NSEvent) { onChange(false) }
 }

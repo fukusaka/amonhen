@@ -1765,6 +1765,9 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
 
     /// View > Go to Parent（⌥⌘↓）・Go to Child（⌥⌘↑）。最初の親・最初の子へ移る。
     @objc func goToParent(_ sender: Any?) { goTo(detail.currentParents.first) }
+
+    /// View > Show the Message Translated（⌃⌘T）: History の詳細のメッセージを訳す・原文に戻す。
+    @objc func translateMessage(_ sender: Any?) { detail.translateMessage() }
     @objc func goToChild(_ sender: Any?) { goTo(detail.currentChildren.first) }
 
     private func goTo(_ hex: String?) {
@@ -2869,6 +2872,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         case #selector(popStash(_:)), #selector(showStashes(_:)): return latestStash != nil
         case #selector(undoOperation(_:)): return undoLabel != nil
         case #selector(goToHead(_:)): return latestRefs?.head != nil
+        case #selector(translateMessage(_:)): return pages?.page == .history && detail.canTranslate
         // 編集の間は全部の行を出しているので、たたまない。
         case #selector(foldAllMerges(_:)), #selector(showAllMerges(_:)): return commitEditor == nil
         case #selector(addSubtree(_:)): return subtreeList.available
@@ -2972,6 +2976,8 @@ extension RepositoryWindow {
             item.state = pages?.page == .reflog ? .on : .off
         case #selector(showRepositorySettings(_:)):
             item.state = pages?.page == .settings ? .on : .off
+        case #selector(translateMessage(_:)):
+            item.state = detail.isTranslated ? .on : .off
         default:
             break
         }

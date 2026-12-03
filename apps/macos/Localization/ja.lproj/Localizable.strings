@@ -2211,6 +2211,7 @@
 "The languages weren’t downloaded. Choose Translation again to download them." = "言語のデータがダウンロードされていません。もう一度「翻訳」を選ぶとダウンロードできます。";
 "Translated with %@" = "訳: %@";
 "Show Original" = "原文に戻す";
+"Translate" = "訳す";
 
 /* AI のメッセージの提案（Summary と Description に直接入れる） */
 "Suggesting…" = "提案しています…";
