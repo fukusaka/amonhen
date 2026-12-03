@@ -841,13 +841,14 @@ Explanations (of a hunk, a commit or a conflict) and conflict resolutions open i
 - A field under the answer asks a follow-up. The earlier questions and answers are sent with the original prompt
   (the CLIs are started without a session, and Apple Intelligence has none), so it works the same with every AI, and
   the cache keeps working per question. Return sends, ⌥Return or ⇧Return adds a line, and Use (Put in Result)
-  moves to ⌘Return. Questions show in bold above their answers. Regenerate asks the last question again without the
+  moves to ⌘Return (Ctrl+Return in GTK4). Questions show in bold above their answers. Regenerate asks the last question again without the
   cache, and Copy and Use take the last answer. A follow-up to a resolution keeps the JSON format, so Put in Result
   takes the revised suggestion. A follow-up that fails is left out of the conversation and put back in the field.
 - Continue in Claude Code (when Claude Code is found and the repository is local) opens Terminal at the repository
   with an interactive Claude Code, its first message being the last prompt, the last answer and a note to
   summarize and wait. It runs a `.command` file (no Automation permission needed) that removes itself and the
-  context file when it starts. That Claude Code reads the repository and uses tools under its own permission
+  context file when it starts; GTK4 runs the same script with `sh` in the desktop's terminal (the ones Open in
+  Terminal tries). That Claude Code reads the repository and uses tools under its own permission
   settings, unlike the panel, and uses the CLI's default model.
 
 ### Conflict resolution

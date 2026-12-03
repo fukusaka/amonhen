@@ -11,11 +11,11 @@ becomes the GitHub Release notes.
 
 #### Added
 
-- macOS: ✨ Explain on a hunk's header (while the pointer is on it) explains that hunk with AI in one click.
-- macOS: a Translate button at the end of the subject (while the pointer is over the commit details) and View > Show
-  the Message Translated (⌃⌘T) translate a commit message in one step.
-- macOS: the AI panel takes follow-up questions, sent with the conversation so far, and Continue in Claude Code
-  carries the conversation over to Claude Code in Terminal at the repository.
+- ✨ Explain on a hunk's header (while the pointer is on it) explains that hunk with AI in one click (macOS and GTK4).
+- A Translate button at the end of the subject (while the pointer is over the commit details) and View > Show the
+  Message Translated (⌃⌘T, Alt+T in GTK4) translate a commit message in one step (macOS and GTK4).
+- The AI panel takes follow-up questions, sent with the conversation so far, and Continue in Claude Code carries the
+  conversation over to Claude Code in a terminal at the repository (macOS and GTK4).
 
 ### [0.3.3] - 2026-12-03
 

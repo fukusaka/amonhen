@@ -345,15 +345,15 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Claude Code and Codex | ✓ | ✓ | — | — | — | — |  |
 | Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — |  |
-| Translate in one click (Translate at the end of the subject, a shortcut) | ✓ | — | — | — | — | — |  |
+| Translate in one click (Translate at the end of the subject, a shortcut) | ✓ | ✓ | — | — | — | — |  |
 | Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a |  |
 | Translation shown in place of the message, with Show Original | ✓ | ✓ | — | — | — | — |  |
 | Explain a commit or a selection | ✓ | ✓ | — | — | — | — |  |
 | Suggest a commit message | ✓ | ✓ | — | — | — | — |  |
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — |  |
-| Explain a hunk from ✨ on its header | ✓ | — | — | — | — | — |  |
-| Ask follow-up questions in the AI panel | ✓ | — | — | — | — | — |  |
-| Continue an AI conversation in Claude Code | ✓ | — | — | — | — | — |  |
+| Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — |  |
+| Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — |  |
+| Continue an AI conversation in Claude Code | ✓ | ✓ | — | — | — | — |  |
 | Resolve a conflict with AI | ✓ | ✓ | — | — | — | — |  |
 | Resolve every file with AI | — | — | — | — | — | — | Designed in docs/ux.md (chapter 9), not built: the merge editor resolves one conflict at a time. |
 | Explain a conflict | ✓ | ✓ | — | — | — | — |  |
