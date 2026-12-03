@@ -7,7 +7,9 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.3] - 2026-12-03
+
+Fixes a crash on the Mac when switching pages in Settings > Git.
 
 #### Fixed
 
