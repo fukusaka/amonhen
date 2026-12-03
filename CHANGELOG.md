@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.5] - 2026-12-04
+
+On the Mac, the AI pane becomes a chat that can read the repository's files and answer free questions about it.
+The merge editor drops conflict markers from Result: you put in each side with the round buttons on the bands or by
+dragging, in the order you choose, and the columns are named after the branches or commits involved.
 
 #### Added
 
