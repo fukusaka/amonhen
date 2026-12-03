@@ -169,7 +169,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         backdropHost = host
         window.contentViewController = host
         // AI の会話の欄（右の列は外側の分割に、浮くカードはステータスバーを含む中身の上に）。
-        AssistantDock.register(window: window, split: split, overlay: status.view)
+        AssistantDock.register(window: window, split: split, overlay: status.view, toolbar: toolbar, directory: repository.workdir)
         applyBackdrop()
         NotificationCenter.default.addObserver(
             self, selector: #selector(backdropSettingChanged), name: .backdropChanged, object: nil)
@@ -1320,6 +1320,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         // 読む面はどの型でも自分では塗らず、下の 1 つの色を見せる。サイドバーは `system` ではガラスのまま。
         Backdrop.clearBackgrounds(in: sidebar.view, clear: settings.style != .system)
         for view in [pages.view, statusBar.view] { Backdrop.clearBackgrounds(in: view, clear: true) }
+        AssistantDock.existing(for: window)?.applyBackdrop(clear: settings.style != .system)
         pages.onShow = { view in Backdrop.clearBackgrounds(in: view, clear: true) }
         NotificationCenter.default.post(name: .backdropApplied, object: window)
     }

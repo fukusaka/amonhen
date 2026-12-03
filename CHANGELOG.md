@@ -9,8 +9,17 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- macOS: New Conversation in the AI pane asks free questions about the repository, and the AI can read the
+  repository's files (the whole file of an explained hunk is sent; Claude Code and Codex may only read).
+
 #### Changed
 
+- macOS: the AI pane looks like common AI chats: Markdown answers, a rounded question box with the model and Stop,
+  and a line saying what the AI is reading. The right column splits the toolbar like Xcode's inspector, holds the
+  conversation controls, and follows a see-through window.
+- The first AI use in each repository is asked again, since the AI can now read its files.
 - macOS: The merge editor no longer shows conflict markers in Result. Each unresolved conflict is a box; the round
   buttons on the bands, or dragging a side into Result, put that side in, in the order you choose, and pressing a
   taken side's button takes it back out.

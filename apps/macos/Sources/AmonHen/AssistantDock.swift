@@ -1,8 +1,8 @@
 import AppKit
 
-/// AI の会話の出し方（Settings の AI と、欄の見出しのメニューで選ぶ。アプリの設定）。
+/// AI の会話の出し方（Settings の AI と、欄のメニューで選ぶ。アプリの設定）。
 enum AssistantLayout: String, CaseIterable, Identifiable {
-    /// 窓の右の列（インスペクタ）。
+    /// 窓の右の列。
     case column
     /// 中身の上に浮くカード（動かせる・大きさを変えられる・たためる）。
     case card
@@ -27,10 +27,10 @@ extension Settings {
     }
 }
 
-/// AI に問い合わせて、窓の AI の欄に会話として出す。前の窓口（真ん中に出る別窓）と同じ呼び方。
+/// AI に問い合わせて、窓の AI の欄に会話として出す。
 @MainActor enum AssistantPanel {
     /// `work` を実行して返事を出す。`useTitle` と `onUse` を渡すと「使う」ボタンを出す（結果を画面に入れる）。
-    /// `directory`（手元のリポジトリ）を渡すと、Claude Code に引き継げる。
+    /// `directory`（手元のリポジトリ）を渡すと、AI がそこのファイルを読め、Claude Code に引き継げる。
     static func show(
         title: String, over window: NSWindow?, directory: String?, useTitle: String? = nil, onUse: ((String) -> Void)? = nil,
         work: @escaping AssistantChat.Work
@@ -40,42 +40,49 @@ extension Settings {
     }
 }
 
-/// 窓ごとの AI の欄。会話をいくつか持ち（見出しのメニューで切り替える）、1 つを見せる。リポジトリの窓では、
-/// 設定に合わせて右の列（`column`）か、中身の上に浮くカード（`card`）に出す。リポジトリの窓でなければ（Settings の
-/// 試しなど）、前と同じ別窓に出す。
+/// 窓ごとの AI の欄。会話をいくつか持ち（履歴のメニューで切り替える）、1 つを見せる。リポジトリの窓では、設定に
+/// 合わせて右の列（`column`）か、中身の上に浮くカード（`card`）に出す。右の列のときは、ツールバーをその境で区切り、
+/// 列の上に会話の名前・履歴・新しい会話を出す。リポジトリの窓でなければ（Settings の試しなど）、小さな窓に出す。
 @MainActor final class AssistantDock: NSObject {
     private static var docks: [ObjectIdentifier: AssistantDock] = [:]
     /// 1 つの欄に残す会話の数（古いものから外す）。
     private static let keep = 10
 
     private weak var window: NSWindow?
-    /// 右の列を足す分割（窓の外側の分割）。
+    /// 右の列を置く分割（窓の外側の分割）。
     private weak var split: NSSplitViewController?
     /// カードを載せるビュー（窓の中身。ステータスバーを含む）。
     private weak var overlay: NSView?
+    /// 列の上に会話の操作を出すツールバー。
+    private weak var toolbar: MainToolbar?
+    /// 手元のリポジトリ（新しい会話で AI に読ませる場所）。
+    private let directory: String?
     private let pane = AssistantPane()
     private var chats: [AssistantChat] = []
     private var current: AssistantChat?
-    private var inspectorItem: NSSplitViewItem?
+    /// 右の列（窓にいつも置き、隠すときはたたむ）と、その中身の入れ物。
+    private var columnItem: NSSplitViewItem?
+    private let columnHost = NSViewController()
     private var card: AssistantCard?
     private var pill: AssistantPill?
     /// カードの置き場所（`overlay` の中）。窓ごとに覚える。
     private var cardFrame: NSRect?
     private var collapsed = false
-    /// リポジトリの窓でないときの別窓。
+    /// リポジトリの窓でないときの小さな窓。
     private var panel: NSPanel?
 
-    /// リポジトリの窓の欄を作る（窓を組み立てたとき）。
-    static func register(window: NSWindow, split: NSSplitViewController, overlay: NSView) {
-        let dock = AssistantDock(window: window, split: split, overlay: overlay)
+    /// リポジトリの窓の欄を作る（窓を組み立てたとき）。右の列は、たたんだまま分割に足しておく。
+    static func register(window: NSWindow, split: NSSplitViewController, overlay: NSView, toolbar: MainToolbar, directory: String?) {
+        let dock = AssistantDock(window: window, split: split, overlay: overlay, toolbar: toolbar, directory: directory)
         docks[ObjectIdentifier(window)] = dock
+        toolbar.assistantDock = dock
     }
 
-    /// `window` の欄。リポジトリの窓でなければ、別窓に出す欄を作る。
+    /// `window` の欄。リポジトリの窓でなければ、小さな窓に出す欄を作る。
     static func forWindow(_ window: NSWindow?) -> AssistantDock {
         docks = docks.filter { $0.value.window != nil }
         if let window, let dock = docks[ObjectIdentifier(window)] { return dock }
-        return AssistantDock(window: nil, split: nil, overlay: nil)
+        return AssistantDock(window: nil, split: nil, overlay: nil, toolbar: nil, directory: nil)
     }
 
     /// リポジトリの窓の欄（なければ nil）。
@@ -83,12 +90,26 @@ extension Settings {
         window.flatMap { docks[ObjectIdentifier($0)] }
     }
 
-    private init(window: NSWindow?, split: NSSplitViewController?, overlay: NSView?) {
+    private init(window: NSWindow?, split: NSSplitViewController?, overlay: NSView?, toolbar: MainToolbar?, directory: String?) {
         self.window = window
         self.split = split
         self.overlay = overlay
+        self.toolbar = toolbar
+        self.directory = directory
         super.init()
         pane.dock = self
+        columnHost.view = NSView()
+        if let split {
+            let item = NSSplitViewItem(inspectorWithViewController: columnHost)
+            item.minimumThickness = 280
+            item.maximumThickness = 640
+            item.canCollapse = true
+            item.isCollapsed = true
+            // 窓の大きさを変えたとき、列の幅は保ち、中身の側を伸び縮みさせる。
+            item.holdingPriority = .init(260)
+            split.addSplitViewItem(item)
+            columnItem = item
+        }
         if let window {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: window)
@@ -102,7 +123,7 @@ extension Settings {
             self, selector: #selector(layoutChanged), name: .assistantLayoutChanged, object: nil)
     }
 
-    /// 今の出し方（リポジトリの窓でなければ別窓）。
+    /// 今の出し方（リポジトリの窓でなければ小さな窓）。
     private enum Placement { case column, card, panel }
     private var placement: Placement {
         guard overlay != nil else { return .panel }
@@ -112,32 +133,49 @@ extension Settings {
     /// 欄が見えている（カードをたたんでいるときは見えていない）。
     var isShown: Bool {
         switch placement {
-        case .column: inspectorItem.map { !$0.isCollapsed } ?? false
+        case .column: columnItem.map { !$0.isCollapsed } ?? false
         case .card: card != nil && !collapsed
         case .panel: panel?.isVisible ?? false
         }
     }
 
-    var conversations: [AssistantChat] { chats }
     var currentChat: AssistantChat? { current }
     var canUseColumn: Bool { split != nil }
 
-    /// 会話を足して見せ、問い合わせる。
+    /// ✨ の会話を足して見せ、問い合わせる。中身のない新しい会話は外す。
     func add(_ chat: AssistantChat) {
+        insert(chat)
+        show()
+        chat.start()
+    }
+
+    private func insert(_ chat: AssistantChat) {
         chat.onFinish = { [weak self] chat in self?.remove(chat) }
+        chat.onTitleChange = { [weak self] _ in self?.updateTitle() }
+        chats.removeAll { $0.isBlank && $0 !== chat }
         chats.append(chat)
         while chats.count > Self.keep, let old = chats.first, old !== chat {
             old.cancel()
             chats.removeFirst()
         }
         select(chat)
+    }
+
+    /// 新しい会話（空）を始める。今の会話がまだ空なら、それに入る。
+    func newConversation() {
+        if let current, current.isBlank {
+            show()
+            return
+        }
+        insert(AssistantChat(blankIn: directory))
         show()
-        chat.start()
     }
 
     func select(_ chat: AssistantChat) {
         current = chat
         pane.show(chat)
+        updateTitle()
+        chat.focusInput()
     }
 
     /// 会話を外す（「使う」を押した・閉じた）。残りがなければ欄を閉じる。
@@ -147,6 +185,7 @@ extension Settings {
         if current === chat {
             current = chats.last
             pane.show(current)
+            updateTitle()
         }
         if chats.isEmpty { hide() }
     }
@@ -155,35 +194,50 @@ extension Settings {
         if isShown { hide() } else { show() }
     }
 
-    /// 欄を出す（カードをたたんでいれば開く）。
+    /// 欄を出す（カードをたたんでいれば開く）。会話がなければ新しい会話を始める。
     func show() {
+        if chats.isEmpty {
+            let chat = AssistantChat(blankIn: directory)
+            chat.onTitleChange = { [weak self] _ in self?.updateTitle() }
+            chats.append(chat)
+            current = chat
+            pane.show(chat)
+        }
         switch placement {
         case .column:
             removeCard()
             showColumn()
         case .card:
-            removeColumn()
+            hideColumn(animated: false)
             collapsed = false
             showCard()
         case .panel:
             showPanel()
         }
+        updateTitle()
         current?.focusInput()
     }
 
     /// 欄を隠す（会話は残す）。
     func hide() {
         switch placement {
-        case .column:
-            if let item = inspectorItem, !item.isCollapsed {
-                UserDefaults.standard.set(Double(pane.view.frame.width), forKey: "assistantColumnWidth")
-                item.animator().isCollapsed = true
-            }
-        case .card:
-            removeCard()
-        case .panel:
-            panel?.close()
+        case .column: hideColumn(animated: true)
+        case .card: removeCard()
+        case .panel: panel?.close()
         }
+        updateToolbar()
+    }
+
+    /// 欄の名前（今の会話の名前）を、見出しとツールバーに出す。
+    private func updateTitle() {
+        pane.title = current?.title ?? "AI"
+        updateToolbar()
+    }
+
+    /// 右の列が見えている間だけ、ツールバーの列の上に会話の操作を出す。
+    private func updateToolbar() {
+        let shown = placement == .column && (columnItem.map { !$0.isCollapsed } ?? false)
+        toolbar?.setAssistantSection(shown: shown, title: current?.title ?? "AI")
     }
 
     /// カードをたたんで札にする。
@@ -217,48 +271,67 @@ extension Settings {
         cardFrame = NSRect(x: pill.frame.maxX - frame.width, y: pill.frame.minY, width: frame.width, height: frame.height)
     }
 
-    /// 出し方を替える（見出しのメニュー。アプリの設定も替わる）。
-    func setLayout(_ layout: AssistantLayout) {
-        Settings.assistantLayout = layout
-    }
-
     @objc private func layoutChanged() {
         guard overlay != nil else { return }
-        let shown = card != nil || pill != nil || (inspectorItem.map { !$0.isCollapsed } ?? false)
+        let shown = card != nil || pill != nil || (columnItem.map { !$0.isCollapsed } ?? false)
         removeCard()
-        removeColumn()
-        if shown { show() }
+        hideColumn(animated: false)
+        if shown { show() } else { updateToolbar() }
     }
 
     // MARK: 右の列
 
     private func showColumn() {
-        guard let split else { return }
+        guard let item = columnItem, let split else { return }
         pane.hostedIn = .column
-        if inspectorItem == nil {
-            let item = NSSplitViewItem(inspectorWithViewController: pane)
-            item.minimumThickness = 260
-            item.maximumThickness = 640
-            item.canCollapse = true
-            item.isCollapsed = true
-            split.addSplitViewItem(item)
-            inspectorItem = item
-            let width = UserDefaults.standard.object(forKey: "assistantColumnWidth") as? Double ?? 340
-            item.isCollapsed = false
-            let index = split.splitViewItems.count - 2
-            split.splitView.setPosition(split.splitView.bounds.width - CGFloat(width) - split.splitView.dividerThickness, ofDividerAt: index)
-        } else if let item = inspectorItem, item.isCollapsed {
-            item.animator().isCollapsed = false
+        host(pane, in: columnHost.view)
+        guard item.isCollapsed else { return updateToolbar() }
+        item.isCollapsed = false
+        let width = UserDefaults.standard.object(forKey: "assistantColumnWidth") as? Double ?? 360
+        let index = split.splitViewItems.count - 2
+        split.splitView.setPosition(split.splitView.bounds.width - CGFloat(width) - split.splitView.dividerThickness, ofDividerAt: index)
+        updateColumnBackground()
+        updateToolbar()
+    }
+
+    /// 窓の後ろを透かすか（窓の背景の設定。リポジトリの窓が当てるたびに渡す）。
+    private var clearsBackground = false
+
+    /// 窓の背景を当てた。透かすときは、右の列（インスペクタ）の面も透かす。
+    func applyBackdrop(clear: Bool) {
+        clearsBackground = clear
+        updateColumnBackground()
+    }
+
+    /// インスペクタは中身をガラスの面（macOS 26）で包む。透かすときは、そのガラスを透明なもの（`.clear`）にする。
+    private func updateColumnBackground() {
+        guard #available(macOS 26.0, *) else { return }
+        var v: NSView? = columnHost.view
+        while let view = v, !(view is NSSplitView) {
+            if let glass = view as? NSGlassEffectView {
+                glass.style = clearsBackground ? .clear : .regular
+            }
+            v = view.superview
         }
     }
 
-    private func removeColumn() {
-        guard let item = inspectorItem, let split else { return }
-        if !item.isCollapsed { UserDefaults.standard.set(Double(pane.view.frame.width), forKey: "assistantColumnWidth") }
-        split.removeSplitViewItem(item)
-        inspectorItem = nil
+    private func hideColumn(animated: Bool) {
+        guard let item = columnItem, !item.isCollapsed else { return }
+        UserDefaults.standard.set(Double(columnHost.view.frame.width), forKey: "assistantColumnWidth")
+        if animated { item.animator().isCollapsed = true } else { item.isCollapsed = true }
         // 列の分の幅を中身に戻してから、カードの置き場所を決める。
-        split.view.layoutSubtreeIfNeeded()
+        if !animated { split?.view.layoutSubtreeIfNeeded() }
+        updateToolbar()
+    }
+
+    /// 欄の中身を `container` いっぱいに置く。
+    private func host(_ pane: AssistantPane, in container: NSView) {
+        guard pane.view.superview !== container else { return }
+        pane.view.removeFromSuperview()
+        pane.view.translatesAutoresizingMaskIntoConstraints = true
+        pane.view.autoresizingMask = [.width, .height]
+        pane.view.frame = container.bounds
+        container.addSubview(pane.view)
     }
 
     // MARK: 浮くカード
@@ -269,7 +342,6 @@ extension Settings {
         pill = nil
         pane.hostedIn = .card
         if card == nil {
-            if pane.parent != nil { pane.removeFromParent() }
             pane.view.removeFromSuperview()
             let card = AssistantCard(content: pane.view)
             card.onChanged = { [weak self, weak card] in
@@ -283,6 +355,7 @@ extension Settings {
             self.card = card
         }
         pane.header.dragTarget = card
+        updateToolbar()
     }
 
     private func removeCard() {
@@ -299,7 +372,7 @@ extension Settings {
 
     /// 右下に、前に使った大きさで。
     private func defaultCardFrame(in overlay: NSView) -> NSRect {
-        var size = NSSize(width: 360, height: 440)
+        var size = NSSize(width: 380, height: 480)
         if let saved = UserDefaults.standard.string(forKey: "assistantCardSize") {
             let s = NSSizeFromString(saved)
             if s.width >= AssistantCard.minimumSize.width, s.height >= AssistantCard.minimumSize.height { size = s }
@@ -341,28 +414,28 @@ extension Settings {
         if let pill { pill.frame = clamp(pill.frame, in: overlay) }
     }
 
-    // MARK: 別窓（リポジトリの窓でないとき）
+    // MARK: 小さな窓（リポジトリの窓でないとき）
 
     private func showPanel() {
         pane.hostedIn = .panel
         if panel == nil {
             let panel = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 520, height: 520),
+                contentRect: NSRect(x: 0, y: 0, width: 520, height: 560),
                 styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
             panel.contentViewController = pane
-            panel.setContentSize(NSSize(width: 520, height: 520))
+            panel.setContentSize(NSSize(width: 520, height: 560))
             if let key = NSApp.keyWindow {
-                panel.setFrameOrigin(NSPoint(x: key.frame.midX - 260, y: key.frame.midY - 260))
+                panel.setFrameOrigin(NSPoint(x: key.frame.midX - 260, y: key.frame.midY - 280))
             } else {
                 panel.center()
             }
             NotificationCenter.default.addObserver(
                 self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: panel)
             self.panel = panel
-            // 別窓の欄は、閉じるまで自分で残る。
+            // 小さな窓の欄は、閉じるまで自分で残る。
             Self.floating.append(self)
         }
         panel?.makeKeyAndOrderFront(nil)
@@ -379,20 +452,33 @@ extension Settings {
         NotificationCenter.default.removeObserver(self)
     }
 
-    // MARK: 見出しのメニュー
+    // MARK: 会話のメニュー
 
+    /// 会話の一覧（新しいものが上）、新しい会話、出し方、今の会話を閉じる。
     func menu() -> NSMenu {
         let menu = NSMenu()
-        for chat in chats.reversed() {
-            let item = NSMenuItem(title: chat.title ?? "", action: #selector(selectChat(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = chat
-            item.state = chat === current ? .on : .off
-            item.toolTip = DateFormatter.localizedString(from: chat.started, dateStyle: .none, timeStyle: .short)
-            menu.addItem(item)
+        if overlay != nil {
+            let new = NSMenuItem(title: L("New Conversation"), action: #selector(newFromMenu), keyEquivalent: "")
+            new.target = self
+            new.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
+            menu.addItem(new)
+        }
+        let shown = chats.filter { !$0.isBlank || $0 === current }
+        if !shown.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let formatter = RelativeDateTimeFormatter()
+            formatter.unitsStyle = .short
+            for chat in shown.reversed() {
+                let item = NSMenuItem(title: chat.title ?? "", action: #selector(selectChat(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = chat
+                item.state = chat === current ? .on : .off
+                item.subtitle = formatter.localizedString(for: chat.started, relativeTo: Date())
+                menu.addItem(item)
+            }
         }
         if overlay != nil {
-            if !chats.isEmpty { menu.addItem(.separator()) }
+            menu.addItem(.separator())
             for layout in AssistantLayout.allCases {
                 let item = NSMenuItem(title: layout.title, action: #selector(chooseLayout(_:)), keyEquivalent: "")
                 item.target = self
@@ -402,7 +488,7 @@ extension Settings {
                 menu.addItem(item)
             }
         }
-        if current != nil {
+        if let current, !current.isBlank {
             menu.addItem(.separator())
             let close = NSMenuItem(title: L("Close Conversation"), action: #selector(closeCurrent), keyEquivalent: "")
             close.target = self
@@ -411,39 +497,49 @@ extension Settings {
         return menu
     }
 
+    @objc private func newFromMenu() { newConversation() }
+
     @objc private func selectChat(_ sender: NSMenuItem) {
         if let chat = sender.representedObject as? AssistantChat { select(chat) }
     }
 
     @objc private func chooseLayout(_ sender: NSMenuItem) {
-        if let raw = sender.representedObject as? String, let layout = AssistantLayout(rawValue: raw) { setLayout(layout) }
+        if let raw = sender.representedObject as? String, let layout = AssistantLayout(rawValue: raw) {
+            Settings.assistantLayout = layout
+        }
     }
 
     @objc private func closeCurrent() {
         if let current { remove(current) }
     }
 
-    /// 見出しの右のボタン（カードはたたむ、列は隠す、別窓は閉じる）。
+    /// 見出しの右のボタン（カードはたたむ、列は隠す、小さな窓は閉じる）。
     func hideFromHeader() {
         if placement == .card { collapse() } else { hide() }
     }
 }
 
-/// 欄の中身: 見出し（会話の名前・メニュー・隠す）と、今の会話。
+/// 欄の中身: 見出し（会話の名前・履歴・新しい会話・隠す）と、今の会話。右の列では、見出しの代わりにツールバーの
+/// 列の上に同じものを出すので、見出しは隠す。
 final class AssistantPane: NSViewController {
     enum Host { case column, card, panel }
 
     weak var dock: AssistantDock?
     let header = AssistantHeader()
     private let titleLabel = NSTextField(labelWithString: "AI")
-    private let menuButton = NSButton()
+    private let historyButton = NSButton()
+    private let newButton = NSButton()
     private let hideButton = NSButton()
     private let body = NSView()
-    private let empty = NSTextField(wrappingLabelWithString: L("Use ✨ on a hunk or a commit to ask the AI."))
     private weak var shown: AssistantChat?
+    private var headerHeight: NSLayoutConstraint!
 
     var hostedIn: Host = .column {
         didSet { updateHeader() }
+    }
+
+    override var title: String? {
+        didSet { if isViewLoaded { titleLabel.stringValue = title ?? "AI" } }
     }
 
     override func loadView() {
@@ -453,53 +549,50 @@ final class AssistantPane: NSViewController {
         titleLabel.font = .systemFont(ofSize: 12, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for (b, symbol) in [(menuButton, "ellipsis.circle"), (hideButton, "minus")] {
-            b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        for (b, symbol, tip) in [
+            (historyButton, "clock.arrow.circlepath", L("Conversations and Layout")),
+            (newButton, "square.and.pencil", L("New Conversation")),
+            (hideButton, "minus", L("Collapse")),
+        ] {
+            b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
             b.isBordered = false
             b.contentTintColor = .secondaryLabelColor
             b.target = self
+            b.toolTip = tip
         }
-        menuButton.action = #selector(showMenu(_:))
-        menuButton.toolTip = L("Conversations and Layout")
+        historyButton.action = #selector(showMenu(_:))
+        newButton.action = #selector(newConversation)
         hideButton.action = #selector(hide)
-        let row = NSStackView(views: [icon, titleLabel, NSView(), menuButton, hideButton])
-        row.spacing = 6
-        row.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 8)
+        let row = NSStackView(views: [icon, titleLabel, NSView(), historyButton, newButton, hideButton])
+        row.spacing = 8
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 10)
         row.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(row)
-        let line = NSBox()
-        line.boxType = .separator
-        empty.alignment = .center
-        empty.textColor = .secondaryLabelColor
-        empty.font = .systemFont(ofSize: 12)
-        for v in [header, line, body, empty] as [NSView] {
+        header.clipsToBounds = true
+        for v in [header, body] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(v)
         }
+        headerHeight = header.heightAnchor.constraint(equalToConstant: 34)
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 32),
+            headerHeight,
             row.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             row.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            line.topAnchor.constraint(equalTo: header.bottomAnchor),
-            line.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            line.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            body.topAnchor.constraint(equalTo: line.bottomAnchor),
+            body.topAnchor.constraint(equalTo: header.bottomAnchor),
             body.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             body.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            empty.centerYAnchor.constraint(equalTo: body.centerYAnchor),
-            empty.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
-            empty.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
         ])
         self.view = view
+        titleLabel.stringValue = title ?? "AI"
         updateHeader()
     }
 
-    /// 会話を出す（nil なら、使い方の一言）。
+    /// 会話を出す。
     func show(_ chat: AssistantChat?) {
         _ = view
         if let shown, shown !== chat {
@@ -507,7 +600,6 @@ final class AssistantPane: NSViewController {
             shown.removeFromParent()
         }
         shown = chat
-        empty.isHidden = chat != nil
         if let chat, chat.view.superview !== body {
             addChild(chat)
             chat.view.translatesAutoresizingMaskIntoConstraints = false
@@ -519,13 +611,14 @@ final class AssistantPane: NSViewController {
                 chat.view.bottomAnchor.constraint(equalTo: body.bottomAnchor),
             ])
         }
-        updateHeader()
     }
 
     private func updateHeader() {
         guard isViewLoaded else { return }
-        titleLabel.stringValue = shown?.title ?? "AI"
-        titleLabel.toolTip = Settings.assistant.title
+        // 右の列では、ツールバーの列の上に同じものを出す。
+        header.isHidden = hostedIn == .column
+        headerHeight.constant = hostedIn == .column ? 0 : 34
+        newButton.isHidden = hostedIn == .panel
         switch hostedIn {
         case .card:
             hideButton.image = NSImage(systemSymbolName: "minus", accessibilityDescription: L("Collapse"))
@@ -543,6 +636,8 @@ final class AssistantPane: NSViewController {
         guard let menu = dock?.menu() else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
     }
+
+    @objc private func newConversation() { dock?.newConversation() }
 
     @objc private func hide() { dock?.hideFromHeader() }
 }
