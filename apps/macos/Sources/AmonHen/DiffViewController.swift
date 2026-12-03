@@ -199,6 +199,10 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
     fileprivate var hoveredGap: (row: Int, action: GapAction?)? {
         didSet { if hoveredGap?.row != oldValue?.row || hoveredGap?.action != oldValue?.action { redraw() } }
     }
+    /// マウスが乗っている hunk の見出しの行（隙間で描かない差分。右端に ✨ のボタンを出す）と、ボタンに乗っているか。
+    fileprivate var hoveredHunk: (row: Int, onButton: Bool)? {
+        didSet { if hoveredHunk?.row != oldValue?.row || hoveredHunk?.onButton != oldValue?.onButton { redraw() } }
+    }
     /// マウスが乗っている変更のかたまり（含める・外すのボタンを出す）。
     fileprivate var hoveredBlock: Range<Int>? {
         didSet { if hoveredBlock != oldValue { redraw() } }
@@ -494,6 +498,7 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             gapHover(at: point)
             return
         }
+        hunkHover(at: point)
         if fileMode {
             document.toolTip = point.flatMap { deletedText(at: $0) }
             return
@@ -1033,6 +1038,8 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             }
             return
         }
+        // hunk の見出しの ✨: その hunk を AI で解説する。
+        if explainButtonClick(at: point) { return }
         // 隙間の行: ボタン・札で開く・畳む。行のほかの所は何もしない（選ばない）。
         if foldsGaps, gapOfRow[rowAt(point.y)] != nil {
             gapClick(at: point)
@@ -1648,6 +1655,9 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             }
             if !folderGroups.isEmpty { drawFolders(origin: origin, scale: scale) }
             if !deletionMarks.isEmpty { drawDeletionMarks(origin: origin, scale: scale) }
+            if let hoveredHunk, rows.contains(hoveredHunk.row) {
+                drawExplainButton(row: hoveredHunk.row, top: rowY(hoveredHunk.row) - origin.y, scale: scale, tint: hunk)
+            }
 
             // 見出しの行が上に隠れたファイルは、見出しを上に張り付かせる。
             if let (file, top) = stickyHeader(origin: origin) {
@@ -4092,6 +4102,8 @@ extension DiffViewController {
         case stage
         case unstage
         case discard
+        /// その hunk を AI で解説する（マウスが乗っているときだけ）。
+        case explain
     }
 
     /// 1 度に開く行数。
@@ -4220,6 +4232,13 @@ extension DiffViewController {
             buttons.append((action, title, CGRect(x: right - w, y: y, width: w, height: height)))
             right -= w + 2
         }
+        // hunk の操作の左に ✨（マウスが乗っていて、下に変更があるときだけ）。
+        if hoveredGap?.row == row, canExplainHunk, !hunkChanges(below: row).isEmpty {
+            let title = Self.explainTitle
+            let w = gapGlyph(title, scale: scale, bold: true).width + 12
+            buttons.append((.explain, title, CGRect(x: right - w, y: y, width: w, height: height)))
+            right -= w + 2
+        }
         // 中央の札と、その右の開く・畳む。
         var pill: CGRect?
         var shownPillText = pillText
@@ -4288,7 +4307,7 @@ extension DiffViewController {
         }
         for button in layout.buttons {
             let hovered = hoveredGap?.row == row && hoveredGap?.action == button.action
-            let hunk = [.stage, .unstage, .discard].contains(button.action)
+            let hunk = [.stage, .unstage, .discard, .explain].contains(button.action)
             let color: NSColor = button.action == .discard ? .systemRed : .controlAccentColor
             if hunk {
                 // hunk の操作は文字だけ（乗ったら薄く塗る）。
@@ -4370,6 +4389,9 @@ extension DiffViewController {
         case .discard:
             onDiscardRows?(layout.target)
             return
+        case .explain:
+            explainHunk(at: row)
+            return
         }
         onSetGap?(gap, opening)
     }
@@ -4425,6 +4447,72 @@ extension DiffViewController {
         // 「変更の帯」の形: 帯の上なら、そのかたまりを強調する（押すとかたまりごと）。
         let x = point.x - scrollView.contentView.bounds.origin.x
         hoveredBlock = stagesRows && stageStyle == .bar && x < checkWidth ? changeBlock(containing: row) : nil
+    }
+
+    // MARK: - hunk の見出しの ✨
+
+    /// ✨ のボタンの文字。
+    fileprivate static var explainTitle: String { "✨ " + L("Explain") }
+
+    /// hunk の見出しに ✨ を出せるか（持ち主が解説を受け付け、AI を選んでいる）。
+    fileprivate var canExplainHunk: Bool { onExplainHunk != nil && Assistant.isConfigured }
+
+    /// `row` 行目（hunk の見出し）の hunk を AI で解説する。
+    fileprivate func explainHunk(at row: Int) {
+        guard let onExplainHunk, let (path, text) = hunkText(containing: row) else { return }
+        hoveredGap = nil
+        hoveredHunk = nil
+        onExplainHunk(path, text)
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨ の置き場所（見えている範囲の座標）。
+    private func explainButtonRect(top: CGFloat, scale: CGFloat) -> CGRect {
+        let height: CGFloat = 16
+        let w = gapGlyph(Self.explainTitle, scale: scale, bold: true).width + 12
+        return CGRect(x: textView.bounds.width - 10 - w, y: top + (lineHeight - height) / 2, width: w, height: height)
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨（行の文字に重なるので、下を行の色で塗ってから描く）。
+    fileprivate func drawExplainButton(row: Int, top: CGFloat, scale: CGFloat, tint: SIMD4<Float>) {
+        let rect = explainButtonRect(top: top, scale: scale)
+        let font = gapFont
+        let textOffset = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
+        let color = NSColor.controlAccentColor
+        // 地を塗らない背景（透かし）では、窓の地の色で隠す。
+        let cover = CGRect(x: rect.minX - 8, y: top, width: textView.bounds.width - rect.minX + 8, height: lineHeight)
+        renderer.addRect(cover, color: backdrop.diffBackground == .zero ? backdrop.bandColor : backdrop.diffBackground)
+        renderer.addRect(cover, color: tint)
+        renderer.addRoundedRect(
+            rect, radius: 4, color: color.withAlphaComponent(hoveredHunk?.onButton == true ? 0.24 : 0.12).rgba)
+        let glyph = gapGlyph(Self.explainTitle, scale: scale, bold: true)
+        renderer.addLine(
+            glyph, origin: CGPoint(x: rect.midX - glyph.width / 2, y: rect.midY + textOffset), color: color.rgba, scale: scale)
+    }
+
+    /// 隙間で描かない差分で、マウスの乗っている hunk の見出しの行と、✨ に乗っているかを決める。
+    fileprivate func hunkHover(at point: NSPoint?) {
+        guard let point, canExplainHunk, let diff else {
+            hoveredHunk = nil
+            return
+        }
+        let row = rowAt(point.y)
+        guard row >= 0, row < diff.rowCount, diff.withRows({ $0[row].kind }) == UInt8(AmonhenDiffRow_HUNK) else {
+            hoveredHunk = nil
+            return
+        }
+        let top = rowY(row) - scrollView.contentView.bounds.origin.y
+        let rect = explainButtonRect(top: top, scale: cachedScale ?? view.window?.backingScaleFactor ?? 2)
+        hoveredHunk = (row, rect.insetBy(dx: -2, dy: -3).contains(visiblePoint(point)))
+    }
+
+    /// hunk の見出しの ✨ を押したなら解説を始めて true（隙間の行の ✨ は `gapClick` が扱う）。
+    fileprivate func explainButtonClick(at point: NSPoint) -> Bool {
+        guard !foldsGaps, let hoveredHunk, hoveredHunk.row == rowAt(point.y) else { return false }
+        let top = rowY(hoveredHunk.row) - scrollView.contentView.bounds.origin.y
+        let rect = explainButtonRect(top: top, scale: cachedScale ?? view.window?.backingScaleFactor ?? 2)
+        guard rect.insetBy(dx: -2, dy: -3).contains(visiblePoint(point)) else { return false }
+        explainHunk(at: hoveredHunk.row)
+        return true
     }
 
     /// 右クリックのメニュー（Working Copy の差分）: 選んだ行・その hunk・その行の Stage・Unstage と Discard。

@@ -603,6 +603,7 @@
 "Previous" = "前へ";
 "Next" = "次へ";
 "Explain This Hunk with AI" = "AI でこの hunk を解説";
+"Explain" = "解説";
 "Binary" = "バイナリ";
 "Expand the commit details to fill the right column (click again to restore)." = "コミット情報だけを右の列いっぱいに広げる（もう一度押すと戻す）";
 "AI: Explain this commit (or the combined diff of the selected commits)." = "AI: このコミット（複数選んでいればまとめた差分）を解説する";
