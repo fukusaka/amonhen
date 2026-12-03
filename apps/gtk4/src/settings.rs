@@ -23,11 +23,9 @@ thread_local! {
     static WINDOW: RefCell<glib::WeakRef<gtk::Window>> = RefCell::default();
     /// 設定の窓のタブの中身（`select` が切り替える）。
     static STACK: RefCell<glib::WeakRef<gtk::Stack>> = RefCell::default();
-    /// Git のタブで、読み終えたら開くページ（`--settings git/programs`）。
-    static GIT_PAGE: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// Git のタブの中身（読み終えて作ったら。窓が開いている間に `select("git/<page>")` されたらそのページへ）。
-    static GIT_SETTINGS: RefCell<std::rc::Weak<crate::reposettings::RepoSettings>> =
-        RefCell::default();
+    /// ローカルの git の設定を作ったら、確認用の手順を動かすか（`--settings git/<page>` と
+    /// `AMONHEN_SETTINGS_SCRIPT`）。
+    static GIT_SCRIPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// 鍵の名前（macOS 版の UserDefaults と同じ）。
@@ -484,9 +482,6 @@ fn page(sections: &[gtk::Box]) -> adw::Clamp {
 pub fn show(near: &impl IsA<gtk::Widget>) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         // 出し直すたびに読み直す（端末やほかの窓で変えた git の設定・新しい SSH 先。macOS 版と同じ）。
-        if let Some(settings) = GIT_SETTINGS.with(|s| s.borrow().upgrade()) {
-            settings.load();
-        }
         crate::sshhosts::reload_shown();
         join_application(&w, near);
         w.present();
@@ -543,99 +538,32 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
         &tr!("General"),
     );
 
-    // Git: すべてのリポジトリの段（`--global`）の、Repository Settings と同じページ。git の設定は手元の空の
-    // リポジトリ（settings-repo）から読み書きする（macOS 版の `MachineSettings` と同じ）。
+    // Git: 機械ごとの git の設定（先頭にローカル、その下に SSH 先。macOS 版と同じ）。開いたときに作る（選んだ SSH 先に
+    // つなぎに行くので、タブを出すまではつながない）。
     let git = gtk::Box::new(gtk::Orientation::Vertical, 0);
     git.set_vexpand(true);
     stack.add_titled(&git, Some("git"), "Git");
-    // 読むまでは回る印（macOS 版の ProgressView）。
-    let loading = gtk::Spinner::builder()
-        .spinning(true)
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Center)
-        .vexpand(true)
-        .build();
-    git.append(&loading);
-    let g = git.downgrade();
-    glib::spawn_future_local(async move {
-        let result =
-            gio::spawn_blocking(|| -> Result<(amonhen_core::Repository, String), String> {
-                let dir = glib::user_data_dir().join("amonhen").join("settings-repo");
-                if !dir.join(".git").exists() {
-                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    let ok = amonhen_model::process::command("git")
-                        .args(["init", "-q"])
-                        .current_dir(&dir)
-                        .status()
-                        .is_ok_and(|s| s.success());
-                    if !ok {
-                        return Err(tr!("Couldn’t prepare the settings repository"));
-                    }
-                }
-                let repo = crate::open(&dir)?;
-                Ok((repo, dir.to_string_lossy().into_owned()))
-            })
-            .await
-            .unwrap_or_else(|_| Err(String::new()));
-        let Some(git) = g.upgrade() else { return };
-        git.remove(&loading);
-        match result {
-            Ok((repo, location)) => {
-                let settings = crate::reposettings::RepoSettings::new(
-                    std::sync::Arc::new(repo),
-                    &location,
-                    crate::reposettings::Level::AllRepositories,
-                );
-                settings.widget.set_vexpand(true);
-                GIT_SETTINGS.with(|s| s.replace(Rc::downgrade(&settings)));
-                if let Some(page) = GIT_PAGE.with(|p| p.take()) {
-                    settings.select(&page);
-                    // 確認用の手順（`--settings git/<page>` と一緒に）。
-                    if let Ok(script) = std::env::var("AMONHEN_SETTINGS_SCRIPT") {
-                        settings.run_script(&script);
-                    }
-                }
-                git.append(&settings.widget);
-                // 窓を閉じるまで持っておく。
-                unsafe { git.set_data("settings", settings) };
+    let build_git = {
+        let git = git.downgrade();
+        move |stack: &gtk::Stack| {
+            let Some(git) = git.upgrade() else { return };
+            if stack.visible_child_name().as_deref() != Some("git") {
+                return;
             }
-            // 読めなければ赤で（macOS 版と同じ）。
-            Err(e) => {
-                let l = gtk::Label::new(Some(&e));
-                l.set_wrap(true);
-                l.add_css_class("error");
-                l.set_margin_top(24);
-                l.set_margin_start(24);
-                l.set_margin_end(24);
-                git.append(&l);
+            // タブを出し直したら読み直す（macOS 版と同じ）。
+            if git.first_child().is_some() {
+                crate::sshhosts::reload_shown();
+                return;
             }
-        }
-    });
-
-    // SSH Hosts: 開いたときに作る（選んだ SSH 先につなぎに行くので、タブを出すまではつながない）。
-    let hosts = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    stack.add_titled(&hosts, Some("ssh-hosts"), &tr!("SSH Hosts"));
-    stack.connect_visible_child_name_notify(move |stack| {
-        // タブを出し直したら読み直す（macOS 版と同じ）。
-        match stack.visible_child_name().as_deref() {
-            Some("git") => {
-                if let Some(settings) = GIT_SETTINGS.with(|s| s.borrow().upgrade()) {
-                    settings.load();
-                }
-            }
-            Some("ssh-hosts") if hosts.first_child().is_some() => crate::sshhosts::reload_shown(),
-            _ => {}
-        }
-        if stack.visible_child_name().as_deref() == Some("ssh-hosts")
-            && hosts.first_child().is_none()
-        {
             let tab = crate::sshhosts::SshHosts::new();
             tab.widget.set_vexpand(true);
-            hosts.append(&tab.widget);
+            git.append(&tab.widget);
             // 窓を閉じるまで持っておく。
-            unsafe { hosts.set_data("tab", tab) };
+            unsafe { git.set_data("tab", tab) };
         }
-    });
+    };
+    build_git(&stack);
+    stack.connect_visible_child_name_notify(build_git);
 
     // Accounts: 外部サービス。今は GitHub の表示だけ（macOS 版と同じ）。
     stack.add_titled(&accounts(), Some("accounts"), &tr!("Accounts"));
@@ -811,9 +739,8 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
         &tr!("Performance"),
     );
 
-    // 上にアイコン付きのタブ（macOS 版のツールバーのタブ）。窓の大きさはどのタブでも同じで、中身は窓いっぱいに
-    // 広がり、長ければ中でスクロールする（macOS 版と同じく、最小 960×400、初めは 960×720）。
-    // 高さはページごと（短いページはスクロールしない）。
+    // 上にアイコン付きのタブ（macOS 版のツールバーのタブ）。高さは選んでいるタブの中身に合わせ（`fit_height`。
+    // macOS 版と同じ）、画面に収まらないときだけ中でスクロールする。幅は手で変えられる（最小 960）。
     stack.set_vhomogeneous(false);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&stack)
@@ -833,7 +760,7 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
         .child(&content)
         .hide_on_close(true)
         .build();
-    window.set_size_request(960, 488);
+    window.set_size_request(960, 200);
     window.set_titlebar(Some(&header));
     // 窓のタイトルは選んでいるタブの名前（macOS 標準の設定画面と同じ）。
     let retitle = {
@@ -864,9 +791,46 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
     crate::tabs::add_app_window_actions(&actions, window.upcast_ref());
     window.insert_action_group("win", Some(&actions));
     window.set_display(&WidgetExt::display(near));
-    // 大きさは覚えておく（macOS 版は位置も。GTK では窓の位置はウィンドウマネージャーが決める）。
+    // 幅は覚えておく（高さは中身に合わせる。macOS 版は位置も。GTK では窓の位置はウィンドウマネージャーが決める）。
     if let Some((w, h)) = string(WINDOW_SIZE).as_deref().and_then(parse_size) {
         window.set_default_size(w, h);
+    }
+    // 高さを選んでいるタブの中身に合わせる: タブを替えたとき、窓を出したとき、出している間は中身が変わったときに
+    // （GTK には中身の高さが変わった知らせがないので、出している間だけ 0.4 秒ごとに測る）。手で高さを変えても戻す。
+    {
+        let fit = {
+            let (w, st, sc) = (window.downgrade(), stack.downgrade(), scrolled.downgrade());
+            Rc::new(move || {
+                if let (Some(w), Some(st), Some(sc)) = (w.upgrade(), st.upgrade(), sc.upgrade()) {
+                    fit_height(&w, &st, &sc);
+                }
+            })
+        };
+        let f = fit.clone();
+        stack.connect_visible_child_notify(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+        let f = fit.clone();
+        window.connect_default_height_notify(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+        let f = fit.clone();
+        window.connect_map(move |_| {
+            let f = f.clone();
+            glib::idle_add_local_once(move || f());
+        });
+        let w = window.downgrade();
+        glib::timeout_add_local(std::time::Duration::from_millis(400), move || {
+            let Some(w) = w.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if w.is_visible() {
+                fit();
+            }
+            glib::ControlFlow::Continue
+        });
     }
     window.connect_close_request(|window| {
         let (w, h) = window.default_size();
@@ -883,6 +847,75 @@ pub fn show(near: &impl IsA<gtk::Widget>) {
     window.present();
 }
 
+/// 窓の高さを、選んでいるタブの中身に合わせる（macOS 版の `applyFit`）。ページの本文の、縦にスクロールする欄
+/// （いちばん幅の広いもの。なければ外側の欄）の中身の高さを測り、窓の高さ − その欄の高さ ＋ 中身の高さにする。表の
+/// ページは中身で高さが決まらないので 560。画面に収まらなければ収まる高さに。
+fn fit_height(window: &gtk::Window, stack: &gtk::Stack, outer: &gtk::ScrolledWindow) {
+    if !window.is_mapped() || window.is_maximized() || window.is_fullscreen() {
+        return;
+    }
+    let Some(page) = stack.visible_child() else {
+        return;
+    };
+    let scroller = widest_scroller(page.upcast_ref()).unwrap_or_else(|| outer.clone());
+    let Some(child) = scroller.child() else {
+        return;
+    };
+    let needed = if is_table(&child) {
+        560
+    } else {
+        child
+            .measure(gtk::Orientation::Vertical, scroller.width().max(1))
+            .1
+    };
+    let mut height = window.height() - scroller.height() + needed;
+    // 画面に収まる高さまで。
+    if let Some(monitor) = window
+        .surface()
+        .and_then(|s| WidgetExt::display(window).monitor_at_surface(&s))
+    {
+        height = height.min(monitor.geometry().height() - 48);
+    }
+    let height = height.max(200);
+    if (height - window.height()).abs() > 1 {
+        window.set_default_size(window.width(), height);
+    }
+}
+
+/// `widget` の中の、縦に伸びてスクロールする欄のうち、出ていていちばん幅の広いもの。
+fn widest_scroller(widget: &gtk::Widget) -> Option<gtk::ScrolledWindow> {
+    let mut best: Option<gtk::ScrolledWindow> = None;
+    let mut stack = vec![widget.clone()];
+    while let Some(w) = stack.pop() {
+        if !w.is_mapped() {
+            continue;
+        }
+        // ページの本文の欄は縦に伸びる（決まった高さの欄、AI のプロンプトなどは除く）。
+        if let Some(s) = w.downcast_ref::<gtk::ScrolledWindow>()
+            && s.vscrollbar_policy() != gtk::PolicyType::Never
+            && s.vexpands()
+            && best.as_ref().is_none_or(|b| s.width() > b.width())
+        {
+            best = Some(s.clone());
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            child = c.next_sibling();
+            stack.push(c);
+        }
+    }
+    best
+}
+
+/// 中身で高さが決まらない表か（そのまま、または Viewport の中の ColumnView・ListView）。
+fn is_table(child: &gtk::Widget) -> bool {
+    let inner = child
+        .downcast_ref::<gtk::Viewport>()
+        .and_then(|v| v.child())
+        .unwrap_or_else(|| child.clone());
+    inner.is::<gtk::ColumnView>() || inner.is::<gtk::ListView>() || inner.is::<gtk::GridView>()
+}
+
 /// 設定の窓の上のタブ（アイコンと名前。macOS 版の `tabStyle = .toolbar`）。押すとそのページを出す。
 fn tab_bar(stack: &gtk::Stack) -> gtk::Box {
     use crate::icon::{Icon, Kind};
@@ -893,7 +926,6 @@ fn tab_bar(stack: &gtk::Stack) -> gtk::Box {
     let icons = [
         ("general", Kind::Gear),
         ("git", Kind::Branch),
-        ("ssh-hosts", Kind::Remote),
         ("accounts", Kind::Person),
         ("appearance", Kind::Brush),
         ("theme", Kind::Palette),
@@ -978,25 +1010,39 @@ fn parse_size(s: &str) -> Option<(i32, i32)> {
     (w > 200 && h > 150).then_some((w, h))
 }
 
-/// 開いている設定の窓のタブ（`git` など）を選ぶ（確認用）。`git/programs` なら Git のタブのそのページ、
-/// `ssh-hosts/<SSH 先>/<ページ>` なら SSH Hosts のタブでその SSH 先（なければ加える）のページ。
+/// 開いている設定の窓のタブ（`git` など）を選ぶ。`git/programs` なら Git のタブでローカルのそのページ、
+/// `ssh-hosts/<SSH 先>/<ページ>` なら Git のタブでその SSH 先（なければ加える）のページ（SSH Hosts のタブは
+/// Git のタブにまとめた）。
 pub fn select(tab: &str) {
     let (tab, page) = tab.split_once('/').unwrap_or((tab, ""));
-    if tab == "git" && !page.is_empty() {
-        // もう作ってあればそのページへ。まだなら、作ったときに開く。
-        match GIT_SETTINGS.with(|s| s.borrow().upgrade()) {
-            Some(settings) => settings.select(page),
-            None => {
-                GIT_PAGE.with(|p| p.replace(Some(page.to_owned())));
+    let tab = match tab {
+        "git" => {
+            if !page.is_empty() {
+                GIT_SCRIPT.with(|s| s.set(true));
+                crate::sshhosts::select_pending(crate::sshhosts::LOCAL, page);
             }
+            "git"
         }
-    }
-    if tab == "ssh-hosts" && !page.is_empty() {
-        let (host, page) = page.split_once('/').unwrap_or((page, ""));
-        crate::sshhosts::select_pending(host, page);
-    }
+        "ssh-hosts" => {
+            let (host, page) = page.split_once('/').unwrap_or((page, ""));
+            if !host.is_empty() {
+                crate::sshhosts::select_pending(host, page);
+            }
+            "git"
+        }
+        other => other,
+    };
     if let Some(stack) = STACK.with(|s| s.borrow().upgrade()) {
         stack.set_visible_child_name(tab);
+    }
+}
+
+/// ローカルの git の設定を作った（Git のタブ）。`--settings git/<page>` で開いたなら、確認用の手順を動かす。
+pub(crate) fn local_settings_ready(settings: &Rc<crate::reposettings::RepoSettings>) {
+    if GIT_SCRIPT.with(|s| s.replace(false))
+        && let Ok(script) = std::env::var("AMONHEN_SETTINGS_SCRIPT")
+    {
+        settings.run_script(&script);
     }
 }
 

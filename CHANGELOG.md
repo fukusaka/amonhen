@@ -13,13 +13,47 @@ becomes the GitHub Release notes.
 
 - The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
   libadwaita and git.
+- ✨ Explain on a hunk's header (while the pointer is on it) explains that hunk with AI in one click (macOS and GTK4).
+- A Translate button at the end of the subject (while the pointer is over the commit details) and View > Show the
+  Message Translated (⌃⌘T, Alt+T in GTK4) translate a commit message in one step (macOS and GTK4).
+- The AI panel takes follow-up questions, sent with the conversation so far, and Continue in Claude Code carries the
+  conversation over to Claude Code in a terminal at the repository (macOS and GTK4).
+
+### [0.3.3] - 2026-12-03
+
+Fixes a crash on the Mac when switching pages in Settings > Git.
+
+#### Fixed
+
+- macOS: switching pages in Settings > Git no longer crashes the app. The window's height settles on the page's
+  content instead of swinging back and forth.
+
+### [0.3.2] - 2026-12-03
+
+Commit messages can be translated on the Mac with Apple Translation, and translations and ✨ suggestions now appear
+in place instead of in a window. Settings puts Git and SSH Hosts in one tab and fits its height to each tab, and the
+Sidebar button works again with a see-through background.
+
+#### Added
+
 - macOS: commit messages can be translated with Apple Translation, on the Mac and without an AI (macOS 15 and
   later). Settings > AI chooses Apple Translation, the default, or the AI.
 
 #### Changed
 
-- macOS: a translated message shows where the message is, with Show Original above the subject, instead of opening
-  in a panel. Show the Message Translated is also in the commit details' context menu.
+- A translated message shows where the message is, with Show Original above the subject, instead of opening in a
+  panel (macOS and GTK4). Show the Message Translated is also in the commit details' context menu.
+- ✨ in Working Copy puts the suggested message straight into Summary and Description as it streams, instead of
+  opening a window (macOS and GTK4). One Undo brings back the message before, and ✨ stops a suggestion.
+- Settings > Git and Settings > SSH Hosts are one Git tab, listing Local (this machine) first and then the SSH hosts
+  (macOS, GTK4 and Windows).
+- The Settings window's height follows the selected tab's content (macOS 15 and later, and GTK4).
+- AI prompts are edited in place in Settings > AI, with a tab per purpose, and saved as you type (macOS and GTK4).
+
+#### Fixed
+
+- macOS: the toolbar's Sidebar button and View > Show Sidebar work again when the window background is see-through,
+  and the toolbar's divider follows the sidebar's width there.
 
 ### [0.3.1] - 2026-12-02
 

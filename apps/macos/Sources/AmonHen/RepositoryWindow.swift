@@ -347,6 +347,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         reflog.actions = actions
         connectSettings()
         loadForm()
+        toolbar.trackedSplitView = mainSplit?.splitView
         window.toolbar = toolbar.toolbar
         toolbar.setRepository(window.title)
     }
@@ -1198,8 +1199,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     private func updateSignaturePlace() {
         let place = if let host = RepositoryLocation.host(location) {
             Settings.checkSignaturesLocally(on: Settings.sshHost(of: location) ?? host)
-                ? SignaturePlace(local: true, detail: L("chosen in Settings > SSH Hosts"))
-                : SignaturePlace(local: false, host: host, detail: L("chosen in Settings > SSH Hosts"))
+                ? SignaturePlace(local: true, detail: L("chosen for the host in Settings > Git"))
+                : SignaturePlace(local: false, host: host, detail: L("chosen for the host in Settings > Git"))
         } else {
             SignaturePlace(local: true, detail: L("the repository is on this Mac"))
         }
@@ -1764,6 +1765,9 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
 
     /// View > Go to Parent（⌥⌘↓）・Go to Child（⌥⌘↑）。最初の親・最初の子へ移る。
     @objc func goToParent(_ sender: Any?) { goTo(detail.currentParents.first) }
+
+    /// View > Show the Message Translated（⌃⌘T）: History の詳細のメッセージを訳す・原文に戻す。
+    @objc func translateMessage(_ sender: Any?) { detail.translateMessage() }
     @objc func goToChild(_ sender: Any?) { goTo(detail.currentChildren.first) }
 
     private func goTo(_ hex: String?) {
@@ -2845,10 +2849,16 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         #selector(undoOperation(_:)),
     ]
 
+    /// サイドバーを開け閉めする（ツールバーの「Sidebar」と表示 > サイドバーを表示）。`toggleSidebar(_:)` のまま
+    /// 送ると、手前の分割（History と詳細など、サイドバーのないもの）に届き、窓の後ろを透かすときは押せなくなるので、
+    /// 窓がまとめて外側の分割に渡す。
+    @objc func toggleMainSidebar(_ sender: Any?) { mainSplit?.toggleSidebar(sender) }
+
     private func validate(_ action: Selector?) -> Bool {
         let sequence = workingCopy.sequence
         if commitEditor != nil, let action, Self.movesHead.contains(action) { return false }
         switch action {
+        case #selector(toggleMainSidebar(_:)): return mainSplit != nil
         case #selector(findNext(_:)), #selector(findPrevious(_:)): return history.hasSearch
         case #selector(continueSequence(_:)), #selector(abortSequence(_:)): return sequence != nil
         case #selector(skipSequence(_:)): return sequence.map { $0.hasPrefix("rebase") || $0 == "cherry-pick" || $0 == "am" } ?? false
@@ -2862,6 +2872,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         case #selector(popStash(_:)), #selector(showStashes(_:)): return latestStash != nil
         case #selector(undoOperation(_:)): return undoLabel != nil
         case #selector(goToHead(_:)): return latestRefs?.head != nil
+        case #selector(translateMessage(_:)): return pages?.page == .history && detail.canTranslate
         // 編集の間は全部の行を出しているので、たたまない。
         case #selector(foldAllMerges(_:)), #selector(showAllMerges(_:)): return commitEditor == nil
         case #selector(addSubtree(_:)): return subtreeList.available
@@ -2945,6 +2956,8 @@ extension RepositoryWindow {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleMainSidebar(_:)):
+            item.title = mainSplit?.splitViewItems.first?.isCollapsed == true ? L("Show Sidebar") : L("Hide Sidebar")
         case #selector(openInEditor(_:)):
             item.toolTip = ExternalEditor.toolTip
         case #selector(undoOperation(_:)):
@@ -2963,6 +2976,8 @@ extension RepositoryWindow {
             item.state = pages?.page == .reflog ? .on : .off
         case #selector(showRepositorySettings(_:)):
             item.state = pages?.page == .settings ? .on : .off
+        case #selector(translateMessage(_:)):
+            item.state = detail.isTranslated ? .on : .off
         default:
             break
         }

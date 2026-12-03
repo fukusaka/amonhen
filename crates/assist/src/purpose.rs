@@ -55,6 +55,18 @@ impl Purpose {
         }
     }
 
+    /// Settings > AI の用途のタブに出す短い名前（macOS 版の `shortTitle`）。
+    pub fn short_title(self) -> String {
+        match self {
+            Purpose::Translate => tr!("Translate Message"),
+            Purpose::ExplainCommit => tr!("Explain Commit"),
+            Purpose::ExplainHunk => tr!("Explain Hunk"),
+            Purpose::SuggestMessage => tr!("Suggest Message"),
+            Purpose::ResolveConflict => tr!("Resolve Conflict"),
+            Purpose::ExplainConflict => tr!("Explain Conflict"),
+        }
+    }
+
     /// プロンプトで使える変数。
     pub fn variables(self) -> &'static [&'static str] {
         match self {
@@ -249,7 +261,57 @@ pub fn fill(template: &str, variables: &Variables, purpose: Purpose) -> Result<S
 
 /// 送るプロンプト: `template` に差し込み、返事の形を末尾に足す。
 pub fn build(template: &str, variables: &Variables, purpose: Purpose) -> Result<String, String> {
+    build_with(template, variables, purpose, None)
+}
+
+/// 解説の窓の問答（最初の答えと、続けて聞いた問いとその答え）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    /// 続けて聞いた問い（最初の答えは None）。
+    pub question: Option<String>,
+    pub answer: String,
+}
+
+/// 窓で続けて聞くときの、それまでの問答と新しい問い。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conversation {
+    pub turns: Vec<Turn>,
+    pub question: String,
+}
+
+impl Conversation {
+    /// プロンプトの後ろに足す節。`keeps_format` なら、答えも最初と同じ形にさせる（macOS 版と同じ文）。
+    pub fn section(&self, language: &str, keeps_format: bool) -> String {
+        let mut out = String::from("\n\n# ここまでのやりとり\n");
+        for turn in &self.turns {
+            if let Some(question) = &turn.question {
+                out.push_str(&format!("\n## 利用者の問い\n{question}\n"));
+            }
+            out.push_str(&format!("\n## あなたの答え\n{}\n", turn.answer));
+        }
+        out.push_str(&format!(
+            "\n# 続けての問い\n{}\n\n上のやりとりを踏まえて、続けての問いに{language}で答えてください。",
+            self.question
+        ));
+        if keeps_format {
+            out.push_str("答えは最初と同じ形にしてください。");
+        }
+        out
+    }
+}
+
+/// [`build`] の、続けて聞くときの形。問答の節は返事の形の指定より前に置く（指定はいつも最後）。
+pub fn build_with(
+    template: &str,
+    variables: &Variables,
+    purpose: Purpose,
+    conversation: Option<&Conversation>,
+) -> Result<String, String> {
     let mut prompt = fill(template, variables, purpose)?;
+    if let Some(conversation) = conversation {
+        let language = variables.get("language").map_or("", String::as_str);
+        prompt.push_str(&conversation.section(language, purpose.output_contract().is_some()));
+    }
     if let Some(contract) = purpose.output_contract() {
         prompt.push_str(&fill(contract, variables, purpose)?);
     }
@@ -370,5 +432,51 @@ mod tests {
             reason: None,
         };
         assert!(marked.has_markers());
+    }
+
+    #[test]
+    fn a_follow_up_goes_before_the_output_contract() {
+        let conversation = Conversation {
+            turns: vec![
+                Turn {
+                    question: None,
+                    answer: "first".into(),
+                },
+                Turn {
+                    question: Some("why?".into()),
+                    answer: "because".into(),
+                },
+            ],
+            question: "and then?".into(),
+        };
+        let v = vars(&[
+            ("path", "a.rs"),
+            ("ours", "o"),
+            ("theirs", "t"),
+            ("base", ""),
+            ("language", "日本語"),
+        ]);
+        let out = build_with(
+            "P {{path}}",
+            &v,
+            Purpose::ResolveConflict,
+            Some(&conversation),
+        )
+        .unwrap();
+        let section = out.find("# ここまでのやりとり").unwrap();
+        let contract = out.find("JSON").unwrap();
+        assert!(section < contract);
+        assert!(out.contains(
+            "\n## あなたの答え\nfirst\n\n## 利用者の問い\nwhy?\n\n## あなたの答え\nbecause\n"
+        ));
+        assert!(
+            out.contains(
+                "続けての問いに日本語で答えてください。答えは最初と同じ形にしてください。"
+            )
+        );
+        // 形の指定のない用途では、形の一言を足さない。
+        let explain = build_with("P", &v, Purpose::ExplainConflict, Some(&conversation)).unwrap();
+        assert!(explain.ends_with("続けての問いに日本語で答えてください。"));
+        assert_eq!(build("P", &v, Purpose::ExplainConflict).unwrap(), "P");
     }
 }

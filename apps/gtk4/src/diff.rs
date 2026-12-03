@@ -484,6 +484,8 @@ pub struct State {
     on_toggle_folder: Option<Rc<dyn Fn(String)>>,
     /// hunk の見出しの左の、前後を広げる印を押したときに呼ぶ（ファイルの番号）。あれば印を出す。
     on_expand_hunk: Option<Rc<dyn Fn(usize)>>,
+    /// hunk の見出しの ✨ を押した（その hunk の見出しの行）。マウスが乗っている見出しの右端に出す。
+    on_explain_hunk: Option<Rc<dyn Fn(usize)>>,
     /// マウスが乗っているファイルの見出し。
     hovered_file: Option<usize>,
     /// 行の位置のずれ（行、高さ。行の順）。その行の後ろに高さの分だけ空ける（負なら詰める）。
@@ -566,10 +568,17 @@ pub enum GapAction {
     Stage,
     Unstage,
     Discard,
+    /// その hunk を AI で解説する（マウスが乗っているときだけ）。
+    Explain,
 }
 
 /// 1 度に開く行数。
 const GAP_STEP: u32 = 20;
+
+/// hunk の見出しの ✨ の文字。
+fn explain_title() -> String {
+    format!("✨ {}", tr!("Explain"))
+}
 
 /// 隙間の行の置き場所（部品の中の座標）。
 struct GapLayout {
@@ -1344,6 +1353,12 @@ impl DiffWidget {
     /// フォルダの行を押したら `f(フォルダのパス)` を呼ぶ。
     pub fn connect_toggle_folder(&self, f: impl Fn(String) + 'static) {
         self.state().on_toggle_folder = Some(Rc::new(f));
+    }
+
+    /// マウスが乗っている hunk の見出しに ✨（AI で解説）を出し、押したら `f(見出しの行)` を呼ぶ（AI を選んで
+    /// いるときだけ出す）。
+    pub fn connect_explain_hunk(&self, f: impl Fn(usize) + 'static) {
+        self.state().on_explain_hunk = Some(Rc::new(f));
     }
 
     /// hunk の見出しの左に前後を広げる印を出し、押したら `f(ファイルの番号)` を呼ぶ。
@@ -2297,6 +2312,13 @@ impl DiffWidget {
                 }
                 return;
             }
+            // hunk の見出しの ✨: その hunk を AI で解説する。
+            if let Some(row) = self.row_at(y as f64)
+                && view.view.rows[row].kind == DiffRow::HUNK
+                && self.explain_click(x, y, row as u32)
+            {
+                return;
+            }
             // hunk の見出しの左の印: そのファイルの前後の行を広げる。
             let expand = {
                 let st = self.state();
@@ -2345,6 +2367,10 @@ impl DiffWidget {
                 Self::text_left(&st, &view),
             )
         };
+        // hunk の見出しの ✨（隙間で描かない差分。隙間の行の ✨ は `gap_click` が扱う）。
+        if !folds && row.kind == DiffRow::HUNK && self.explain_click(x, y, index) {
+            return;
+        }
         // 隙間の行: ボタン・札で開く・畳む、hunk の操作。行のほかの所は何もしない（選ばない）。
         if folds && row.kind == DiffRow::HUNK {
             self.gap_click(x, y, index);
@@ -3180,6 +3206,13 @@ impl DiffWidget {
                 snapshot.pop();
             }
         }
+        if !st.folds
+            && let Some((index, action)) = st.hovered_gap
+            && index < st.row_count()
+        {
+            let top = st.row_y(index) - scroll_y;
+            self.draw_explain_button(snapshot, st, top, width, action.is_some());
+        }
         if !st.decor.folders.is_empty() {
             self.draw_folders(snapshot, st, &view, scroll_y, width, height);
         }
@@ -3892,6 +3925,23 @@ impl DiffWidget {
             ));
             right -= w + 2.0;
         }
+        // hunk の操作の左に ✨（マウスが乗っていて、下に変更があるときだけ）。
+        if st.hovered_gap.is_some_and(|(r, _)| r == index)
+            && Self::can_explain(st)
+            && rows[index as usize + 1..]
+                .iter()
+                .take_while(|r| !matches!(r.kind, DiffRow::HUNK | DiffRow::FILE))
+                .any(Self::is_change)
+        {
+            let layout = self.small_layout(&explain_title(), true);
+            let w = size(&layout).0 + 12.0;
+            buttons.push((
+                GapAction::Explain,
+                graphene::Rect::new(right - w, y, w, height),
+                layout,
+            ));
+            right -= w + 2.0;
+        }
         // 中央の札（自分の幅だけで中央に置く。ボタンが出ても動かない）と、その右の開く・畳む。hunk の操作に
         // かかるなら左へずらし、入らなければ短い札（「⋯ n」。変更のない行を隠しているときだけ）にする。
         let mut pill = None;
@@ -4044,7 +4094,7 @@ impl DiffWidget {
             };
             let hunk = matches!(
                 action,
-                GapAction::Stage | GapAction::Unstage | GapAction::Discard
+                GapAction::Stage | GapAction::Unstage | GapAction::Discard | GapAction::Explain
             );
             if hunk {
                 if hovered {
@@ -4129,6 +4179,131 @@ impl DiffWidget {
     }
 
     /// `index` 行目（隙間の行）の今の置き場所。
+    /// hunk の見出しに ✨ を出せるか（持ち主が解説を受け付け、AI を選んでいる）。
+    fn can_explain(st: &State) -> bool {
+        st.on_explain_hunk.is_some() && crate::assist::is_ready()
+    }
+
+    /// `index` 行目（hunk の見出し）の hunk を AI で解説する。
+    fn explain_hunk(&self, index: u32) {
+        let f = {
+            let mut st = self.state();
+            st.hovered_gap = None;
+            st.on_explain_hunk.clone()
+        };
+        self.queue_draw();
+        if let Some(f) = f {
+            f(index as usize);
+        }
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨ の置き場所（部品の中の座標）と文字。
+    fn explain_rect(&self, st: &State, top: f32, width: f32) -> (graphene::Rect, pango::Layout) {
+        let layout = self.small_layout(&explain_title(), true);
+        let w = layout.pixel_size().0 as f32 + 12.0;
+        let rh = st.row_height;
+        let height = (rh - 4.0).max(10.0);
+        (
+            graphene::Rect::new(width - 10.0 - w, top + (rh - height) / 2.0, w, height),
+            layout,
+        )
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨（行の文字に重なるので、下を帯の色で塗ってから描く）。
+    fn draw_explain_button(
+        &self,
+        snapshot: &gtk::Snapshot,
+        st: &State,
+        top: f32,
+        width: f32,
+        hovered: bool,
+    ) {
+        let (rect, layout) = self.explain_rect(st, top, width);
+        let fg = self.color();
+        let accent = gdk::RGBA::new(0.21, 0.52, 0.89, 1.0);
+        snapshot.append_color(
+            &self.band_color(&fg),
+            &graphene::Rect::new(rect.x() - 8.0, top, width - rect.x() + 8.0, st.row_height),
+        );
+        let size = graphene::Size::new(4.0, 4.0);
+        snapshot.push_rounded_clip(&gsk::RoundedRect::new(rect, size, size, size, size));
+        snapshot.append_color(
+            &gdk::RGBA::new(
+                accent.red(),
+                accent.green(),
+                accent.blue(),
+                if hovered { 0.24 } else { 0.12 },
+            ),
+            &rect,
+        );
+        snapshot.pop();
+        let (w, h) = layout.pixel_size();
+        snapshot.save();
+        snapshot.translate(&graphene::Point::new(
+            rect.x() + (rect.width() - w as f32) / 2.0,
+            rect.y() + (rect.height() - h as f32) / 2.0,
+        ));
+        snapshot.append_layout(&layout, &accent);
+        snapshot.restore();
+    }
+
+    /// 隙間で描かない差分で、マウスの乗っている hunk の見出しと、✨ に乗っているかを決める。
+    fn hover_hunk(&self, at: Option<(f32, f32)>) {
+        let scroll = self.vadjustment().map_or(0.0, |a| a.value()) as f32;
+        let width = self.width() as f32;
+        let (before, now) = {
+            let mut st = self.state();
+            let before = st.hovered_gap;
+            self.ensure_font(&mut st);
+            let now = match (at, st.view.clone()) {
+                (Some((x, y)), Some(view)) if Self::can_explain(&st) => {
+                    let index = st.row_at(y + scroll);
+                    (index >= 0
+                        && (index as u32) < st.row_count()
+                        && view.view.rows[index as usize].kind == DiffRow::HUNK)
+                        .then(|| {
+                            let index = index as u32;
+                            let (r, _) = self.explain_rect(&st, st.row_y(index) - scroll, width);
+                            let on = graphene::Rect::new(
+                                r.x() - 2.0,
+                                r.y() - 3.0,
+                                r.width() + 4.0,
+                                r.height() + 6.0,
+                            )
+                            .contains_point(&graphene::Point::new(x, y));
+                            (index, on.then_some(GapAction::Explain))
+                        })
+                }
+                _ => None,
+            };
+            st.hovered_gap = now;
+            (before, now)
+        };
+        if before != now {
+            self.queue_draw();
+        }
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨ を押したなら解説を始めて true。
+    fn explain_click(&self, x: f32, y: f32, index: u32) -> bool {
+        let scroll = self.vadjustment().map_or(0.0, |a| a.value()) as f32;
+        let width = self.width() as f32;
+        let hit = {
+            let mut st = self.state();
+            if st.hovered_gap.map(|(r, _)| r) != Some(index) || !Self::can_explain(&st) {
+                return false;
+            }
+            self.ensure_font(&mut st);
+            let (r, _) = self.explain_rect(&st, st.row_y(index) - scroll, width);
+            graphene::Rect::new(r.x() - 2.0, r.y() - 3.0, r.width() + 4.0, r.height() + 6.0)
+                .contains_point(&graphene::Point::new(x, y))
+        };
+        if hit {
+            self.explain_hunk(index);
+        }
+        hit
+    }
+
     fn gap_layout_of(&self, index: u32) -> Option<GapLayout> {
         let scroll = self.vadjustment().map_or(0.0, |a| a.value()) as f32;
         let width = self.width() as f32;
@@ -4249,6 +4424,10 @@ impl DiffWidget {
                 }
                 return;
             }
+            GapAction::Explain => {
+                self.explain_hunk(index);
+                return;
+            }
         };
         if let Some(f) = on_set {
             f(gap, new);
@@ -4262,6 +4441,8 @@ impl DiffWidget {
         let (before, gap, block) = {
             let mut st = self.state();
             if !st.folds {
+                drop(st);
+                self.hover_hunk(at);
                 return;
             }
             // 比べるための前の値（下でボタンを並べるために行だけ先に書く）。

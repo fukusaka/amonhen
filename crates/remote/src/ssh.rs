@@ -836,12 +836,12 @@ fn prepare(
         // PATH のものを使うと決めたのに、ないか、このビルドではない。
         return Err(if installed.is_empty() {
             tr!(
-                "No amonhen on the PATH of the SSH host ({host}). Settings > SSH Hosts chooses the one on the PATH; choose another engine there, or install this build on the host",
+                "No amonhen on the PATH of the SSH host ({host}). The host’s settings choose the one on the PATH; choose another engine there, or install this build on the host",
                 host = target.destination
             )
         } else {
             tr!(
-                "The amonhen on the PATH of the SSH host ({host}) is another build ({version}). Settings > SSH Hosts chooses the one on the PATH; choose another engine there, or install this build on the host",
+                "The amonhen on the PATH of the SSH host ({host}) is another build ({version}). The host’s settings choose the one on the PATH; choose another engine there, or install this build on the host",
                 host = target.destination,
                 version = installed_version.trim()
             )
@@ -879,7 +879,7 @@ fn prepare(
             .into());
         } else if push == Some(false) {
             return Err(tr!(
-                "No usable engine on the SSH host ({host}), and sending one is turned off (Settings > SSH Hosts, or AMONHEN_PUSH=0). Install amonhen on the host’s PATH, or set its location with AMONHEN_REMOTE_ENGINE",
+                "No usable engine on the SSH host ({host}), and sending one is turned off (the host’s settings, or AMONHEN_PUSH=0). Install amonhen on the host’s PATH, or set its location with AMONHEN_REMOTE_ENGINE",
                 host = target.destination
             )
             .into());

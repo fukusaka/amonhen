@@ -603,6 +603,12 @@
 "Previous" = "前へ";
 "Next" = "次へ";
 "Explain This Hunk with AI" = "AI でこの hunk を解説";
+"Explain" = "解説";
+"Ask a follow-up…" = "続けて聞く…";
+"Continue in Claude Code" = "Claude Code で続ける";
+"Open Claude Code in Terminal at the repository with this conversation" = "この問答を持たせて、リポジトリの場所の Claude Code を Terminal で開く";
+"Couldn’t open Terminal: %@" = "Terminal を開けませんでした: %@";
+"Terminal isn’t installed." = "Terminal がありません。";
 "Binary" = "バイナリ";
 "Expand the commit details to fill the right column (click again to restore)." = "コミット情報だけを右の列いっぱいに広げる（もう一度押すと戻す）";
 "AI: Explain this commit (or the combined diff of the selected commits)." = "AI: このコミット（複数選んでいればまとめた差分）を解説する";
@@ -868,8 +874,6 @@
 "Discard the working tree changes and return to the content of the next commit (the index)" = "作業ツリーの変更を捨て、次のコミットに含める内容（index）に戻す";
 "Discard the selected lines’ changes from the working tree (included lines are excluded first)" = "選んだ行の変更を作業ツリーから捨てる（含めている行は先に外す）";
 "The diff of %ld staged files" = "stage 済みの %ld ファイルの差分";
-"Suggested Commit Message" = "コミットメッセージの提案";
-"Use Message" = "メッセージに入れる";
 "Committed (hooks output)" = "コミットしました（hooks の出力）";
 "Couldn’t Commit" = "コミットできませんでした";
 "Not loaded yet" = "まだ読めていません";
@@ -985,6 +989,8 @@
 "View" = "表示";
 "Reload History, branches and Working Copy (they normally reload on their own when something changes)" = "History・ブランチ・Working Copy を読み直す（ふだんは変化を検知して自動で読み直す）";
 "Show Sidebar" = "サイドバーを表示";
+"Hide Sidebar" = "サイドバーを隠す";
+"Show or hide the sidebar" = "サイドバーを表示する・隠す";
 "Show Tab Bar" = "タブバーを表示";
 "Hide Tab Bar" = "タブバーを隠す";
 "One Line per Commit" = "コミットを 1 行で表示";
@@ -1491,8 +1497,8 @@
 "Stored in ~/Library/Application Support/Amon Hen/prompts." = "~/Library/Application Support/Amon Hen/prompts に置きます。";
 "With the base (diff3, zdiff3), the merge editor resolves one-sided conflicts by itself." = "元がある形式（diff3・zdiff3）なら、マージエディタが片側だけの変更を自分で解けます。";
 
-/* Settings > SSH Hosts */
-"SSH Hosts" = "SSH ホスト";
+/* Settings > Git の機械の一覧 */
+"Local" = "ローカル";
 "Connection" = "接続";
 "State" = "状態";
 "Check Connection" = "接続を確認";
@@ -1519,8 +1525,8 @@
 "Add an SSH host with +, or open one from Places." = "＋ で SSH 先を追加するか、場所から開きます。";
 "Applies to every repository on %@ (its ~/.gitconfig). git in a terminal there follows these too." = "%@ のすべてのリポジトリに効きます（そこの ~/.gitconfig）。そこの端末の git も同じ設定に従います。";
 "The engine on %@ runs the git on its PATH." = "%@ のエンジンは、その PATH の git を使います。";
-"The git on %@ runs this repository. Every repository on that host uses it. See it in Settings > SSH Hosts." = "%@ の git がこのリポジトリを動かしています。その SSH 先のすべてのリポジトリが同じものを使います。設定 > SSH ホストで見られます。";
-"chosen in Settings > SSH Hosts" = "設定 > SSH ホストで選択";
+"The git on %@ runs this repository. Every repository on that host uses it. See it under that host in Settings > Git." = "%@ の git がこのリポジトリを動かしています。その SSH 先のすべてのリポジトリが同じものを使います。設定 > Git のその SSH 先で見られます。";
+"chosen for the host in Settings > Git" = "設定 > Git のその SSH 先で選択";
 "Environment Variables" = "環境変数";
 "Use the login shell’s environment variables" = "ログインシェルの環境変数を使う";
 "Reads the PATH, SSH agent and GIT_* that an app opened from the Finder lacks, for git and ssh." = "Finder から開いたアプリにない PATH・SSH の agent・GIT_* をシェルから読み、git と ssh に渡します。";
@@ -1547,7 +1553,7 @@
 "Don’t send one" = "送らない";
 "Send the engine to %@?" = "%@ にエンジンを送りますか？";
 "Send a new version of the engine to %@?" = "%@ にエンジンの新しい版を送りますか？";
-"To open repositories on this host, Amon Hen puts its engine (amonhen, %@ MB, %@) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on in Settings > SSH Hosts." = "このホストのリポジトリを開くために、Amon Hen はエンジン（amonhen、%@ MB、%@）をホストに置いて動かします。送らない場合、設定 > SSH ホストで戻すまで、このホストにはエンジンを送りません。";
+"To open repositories on this host, Amon Hen puts its engine (amonhen, %@ MB, %@) on the host and runs it there. If you don’t send it, Amon Hen won’t send one to this host until you turn it back on for the host in Settings > Git." = "このホストのリポジトリを開くために、Amon Hen はエンジン（amonhen、%@ MB、%@）をホストに置いて動かします。送らない場合、設定 > Git のこのホストで戻すまで、このホストにはエンジンを送りません。";
 "Send" = "送る";
 "Don’t Send" = "送らない";
 "Send without asking to this host from now on" = "今後このホストには聞かずに送る";
@@ -1603,8 +1609,8 @@
 "Allowed signers" = "許可する署名者";
 "Public keys trusted to verify SSH signatures." = "SSH の署名の検証で信用する公開鍵です。";
 "Choose an allowed signers file" = "許可する署名者のファイルを選ぶ";
-"Signatures on this host are checked with this Mac’s keys, so this setting isn’t used. Set it in Settings > Git on this Mac, or choose The host’s git and keys for Verify with in Settings > SSH Hosts." = "この SSH 先の署名はこの Mac の鍵で検証するので、ここでの設定は使われません。この Mac の設定 > Git で設定するか、設定 > SSH ホストの「検証に使う鍵」を「SSH 先の git と鍵」にしてください。";
-"Open SSH Hosts" = "SSH ホストを開く";
+"Signatures on this host are checked with this Mac’s keys, so this setting isn’t used. Set it for Local in Settings > Git, or choose The host’s git and keys for Verify with under the host in Settings > Git." = "この SSH 先の署名はこの Mac の鍵で検証するので、ここでの設定は使われません。設定 > Git のローカルで設定するか、設定 > Git のその SSH 先で「検証に使う鍵」を「SSH 先の git と鍵」にしてください。";
+"Open Git Settings for the Host" = "Git の設定でこの SSH 先を開く";
 "The mailmap changed. Showing the names again." = "mailmap が変わったので、名前を出し直しました。";
 
 /* Range Diff */
@@ -2210,3 +2216,15 @@
 "The languages weren’t downloaded. Choose Translation again to download them." = "言語のデータがダウンロードされていません。もう一度「翻訳」を選ぶとダウンロードできます。";
 "Translated with %@" = "訳: %@";
 "Show Original" = "原文に戻す";
+"Translate" = "訳す";
+
+/* AI のメッセージの提案（Summary と Description に直接入れる） */
+"Suggesting…" = "提案しています…";
+"Stop Suggesting" = "提案をやめる";
+"Stop and go back to the message before" = "提案をやめて、前のメッセージに戻す";
+"Couldn’t suggest a commit message" = "コミットメッセージを提案できませんでした";
+
+/* Settings > AI のプロンプト（用途のタブとテキストエリア） */
+"Purpose" = "用途";
+"Translate Message" = "メッセージの翻訳";
+"Suggest Message" = "メッセージの提案";

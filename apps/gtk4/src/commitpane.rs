@@ -94,6 +94,25 @@ impl CommitPane {
                 });
                 details.tools.append(&files.expand_button());
             }
+            // hunk の見出しの ✨: その hunk を解説する（右クリックの項目と同じ）。
+            let (w, dw, dt) = (weak.clone(), files.diff().downgrade(), details.clone());
+            files.diff().connect_explain_hunk(move |row| {
+                let (Some(pane), Some(diff)) = (w.upgrade(), dw.upgrade()) else {
+                    return;
+                };
+                let Some(repo) = pane.repo.borrow().clone() else {
+                    return;
+                };
+                if let Some((path, hunk)) = diff.hunk_text(row) {
+                    crate::assist::explain_hunk(
+                        diff.root().and_downcast::<gtk::Window>(),
+                        repo.paths().workdir,
+                        path.unwrap_or_default(),
+                        hunk,
+                        dt.message(),
+                    );
+                }
+            });
             // 変更ファイルの右クリック: AI でこの hunk を解説、Blame（コミットのときだけ）・File History。
             let (w, dw, dt) = (weak.clone(), files.diff().downgrade(), details.clone());
             files.connect_file_items(move |path, y, can_blame, hunk_only| {

@@ -315,7 +315,7 @@ final class BackdropHostController: NSViewController {
         guard #available(macOS 26, *) else { return }
         if #available(macOS 27, *) { return }
         let tint = settings.toolbarColor.flatMap(NSColor.init(hex:))?.withAlphaComponent(settings.toolbarOpacity)
-        let spaces: [NSToolbarItem.Identifier] = [.space, .flexibleSpace, .sidebarTrackingSeparator]
+        let spaces: [NSToolbarItem.Identifier] = [.space, .flexibleSpace, .sidebarTrackingSeparator, .sidebarSeparator]
         for item in items where !spaces.contains(item.itemIdentifier) {
             item.style = tint == nil ? .plain : .prominent
             item.backgroundTintColor = tint

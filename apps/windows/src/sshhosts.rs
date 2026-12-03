@@ -148,24 +148,28 @@ pub struct State {
     pub pick_scan_root: Option<String>,
 }
 
-/// SSH 先ごとのページ（真ん中の列。訳は `tr!` と同じ表から）: 接続と、そこにあるすべてのリポジトリに効く
-/// Settings > Git と同じページ。
+/// 機械ごとのページ（真ん中の列。訳は `tr!` と同じ表から）: SSH 先は接続と、そこにあるすべてのリポジトリに効く
+/// git の設定のページ。ローカルには接続がない。
 pub const PAGES: [&str; 3] = ["Connection", "Git", "Environment Variables"];
+const CONNECTION_PAGE: usize = 0;
 const GIT_PAGE: usize = 1;
 const ENV_PAGE: usize = 2;
+/// 機械の一覧の「ローカル」（この機械）の名前（SSH 先の名前には `/` が入らないので、かぶらない。macOS 版・
+/// GTK4 版と同じ）。
+pub const LOCAL: &str = "/local";
 
 impl State {
     pub fn new() -> (Self, Vec<Job>) {
         let hosts = known_hosts();
         let mut state = Self {
-            selected: hosts.first().cloned(),
+            selected: Some(LOCAL.to_owned()),
             hosts,
             sessions: HashMap::new(),
             adding: None,
             removing: None,
             engine_path: None,
             epoch: 0,
-            page: 0,
+            page: GIT_PAGE,
             env_query: String::new(),
             pick_scan_root: None,
         };
@@ -175,7 +179,7 @@ impl State {
 
     /// 選んだ SSH 先にまだつないでいなければつなぐ。
     fn session_for_selected(&mut self) -> Option<Job> {
-        let host = self.selected.clone()?;
+        let host = self.selected.clone().filter(|h| h != LOCAL)?;
         if self.sessions.contains_key(&host) {
             return None;
         }
@@ -211,15 +215,33 @@ impl State {
         if self
             .selected
             .as_ref()
-            .is_none_or(|h| !self.hosts.contains(h))
+            .is_none_or(|h| h != LOCAL && !self.hosts.contains(h))
         {
-            self.selected = self.hosts.first().cloned();
+            self.selected = Some(LOCAL.to_owned());
         }
+        if self.is_local() && self.page == CONNECTION_PAGE {
+            self.page = GIT_PAGE;
+        }
+    }
+
+    /// ローカル（この機械）を選んでいるか。
+    pub fn is_local(&self) -> bool {
+        self.selected.as_deref() == Some(LOCAL)
+    }
+
+    /// 真ん中の列に出すページ（[`PAGES`] の番号。ローカルには接続がない）。
+    fn shown_pages(&self) -> Vec<usize> {
+        let first = if self.is_local() {
+            GIT_PAGE
+        } else {
+            CONNECTION_PAGE
+        };
+        (first..PAGES.len()).collect()
     }
 
     /// 選んだ SSH 先の選択を変え、新しい選択でつなぎ直す。
     fn save_options(&mut self, change: impl FnOnce(&mut HostOptions)) -> Option<Job> {
-        let host = self.selected.clone()?;
+        let host = self.selected.clone().filter(|h| h != LOCAL)?;
         let mut options = crate::remote::host_options(&host);
         let before = options.clone();
         change(&mut options);
@@ -230,11 +252,17 @@ impl State {
         Some(self.connect(&host))
     }
 
-    /// Git のページで選んでいる SSH 先（Settings > Git の部品をそこに向ける）。
+    /// Git のページで選んでいる SSH 先（Settings > Git の部品をそこに向ける）。ローカルなら None。
     pub fn git_host(&self) -> Option<String> {
         (self.page == GIT_PAGE)
             .then(|| self.selected.clone())
             .flatten()
+            .filter(|h| h != LOCAL)
+    }
+
+    /// Git のページを出しているなら、Settings > Git の部品を向ける先（ローカルなら `Some(None)`）。
+    pub fn git_target(&self) -> Option<Option<String>> {
+        (self.page == GIT_PAGE && self.selected.is_some()).then(|| self.git_host())
     }
 
     /// つながっている SSH 先のエンジン。
@@ -249,8 +277,8 @@ impl State {
         let mut jobs = Vec::new();
         match event {
             Event::Page(Some(i)) => {
-                if i < PAGES.len() {
-                    self.page = i;
+                if let Some(&page) = self.shown_pages().get(i) {
+                    self.page = page;
                 }
             }
             Event::Page(None) => {}
@@ -259,18 +287,29 @@ impl State {
             }
             Event::ScanDepth(_, None) => {}
             Event::ScanRemove(path) => crate::repositories::remove_scan_root(&path),
-            Event::ScanAdd => self.pick_scan_root = self.selected.clone(),
+            Event::ScanAdd => {
+                self.pick_scan_root = self.selected.clone().filter(|h| h != LOCAL);
+            }
             Event::EnvQuery(text) => self.env_query = text,
             Event::LoginShell(on) => {
                 jobs.extend(self.save_options(|o| o.login_shell = on.then_some(true)));
             }
             Event::Select(Some(i)) => {
-                if let Some(host) = self.hosts.get(i).cloned()
+                // 一覧の先頭はローカル、その下が SSH 先。
+                let host = if i == 0 {
+                    Some(LOCAL.to_owned())
+                } else {
+                    self.hosts.get(i - 1).cloned()
+                };
+                if let Some(host) = host
                     && self.selected.as_ref() != Some(&host)
                 {
                     self.selected = Some(host);
                     self.engine_path = None;
                     self.removing = None;
+                    if self.is_local() && self.page == CONNECTION_PAGE {
+                        self.page = GIT_PAGE;
+                    }
                     jobs.extend(self.session_for_selected());
                 }
             }
@@ -305,7 +344,7 @@ impl State {
                 }
             }
             Event::Remove => {
-                if let Some(host) = &self.selected {
+                if let Some(host) = self.selected.as_ref().filter(|h| *h != LOCAL) {
                     let places = crate::repositories::places_on_host(host);
                     if places != (0, 0) {
                         self.removing = Some(places);
@@ -325,7 +364,7 @@ impl State {
                 }
             }
             Event::Check => {
-                if let Some(host) = self.selected.clone() {
+                if let Some(host) = self.selected.clone().filter(|h| h != LOCAL) {
                     jobs.push(self.connect(&host));
                 }
             }
@@ -410,7 +449,7 @@ impl State {
 
     /// 選んだ SSH 先を一覧から外す（＋ で加えたものと、つながり）。
     fn forget_selected(&mut self) {
-        let Some(host) = self.selected.take() else {
+        let Some(host) = self.selected.take().filter(|h| h != LOCAL) else {
             return;
         };
         let mut added = added_hosts();
@@ -615,10 +654,24 @@ fn button(text: String, on: Callback<()>, enabled: bool, accent: bool) -> View {
 }
 
 /// `git` は、Git のページで出す Settings > Git の部品（SSH 先に向けたもの。読み終えていなければ None）。
-pub fn view(state: &State, callbacks: &Callbacks<'_>, git: Option<View>) -> View {
+/// Settings > Git（ローカルと SSH 先）。`git` は SSH 先の Git のページの部品、`local_git`・`local_env` はローカルの
+/// Git と環境変数のページ。
+pub fn view(
+    state: &State,
+    callbacks: &Callbacks<'_>,
+    git: Option<View>,
+    local_git: View,
+    local_env: View,
+) -> View {
     let ok = Color::rgb(0x2e, 0x9e, 0x4f);
     let error = Color::rgb(0xd0, 0x3a, 0x3a);
-    // 左: SSH 先の一覧と ＋／−。
+    // 左: 機械の一覧（先頭にローカル）と ＋／−（SSH 先だけ）。
+    let local_row = (
+        LOCAL.to_owned(),
+        ListViewItem::new()
+            .min_height(crate::small::ROW_HEIGHT)
+            .content(TextBlock::new().text(tr!("Local"))),
+    );
     let rows = state.hosts.iter().map(|host| {
         let unreachable = state
             .sessions
@@ -646,16 +699,25 @@ pub fn view(state: &State, callbacks: &Callbacks<'_>, git: Option<View>) -> View
                 ),
         )
     });
-    let selected = state
-        .selected
-        .as_ref()
-        .and_then(|h| state.hosts.iter().position(|x| x == h));
+    let selected = if state.is_local() {
+        Some(0)
+    } else {
+        state
+            .selected
+            .as_ref()
+            .and_then(|h| state.hosts.iter().position(|x| x == h))
+            .map(|i| i + 1)
+    };
     let list = ListView::new()
         .selected_index(selected)
         .on_selection_changed((callbacks.event)(Event::Select))
-        .collection_slot(ListViewSlot::Items, rows);
-    let mut left: Vec<(String, View)> =
-        vec![("list".into(), Border::new().height(240.0).content(list))];
+        .collection_slot(ListViewSlot::Items, std::iter::once(local_row).chain(rows));
+    // 機械が増えたり減ったりしたら、一覧を作り直す（同じ一覧に行を足しながら選ぶ行を変えると、まだない行を選ぶ
+    // ことになり、WinUI が断って落ちる）。
+    let mut left: Vec<(String, View)> = vec![(
+        format!("list|{}", state.hosts.join("|")),
+        Border::new().height(240.0).content(list),
+    )];
     left.push((
         "buttons".into(),
         StackPanel::new()
@@ -667,7 +729,7 @@ pub fn view(state: &State, callbacks: &Callbacks<'_>, git: Option<View>) -> View
                     .tooltip(tr!("Add an SSH host")),
                 crate::small::button("−", |b| {
                     b.on_click((callbacks.button)(|| Event::Remove))
-                        .is_enabled(state.selected.is_some())
+                        .is_enabled(state.selected.is_some() && !state.is_local())
                 })
                 .tooltip(tr!("Forget this host")),
             )),
@@ -680,20 +742,24 @@ pub fn view(state: &State, callbacks: &Callbacks<'_>, git: Option<View>) -> View
         .children([View::keyed_fragment(left)]);
 
     let right: View = match &state.selected {
+        Some(_) if state.is_local() && state.page == ENV_PAGE => local_env,
+        Some(_) if state.is_local() => local_git,
         None => note(tr!("Add an SSH host with +, or open one from Places.")).into(),
         Some(host) if state.page == GIT_PAGE => git_view(state, host, callbacks, git, error),
         Some(host) if state.page == ENV_PAGE => env_view(state, host, callbacks, error),
         Some(host) => connection_view(state, host, callbacks, ok, error),
     };
     // 真ん中: 選んだ SSH 先のページ。
+    let shown = state.shown_pages();
     let pages = ListView::new()
-        .selected_index(Some(state.page))
+        .selected_index(shown.iter().position(|&p| p == state.page))
         .on_selection_changed((callbacks.event)(Event::Page))
         .collection_slot(
             ListViewSlot::Items,
-            PAGES.iter().map(|title| {
+            shown.iter().map(|&i| {
+                let title = PAGES[i];
                 (
-                    (*title).to_owned(),
+                    title.to_owned(),
                     ListViewItem::new()
                         .min_height(crate::small::ROW_HEIGHT)
                         .content(
@@ -705,7 +771,7 @@ pub fn view(state: &State, callbacks: &Callbacks<'_>, git: Option<View>) -> View
         );
     StackPanel::new().children((
         TextBlock::new()
-            .text(tr!("SSH Hosts"))
+            .text("Git")
             .font_size(20.0)
             .margin(Thickness::new(0.0, 16.0, 0.0, 10.0)),
         Grid::new()
@@ -717,7 +783,12 @@ pub fn view(state: &State, callbacks: &Callbacks<'_>, git: Option<View>) -> View
             .column_spacing(16.0)
             .children((
                 left,
-                Border::new().grid_column(1).content(pages),
+                // ローカルと SSH 先とでは行が違う（ローカルには接続がない）ので、別の一覧として作る（同じ一覧の行を
+                // 入れ替えると、選んでいた行の位置がずれて、違うページが選ばれる）。
+                Border::new().grid_column(1).content(View::keyed_fragment([(
+                    if state.is_local() { "local" } else { "host" }.to_owned(),
+                    pages,
+                )])),
                 // 選んだ SSH 先・ページ・つながりの状態が変わったら作り直す（同じ形の部品を使い回すと、つながった
                 // ときに中身が出し直されないことがある）。
                 Border::new()

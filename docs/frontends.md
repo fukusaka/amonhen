@@ -108,6 +108,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
+| Window height follows the selected tab's content | ✓ | ✓ | n/a | n/a | n/a | n/a | macOS: macOS 15 and later; on 14 the window is resizable.<br>GTK4: Measured when a tab is selected and every 0.4 s while the window is open.<br>Windows: Settings is a page in the main window (Ctrl+,), as WinUI apps' settings pages are, not a window of its own. |
 | General: bookmark opened repositories | ✓ | ✓ | ✓ | n/a | n/a | n/a | TUI: No settings pages: the apps and `amonhen run` change the settings, which the TUI reads; `settings.json` `tui.mouse` sets the mouse default. |
 | General: reopen at launch, tab or window by default | — | — | — | n/a | n/a | n/a | macOS: Always reopens; no switch.<br>GTK4: Always reopens; no switch. |
 | General: fetch automatically | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: VSCode's own `git.autofetch`.<br>Windows: Windows: A failure is added to the status bar. |
@@ -118,6 +119,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Git > Programs: git, gpg, ssh-keygen, gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | VSCode: The extension runs the git chosen here for the machine, and VSCode's `git.path` only when none is chosen; gpg and ssh-keygen come from git's settings.<br>CLI: Via `amonhen run` (`programs`, `setMachineGit`).<br>Windows: In Settings > Git. |
 | Git > Environment Variables of this machine (pass, masked secrets) | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: VSCode's own environment, which the extension passes to the daemon. |
 | Environment Variables: use the login shell's (Read Again, SSH agent) | ✓ | — | — | n/a | n/a | n/a | GTK4: Left out: Linux sessions already carry it.<br>Windows: Left out: Windows gives apps the user's environment without a login shell.<br>VSCode: VSCode's own environment, which the extension passes to the daemon. |
+| Git: Local (this machine) and the SSH hosts in one tab | ✓ | ✓ | ✓ | n/a | n/a | n/a | Windows: One page of Settings, with Git and Environment Variables for Local. |
 | SSH Hosts: hosts with + / −, unreachable dimmed | ✓ | ✓ | ✓ | n/a | n/a | n/a | VSCode: Remote-SSH takes this role. |
 | SSH Hosts > Connection: state, Check Connection, engine | ✓ | ✓ | ✓ | n/a | n/a | n/a |  |
 | SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a |  |
@@ -134,6 +136,7 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Diff & Merge: unified/split, whitespace, context, wrap, tab width | — | — | — | — | n/a | n/a |  |
 | AI: backend, CLI location and version, model, language, per-repository permission | ✓ | ✓ | — | — | n/a | — | Neither app reads the CLI's login state; a missing CLI says to install it and sign in. |
 | AI prompts per purpose (edit, Restore Default, Try) | ✓ | ✓ | — | — | n/a | — |  |
+| AI prompts: a tab per purpose, edited in place | ✓ | ✓ | — | — | n/a | — |  |
 | Performance: commit-graph, shared daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | VSCode: `amonhen.writeCommitGraph`, `amonhen.daemon.enabled` and `amonhen.daemon.path` as VSCode settings. |
 | Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | GTK4: On Linux and the BSDs, uses Watchman through the engine as git's fsmonitor hook (`amonhen fsmonitor-watchman`); disabled when Watchman isn't installed or git is older than 2.26 (hook protocol 2).<br>VSCode: `amonhen.fsmonitor` as a VSCode setting, on by default. |
 | Performance: persistent cache location, size, clearing | ✓ | ✓ | ✓ | — | △ | n/a | History and AI results, one row each with its size and Clear. CLI: `log --rebuild`, `daemon rebuild`.<br>Windows: History only (there is no AI). |
@@ -342,11 +345,15 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | Claude Code and Codex | ✓ | ✓ | — | — | — | — |  |
 | Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — |  |
+| Translate in one click (Translate at the end of the subject, a shortcut) | ✓ | ✓ | — | — | — | — |  |
 | Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a |  |
-| Translation shown in place of the message, with Show Original | ✓ | — | — | — | — | — |  |
+| Translation shown in place of the message, with Show Original | ✓ | ✓ | — | — | — | — |  |
 | Explain a commit or a selection | ✓ | ✓ | — | — | — | — |  |
 | Suggest a commit message | ✓ | ✓ | — | — | — | — |  |
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — |  |
+| Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — |  |
+| Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — |  |
+| Continue an AI conversation in Claude Code | ✓ | ✓ | — | — | — | — |  |
 | Resolve a conflict with AI | ✓ | ✓ | — | — | — | — |  |
 | Resolve every file with AI | — | — | — | — | — | — | Designed in docs/ux.md (chapter 9), not built: the merge editor resolves one conflict at a time. |
 | Explain a conflict | ✓ | ✓ | — | — | — | — |  |

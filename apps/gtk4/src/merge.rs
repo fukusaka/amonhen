@@ -1927,6 +1927,7 @@ impl Editor {
             crate::assist::panel(
                 parent.as_ref(),
                 &tr!("Conflict Explanation"),
+                workdir.clone(),
                 None,
                 None,
                 crate::assist::work(move |run: crate::assist::Run| {
@@ -1972,6 +1973,7 @@ impl Editor {
             crate::assist::panel(
                 parent.as_ref(),
                 &tr!("Conflict Resolution"),
+                workdir.clone(),
                 Some(&tr!("Put in Result")),
                 Some(on_use),
                 crate::assist::work(move |run: crate::assist::Run| {

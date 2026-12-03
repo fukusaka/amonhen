@@ -744,7 +744,7 @@ impl RepoSettings {
             git.set_margin_bottom(6);
             git.set_tooltip_text(Some(&match &this.host {
                 Some(host) => tr!(
-                    "The git on {host} runs this repository. Every repository on that host uses it. See it in Settings > SSH Hosts.",
+                    "The git on {host} runs this repository. Every repository on that host uses it. See it under that host in Settings > Git.",
                     host = host
                 ),
                 None => tr!("This computer’s git runs this repository. Choose it in Settings > Git."),
@@ -2332,7 +2332,7 @@ impl RepoSettings {
             &format!(
                 "⚠ {}",
                 tr!(
-                    "Signatures on this host are checked with this computer’s keys, so this setting isn’t used. Set it in Settings > Git on this computer, or choose The host’s git and keys for Verify with in Settings > SSH Hosts."
+                    "Signatures on this host are checked with this computer’s keys, so this setting isn’t used. Set it for Local in Settings > Git, or choose The host’s git and keys for Verify with under the host in Settings > Git."
                 )
             ),
             &["settings-warning"],
@@ -2340,7 +2340,7 @@ impl RepoSettings {
         text.set_wrap(true);
         text.set_margin_start(8);
         note.append(&text);
-        let open = gtk::Button::with_label(&tr!("Open SSH Hosts"));
+        let open = gtk::Button::with_label(&tr!("Open Git Settings for the Host"));
         open.add_css_class("flat");
         open.set_halign(gtk::Align::Start);
         let page = format!("ssh-hosts/{host}/connection");

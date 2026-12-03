@@ -95,6 +95,16 @@ pub struct MessageAids {
     fields: RefCell<std::collections::HashMap<String, (String, String)>>,
     /// まだ書いていない下書き（鍵と中身）。打つたびに設定のファイルを書かないよう、少し待ってまとめて書く。
     unsaved_draft: RefCell<Option<(String, String)>>,
+    /// AI の提案を入れる前と後の件名・本文と、戻したか（Ctrl+Z 1 回で前に戻し、Ctrl+Shift+Z で入れ直す。
+    /// 件名と本文の両方を 1 回で。欄の中身が前とも後とも違えば、ふつうの Undo に任せる）。
+    suggestion_undo: RefCell<Option<SuggestionUndo>>,
+}
+
+/// AI の提案の Undo（[`MessageAids::remember_suggestion`]）。
+struct SuggestionUndo {
+    before: (String, String),
+    after: (String, String),
+    undone: bool,
 }
 
 fn icon_button(icon: &str, fallback: &str, tip: &str) -> gtk::Button {
@@ -133,6 +143,7 @@ impl MessageAids {
             recent: RefCell::default(),
             cursor: Cell::new(-1),
             before_recall: RefCell::default(),
+            suggestion_undo: RefCell::default(),
             quiet: Cell::new(false),
             fields: RefCell::default(),
             unsaved_draft: RefCell::default(),
@@ -198,6 +209,33 @@ impl MessageAids {
             glib::Propagation::Stop
         });
         subject.add_controller(keys);
+        // AI の提案の Ctrl+Z・Ctrl+Shift+Z（件名と本文を 1 回で戻す。欄のふつうの Undo より先に見る）。
+        for widget in [subject.upcast_ref::<gtk::Widget>(), body.upcast_ref()] {
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let w = Rc::downgrade(&this);
+            keys.connect_key_pressed(move |_, key, _, state| {
+                let Some(this) = w.upgrade() else {
+                    return glib::Propagation::Proceed;
+                };
+                let mods = state & gtk::accelerator_get_default_mod_mask();
+                let control = gtk::gdk::ModifierType::CONTROL_MASK;
+                let redo = match (key.to_lower(), mods) {
+                    (gtk::gdk::Key::z, m) if m == control => false,
+                    (gtk::gdk::Key::z, m) if m == control | gtk::gdk::ModifierType::SHIFT_MASK => {
+                        true
+                    }
+                    (gtk::gdk::Key::y, m) if m == control => true,
+                    _ => return glib::Propagation::Proceed,
+                };
+                if this.undo_suggestion(redo) {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+            widget.add_controller(keys);
+        }
         this
     }
 
@@ -266,6 +304,62 @@ impl MessageAids {
             self.body.buffer().set_text(body);
         }
         self.quiet.set(false);
+    }
+
+    /// AI の提案を入れる（流れてくる途中のものも）。件名と本文を入れ替え、下書きも覚える。
+    pub fn put_suggestion(self: &Rc<Self>, subject: &str, body: &str) {
+        self.fill(subject, Some(body));
+        self.save_draft();
+    }
+
+    /// 提案している間は、件名と本文を読み取り専用にする。
+    pub fn set_editable(&self, editable: bool) {
+        self.subject.set_editable(editable);
+        self.body.set_editable(editable);
+    }
+
+    /// 件名と本文（提案の前の文を覚えておくため）。
+    pub fn fields(&self) -> (String, String) {
+        self.texts()
+    }
+
+    /// 入れた提案を、Ctrl+Z 1 回で `before` に戻せるようにする。
+    pub fn remember_suggestion(&self, before: (String, String)) {
+        let after = self.texts();
+        self.suggestion_undo.replace(Some(SuggestionUndo {
+            before,
+            after,
+            undone: false,
+        }));
+    }
+
+    /// 提案の Undo（`redo` なら入れ直す）。欄が提案の前か後のままなら入れ替えて true、違えば（もう打った）
+    /// 覚えた分を捨てて false（ふつうの Undo に任せる）。
+    fn undo_suggestion(self: &Rc<Self>, redo: bool) -> bool {
+        let texts = self.texts();
+        let target = {
+            let undo = self.suggestion_undo.borrow();
+            let Some(u) = undo.as_ref() else { return false };
+            match (redo, u.undone) {
+                (false, false) if texts == u.after => Some(u.before.clone()),
+                (true, true) if texts == u.before => Some(u.after.clone()),
+                (false, true) | (true, false) if texts == u.before || texts == u.after => None,
+                _ => {
+                    drop(undo);
+                    self.suggestion_undo.replace(None);
+                    return false;
+                }
+            }
+        };
+        let Some((subject, body)) = target else {
+            // 戻す・入れ直すものがない向き（もう戻した後の Ctrl+Z など）: ふつうの Undo に渡す。
+            return false;
+        };
+        if let Some(u) = self.suggestion_undo.borrow_mut().as_mut() {
+            u.undone = !redo;
+        }
+        self.put_suggestion(&subject, &body);
+        true
     }
 
     /// 書きかけのメッセージを覚える（コミットするまで、アプリを終えても残る）。設定のファイルに書くのは、

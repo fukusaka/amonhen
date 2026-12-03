@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use amonhen_assist::{Cache, Cli, Prompts, Purpose, Variables};
+use amonhen_assist::{Cache, Cli, Conversation, Prompts, Purpose, Turn, Variables};
 use amonhen_model::tr;
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -317,12 +317,38 @@ pub type OnText = Rc<dyn Fn(&str)>;
 pub async fn run(
     parent: Option<gtk::Window>,
     purpose: Purpose,
-    mut variables: Variables,
+    variables: Variables,
     workdir: Option<PathBuf>,
     use_cache: bool,
     cancel: Arc<AtomicBool>,
     on_text: OnText,
 ) -> Result<String, String> {
+    let run = Run {
+        use_cache,
+        cancel,
+        on_text,
+        conversation: None,
+        prompt: Rc::default(),
+    };
+    run_in(parent, purpose, variables, workdir, run).await
+}
+
+/// [`run`] の、窓の問答の続きとして聞く形（`run.conversation`）。送ったプロンプトを `run.prompt` に残す
+/// （Claude Code に引き継ぐときに使う）。
+async fn run_in(
+    parent: Option<gtk::Window>,
+    purpose: Purpose,
+    mut variables: Variables,
+    workdir: Option<PathBuf>,
+    run: Run,
+) -> Result<String, String> {
+    let Run {
+        use_cache,
+        cancel,
+        on_text,
+        conversation,
+        prompt: record,
+    } = run;
     let (cli, executable) = match availability() {
         Availability::Ready(cli, path) => (cli, path),
         Availability::Missing(reason) => return Err(reason),
@@ -334,7 +360,8 @@ pub async fn run(
     };
     variables.entry("language".into()).or_insert_with(language);
     let template = template(parent.as_ref(), purpose, workdir.as_deref()).await;
-    let prompt = amonhen_assist::build(&template, &variables, purpose)?;
+    let prompt = amonhen_assist::build_with(&template, &variables, purpose, conversation.as_ref())?;
+    record.replace(prompt.clone());
     let model = model(cli);
     let key = amonhen_assist::cache_key(cli.id(), &model, purpose, &prompt);
     if use_cache && let Some(cached) = cache().get(&key) {
@@ -387,9 +414,14 @@ pub struct Run {
     pub use_cache: bool,
     pub cancel: Arc<AtomicBool>,
     pub on_text: OnText,
+    /// 窓で続けて聞くときの、それまでの問答と新しい問い（最初の問い合わせでは None）。
+    pub conversation: Option<Conversation>,
+    /// 送ったプロンプトを入れる所。
+    pub prompt: Rc<RefCell<String>>,
 }
 
-/// 返事を流しながら見せる部品: 文と、状態・コピー・作り直し（キャッシュを使わない）・「使う」のボタンの帯。
+/// 返事を流しながら見せる部品: 問答の文と、状態・Claude Code で続ける・コピー・作り直し（キャッシュを使わない）・
+/// 「使う」のボタンの帯。続けて聞くと、前の問答を含めて送る（[`ResultView::ask`]）。
 pub struct ResultView {
     /// 文の欄。
     pub body: gtk::Label,
@@ -399,18 +431,27 @@ pub struct ResultView {
     status: gtk::Label,
     regenerate: gtk::Button,
     use_button: gtk::Button,
+    hand_off: gtk::Button,
     work: Work,
     on_use: Option<OnText>,
-    result: RefCell<String>,
+    /// これまでの問答（最後のものは、流している途中なら途中の答え）。
+    turns: RefCell<Vec<Turn>>,
+    /// 最後に送ったプロンプト。
+    prompt: Rc<RefCell<String>>,
+    running: Cell<bool>,
     cancel: RefCell<Arc<AtomicBool>>,
     generation: Cell<u64>,
-    /// 今の文（流れてきた途中の分を含む）。
-    shown: RefCell<String>,
 }
 
 impl ResultView {
-    /// `use_title` と `on_use` を渡すと「使う」ボタンを出す（結果を画面に入れる）。
-    pub fn new(use_title: Option<&str>, on_use: Option<OnText>, work: Work) -> Rc<Self> {
+    /// `use_title` と `on_use` を渡すと「使う」ボタンを出す（結果を画面に入れる）。`directory`（手元のリポジトリ）を
+    /// 渡すと、Claude Code に引き継げる。
+    pub fn new(
+        use_title: Option<&str>,
+        on_use: Option<OnText>,
+        directory: Option<PathBuf>,
+        work: Work,
+    ) -> Rc<Self> {
         let body = gtk::Label::new(None);
         body.set_xalign(0.0);
         body.set_yalign(0.0);
@@ -424,6 +465,12 @@ impl ResultView {
         status.set_xalign(0.0);
         status.set_hexpand(true);
         status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let hand_off = gtk::Button::with_label(&tr!("Continue in Claude Code"));
+        hand_off.set_tooltip_text(Some(&tr!(
+            "Open Claude Code in Terminal at the repository with this conversation"
+        )));
+        let claude = executable(Cli::Claude);
+        hand_off.set_visible(directory.is_some() && claude.is_some());
         let copy = gtk::Button::with_label(&tr!("Copy"));
         let regenerate = gtk::Button::with_label(&tr!("Regenerate"));
         regenerate.set_tooltip_text(Some(&tr!("Ask again without using the previous result")));
@@ -434,6 +481,7 @@ impl ResultView {
         for w in [
             spinner.upcast_ref::<gtk::Widget>(),
             status.upcast_ref(),
+            hand_off.upcast_ref(),
             copy.upcast_ref(),
             regenerate.upcast_ref(),
             use_button.upcast_ref(),
@@ -447,29 +495,25 @@ impl ResultView {
             status,
             regenerate: regenerate.clone(),
             use_button: use_button.clone(),
+            hand_off: hand_off.clone(),
             work,
             on_use,
-            result: RefCell::default(),
+            turns: RefCell::default(),
+            prompt: Rc::default(),
+            running: Cell::new(false),
             cancel: RefCell::new(Arc::new(AtomicBool::new(false))),
             generation: Cell::new(0),
-            shown: RefCell::default(),
         });
         let weak = Rc::downgrade(&this);
         copy.connect_clicked(move |b| {
             if let Some(this) = weak.upgrade() {
-                let result = this.result.borrow();
-                let text = if result.is_empty() {
-                    this.shown.borrow().clone()
-                } else {
-                    result.clone()
-                };
-                b.clipboard().set_text(&text);
+                b.clipboard().set_text(&this.latest_answer());
             }
         });
         let weak = Rc::downgrade(&this);
         regenerate.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
-                this.start(false);
+                this.regenerate();
             }
         });
         let weak = Rc::downgrade(&this);
@@ -477,7 +521,21 @@ impl ResultView {
             if let Some(this) = weak.upgrade()
                 && let Some(f) = &this.on_use
             {
-                f(&this.result.borrow());
+                f(&this.latest_answer());
+            }
+        });
+        let weak = Rc::downgrade(&this);
+        hand_off.connect_clicked(move |b| {
+            let (Some(this), Some(dir), Some(claude)) =
+                (weak.upgrade(), directory.as_ref(), claude.as_ref())
+            else {
+                return;
+            };
+            let context = this.hand_off_context();
+            if let Err(e) = hand_off_to_claude_code(&context, dir, claude) {
+                this.status
+                    .set_text(&tr!("Couldn’t open Terminal: {error}", error = e));
+                b.error_bell();
             }
         });
         // 画面から外したら（コミットを選び直したなど）止める。
@@ -495,25 +553,82 @@ impl ResultView {
         self.cancel.borrow().store(true, Ordering::Relaxed);
     }
 
-    /// 頼む（`use_cache` なら前の結果を使う）。
+    /// 頼んでいる途中か。
+    pub fn is_running(&self) -> bool {
+        self.running.get()
+    }
+
+    /// 最初の問い合わせ（`use_cache` なら前の結果を使う）。
     pub fn start(self: &Rc<Self>, use_cache: bool) {
+        self.turns.borrow_mut().clear();
+        self.request(None, use_cache);
+    }
+
+    /// 続けて聞く（それまでの問答を含めて送る）。頼んでいる途中・まだ答えがないときは false。
+    pub fn ask(self: &Rc<Self>, question: &str) -> bool {
+        let question = question.trim();
+        if question.is_empty() || self.running.get() || self.turns.borrow().is_empty() {
+            return false;
+        }
+        self.request(Some(question.to_owned()), true);
+        true
+    }
+
+    /// 最後の問いを、前の結果を使わずに聞き直す。
+    fn regenerate(self: &Rc<Self>) {
+        if self.running.get() {
+            return;
+        }
+        let question = self.turns.borrow_mut().pop().and_then(|t| t.question);
+        self.request(question, false);
+    }
+
+    fn latest_answer(&self) -> String {
+        self.turns
+            .borrow()
+            .last()
+            .map(|t| t.answer.clone())
+            .unwrap_or_default()
+    }
+
+    /// Claude Code の最初のメッセージ（最後に送ったプロンプトと最後の答え。macOS 版と同じ文）。
+    fn hand_off_context(&self) -> String {
+        format!(
+            "{}\n\n# あなたの答え\n{}\n\n---\n{}",
+            self.prompt.borrow(),
+            self.latest_answer(),
+            "ここまでは Amon Hen の AI のパネルでのやりとりです。ここからは Claude Code で続けます。\
+             このリポジトリのファイルを読んでかまいません。上で出力の形を指定していても、ここからは普通に答えてください。\
+             まず、ここまでの要点を 1〜2 文で述べ、私の次の問いを待ってください。"
+        )
+    }
+
+    fn request(self: &Rc<Self>, question: Option<String>, use_cache: bool) {
         self.stop();
         let cancel = Arc::new(AtomicBool::new(false));
         self.cancel.replace(cancel.clone());
         let g = self.generation.get() + 1;
         self.generation.set(g);
-        self.result.replace(String::new());
-        self.set_text("");
+        let conversation = question.clone().map(|question| Conversation {
+            turns: self.turns.borrow().clone(),
+            question,
+        });
+        self.turns.borrow_mut().push(Turn {
+            question,
+            answer: String::new(),
+        });
+        self.show_turns(None);
         self.status.set_text(&tr!("Waiting…"));
-        self.spinner.start();
-        self.regenerate.set_sensitive(false);
-        self.use_button.set_sensitive(false);
+        self.set_running(true);
         let weak = Rc::downgrade(self);
         let on_text: OnText = Rc::new(move |partial: &str| {
             if let Some(this) = weak.upgrade()
                 && this.generation.get() == g
             {
-                this.set_text(partial);
+                if let Some(last) = this.turns.borrow_mut().last_mut() {
+                    last.answer = partial.to_owned();
+                }
+                this.show_turns(None);
                 this.status.set_text(&tr!("Receiving…"));
             }
         });
@@ -521,6 +636,8 @@ impl ResultView {
             use_cache,
             cancel,
             on_text,
+            conversation,
+            prompt: self.prompt.clone(),
         });
         let weak = Rc::downgrade(self);
         busy(1);
@@ -533,8 +650,10 @@ impl ResultView {
             }
             match result {
                 Ok(text) => {
-                    this.set_text(&text);
-                    this.result.replace(text);
+                    if let Some(last) = this.turns.borrow_mut().last_mut() {
+                        last.answer = text;
+                    }
+                    this.show_turns(None);
                     let done = selected().map(|cli| {
                         let m = model(cli);
                         if m.is_empty() {
@@ -545,29 +664,122 @@ impl ResultView {
                     });
                     this.status
                         .set_text(&tr!("Done ({model})", model = done.unwrap_or_default()));
-                    this.use_button.set_sensitive(true);
                 }
                 Err(e) => {
                     this.status.set_text(&tr!("Failed"));
-                    this.set_text(&e);
+                    // 失敗した問いは問答から外す（続けて聞くときに送らない）。
+                    let failed = this.turns.borrow_mut().pop();
+                    this.show_turns(Some((failed.and_then(|t| t.question), e)));
                 }
             }
-            this.spinner.stop();
-            this.regenerate.set_sensitive(true);
+            this.set_running(false);
         });
     }
 
-    fn set_text(&self, text: &str) {
-        self.shown.replace(text.to_owned());
-        self.body.set_text(text);
+    fn set_running(&self, on: bool) {
+        self.running.set(on);
+        if on {
+            self.spinner.start();
+        } else {
+            self.spinner.stop();
+        }
+        let answered = !self.turns.borrow().is_empty() && !self.latest_answer().is_empty();
+        self.regenerate.set_sensitive(!on);
+        self.use_button.set_sensitive(!on && answered);
+        self.hand_off.set_sensitive(!on && answered);
+    }
+
+    /// 問答を出す（問いは太字で、答えの前に区切る）。`failure` は最後に赤で出す失敗（その問いと文言）。
+    fn show_turns(&self, failure: Option<(Option<String>, String)>) {
+        let esc = |t: &str| glib::markup_escape_text(t).to_string();
+        let mut out = String::new();
+        for (i, turn) in self.turns.borrow().iter().enumerate() {
+            if let Some(q) = &turn.question {
+                if i > 0 {
+                    out.push_str("\n\n");
+                }
+                out.push_str(&format!(
+                    "<b><span alpha=\"70%\">› {}</span></b>\n\n",
+                    esc(q)
+                ));
+            }
+            out.push_str(&esc(&turn.answer));
+        }
+        if let Some((question, message)) = failure {
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            if let Some(q) = question {
+                out.push_str(&format!(
+                    "<b><span alpha=\"70%\">› {}</span></b>\n\n",
+                    esc(&q)
+                ));
+            }
+            out.push_str(&format!(
+                "<span foreground=\"#e01b24\">{}</span>",
+                esc(&message)
+            ));
+        }
+        self.body.set_markup(&out);
     }
 }
 
+/// 問答をファイルに書き、それを最初のメッセージにして Claude Code を端末で起動する（`directory` で、ツールも使える
+/// 普通の会話として）。起動したときに、問答のファイルと起動のスクリプトを消す。
+fn hand_off_to_claude_code(context: &str, directory: &Path, claude: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = std::env::temp_dir().join(format!("amonhen-handoff-{}", whoami_uid()));
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| e.to_string())?;
+    let id = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
+    let context_file = folder.join(format!("{id}.md"));
+    let script = folder.join(format!("{id}.command"));
+    std::fs::write(&context_file, context).map_err(|e| e.to_string())?;
+    std::fs::write(&script, hand_off_script(&context_file, directory, claude))
+        .map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| e.to_string())?;
+    if crate::appmenu::terminal_running(directory, &script) {
+        Ok(())
+    } else {
+        let _ = std::fs::remove_file(&context_file);
+        let _ = std::fs::remove_file(&script);
+        Err(tr!("No terminal was found."))
+    }
+}
+
+/// 一時フォルダを人ごとに分ける番号（ほかの人の作ったフォルダを使わない）。
+fn whoami_uid() -> u32 {
+    std::fs::metadata(home()).map_or(0, |m| {
+        use std::os::unix::fs::MetadataExt;
+        m.uid()
+    })
+}
+
+/// 起動のスクリプト（macOS 版の .command と同じ中身を sh で）。
+fn hand_off_script(context: &Path, directory: &Path, claude: &Path) -> String {
+    let q = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', r"'\''"));
+    format!(
+        "#!/bin/sh\ncd -- {dir} || exit 1\nprompt=\"$(cat -- {ctx})\"\nrm -f -- {ctx} \"$0\"\nclear\nexec {claude} \"$prompt\"\n",
+        dir = q(directory),
+        ctx = q(context),
+        claude = q(claude),
+    )
+}
+
 /// 返事を見せる窓（macOS 版の `AssistantPanel`）。`use_title` と `on_use` を渡すと「使う」ボタンを出し、押したら
-/// 閉じる。
+/// 閉じる。下の欄で続けて聞ける。`directory`（手元のリポジトリ）を渡すと、Claude Code に引き継げる。
 pub fn panel(
     parent: Option<&gtk::Window>,
     title: &str,
+    directory: Option<PathBuf>,
     use_title: Option<&str>,
     on_use: Option<OnText>,
     work: Work,
@@ -575,7 +787,7 @@ pub fn panel(
     let window = gtk::Window::builder()
         .title(format!("{title} — {}", selected().map_or("", Cli::title)))
         .default_width(620)
-        .default_height(460)
+        .default_height(500)
         .destroy_with_parent(true)
         .build();
     window.set_transient_for(parent);
@@ -589,7 +801,7 @@ pub fn panel(
         })
     });
     let on_use_shown = on_use.is_some();
-    let view = ResultView::new(use_title, on_use, work);
+    let view = ResultView::new(use_title, on_use, directory, work);
     // 開いたときに文の欄に入力の印を出さない（マウスでは選べる）。
     view.body.set_focusable(false);
     view.body.set_margin_top(10);
@@ -604,6 +816,71 @@ pub fn panel(
     // 流れてくる間は、いちばん下を見せる。
     let adj = scrolled.vadjustment();
     adj.connect_upper_notify(|a| a.set_value(a.upper() - a.page_size()));
+    // 続けて聞く欄（Return で送り、Shift・Alt+Return で改行）と送るボタン。
+    let input = gtk::TextView::new();
+    input.set_wrap_mode(gtk::WrapMode::WordChar);
+    input.set_accepts_tab(false);
+    input.set_top_margin(6);
+    input.set_bottom_margin(6);
+    input.set_left_margin(8);
+    input.set_right_margin(8);
+    input.update_property(&[gtk::accessible::Property::Placeholder(&tr!(
+        "Ask a follow-up…"
+    ))]);
+    let placeholder = gtk::Label::new(Some(&tr!("Ask a follow-up…")));
+    placeholder.add_css_class("dim-label");
+    placeholder.set_xalign(0.0);
+    placeholder.set_margin_start(8);
+    placeholder.set_can_target(false);
+    let field = gtk::Overlay::new();
+    let frame = gtk::Frame::new(None);
+    frame.set_child(Some(&input));
+    field.set_child(Some(&frame));
+    field.add_overlay(&placeholder);
+    field.set_hexpand(true);
+    let buffer = input.buffer();
+    let ph = placeholder.downgrade();
+    buffer.connect_changed(move |b| {
+        if let Some(ph) = ph.upgrade() {
+            ph.set_visible(b.char_count() == 0);
+        }
+    });
+    let send = gtk::Button::from_icon_name("go-up-symbolic");
+    send.add_css_class("circular");
+    send.set_valign(gtk::Align::Center);
+    send.set_tooltip_text(Some(&tr!("Send")));
+    let submit = {
+        let (view, buffer) = (view.clone(), buffer.clone());
+        Rc::new(move || {
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+            if view.ask(&text) {
+                buffer.set_text("");
+            }
+        })
+    };
+    let s = submit.clone();
+    send.connect_clicked(move |_| s());
+    let keys = gtk::EventControllerKey::new();
+    let s = submit.clone();
+    keys.connect_key_pressed(move |_, key, _, modifiers| {
+        use gtk::gdk::{Key, ModifierType};
+        if matches!(key, Key::Return | Key::KP_Enter)
+            && !modifiers.intersects(
+                ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK,
+            )
+        {
+            s();
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    input.add_controller(keys);
+    let ask = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    ask.append(&field);
+    ask.append(&send);
+    ask.set_margin_top(8);
+    ask.set_margin_start(12);
+    ask.set_margin_end(12);
     view.bar.set_margin_top(8);
     view.bar.set_margin_bottom(10);
     view.bar.set_margin_start(12);
@@ -611,21 +888,19 @@ pub fn panel(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.append(&scrolled);
     content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    content.append(&ask);
     content.append(&view.bar);
     window.set_child(Some(&content));
-    // 「使う」は既定のボタン（Return で押す。macOS 版と同じ）。押せるようになるまでは、Return では何もしない。
+    // 「使う」は Ctrl+Return（Return は続けての問いを送る。macOS 版の ⌘Return と同じ）。押せるようになるまでは、
+    // 何もしない。
     if on_use_shown {
-        window.set_default_widget(Some(&view.use_button));
-        // フォーカスがほかのボタンにあっても、Return は「使う」。
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let b = view.use_button.downgrade();
         keys.connect_key_pressed(move |_, key, _, modifiers| {
             use gtk::gdk::{Key, ModifierType};
             if matches!(key, Key::Return | Key::KP_Enter)
-                && !modifiers.intersects(
-                    ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK,
-                )
+                && modifiers.contains(ModifierType::CONTROL_MASK)
                 && let Some(b) = b.upgrade()
                 && b.is_visible()
                 && b.is_sensitive()
@@ -655,6 +930,20 @@ pub fn panel(
         move || {
             if let Some(u) = b.upgrade() {
                 u.emit_clicked();
+            }
+        },
+    );
+    // 確認用（`--ai follow-up`）: 最初の答えが来たら、続けて聞く。
+    let (v1, v2) = (Rc::downgrade(&view), Rc::downgrade(&view));
+    auto(
+        "follow-up",
+        move || {
+            v1.upgrade()
+                .is_some_and(|v| !v.is_running() && !v.latest_answer().is_empty())
+        },
+        move || {
+            if let Some(v) = v2.upgrade() {
+                v.ask("Why?");
             }
         },
     );
@@ -713,6 +1002,7 @@ pub fn explain_hunk(
         panel(
             parent.as_ref(),
             &tr!("Hunk Explanation"),
+            workdir.clone(),
             None,
             None,
             work(move |run: Run| {
@@ -738,15 +1028,7 @@ pub fn run_with(
     workdir: Option<PathBuf>,
     run: Run,
 ) -> impl Future<Output = Result<String, String>> {
-    self::run(
-        parent,
-        purpose,
-        variables,
-        workdir,
-        run.use_cache,
-        run.cancel,
-        run.on_text,
-    )
+    run_in(parent, purpose, variables, workdir, run)
 }
 
 /// 変数の表を作る。

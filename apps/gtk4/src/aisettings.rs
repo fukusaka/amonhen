@@ -279,7 +279,13 @@ fn shown_customized(b: &gtk::Box) -> Vec<bool> {
 
 const CUSTOMIZED: &str = "amonhen-customized";
 
-/// 用途ごとのプロンプトの行。
+thread_local! {
+    /// 書き換えている用途（作り直しても同じタブを出す）。
+    static PROMPT_PURPOSE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// 用途ごとのプロンプト: 用途は横のタブで切り替え、その下の等幅の欄でプロンプトをその場で書き換える（打つたびに
+/// 保存。macOS 版と同じ）。
 fn fill_prompts(b: &gtk::Box) {
     while let Some(c) = b.first_child() {
         b.remove(&c);
@@ -296,63 +302,155 @@ fn fill_prompts(b: &gtk::Box) {
     b.append(&frame);
     let store = assist::prompts();
     let ready = assist::is_ready();
+
+    // 用途のタブ（macOS 版の segmented）。
+    let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    tabs.add_css_class("linked");
+    tabs.set_halign(gtk::Align::Center);
+    let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
     for purpose in Purpose::ALL {
-        let customized = store.is_customized(purpose);
-        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        text.set_hexpand(true);
-        let title = gtk::Label::new(Some(&purpose.title()));
-        title.set_xalign(0.0);
-        text.append(&title);
-        let vars: Vec<String> = purpose
-            .variables()
-            .iter()
-            .map(|v| format!("{{{{{v}}}}}"))
-            .collect();
-        text.append(&note(&tr!(
-            "Variables: {variables}",
-            variables = vars.join(" ")
-        )));
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        line.append(&text);
-        if customized {
-            let tag = gtk::Label::new(Some(&tr!("Customized")));
-            tag.add_css_class("caption");
-            tag.add_css_class("warning");
-            line.append(&tag);
+        let button = gtk::ToggleButton::with_label(&purpose.short_title());
+        if let Some(first) = buttons.first() {
+            button.set_group(Some(first));
         }
-        let edit = gtk::Button::with_label(&tr!("Edit…"));
-        edit.connect_clicked(move |b| {
+        tabs.append(&button);
+        buttons.push(button);
+    }
+    add(&list, &tabs);
+
+    // プロンプトの欄。
+    let text = gtk::TextView::builder()
+        .monospace(true)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .top_margin(6)
+        .bottom_margin(6)
+        .left_margin(6)
+        .right_margin(6)
+        .build();
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&text)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(240)
+        .max_content_height(240)
+        .hexpand(true)
+        .build();
+    add(&list, &scroll);
+
+    // 変数・書き換え済みの印・既定に戻す・試す。
+    let vars = note("");
+    vars.set_hexpand(true);
+    let tag = gtk::Label::new(Some(&tr!("Customized")));
+    tag.add_css_class("caption");
+    tag.add_css_class("warning");
+    let reset = gtk::Button::with_label(&tr!("Restore Default"));
+    let try_button = gtk::Button::with_label(&tr!("Try"));
+    try_button.set_sensitive(ready);
+    try_button.set_tooltip_text(Some(&tr!(
+        "Send the current prompt with a sample diff and message, and see the reply."
+    )));
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    line.append(&vars);
+    for w in [
+        tag.upcast_ref::<gtk::Widget>(),
+        reset.upcast_ref(),
+        try_button.upcast_ref(),
+    ] {
+        w.set_valign(gtk::Align::Center);
+        line.append(w);
+    }
+    add(&list, &line);
+    // macOS 版と同じ文（置き場所はこの FE のもの）。節の中の 1 行。
+    add(
+        &list,
+        &note(&tr!("Stored in {dir}.", dir = home_relative(&store.dir))),
+    );
+
+    // 用途を選んだら、その中身を出す（出している間は保存しない）。
+    let loading = Rc::new(std::cell::Cell::new(false));
+    let current = Rc::new(std::cell::Cell::new(Purpose::ALL[0]));
+    let show = {
+        let (text, vars, tag, reset, loading, current) = (
+            text.clone(),
+            vars.clone(),
+            tag.clone(),
+            reset.clone(),
+            loading.clone(),
+            current.clone(),
+        );
+        Rc::new(move |purpose: Purpose| {
+            current.set(purpose);
             let store = assist::prompts();
-            match store.editable_file(purpose) {
-                Ok(file) => {
-                    let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file)));
-                    let parent = b.root().and_downcast::<gtk::Window>();
-                    launcher.launch(parent.as_ref(), None::<&gio::Cancellable>, |_| {});
+            loading.set(true);
+            text.buffer().set_text(&store.user_prompt(purpose));
+            loading.set(false);
+            let names: Vec<String> = purpose
+                .variables()
+                .iter()
+                .map(|v| format!("{{{{{v}}}}}"))
+                .collect();
+            vars.set_text(&tr!("Variables: {variables}", variables = names.join(" ")));
+            let customized = store.is_customized(purpose);
+            tag.set_visible(customized);
+            reset.set_sensitive(customized);
+        })
+    };
+    // 打つたびに保存し、印と「既定に戻す」を合わせる（欄は作り直さない。打っている途中の入力を取らない）。
+    {
+        let (tag, reset, loading, current, b) = (
+            tag.clone(),
+            reset.clone(),
+            loading.clone(),
+            current.clone(),
+            b.downgrade(),
+        );
+        text.buffer().connect_changed(move |buffer| {
+            if loading.get() {
+                return;
+            }
+            let purpose = current.get();
+            let store = assist::prompts();
+            let (start, end) = buffer.bounds();
+            if let Err(e) = store.save(purpose, &buffer.text(&start, &end, false)) {
+                eprintln!("プロンプトを書けない: {e}");
+            }
+            let customized = store.is_customized(purpose);
+            tag.set_visible(customized);
+            reset.set_sensitive(customized);
+            if let Some(b) = b.upgrade() {
+                // SAFETY: 読むのは `shown_customized` だけで、同じ型。
+                unsafe {
+                    b.set_data(CUSTOMIZED, self::customized());
                 }
-                Err(e) => eprintln!("プロンプトを書けない: {e}"),
             }
         });
-        let reset = gtk::Button::with_label(&tr!("Restore Default"));
-        reset.set_sensitive(customized);
-        let parent_box = b.downgrade();
+    }
+    for (i, (button, purpose)) in buttons.iter().zip(Purpose::ALL).enumerate() {
+        let show = show.clone();
+        button.connect_toggled(move |b| {
+            if b.is_active() {
+                PROMPT_PURPOSE.with(|p| p.set(i));
+                show(purpose);
+            }
+        });
+    }
+    {
+        let (show, current) = (show.clone(), current.clone());
         reset.connect_clicked(move |_| {
-            assist::prompts().reset(purpose);
-            if let Some(b) = parent_box.upgrade() {
-                fill_prompts(&b);
-            }
+            assist::prompts().reset(current.get());
+            show(current.get());
         });
-        let try_button = gtk::Button::with_label(&tr!("Try"));
-        try_button.set_sensitive(ready);
-        try_button.set_tooltip_text(Some(&tr!(
-            "Send the current prompt with a sample diff and message, and see the reply."
-        )));
+    }
+    {
+        let current = current.clone();
         try_button.connect_clicked(move |b| {
+            let purpose = current.get();
             let parent = b.root().and_downcast::<gtk::Window>();
             let p = parent.clone();
             // 見本の値で、今のプロンプト（書き換えていればそれ）を送る。キャッシュは使わない。
             assist::panel(
                 parent.as_ref(),
                 &tr!("{purpose} (Try with Sample)", purpose = purpose.title()),
+                None,
                 None,
                 None,
                 assist::work(move |run: assist::Run| {
@@ -364,17 +462,10 @@ fn fill_prompts(b: &gtk::Box) {
                 }),
             );
         });
-        for w in [&edit, &reset, &try_button] {
-            w.set_valign(gtk::Align::Center);
-            line.append(w);
-        }
-        add(&list, &line);
     }
-    // macOS 版と同じ文（置き場所はこの FE のもの）。節の中の 1 行。
-    add(
-        &list,
-        &note(&tr!("Stored in {dir}.", dir = home_relative(&store.dir))),
-    );
+    let index = PROMPT_PURPOSE.with(|p| p.get()).min(Purpose::ALL.len() - 1);
+    buttons[index].set_active(true);
+    show(Purpose::ALL[index]);
 }
 
 /// 家のディレクトリの下なら `~/…` にする。

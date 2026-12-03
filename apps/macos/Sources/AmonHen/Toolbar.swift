@@ -4,8 +4,8 @@ import AppKit
 /// ボタンの action は target を持たず、レスポンダチェーンで `RepositoryWindow` に届く（メニューと同じ操作）。
 /// 使えるかどうかも `RepositoryWindow.validateToolbarItem` で決める。
 final class MainToolbar: NSObject, NSToolbarDelegate {
-    /// 並びを変えたら名前を変える（保存した並びに新しい項目が出てこないため）。
-    let toolbar = NSToolbar(identifier: "main.v6")
+    /// 並びを変えたら名前を変える（保存した並びに新しい項目が出てこないため）。前の名前の並びは引き継ぐ。
+    let toolbar = MainToolbar.migrateConfiguration()
     private let repositoryItem = NSToolbarItem(itemIdentifier: .repository)
     private let repositoryButton = NSButton()
     private let branchItem = NSToolbarItem(itemIdentifier: .branch)
@@ -45,6 +45,28 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         other.searchItem.searchField.stringValue = searchItem.searchField.stringValue
         mirrors.add(other)
         return other
+    }
+
+    /// ツールバーの区切りが追いかける、窓の外側の分割（ツールバーを付ける前に入れる）。AppKit の区切り
+    /// （`.sidebarTrackingSeparator`）はサイドバーとして置いた区画しか追わないので、窓の後ろを透かすとき（サイドバーが
+    /// ふつうの項目のとき）はサイドバーを広げてもその場に残る。自前の区切り（`.sidebarSeparator`）でこの境目を追う。
+    var trackedSplitView: NSSplitView?
+
+    /// 前の並び（AppKit の「Sidebar」と区切りを使っていた `main.v6`）を、自前のものに替えて引き継ぐ。
+    private static func migrateConfiguration() -> NSToolbar {
+        let defaults = UserDefaults.standard
+        let old = "NSToolbar Configuration main.v6", new = "NSToolbar Configuration main.v7"
+        if defaults.object(forKey: new) == nil, var config = defaults.dictionary(forKey: old) {
+            if let ids = config["TB Item Identifiers"] as? [String] {
+                let replaced: [String: String] = [
+                    NSToolbarItem.Identifier.toggleSidebar.rawValue: NSToolbarItem.Identifier.sidebar.rawValue,
+                    NSToolbarItem.Identifier.sidebarTrackingSeparator.rawValue: NSToolbarItem.Identifier.sidebarSeparator.rawValue,
+                ]
+                config["TB Item Identifiers"] = ids.map { replaced[$0] ?? $0 }
+            }
+            defaults.set(config, forKey: new)
+        }
+        return NSToolbar(identifier: "main.v7")
     }
 
     override init() {
@@ -222,12 +244,12 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .repositories, .sidebarTrackingSeparator, .repository, .branch, .fetch, .pull, .push, .space, .merge, .rebase, .space, .stash, .pop,
+        [.sidebar, .repositories, .sidebarSeparator, .repository, .branch, .fetch, .pull, .push, .space, .merge, .rebase, .space, .stash, .pop,
          .flexibleSpace, .activity, .refresh, .undo, .search, .more]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .more, .repositories, .repository, .branch, .search, .fetch, .pull, .push, .merge, .rebase, .stash, .pop, .newBranch, .activity, .refresh, .undo, .terminal, .editor, .finder,
+        [.sidebar, .sidebarSeparator, .more, .repositories, .repository, .branch, .search, .fetch, .pull, .push, .merge, .rebase, .stash, .pop, .newBranch, .activity, .refresh, .undo, .terminal, .editor, .finder,
          .space, .flexibleSpace]
     }
 
@@ -240,6 +262,12 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         if id == .search { return searchItem }
         if id == .more { return moreItem() }
         if id == .refresh { return refreshItem() }
+        if id == .sidebar { return sidebarItem() }
+        if id == .sidebarSeparator {
+            // 窓の外側の分割の最初の境目を追う。分割のない窓（ほかのタブのツールバー）では、動かない区切り。
+            return NSTrackingSeparatorToolbarItem(
+                identifier: id, splitView: trackedSplitView ?? NSSplitView(), dividerIndex: 0)
+        }
         let item: NSToolbarItem, label: String, symbol: String, action: Selector, tip: String
         switch id {
         case .repositories:
@@ -329,6 +357,19 @@ extension MainToolbar {
     }
 
     /// Refresh。押せば読み直し、▾ で History を作り直すか、署名を検証し直す。
+    /// 「Sidebar」: AppKit のもの（`.toggleSidebar`）と同じ見た目で、窓の外側の分割を開け閉めする。AppKit のものは
+    /// 押せるかを自分で決め、窓の後ろを透かすとき（サイドバーがふつうの項目のとき）は「サイドバーがない」と見て押せなく
+    /// する。外からは変えられないので、自前の項目を窓（`RepositoryWindow.toggleMainSidebar`）に向ける。
+    private func sidebarItem() -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: .sidebar)
+        item.label = "Sidebar"
+        item.paletteLabel = "Sidebar"
+        item.toolTip = L("Show or hide the sidebar")
+        item.image = AppIcons.image(symbol: "sidebar.left", label: "Sidebar")
+        item.action = #selector(RepositoryWindow.toggleMainSidebar(_:))
+        return item
+    }
+
     private func refreshItem() -> NSToolbarItem {
         let item = NSMenuToolbarItem(itemIdentifier: .refresh)
         let menu = NSMenu(title: L("Refresh"))
@@ -346,6 +387,10 @@ extension MainToolbar {
 }
 
 extension NSToolbarItem.Identifier {
+    /// サイドバーの開け閉め（AppKit の `.toggleSidebar` の代わり）。
+    static let sidebar = Self("sidebar")
+    /// サイドバーの境目を追う区切り（AppKit の `.sidebarTrackingSeparator` の代わり。`MainToolbar.trackedSplitView`）。
+    static let sidebarSeparator = Self("sidebarSeparator")
     static let more = Self("more")
     static let fetch = Self("fetch")
     static let pull = Self("pull")

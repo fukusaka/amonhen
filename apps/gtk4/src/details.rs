@@ -7,6 +7,7 @@
 use std::cell::{Cell as StdCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use amonhen_core::{PairMode, Repository};
 use amonhen_model::{Oid, tr};
@@ -167,10 +168,41 @@ pub struct Details {
     reword: Rc<Reword>,
     /// 詳細のスクロール（書き直す間は隠して、書き直す欄を出す）。
     scrolled: gtk::ScrolledWindow,
+    /// 件名の上の一行（訳したもの・「翻訳しています…」・エラーと「原文に戻す」）。
+    translation_note: gtk::Label,
+    /// メッセージの欄にマウスが乗っている間だけ件名の右に出す「訳す」（訳していれば「原文に戻す」）。
+    translate_button: gtk::Button,
+    pointer_in: StdCell<bool>,
+    /// 出している訳（None なら原文）と、訳している問い合わせを止める印。
+    translation: RefCell<Option<Translation>>,
+    translation_cancel: RefCell<Option<Arc<AtomicBool>>>,
+    /// 右クリックの「メッセージを訳して表示」（[`Details::connect_translate`] で使えるようにする）。
+    on_translate: Rc<RefCell<Option<OnTranslate>>>,
+    translate_section: gio::Menu,
 }
 
 /// 書き直したメッセージを保存したとき（コミットの ID、メッセージ）。
 pub type OnReword = Rc<dyn Fn(&str, &str)>;
+
+/// メッセージの訳（macOS 版の `TranslationState`）。件名と本文の代わりに出し、件名の上の一行に状態と
+/// 「原文に戻す」を出す。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Translation {
+    /// 訳している（流れてきた途中の訳）。
+    Working(Option<String>),
+    /// 訳したもの（`engine` は訳したものの名前）。
+    Done {
+        text: String,
+        engine: String,
+    },
+    Failed(String),
+}
+
+/// 「メッセージを訳して表示」を選んだとき。
+type OnTranslate = Rc<dyn Fn()>;
+
+/// 件名の上の一行の「原文に戻す」のリンク。
+const ORIGINAL_URI: &str = "amonhen-translation:original";
 
 /// その場でメッセージを書き直す欄: 上に編集欄、下の帯に説明と「キャンセル」「保存」（macOS 版と同じ）。
 struct Reword {
@@ -587,7 +619,21 @@ impl Details {
         column.append(&selection);
         column.append(&brief);
         column.append(&table);
-        column.append(&subject);
+        // 訳を出しているときだけ、件名の上に一行（macOS 版の件名の上の一言）。
+        let translation_note = label(&["caption"]);
+        translation_note.set_selectable(false);
+        translation_note.set_visible(false);
+        column.append(&translation_note);
+        // 件名と、その右の「訳す」（右上には置かない。macOS 版と同じ）。
+        let translate_button = gtk::Button::with_label(&tr!("Translate"));
+        translate_button.add_css_class("flat");
+        translate_button.add_css_class("caption");
+        translate_button.set_valign(gtk::Align::Center);
+        translate_button.set_visible(false);
+        let subject_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        subject_row.append(&subject);
+        subject_row.append(&translate_button);
+        column.append(&subject_row);
         column.append(&body);
         column.append(&trailers);
         column.append(&merge_note);
@@ -678,6 +724,13 @@ impl Details {
             on_reword: Rc::default(),
             reword,
             scrolled,
+            translation_note,
+            translate_button,
+            pointer_in: StdCell::new(false),
+            translation: RefCell::default(),
+            translation_cancel: RefCell::default(),
+            on_translate: Rc::default(),
+            translate_section: gio::Menu::new(),
         };
         details.install_menu();
         details.install_reword();
@@ -939,11 +992,241 @@ impl Details {
                 .borrow()
                 .as_ref()
                 .is_some_and(|e| !e["headDistance"].is_null());
-        let shown = self.menu.n_items() > 1;
-        if rewordable && !shown {
-            self.menu.append_section(None, &self.reword_section);
-        } else if !rewordable && shown {
+        // 1 つ目（コピー）の後ろを、出せる節で並べ直す。
+        while self.menu.n_items() > 1 {
             self.menu.remove(1);
+        }
+        if rewordable {
+            self.menu.append_section(None, &self.reword_section);
+        }
+        if self.can_translate() {
+            self.menu.append_section(None, &self.translate_section);
+        }
+        if let Some(action) = self
+            .actions
+            .lookup_action("translate")
+            .and_downcast::<gio::SimpleAction>()
+        {
+            action.set_state(&self.is_translated().to_variant());
+        }
+        self.update_translate_button();
+    }
+
+    /// View の「メッセージを訳して表示」（Alt+T）: 訳せれば訳す・原文に戻す。訳せなければ false。
+    pub fn toggle_translation(&self) -> bool {
+        if !self.can_translate() {
+            return false;
+        }
+        if let Some(f) = self.on_translate.borrow().clone() {
+            f();
+        }
+        self.update_translate_button();
+        true
+    }
+
+    // MARK: 翻訳（メッセージの箇所に訳を出し、件名の上の「原文に戻す」で戻す。macOS 版と同じ）
+
+    /// 訳せる（訳すものがあり、AI を使え、コミットを 1 つ出している）。
+    pub fn can_translate(&self) -> bool {
+        self.on_translate.borrow().is_some()
+            && crate::assist::is_ready()
+            && self.info.borrow().is_some()
+    }
+
+    /// 右クリックと表示の設定の「メッセージを訳して表示」で `f` を呼ぶ。件名の上の「原文に戻す」も使えるようにする。
+    pub fn connect_translate(self: &Rc<Self>, f: impl Fn() + 'static) {
+        self.on_translate.replace(Some(Rc::new(f)));
+        let action = gio::SimpleAction::new_stateful("translate", None, &false.to_variant());
+        let handler = self.on_translate.clone();
+        action.connect_activate(move |_, _| {
+            if let Some(f) = handler.borrow().clone() {
+                f();
+            }
+        });
+        self.actions.add_action(&action);
+        self.translate_section.append(
+            Some(&tr!("Show the Message Translated")),
+            Some("details.translate"),
+        );
+        let weak = Rc::downgrade(self);
+        self.translation_note.connect_activate_link(move |_, uri| {
+            if uri != ORIGINAL_URI {
+                return glib::Propagation::Proceed;
+            }
+            // 押したリンクの欄そのものを書き換えるので、リンクの処理が終わってから戻す（処理の中で書き換えると
+            // GTK が落ちる）。
+            let weak = weak.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(details) = weak.upgrade() {
+                    details.show_original();
+                }
+            });
+            glib::Propagation::Stop
+        });
+        self.update_menu();
+        // 件名の右の「訳す」: メッセージの欄にマウスが乗っている間だけ出す。
+        let weak = Rc::downgrade(self);
+        self.translate_button.connect_clicked(move |_| {
+            if let Some(details) = weak.upgrade()
+                && let Some(f) = details.on_translate.borrow().clone()
+            {
+                f();
+                details.update_translate_button();
+            }
+        });
+        let motion = gtk::EventControllerMotion::new();
+        let (a, b) = (Rc::downgrade(self), Rc::downgrade(self));
+        motion.connect_enter(move |_, _, _| {
+            if let Some(details) = a.upgrade() {
+                details.pointer_in.set(true);
+                details.update_translate_button();
+            }
+        });
+        motion.connect_leave(move |_| {
+            if let Some(details) = b.upgrade() {
+                details.pointer_in.set(false);
+                details.update_translate_button();
+            }
+        });
+        self.subject
+            .parent()
+            .and_then(|row| row.parent())
+            .unwrap_or_else(|| self.subject.clone().upcast())
+            .add_controller(motion);
+    }
+
+    /// 件名の右の「訳す」を、マウスと訳せるかに合わせて出す・隠す（訳していれば「原文に戻す」）。
+    fn update_translate_button(&self) {
+        let shown = self.pointer_in.get() && self.can_translate() && self.subject.is_visible();
+        self.translate_button.set_visible(shown);
+        let (title, tip) = if self.is_translated() {
+            (tr!("Show Original"), tr!("Show Original"))
+        } else {
+            (tr!("Translate"), tr!("Show the Message Translated"))
+        };
+        self.translate_button.set_label(&title);
+        self.translate_button
+            .set_tooltip_text(Some(&format!("{tip} (Alt+T)")));
+    }
+
+    /// 訳しているか、訳を出している。
+    pub fn is_translated(&self) -> bool {
+        self.translation.borrow().is_some()
+    }
+
+    /// 訳すもの: 出しているコミットの ID と、件名とトレーラーを除いた本文。
+    pub fn translatable_message(&self) -> Option<(String, String)> {
+        let info = self.info.borrow();
+        let info = info.as_ref()?;
+        let message = str_of(info, "message").trim();
+        let subject = message.split('\n').next().unwrap_or_default().trim_end();
+        let has_trailers = info["trailers"].as_array().is_some_and(|t| !t.is_empty());
+        let body = body_without_trailers(message, has_trailers);
+        let text = if body.is_empty() {
+            subject.to_owned()
+        } else {
+            format!("{subject}\n\n{body}")
+        };
+        (!text.is_empty()).then(|| (str_of(info, "oid").to_owned(), text))
+    }
+
+    /// 訳し始めた（`cancel` を立てると問い合わせを止める）。
+    pub fn begin_translation(self: &Rc<Self>, cancel: Arc<AtomicBool>) {
+        self.reset_translation();
+        self.translation.replace(Some(Translation::Working(None)));
+        self.translation_cancel.replace(Some(cancel));
+        self.render_translation();
+    }
+
+    /// 訳の途中・結果。原文に戻した後や、ほかのコミットに移った後に届いたものは捨てる。
+    pub fn set_translation(self: &Rc<Self>, oid: &str, state: Translation) {
+        let current = self
+            .info
+            .borrow()
+            .as_ref()
+            .is_some_and(|i| str_of(i, "oid") == oid);
+        if !current || self.translation.borrow().is_none() {
+            return;
+        }
+        self.translation.replace(Some(state));
+        self.render_translation();
+    }
+
+    /// 原文に戻す。
+    pub fn show_original(self: &Rc<Self>) {
+        self.reset_translation();
+        self.render_translation();
+    }
+
+    fn reset_translation(&self) {
+        if let Some(cancel) = self.translation_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.translation.replace(None);
+    }
+
+    /// 件名・本文の代わりに出す訳（途中のものも）。
+    fn translated_text(&self) -> Option<String> {
+        match self.translation.borrow().as_ref()? {
+            Translation::Working(partial) => partial.clone(),
+            Translation::Done { text, .. } => Some(text.clone()),
+            Translation::Failed(_) => None,
+        }
+    }
+
+    fn show_subject(&self, info: &Value) {
+        let text = self
+            .translated_text()
+            .unwrap_or_else(|| str_of(info, "message").to_owned());
+        let subject = text.trim().split('\n').next().unwrap_or_default();
+        self.subject.set_text(subject.trim_end());
+    }
+
+    fn show_translation_note(&self) {
+        let note = match self.translation.borrow().as_ref() {
+            None => None,
+            Some(Translation::Working(_)) => Some((tr!("Translating…"), false)),
+            Some(Translation::Done { engine, .. }) => {
+                Some((tr!("Translated with {engine}", engine = engine), false))
+            }
+            Some(Translation::Failed(message)) => Some((message.clone(), true)),
+        };
+        match note {
+            Some((text, error)) => {
+                let text = if error {
+                    format!("<span foreground=\"#e5484d\">{}</span>", esc(&text))
+                } else {
+                    format!("<span alpha=\"60%\">{}</span>", esc(&text))
+                };
+                self.translation_note.set_markup(&format!(
+                    "{text}<span alpha=\"60%\"> · </span><a href=\"{ORIGINAL_URI}\">{}</a>",
+                    esc(&tr!("Show Original"))
+                ));
+                self.translation_note.set_visible(true);
+            }
+            None => {
+                self.translation_note.set_text("");
+                self.translation_note.set_visible(false);
+            }
+        }
+    }
+
+    /// 訳か原文で、件名・本文と件名の上の一行を出し直し、欄の高さを中身に合わせ直す（macOS 版の
+    /// `renderHeader`）。
+    fn render_translation(self: &Rc<Self>) {
+        self.update_translate_button();
+        let info = self.info.borrow().clone();
+        if let Some(info) = info {
+            self.show_subject(&info);
+            let extras = self.extras.borrow().clone();
+            self.fill_message(&info, extras.as_ref());
+        }
+        self.show_translation_note();
+        self.apply_highlight();
+        self.update_menu();
+        self.find.refresh();
+        if let Some(paned) = self.root.parent().and_downcast::<gtk::Paned>() {
+            crate::fit_details(&paned, self.clone());
         }
     }
 
@@ -1080,6 +1363,8 @@ impl Details {
 
     pub fn clear(&self) {
         self.end_reword();
+        self.reset_translation();
+        self.show_translation_note();
         self.set_selection_mode(false);
         self.info.replace(None);
         self.extras.replace(None);
@@ -1250,10 +1535,18 @@ impl Details {
     pub fn show(&self, info: &Value) {
         // 複数のコミットの見出しを出していたら、1 つのコミットの見出しに戻す。
         self.set_selection_mode(false);
+        // ほかのコミットに移ったら、原文に戻す（訳すのは選んだコミットごと。macOS 版と同じ）。
+        let same = self
+            .info
+            .borrow()
+            .as_ref()
+            .is_some_and(|i| str_of(i, "oid") == str_of(info, "oid"));
+        if !same {
+            self.reset_translation();
+        }
         self.info.replace(Some(info.clone()));
-        let message = info["message"].as_str().unwrap_or_default();
-        let subject = message.trim().split('\n').next().unwrap_or_default();
-        self.subject.set_text(subject.trim_end());
+        self.show_subject(info);
+        self.show_translation_note();
         let brief = self.style.get() == Style::Brief;
         // URL はリンクにする（`#123` は、リモートの場所を読んでから）。簡潔では件名だけ（macOS 版と同じ）。
         self.fill_message(info, None);
@@ -1345,7 +1638,15 @@ impl Details {
             .flatten()
             .map(|t| (str_of(t, "key"), str_of(t, "value")))
             .collect();
-        let body = body_without_trailers(str_of(info, "message"), !trailers.is_empty());
+        let body = match self.translated_text() {
+            // 訳はトレーラーを除いたものから作る。
+            Some(text) => text
+                .trim()
+                .split_once('\n')
+                .map(|(_, b)| b.trim().to_owned())
+                .unwrap_or_default(),
+            None => body_without_trailers(str_of(info, "message"), !trailers.is_empty()),
+        };
         self.body.set_markup(&linked(&body, web.as_deref(), revs));
         self.body.set_visible(!body.is_empty() && !brief);
         let lines: Vec<String> = trailers

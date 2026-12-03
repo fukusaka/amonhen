@@ -41,6 +41,8 @@ struct CommitHeaderRenderer {
     /// 作者で History を絞り込む・ref の履歴に絞り込むリンク。
     static let authorScheme = "amonhen-author:"
     static let refScheme = "amonhen-ref:"
+    /// 件名の文字に付ける印（詳細の欄が件名の行末に「訳す」を置く所を探す）。
+    static let subjectKey = NSAttributedString.Key("amonhenSubject")
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -105,6 +107,7 @@ struct CommitHeaderRenderer {
         addMessageNote()
         let messageStart = text.length
         add(subject, subjectAttrs)
+        text.addAttribute(Self.subjectKey, value: true, range: NSRange(location: messageStart, length: text.length - messageStart))
         // 本文は長くても畳まずに全文を出す（欄の中でスクロールする。⤢ で欄を広げられる）。
         if !bodyWithoutTrailers.isEmpty {
             add("\n\n", body)
@@ -419,6 +422,7 @@ struct CommitHeaderRenderer {
         addMessageNote()
         let start = text.length
         add(subject, subjectAttrs)
+        text.addAttribute(Self.subjectKey, value: true, range: NSRange(location: start, length: text.length - start))
         highlightTerms(from: start)
     }
 

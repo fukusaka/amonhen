@@ -216,6 +216,11 @@ pub static COMMANDS: &[Command] = &[
         .key("Alt+Z")
         .tip("Wrap lines wider than the diff instead of scrolling sideways (in every diff)")
         .app(),
+    // History の詳細のメッセージを訳す・原文に戻す（⌥⌘T は New Tag）。GTK では Ctrl+Alt+T が端末を開くキー。
+    command("translate-message", "Show the Message Translated")
+        .localized()
+        .key("Primary+Control+T")
+        .gtk(Gtk::Key("Alt+T")),
     // GTK では Fetch（Ctrl+Alt+F）とぶつかる。
     command("filter-branches", "Filter Branches…")
         .localized()
@@ -299,7 +304,10 @@ pub static SECTIONS: &[Section] = &[
         Menu::View,
         &["refresh", "rebuild-history", "verify-signatures-again"],
     ),
-    section(Menu::View, &["show-sidebar", "wrap-long-lines"]),
+    section(
+        Menu::View,
+        &["show-sidebar", "wrap-long-lines", "translate-message"],
+    ),
     section(
         Menu::Navigate,
         &[

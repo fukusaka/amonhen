@@ -199,6 +199,10 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
     fileprivate var hoveredGap: (row: Int, action: GapAction?)? {
         didSet { if hoveredGap?.row != oldValue?.row || hoveredGap?.action != oldValue?.action { redraw() } }
     }
+    /// マウスが乗っている hunk の見出しの行（隙間で描かない差分。右端に ✨ のボタンを出す）と、ボタンに乗っているか。
+    fileprivate var hoveredHunk: (row: Int, onButton: Bool)? {
+        didSet { if hoveredHunk?.row != oldValue?.row || hoveredHunk?.onButton != oldValue?.onButton { redraw() } }
+    }
     /// マウスが乗っている変更のかたまり（含める・外すのボタンを出す）。
     fileprivate var hoveredBlock: Range<Int>? {
         didSet { if hoveredBlock != oldValue { redraw() } }
@@ -494,6 +498,7 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             gapHover(at: point)
             return
         }
+        hunkHover(at: point)
         if fileMode {
             document.toolTip = point.flatMap { deletedText(at: $0) }
             return
@@ -1033,6 +1038,8 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             }
             return
         }
+        // hunk の見出しの ✨: その hunk を AI で解説する。
+        if explainButtonClick(at: point) { return }
         // 隙間の行: ボタン・札で開く・畳む。行のほかの所は何もしない（選ばない）。
         if foldsGaps, gapOfRow[rowAt(point.y)] != nil {
             gapClick(at: point)
@@ -1648,6 +1655,9 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             }
             if !folderGroups.isEmpty { drawFolders(origin: origin, scale: scale) }
             if !deletionMarks.isEmpty { drawDeletionMarks(origin: origin, scale: scale) }
+            if let hoveredHunk, rows.contains(hoveredHunk.row) {
+                drawExplainButton(row: hoveredHunk.row, top: rowY(hoveredHunk.row) - origin.y, scale: scale, tint: hunk)
+            }
 
             // 見出しの行が上に隠れたファイルは、見出しを上に張り付かせる。
             if let (file, top) = stickyHeader(origin: origin) {
@@ -2296,6 +2306,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             y: headerContainer.bounds.height - expandButton.frame.height - 6)
         expandButton.autoresizingMask = [.minXMargin, .minYMargin]
         headerContainer.addSubview(expandButton)
+        if !isPreview { setUpTranslateButton(in: headerContainer) }
         if #available(macOS 15.0, *), !isPreview {
             let host = AppleTranslationHost()
             appleTranslation = host
@@ -2777,6 +2788,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         layoutPeopleStrip(visible: false)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
+        placeTranslateButton()
     }
 
     /// 選んだコミットの数・差分の取り方・各コミットの 1 行。
@@ -2827,6 +2839,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         layoutPeopleStrip(visible: false)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
+        placeTranslateButton()
     }
 
     // MARK: - 全ファイルを縦に並べた差分
@@ -2952,6 +2965,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         layoutPeopleStrip(visible: showPeople)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
+        placeTranslateButton()
     }
 
     private var headerFitPending = false
@@ -3068,12 +3082,18 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     private static let originalScheme = "amonhen-translation:original"
     /// nil なら原文を出している。
     private var translation: TranslationState?
+    /// 件名の行末の「訳す」と、メッセージの欄にマウスが乗っているか。
+    private let translateButton = NSButton(title: "", target: nil, action: nil)
+    private var translateTracker: HoverTracker?
+    private var pointerInHeader = false
     private var translationTask: Task<Void, Never>?
     /// Apple の翻訳の口（macOS 15 から。型は `AppleTranslationHost`）。
     private var appleTranslation: AnyObject?
 
     /// 訳せるもの（Settings の翻訳に使うもの）があり、コミットを 1 つ出しているとき。
-    private var canTranslate: Bool { !isPreview && info != nil && Translator.engine != nil }
+    var canTranslate: Bool { !isPreview && info != nil && Translator.engine != nil }
+    /// 訳を出しているか（訳している途中・失敗も含む。メニューの印）。
+    var isTranslated: Bool { translation != nil }
 
     @objc private func translationSettingsChanged() {
         // 使うものが変わったら、今の訳は捨てて原文に戻す。
@@ -3093,8 +3113,9 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         renderHeader()
     }
 
-    /// 表示の設定・詳細の右クリックの「メッセージを訳して表示」（訳を出していれば原文に戻す）。
-    @objc private func translateMessage() {
+    /// 表示の設定・詳細の右クリック・件名の「訳す」・View メニュー（⌃⌘T）の「メッセージを訳して表示」
+    /// （訳を出していれば原文に戻す）。
+    @objc func translateMessage() {
         if translation != nil { showOriginal() } else { startTranslation() }
     }
 
@@ -3138,14 +3159,84 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         return item
     }
 
+    // MARK: - 件名の「訳す」
+
+    /// メッセージにマウスが乗っている間だけ、件名の行末に出す「訳す」（訳していれば「原文に戻す」）。右上には
+    /// 置かない（右上は ⤢ だけ）。
+    private func setUpTranslateButton(in container: NSView) {
+        translateButton.bezelStyle = .inline
+        translateButton.controlSize = .small
+        translateButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        translateButton.image = NSImage(systemSymbolName: "translate", accessibilityDescription: nil)
+        translateButton.imagePosition = .imageLeading
+        translateButton.target = self
+        translateButton.action = #selector(translateButtonPressed)
+        translateButton.isHidden = true
+        header.addSubview(translateButton)
+        let tracker = HoverTracker { [weak self] inside in
+            self?.pointerInHeader = inside
+            self?.placeTranslateButton()
+        }
+        translateTracker = tracker
+        container.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: tracker))
+        header.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(headerFrameChanged), name: NSView.frameDidChangeNotification, object: header)
+    }
+
+    @objc private func headerFrameChanged() { placeTranslateButton() }
+
+    @objc private func translateButtonPressed() { translateMessage() }
+
+    /// 「訳す」を件名の最後の文字の右に置く（入らなければ行の右端に、件名に重ねて）。訳せないとき・マウスが
+    /// 外にあるときは隠す。
+    private func placeTranslateButton() {
+        guard !isPreview else { return }
+        guard pointerInHeader, canTranslate, let storage = header.textStorage, let layout = header.layoutManager,
+              let container = header.textContainer else {
+            translateButton.isHidden = true
+            return
+        }
+        var subject: NSRange?
+        storage.enumerateAttribute(
+            CommitHeaderRenderer.subjectKey, in: NSRange(location: 0, length: storage.length)
+        ) { value, range, stop in
+            guard value != nil, range.length > 0 else { return }
+            subject = range
+            stop.pointee = true
+        }
+        guard let subject else {
+            translateButton.isHidden = true
+            return
+        }
+        let title = translation == nil ? L("Translate") : L("Show Original")
+        if translateButton.title != title {
+            translateButton.title = title
+            translateButton.toolTip = (translation == nil ? L("Show the Message Translated") : L("Show Original")) + " (⌃⌘T)"
+        }
+        translateButton.sizeToFit()
+        let glyphs = layout.glyphRange(
+            forCharacterRange: NSRange(location: NSMaxRange(subject) - 1, length: 1), actualCharacterRange: nil)
+        let last = layout.boundingRect(forGlyphRange: glyphs, in: container)
+        let origin = header.textContainerOrigin
+        let size = translateButton.frame.size
+        // 右上の ⤢ と縦のスクロールバーの分は空ける。
+        let limit = header.bounds.width - size.width - 36
+        let x = min(origin.x + last.maxX + 8, limit)
+        let y = origin.y + last.midY - size.height / 2
+        translateButton.frame.origin = NSPoint(x: max(origin.x, x), y: y)
+        translateButton.isHidden = false
+    }
+
     /// 差分の右クリック > AI でこの hunk を解説。
     private func explainHunk(path: String, hunk: String) {
         guard Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("One hunk of %@", path)) else { return }
         let message = shownMessage, workdir = repository.workdir
-        AssistantPanel.show(title: L("Hunk Explanation"), over: view.window) { useCache, onText in
+        AssistantPanel.show(title: L("Hunk Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
             try await Assistant.run(
                 .explainHunk, variables: ["path": path, "hunk": hunk, "message": message], workdir: workdir,
-                useCache: useCache, onText: onText)
+                useCache: useCache, session: session, onText: onText)
         }
     }
 
@@ -3157,7 +3248,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
               Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("The message and the diff of %ld files", files.count))
         else { return }
         let workdir = repository.workdir
-        AssistantPanel.show(title: L("Explanation"), over: view.window) { useCache, onText in
+        AssistantPanel.show(title: L("Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
             // 差分の文字は裏で作る（大きければ切る）。
             let diff = await Task.detached(priority: .userInitiated) { () -> String in
                 if let stacked { return DiffText.make(stacked.view(collapsed: [])) }
@@ -3170,7 +3261,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             }.value
             return try await Assistant.run(
                 .explainCommit, variables: ["message": message, "diff": diff, "files": files.joined(separator: "\n")],
-                workdir: workdir, useCache: useCache, onText: onText)
+                workdir: workdir, useCache: useCache, session: session, onText: onText)
         }
     }
 
@@ -4092,6 +4183,8 @@ extension DiffViewController {
         case stage
         case unstage
         case discard
+        /// その hunk を AI で解説する（マウスが乗っているときだけ）。
+        case explain
     }
 
     /// 1 度に開く行数。
@@ -4220,6 +4313,13 @@ extension DiffViewController {
             buttons.append((action, title, CGRect(x: right - w, y: y, width: w, height: height)))
             right -= w + 2
         }
+        // hunk の操作の左に ✨（マウスが乗っていて、下に変更があるときだけ）。
+        if hoveredGap?.row == row, canExplainHunk, !hunkChanges(below: row).isEmpty {
+            let title = Self.explainTitle
+            let w = gapGlyph(title, scale: scale, bold: true).width + 12
+            buttons.append((.explain, title, CGRect(x: right - w, y: y, width: w, height: height)))
+            right -= w + 2
+        }
         // 中央の札と、その右の開く・畳む。
         var pill: CGRect?
         var shownPillText = pillText
@@ -4288,7 +4388,7 @@ extension DiffViewController {
         }
         for button in layout.buttons {
             let hovered = hoveredGap?.row == row && hoveredGap?.action == button.action
-            let hunk = [.stage, .unstage, .discard].contains(button.action)
+            let hunk = [.stage, .unstage, .discard, .explain].contains(button.action)
             let color: NSColor = button.action == .discard ? .systemRed : .controlAccentColor
             if hunk {
                 // hunk の操作は文字だけ（乗ったら薄く塗る）。
@@ -4370,6 +4470,9 @@ extension DiffViewController {
         case .discard:
             onDiscardRows?(layout.target)
             return
+        case .explain:
+            explainHunk(at: row)
+            return
         }
         onSetGap?(gap, opening)
     }
@@ -4425,6 +4528,72 @@ extension DiffViewController {
         // 「変更の帯」の形: 帯の上なら、そのかたまりを強調する（押すとかたまりごと）。
         let x = point.x - scrollView.contentView.bounds.origin.x
         hoveredBlock = stagesRows && stageStyle == .bar && x < checkWidth ? changeBlock(containing: row) : nil
+    }
+
+    // MARK: - hunk の見出しの ✨
+
+    /// ✨ のボタンの文字。
+    fileprivate static var explainTitle: String { "✨ " + L("Explain") }
+
+    /// hunk の見出しに ✨ を出せるか（持ち主が解説を受け付け、AI を選んでいる）。
+    fileprivate var canExplainHunk: Bool { onExplainHunk != nil && Assistant.isConfigured }
+
+    /// `row` 行目（hunk の見出し）の hunk を AI で解説する。
+    fileprivate func explainHunk(at row: Int) {
+        guard let onExplainHunk, let (path, text) = hunkText(containing: row) else { return }
+        hoveredGap = nil
+        hoveredHunk = nil
+        onExplainHunk(path, text)
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨ の置き場所（見えている範囲の座標）。
+    private func explainButtonRect(top: CGFloat, scale: CGFloat) -> CGRect {
+        let height: CGFloat = 16
+        let w = gapGlyph(Self.explainTitle, scale: scale, bold: true).width + 12
+        return CGRect(x: textView.bounds.width - 10 - w, y: top + (lineHeight - height) / 2, width: w, height: height)
+    }
+
+    /// 隙間で描かない差分の、hunk の見出しの ✨（行の文字に重なるので、下を行の色で塗ってから描く）。
+    fileprivate func drawExplainButton(row: Int, top: CGFloat, scale: CGFloat, tint: SIMD4<Float>) {
+        let rect = explainButtonRect(top: top, scale: scale)
+        let font = gapFont
+        let textOffset = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
+        let color = NSColor.controlAccentColor
+        // 地を塗らない背景（透かし）では、窓の地の色で隠す。
+        let cover = CGRect(x: rect.minX - 8, y: top, width: textView.bounds.width - rect.minX + 8, height: lineHeight)
+        renderer.addRect(cover, color: backdrop.diffBackground == .zero ? backdrop.bandColor : backdrop.diffBackground)
+        renderer.addRect(cover, color: tint)
+        renderer.addRoundedRect(
+            rect, radius: 4, color: color.withAlphaComponent(hoveredHunk?.onButton == true ? 0.24 : 0.12).rgba)
+        let glyph = gapGlyph(Self.explainTitle, scale: scale, bold: true)
+        renderer.addLine(
+            glyph, origin: CGPoint(x: rect.midX - glyph.width / 2, y: rect.midY + textOffset), color: color.rgba, scale: scale)
+    }
+
+    /// 隙間で描かない差分で、マウスの乗っている hunk の見出しの行と、✨ に乗っているかを決める。
+    fileprivate func hunkHover(at point: NSPoint?) {
+        guard let point, canExplainHunk, let diff else {
+            hoveredHunk = nil
+            return
+        }
+        let row = rowAt(point.y)
+        guard row >= 0, row < diff.rowCount, diff.withRows({ $0[row].kind }) == UInt8(AmonhenDiffRow_HUNK) else {
+            hoveredHunk = nil
+            return
+        }
+        let top = rowY(row) - scrollView.contentView.bounds.origin.y
+        let rect = explainButtonRect(top: top, scale: cachedScale ?? view.window?.backingScaleFactor ?? 2)
+        hoveredHunk = (row, rect.insetBy(dx: -2, dy: -3).contains(visiblePoint(point)))
+    }
+
+    /// hunk の見出しの ✨ を押したなら解説を始めて true（隙間の行の ✨ は `gapClick` が扱う）。
+    fileprivate func explainButtonClick(at point: NSPoint) -> Bool {
+        guard !foldsGaps, let hoveredHunk, hoveredHunk.row == rowAt(point.y) else { return false }
+        let top = rowY(hoveredHunk.row) - scrollView.contentView.bounds.origin.y
+        let rect = explainButtonRect(top: top, scale: cachedScale ?? view.window?.backingScaleFactor ?? 2)
+        guard rect.insetBy(dx: -2, dy: -3).contains(visiblePoint(point)) else { return false }
+        explainHunk(at: hoveredHunk.row)
+        return true
     }
 
     /// 右クリックのメニュー（Working Copy の差分）: 選んだ行・その hunk・その行の Stage・Unstage と Discard。
@@ -4513,4 +4682,19 @@ enum GapFit {
         }
         return Result(pillX: pillX, short: short, chips: placed, overflows: placed.count < chips.count)
     }
+}
+
+/// 追跡の範囲にマウスが入った・出たを知らせる（`NSTrackingArea` の持ち主）。
+final class HoverTracker: NSResponder {
+    private let onChange: (Bool) -> Void
+
+    init(_ onChange: @escaping (Bool) -> Void) {
+        self.onChange = onChange
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func mouseEntered(with event: NSEvent) { onChange(true) }
+    override func mouseExited(with event: NSEvent) { onChange(false) }
 }
