@@ -957,10 +957,10 @@ final class MergeEditorViewController: NSViewController, NSTextViewDelegate {
         guard let texts = selectedConflictTexts() else { return NSSound.beep() }
         guard Assistant.confirm(repository: assistantKey, summary: L("One conflict in %@", path)) else { return }
         let path = self.path, workdir = repository.workdir
-        AssistantPanel.show(title: L("Conflict Explanation"), over: view.window) { useCache, onText in
+        AssistantPanel.show(title: L("Conflict Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
             try await Assistant.run(
                 .explainConflict, variables: ["path": path, "ours": texts.ours, "theirs": texts.theirs, "base": texts.base],
-                workdir: workdir, useCache: useCache, onText: onText)
+                workdir: workdir, useCache: useCache, session: session, onText: onText)
         }
     }
 
@@ -984,13 +984,15 @@ final class MergeEditorViewController: NSViewController, NSTextViewDelegate {
         /// 返事を読めたら、ここに入れる（「Result に入れる」で使う）。
         final class Box { var proposal: Proposal? }
         let box = Box()
-        AssistantPanel.show(title: L("Conflict Resolution"), over: view.window, useTitle: L("Put in Result"), onUse: { [weak self] _ in
+        AssistantPanel.show(
+            title: L("Conflict Resolution"), over: view.window, directory: workdir, useTitle: L("Put in Result"),
+            onUse: { [weak self] _ in
             guard let self, let proposal = box.proposal else { return }
             applyProposal(proposal.text, to: original)
-        }) { useCache, onText in
+        }) { useCache, session, onText in
             let raw = try await Assistant.run(
                 .resolveConflict, variables: ["path": path, "ours": texts.ours, "theirs": texts.theirs, "base": texts.base],
-                workdir: workdir, useCache: useCache, onText: onText)
+                workdir: workdir, useCache: useCache, session: session, onText: onText)
             guard let proposal = Self.parseProposal(raw) else {
                 throw Assistant.Failure(description: L("Couldn’t read the reply (not JSON in the expected shape):") + "\n\n\(raw)")
             }

@@ -1067,9 +1067,12 @@ private struct AISettings: View {
                     Button(L("Try")) {
                         // 見本の値で、今のプロンプト（書き換えていればそれ）を送る。キャッシュは使わない。
                         let purpose = purpose
-                        AssistantPanel.show(title: L("%@ (Try with Sample)", purpose.title), over: NSApp.keyWindow) { _, onText in
+                        AssistantPanel.show(
+                            title: L("%@ (Try with Sample)", purpose.title), over: NSApp.keyWindow, directory: nil
+                        ) { _, session, onText in
                             try await Assistant.run(
-                                purpose, variables: purpose.sampleVariables, workdir: nil, useCache: false, onText: onText)
+                                purpose, variables: purpose.sampleVariables, workdir: nil, useCache: false, session: session,
+                                onText: onText)
                         }
                     }
                     .disabled(!model.assistant.isAvailable)

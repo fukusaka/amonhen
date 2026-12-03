@@ -827,12 +827,28 @@ The equivalent of JetBrains' "Apply non-conflicting changes" and "Resolve simple
 
 | Where | Purpose (control) | What it does |
 | --- | --- | --- |
-| History details | Translate Commit Message (Show the Message Translated in the details' context menu or in View Options) | Translates the subject and body (not the trailers) into the language from settings and shows the translation where the message is. A line above the subject says what translated it (or Translating…, or the error) with Show Original, which goes back; an AI's answer streams in place. Moving to another commit goes back to the original. Nothing is added to the top right of the details. Done with Apple Translation or the AI, as Settings > AI says |
+| History details | Translate Commit Message (Translate at the end of the subject, shown while the pointer is over the details; View > Show the Message Translated, ⌃⌘T, Alt+T in GTK4; the details' context menu or View Options) | Translates the subject and body (not the trailers) into the language from settings and shows the translation where the message is. A line above the subject says what translated it (or Translating…, or the error) with Show Original, which goes back, as do the button at the end of the subject (Show Original while translated) and ⌃⌘T; an AI's answer streams in place. Moving to another commit goes back to the original. Nothing is added to the top right of the details. Done with Apple Translation or the AI, as Settings > AI says |
 | History details | Explain Commit (AI: Explain This Commit in View Options) | Summarizes "what changed and why" and "places likely affected" from the commit's diff and message. With several selected, the whole range |
 | Working Copy | Suggest Commit Message (✨ next to Commit) | Suggests a message from the staged diff (matching how the repository has written them before) and puts it straight into Summary (the first line) and Description (the rest) as it streams, with no window; Description opens if it was folded. The fields are read-only meanwhile, the count shows Suggesting…, Commit can't be pressed, and ✨ becomes Stop, which goes back to the message before. The message before comes back with one ⌘Z (Ctrl+Z in GTK4). ✨ again on the same suggestion asks again without the cache |
-| A diff hunk | Explain Hunk (Explain This Hunk with AI on the hunk's context menu) | Just that hunk |
+| A diff hunk | Explain Hunk (✨ Explain on the hunk's header while the pointer is on it, next to Stage Hunk and Discard Hunk; or Explain This Hunk with AI on the hunk's context menu) | Just that hunk |
 | Merge editor | Resolve Conflict (Resolve with AI) | Suggests a resolution for the selected conflict (see "Conflict resolution" below) |
 | Merge editor | Explain Conflict (Explain with AI) | Explains what each side of the selected conflict is trying to do |
+
+### The AI panel: follow-up questions and Claude Code
+
+Explanations (of a hunk, a commit or a conflict) and conflict resolutions open in a panel over the window.
+
+- A field under the answer asks a follow-up. The earlier questions and answers are sent with the original prompt
+  (the CLIs are started without a session, and Apple Intelligence has none), so it works the same with every AI, and
+  the cache keeps working per question. Return sends, ⌥Return or ⇧Return adds a line, and Use (Put in Result)
+  moves to ⌘Return. Questions show in bold above their answers. Regenerate asks the last question again without the
+  cache, and Copy and Use take the last answer. A follow-up to a resolution keeps the JSON format, so Put in Result
+  takes the revised suggestion. A follow-up that fails is left out of the conversation and put back in the field.
+- Continue in Claude Code (when Claude Code is found and the repository is local) opens Terminal at the repository
+  with an interactive Claude Code, its first message being the last prompt, the last answer and a note to
+  summarize and wait. It runs a `.command` file (no Automation permission needed) that removes itself and the
+  context file when it starts. That Claude Code reads the repository and uses tools under its own permission
+  settings, unlike the panel, and uses the CLI's default model.
 
 ### Conflict resolution
 
