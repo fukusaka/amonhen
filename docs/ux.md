@@ -833,24 +833,42 @@ The equivalent of JetBrains' "Apply non-conflicting changes" and "Resolve simple
 | A diff hunk | Explain Hunk (✨ Explain on the hunk's header while the pointer is on it, next to Stage Hunk and Discard Hunk; or Explain This Hunk with AI on the hunk's context menu) | Just that hunk |
 | Merge editor | Resolve Conflict (Resolve with AI) | Suggests a resolution for the selected conflict (see "Conflict resolution" below) |
 | Merge editor | Explain Conflict (Explain with AI) | Explains what each side of the selected conflict is trying to do |
+| AI pane (macOS) | Question (New Conversation, then a question) | Answers a free question about the repository, reading its files as needed (the Question prompt) |
 
 ### The AI panel: follow-up questions and Claude Code
 
 Explanations (of a hunk, a commit or a conflict) and conflict resolutions open as a conversation in the window's
 AI pane, beside the main view, not in a window of their own.
 
-- Settings > AI (Show conversations in) chooses where the pane goes: Right Column (the default; an inspector column
-  at the window's right, resizable, its width remembered) or Floating Card (a card over the main view, at the
-  bottom right at first; dragged by its header, resized from its edges, and collapsed with − to a small AI pill that
-  can also be dragged and opens the card again). The card's place is kept per window and its size across windows;
-  both stay inside the window as it is resized. The pane's ⋯ menu switches between the two too (the same setting).
-- View > Show AI (⌥⌘0, also an AI toolbar item) shows and hides the pane. Each window (tab) has its own pane and
-  keeps its last ten conversations, listed in the ⋯ menu; a new explanation starts a new conversation and shows it.
-  Close Conversation in the menu, or Use, removes one, and the pane hides when none is left.
-- Questions are right-aligned bubbles (the first is what was asked for, such as Hunk Explanation) with their
-  answers under them. Each answer has Copy, and the last one Regenerate.
+- Settings > AI (Show conversations in) chooses where the pane goes: Right Column (the default) or Floating Card (a
+  card over the main view, at the bottom right at first; dragged by its header, resized from its edges, and
+  collapsed with − to a small AI pill that can also be dragged and opens the card again). The card's place is kept
+  per window and its size across windows; both stay inside the window as it is resized. The Conversations menu
+  switches between the two too (the same setting).
+- The right column is an inspector: the toolbar splits at its edge like Xcode's, the main toolbar's items that no
+  longer fit go into its » menu, and over the column sit the conversation's name, Conversations (the menu), New (a new
+  conversation) and AI (show or hide), which stays at the toolbar's right end while the column is hidden. The column's
+  width is remembered. When the window is see-through (Settings > Appearance), the column is too (on macOS 26 its glass
+  is made clear).
+- View > Show AI (⌥⌘0, also the AI toolbar item) shows and hides the pane. Each window (tab) has its own pane and
+  keeps its last ten conversations, listed newest first in the Conversations menu with how long ago they started; a
+  new explanation starts a new conversation and shows it. Close Conversation in the menu, or Use, removes one, and
+  the pane hides when none is left. On a floating card the same controls are on its header.
+- New Conversation starts an empty one: its first question goes as a free question about the repository (the
+  Question prompt in Settings > AI). Opening the pane with no conversation starts one too.
+- It is laid out like common AI chats: questions are right-aligned bubbles (for an explanation the first is what was
+  asked for and the files sent with it, such as Hunk Explanation · load.rs), answers are drawn as Markdown under them
+  once they have arrived (plain text while streaming), and the question goes in a rounded box at the bottom with the
+  model (Claude Code and Codex can switch it there) and Send, which becomes Stop while an answer is coming. While
+  waiting, a line says what the AI is doing (Thinking…, or Reading load.rs… when Claude Code reads a file). Each
+  answer has Copy; the last one also has Regenerate, Continue in Claude Code and Use where the request has one.
+- The AI sees the source: an explanation of a hunk sends the whole file it is in (after the change in History, the
+  working tree's in Working Copy) with every question of that conversation, and Claude Code and Codex run in the
+  repository with only reading allowed (Claude Code's Read, Grep and Glob; Codex's read-only sandbox), so follow-ups
+  can look at other files. Apple Intelligence gets the file when it fits and can't read others. Because files are
+  sent now, the first use in a repository is asked again, with a note that the AI can read its files.
 - Outside a repository window (Try in Settings > AI, the merge editor and the File History and Blame tabs), the
-  conversation opens in a small window as before.
+  conversation opens in a small window.
 
 - A field under the answer asks a follow-up. The earlier questions and answers are sent with the original prompt
   (the CLIs are started without a session, and Apple Intelligence has none), so it works the same with every AI, and
@@ -868,7 +886,7 @@ AI pane, beside the main view, not in a window of their own.
 ### Conflict resolution
 
 - Magic Merge goes first; AI gets only the remaining conflicts. Do not hand AI what can be decided mechanically (faster, and no errors creep in).
-- What is sent: the selected conflict's Current, Incoming and Base text and the file's path (the variables `{{ours}}`, `{{theirs}}`, `{{base}}` and `{{path}}`); not the whole file.
+- What is sent: the selected conflict's Current, Incoming and Base text and the file's path (the variables `{{ours}}`, `{{theirs}}`, `{{base}}` and `{{path}}`); not the whole file, though Claude Code and Codex can read the repository's files.
 - The response format is fixed (resolved text per conflict and a short reason, as JSON). A response with the wrong shape or the wrong number of conflicts is discarded and reported as an error.
 - The suggestion and its reason are shown in a panel over the window (Regenerate asks again, Copy). Result doesn't change until Put in Result, which replaces that conflict; ⌘Z puts it back. Nothing is marked resolved by it.
 - If a suggestion still contains conflict markers (`<<<<<<<` and so on), it is discarded with an error and can't be put in.
