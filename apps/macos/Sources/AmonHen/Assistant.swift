@@ -8,7 +8,7 @@ import CryptoKit
 
 /// AI に頼むこと。用途ごとにプロンプトを持ち、利用者が書き換えられる。
 enum AssistPurpose: String, CaseIterable, Identifiable {
-    case translate, explainCommit, explainHunk, suggestMessage, resolveConflict, explainConflict
+    case translate, explainCommit, explainHunk, suggestMessage, resolveConflict, explainConflict, ask
     var id: String { rawValue }
 
     var title: String {
@@ -19,6 +19,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .suggestMessage: L("Suggest Commit Message")
         case .resolveConflict: L("Resolve Conflict")
         case .explainConflict: L("Explain Conflict")
+        case .ask: L("Question")
         }
     }
 
@@ -31,6 +32,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .suggestMessage: L("Suggest Message")
         case .resolveConflict: L("Resolve Conflict")
         case .explainConflict: L("Explain Conflict")
+        case .ask: L("Question")
         }
     }
 
@@ -42,6 +44,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .explainHunk: ["path", "hunk", "message", "language"]
         case .suggestMessage: ["diff", "files", "recent_messages", "language"]
         case .resolveConflict, .explainConflict: ["path", "ours", "theirs", "base", "language"]
+        case .ask: ["question", "language"]
         }
     }
 
@@ -65,6 +68,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .suggestMessage: ["diff": diff, "files": "src/cache.rs", "recent_messages": "Add a size limit to the cache\n---\nFix eviction order"]
         case .resolveConflict, .explainConflict:
             ["path": "src/cache.rs", "ours": "let limit = 100;", "theirs": "let limit = config.limit;", "base": "let limit = 64;"]
+        case .ask: ["question": "What does Cache::get count, and where is the count read?"]
         }
     }
 
@@ -152,6 +156,14 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
 
             # Incoming
             {{theirs}}
+            """
+        case .ask:
+            """
+            このリポジトリについての次の問いに{{language}}で答えてください。必要ならリポジトリのファイルを読んで確かめ、\
+            根拠にしたファイルと行を示してください。推測は推測と書いてください。
+
+            # 問い
+            {{question}}
             """
         }
     }
@@ -370,12 +382,12 @@ enum Assistant {
     static func confirm(repository key: String, summary: String) -> Bool {
         // 端末内のモデルなら、どこにも送らないので聞かない。
         guard Settings.assistant.sendsOut else { return true }
-        var allowed = UserDefaults.standard.dictionary(forKey: "assistantRepositories") as? [String: Bool] ?? [:]
+        var allowed = UserDefaults.standard.dictionary(forKey: decisionsKey) as? [String: Bool] ?? [:]
         if let decided = allowed[key] { return decided }
         let alert = NSAlert()
         alert.messageText = L("Use AI in this repository?")
         alert.informativeText = L(
-            "Sends to %@: %@\nThis repository’s content (messages and diffs) goes to an external service through the CLI.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI.",
+            "Sends to %@: %@\nThis repository’s content (messages, diffs and files) goes to an external service through the CLI, and the AI can read the repository’s files to answer.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI.",
             Settings.assistant.title, summary)
         alert.addButton(withTitle: L("Use"))
         alert.addButton(withTitle: L("Don’t Use in This Repository"))
@@ -385,13 +397,18 @@ enum Assistant {
         case .alertSecondButtonReturn: allowed[key] = false
         default: return false
         }
-        UserDefaults.standard.set(allowed, forKey: "assistantRepositories")
+        UserDefaults.standard.set(allowed, forKey: decisionsKey)
         return allowed[key] ?? false
     }
 
     static func forgetRepositoryDecisions() {
+        UserDefaults.standard.removeObject(forKey: decisionsKey)
         UserDefaults.standard.removeObject(forKey: "assistantRepositories")
     }
+
+    /// リポジトリごとの許可の置き場所。AI がファイルを読めるようにしたので、前の許可（差分とメッセージだけ）とは
+    /// 分けて、もう一度確かめる。
+    private static let decisionsKey = "assistantRepositories.v2"
 
     // MARK: - キャッシュ
 
@@ -427,8 +444,11 @@ enum Assistant {
         vars["language"] = vars["language"] ?? Settings.assistantLanguage
         let template = prompt(purpose, workdir: workdir)
         let conversation = session?.conversation
+        var files = session?.files ?? []
         func build(_ vars: [String: String]) throws -> String {
             var prompt = try fill(template, vars, purpose: purpose)
+            // 会話に添えたファイル（hunk のあるファイルの全体など）。
+            if !files.isEmpty { prompt += AssistFile.section(files) }
             // 続けて聞くときは、それまでの問答と新しい問いを足す（返させる形の指定は最後に置いたまま）。
             if let conversation {
                 prompt += conversation.section(language: vars["language"] ?? "", keepsFormat: purpose.outputContract != nil)
@@ -437,6 +457,11 @@ enum Assistant {
             return prompt
         }
         var prompt = try build(vars)
+        // 端末内のモデルで長すぎれば、添えたファイルから外す（ファイルを読むツールもない）。
+        if cli == .apple, prompt.count > AppleModel.promptCharacters, !files.isEmpty {
+            files = []
+            prompt = try build(vars)
+        }
         // 端末内のモデルは一度に読める量が小さい（入力と出力で約 4,000 トークン）。長ければ、いちばん長い変数
         // （差分など）を詰める。
         if cli == .apple, prompt.count > AppleModel.promptCharacters,
@@ -456,7 +481,9 @@ enum Assistant {
         let started = CACurrentMediaTime()
         let result = cli == .apple
             ? try await AppleModel.stream(prompt: prompt, purpose: purpose, onText: onText)
-            : try await stream(cli: cli, executable: cli.path ?? "", model: model, prompt: prompt, onText: onText)
+            : try await stream(
+                cli: cli, executable: cli.path ?? "", model: model, prompt: prompt, repository: session?.repository,
+                onActivity: session?.onActivity, onText: onText)
         PerformanceLog.record("AI: \(purpose.title)", ms: (CACurrentMediaTime() - started) * 1000)
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         try? result.write(to: cacheFile, atomically: true, encoding: .utf8)
@@ -464,20 +491,28 @@ enum Assistant {
     }
 
     /// CLI を起動して、標準出力の JSON の行から文字を拾う。
+    /// `repository`（手元のリポジトリ）を渡すと、そこで動かし、ファイルを読むことだけを許す（書く・コマンドを
+    /// 実行するのは許さない）。`onActivity` には、読んでいるファイルなどの一言を渡す。
     private static func stream(
-        cli: AssistantCLI, executable: String, model: String, prompt: String,
-        onText: @escaping @MainActor (String) -> Void
+        cli: AssistantCLI, executable: String, model: String, prompt: String, repository: String? = nil,
+        onActivity: (@MainActor (String) -> Void)? = nil, onText: @escaping @MainActor (String) -> Void
     ) async throws -> String {
+        var isDirectory: ObjCBool = false
+        let reads = repository.map { FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && isDirectory.boolValue } ?? false
         var args: [String]
         switch cli {
         case .claude:
-            // ツールは使わせない（解説・翻訳でファイルを書いたりコマンドを実行したりする必要はない）。
+            // 読むツール（Read・Grep・Glob）だけ。リポジトリがなければツールは使わせない（解説・翻訳でファイルを
+            // 書いたりコマンドを実行したりする必要はない）。プロジェクトの設定（フックなど）は読まない。
+            let tools = reads ? "Read,Grep,Glob" : ""
             args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                    "--tools", "", "--no-session-persistence"]
+                    "--tools", tools, "--no-session-persistence", "--setting-sources", "user"]
+            if reads { args += ["--allowedTools", tools] }
             if !model.isEmpty { args += ["--model", model] }
         case .codex:
             // sandbox は読み取りだけ。プロンプトは標準入力（-）。
             args = ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
+            if reads, let repository { args += ["-C", repository] }
             if !model.isEmpty { args += ["-m", model] }
             args.append("-")
         case .none, .apple:
@@ -491,7 +526,7 @@ enum Assistant {
             .appendingPathComponent("amonhen-assist-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: emptyDir) }
-        process.currentDirectoryURL = emptyDir
+        process.currentDirectoryURL = reads ? URL(fileURLWithPath: repository ?? "") : emptyDir
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
         process.environment = env
@@ -522,6 +557,9 @@ enum Assistant {
                 var text = "", final: String?, failure: String?, buffer = Data()
                 func handle(_ line: Data) {
                     guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+                    if let onActivity, let activity = Self.activity(json, cli: cli) {
+                        Task { @MainActor in onActivity(activity) }
+                    }
                     if let delta = Self.delta(json, cli: cli) {
                         text += delta
                         let snapshot = text
@@ -558,6 +596,26 @@ enum Assistant {
         }
         onText(result)
         return result
+    }
+
+    /// 読んでいるファイル・探している言葉（Claude Code のツールの呼び出し）。
+    nonisolated private static func activity(_ json: [String: Any], cli: AssistantCLI) -> String? {
+        guard cli == .claude, json["type"] as? String == "assistant", let message = json["message"] as? [String: Any],
+              let content = message["content"] as? [[String: Any]] else { return nil }
+        for item in content where item["type"] as? String == "tool_use" {
+            let input = item["input"] as? [String: Any] ?? [:]
+            switch item["name"] as? String {
+            case "Read":
+                if let path = input["file_path"] as? String { return L("Reading %@…", (path as NSString).lastPathComponent) }
+            case "Grep":
+                if let pattern = input["pattern"] as? String { return L("Searching for %@…", pattern) }
+            case "Glob":
+                if let pattern = input["pattern"] as? String { return L("Looking for %@…", pattern) }
+            default:
+                break
+            }
+        }
+        return nil
     }
 
     /// 流れてくる途中の文字。
@@ -762,6 +820,37 @@ struct AssistConversation: Sendable {
     var conversation: AssistConversation?
     /// 最後に送ったプロンプト（Claude Code に引き継ぐときに使う）。
     var prompt = ""
+    /// 会話に添えるファイル（hunk のあるファイルの全体など）。どの問いのプロンプトにも入れる。
+    var files: [AssistFile] = []
+    /// 手元のリポジトリ。Claude Code・Codex をそこで動かし、ファイルを読ませる（nil なら読ませない）。
+    var repository: String?
+    /// 読んでいるファイルなどの一言（会話に出す）。
+    var onActivity: (@MainActor (String) -> Void)?
+}
+
+/// 会話に添えるファイルの中身。
+struct AssistFile: Sendable {
+    var path: String
+    var text: String
+
+    /// 1 つのファイルで送る大きさの上限（文字）。超えた分は切る。
+    static let limit = 60_000
+
+    init(path: String, text: String) {
+        self.path = path
+        self.text = text.count > Self.limit
+            ? String(text.prefix(Self.limit)) + "\n" + L("…(the rest is left out: too long)") + "\n"
+            : text
+    }
+
+    /// プロンプトに足す節。
+    static func section(_ files: [AssistFile]) -> String {
+        var out = "\n\n# 参照するファイル（全体）\n"
+        for file in files {
+            out += "\n## \(file.path)\n```\n\(file.text)\n```\n"
+        }
+        return out
+    }
 }
 
 /// AI のパネルの問答を、端末の Claude Code に引き継ぐ。
