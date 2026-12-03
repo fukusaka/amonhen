@@ -1005,6 +1005,7 @@ fn build_tab(
         (styles, ai())
     });
     details.tools.append(&commit_diff.expand_button());
+    aiactions::connect_history_explain(&diff, &details, current_repo.clone());
     aiactions::auto_history_hunk(&diff, &details, current_repo);
     // 並び順・折りたたみ（View の History の表示）に合わせて History を作る。
     let shaper = historydisplay::Shaper::new(&view, search.clone(), pending.clone());

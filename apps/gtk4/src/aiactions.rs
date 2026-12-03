@@ -225,6 +225,25 @@ pub fn history_hunk_item(
     )
 }
 
+/// History の差分の hunk の見出しの ✨: その hunk を解説する（右クリックの項目と同じ）。
+pub fn connect_history_explain(diff: &DiffWidget, details: &Rc<Details>, current: CurrentRepo) {
+    let (w, d) = (diff.downgrade(), Rc::downgrade(details));
+    diff.connect_explain_hunk(move |row| {
+        let (Some(diff), Some(details)) = (w.upgrade(), d.upgrade()) else {
+            return;
+        };
+        if let Some((path, hunk)) = diff.hunk_text(row) {
+            assist::explain_hunk(
+                diff.root().and_downcast::<gtk::Window>(),
+                workdir(&current()),
+                path.unwrap_or_default(),
+                hunk,
+                details.message(),
+            );
+        }
+    });
+}
+
 /// 確認用（`--ai hunk`）: History の差分の最初の hunk を解説する。
 pub fn auto_history_hunk(diff: &DiffWidget, details: &Rc<Details>, current: CurrentRepo) {
     let (a, b, d) = (diff.downgrade(), diff.downgrade(), Rc::downgrade(details));
