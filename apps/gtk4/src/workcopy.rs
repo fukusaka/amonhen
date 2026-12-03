@@ -1442,6 +1442,20 @@ impl Inner {
                 crate::menu::popup(&this.diff, x, y, items);
             }
         });
+        // hunk の見出しの ✨: その hunk を解説する（右クリックの項目と同じ）。
+        let weak = Rc::downgrade(this);
+        this.diff.connect_explain_hunk(move |row| {
+            let Some(this) = weak.upgrade() else { return };
+            if let Some((_, hunk)) = this.diff.hunk_text(row) {
+                crate::assist::explain_hunk(
+                    this.diff.root().and_downcast(),
+                    this.repo().and_then(|r| r.paths().workdir),
+                    this.selected.borrow().clone().unwrap_or_default(),
+                    hunk,
+                    String::new(),
+                );
+            }
+        });
         let (a, b) = (Rc::downgrade(this), Rc::downgrade(this));
         crate::assist::auto(
             "working-hunk",

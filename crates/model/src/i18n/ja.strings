@@ -2419,6 +2419,13 @@
 "Translating…" = "翻訳しています…";
 "Translated with {engine}" = "訳: {engine}";
 "Show Original" = "原文に戻す";
+"Translate" = "訳す";
+"Explain" = "解説";
+"Ask a follow-up…" = "続けて聞く…";
+"Continue in Claude Code" = "Claude Code で続ける";
+"Open Claude Code in Terminal at the repository with this conversation" = "この問答を持たせて、リポジトリの場所の Claude Code を端末で開く";
+"Couldn’t open Terminal: {error}" = "端末を開けませんでした: {error}";
+"No terminal was found." = "端末が見つかりません。";
 "Back" = "戻る";
 "Back to the files" = "ファイルの一覧に戻る";
 "Show This Change" = "この変更を見る";

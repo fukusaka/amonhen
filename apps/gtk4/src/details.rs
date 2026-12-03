@@ -170,6 +170,9 @@ pub struct Details {
     scrolled: gtk::ScrolledWindow,
     /// 件名の上の一行（訳したもの・「翻訳しています…」・エラーと「原文に戻す」）。
     translation_note: gtk::Label,
+    /// メッセージの欄にマウスが乗っている間だけ件名の右に出す「訳す」（訳していれば「原文に戻す」）。
+    translate_button: gtk::Button,
+    pointer_in: StdCell<bool>,
     /// 出している訳（None なら原文）と、訳している問い合わせを止める印。
     translation: RefCell<Option<Translation>>,
     translation_cancel: RefCell<Option<Arc<AtomicBool>>>,
@@ -621,7 +624,16 @@ impl Details {
         translation_note.set_selectable(false);
         translation_note.set_visible(false);
         column.append(&translation_note);
-        column.append(&subject);
+        // 件名と、その右の「訳す」（右上には置かない。macOS 版と同じ）。
+        let translate_button = gtk::Button::with_label(&tr!("Translate"));
+        translate_button.add_css_class("flat");
+        translate_button.add_css_class("caption");
+        translate_button.set_valign(gtk::Align::Center);
+        translate_button.set_visible(false);
+        let subject_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        subject_row.append(&subject);
+        subject_row.append(&translate_button);
+        column.append(&subject_row);
         column.append(&body);
         column.append(&trailers);
         column.append(&merge_note);
@@ -713,6 +725,8 @@ impl Details {
             reword,
             scrolled,
             translation_note,
+            translate_button,
+            pointer_in: StdCell::new(false),
             translation: RefCell::default(),
             translation_cancel: RefCell::default(),
             on_translate: Rc::default(),
@@ -995,6 +1009,19 @@ impl Details {
         {
             action.set_state(&self.is_translated().to_variant());
         }
+        self.update_translate_button();
+    }
+
+    /// View の「メッセージを訳して表示」（Alt+T）: 訳せれば訳す・原文に戻す。訳せなければ false。
+    pub fn toggle_translation(&self) -> bool {
+        if !self.can_translate() {
+            return false;
+        }
+        if let Some(f) = self.on_translate.borrow().clone() {
+            f();
+        }
+        self.update_translate_button();
+        true
     }
 
     // MARK: 翻訳（メッセージの箇所に訳を出し、件名の上の「原文に戻す」で戻す。macOS 版と同じ）
@@ -1037,6 +1064,49 @@ impl Details {
             glib::Propagation::Stop
         });
         self.update_menu();
+        // 件名の右の「訳す」: メッセージの欄にマウスが乗っている間だけ出す。
+        let weak = Rc::downgrade(self);
+        self.translate_button.connect_clicked(move |_| {
+            if let Some(details) = weak.upgrade()
+                && let Some(f) = details.on_translate.borrow().clone()
+            {
+                f();
+                details.update_translate_button();
+            }
+        });
+        let motion = gtk::EventControllerMotion::new();
+        let (a, b) = (Rc::downgrade(self), Rc::downgrade(self));
+        motion.connect_enter(move |_, _, _| {
+            if let Some(details) = a.upgrade() {
+                details.pointer_in.set(true);
+                details.update_translate_button();
+            }
+        });
+        motion.connect_leave(move |_| {
+            if let Some(details) = b.upgrade() {
+                details.pointer_in.set(false);
+                details.update_translate_button();
+            }
+        });
+        self.subject
+            .parent()
+            .and_then(|row| row.parent())
+            .unwrap_or_else(|| self.subject.clone().upcast())
+            .add_controller(motion);
+    }
+
+    /// 件名の右の「訳す」を、マウスと訳せるかに合わせて出す・隠す（訳していれば「原文に戻す」）。
+    fn update_translate_button(&self) {
+        let shown = self.pointer_in.get() && self.can_translate() && self.subject.is_visible();
+        self.translate_button.set_visible(shown);
+        let (title, tip) = if self.is_translated() {
+            (tr!("Show Original"), tr!("Show Original"))
+        } else {
+            (tr!("Translate"), tr!("Show the Message Translated"))
+        };
+        self.translate_button.set_label(&title);
+        self.translate_button
+            .set_tooltip_text(Some(&format!("{tip} (Alt+T)")));
     }
 
     /// 訳しているか、訳を出している。
@@ -1144,6 +1214,7 @@ impl Details {
     /// 訳か原文で、件名・本文と件名の上の一行を出し直し、欄の高さを中身に合わせ直す（macOS 版の
     /// `renderHeader`）。
     fn render_translation(self: &Rc<Self>) {
+        self.update_translate_button();
         let info = self.info.borrow().clone();
         if let Some(info) = info {
             self.show_subject(&info);

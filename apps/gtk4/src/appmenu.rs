@@ -387,7 +387,7 @@ const PAGE_ACTIONS: &[(&str, &str)] = &[
 ];
 
 /// 表にあって、この FE にまだ機能のない操作（メニューに出さない）。
-pub const PENDING: &[&str] = &["translate-message"];
+pub const PENDING: &[&str] = &[];
 
 /// 状態を持つので [`handlers`] とは別に登録する操作。
 #[cfg(test)]
@@ -515,6 +515,7 @@ fn handlers() -> Vec<(&'static str, Handler)> {
         ),
         ("go-to-head", Box::new(go_to_head)),
         ("go-to-parent", Box::new(|p| go_to_relative(p, true))),
+        ("translate-message", Box::new(translate_message)),
         ("go-to-child", Box::new(|p| go_to_relative(p, false))),
         // Repository
         ("fetch", Box::new(|p| crate::sheets::fetch(&p.actions))),
@@ -1598,6 +1599,18 @@ fn go_to_head(p: &Rc<Parts>) {
     }
 }
 
+/// View > Show the Message Translated（Alt+T）: History の詳細のメッセージを訳す・原文に戻す（macOS 版の ⌃⌘T）。
+fn translate_message(p: &Rc<Parts>) {
+    let toggled = p
+        .details
+        .upgrade()
+        .filter(|d| d.root.is_mapped())
+        .is_some_and(|d| d.toggle_translation());
+    if !toggled {
+        p.window().error_bell();
+    }
+}
+
 /// 選んでいるコミットの最初の親（`parent`）か、子のうち最も近いもの。
 fn go_to_relative(p: &Rc<Parts>, parent: bool) {
     // 詳細に出しているコミットの最初の親・最初の子へ。今の History になければ、すべての履歴にして選ぶ（macOS 版と
@@ -1695,6 +1708,56 @@ pub fn terminal_at(dir: &std::path::Path) -> bool {
             .spawn();
         if let Ok(mut child) = started {
             // 終わるのを待って片付ける（待たないと、アプリを終えるまでゾンビのプロセスが残る）。
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return true;
+        }
+    }
+    false
+}
+
+/// `dir` で端末を開き、`script` を sh で動かす（AI の問答を Claude Code に引き継ぐとき）。開けなければ false。
+pub fn terminal_running(dir: &std::path::Path, script: &std::path::Path) -> bool {
+    let dir_arg = dir.display().to_string();
+    let script_arg = script.display().to_string();
+    let run = vec!["sh".to_owned(), script_arg.clone()];
+    let after = |mut head: Vec<String>, sep: &str| {
+        head.push(sep.to_owned());
+        head.extend(run.iter().cloned());
+        head
+    };
+    let candidates: Vec<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
+        // Terminal は .command を開くと動かす。
+        vec![("open", vec!["-a".into(), "Terminal".into(), script_arg])]
+    } else {
+        vec![
+            ("xdg-terminal-exec", run.clone()),
+            (
+                "ptyxis",
+                after(vec![format!("--working-directory={dir_arg}")], "--"),
+            ),
+            (
+                "gnome-terminal",
+                after(vec![format!("--working-directory={dir_arg}")], "--"),
+            ),
+            (
+                "kgx",
+                after(vec![format!("--working-directory={dir_arg}")], "--"),
+            ),
+            (
+                "konsole",
+                after(vec!["--workdir".into(), dir_arg.clone()], "-e"),
+            ),
+            ("x-terminal-emulator", after(vec![], "-e")),
+        ]
+    };
+    for (program, args) in candidates {
+        let started = amonhen_model::process::command(program)
+            .args(&args)
+            .current_dir(dir)
+            .spawn();
+        if let Ok(mut child) = started {
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
