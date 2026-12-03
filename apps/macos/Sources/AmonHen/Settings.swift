@@ -1227,9 +1227,19 @@ final class SettingsWindowController: NSWindowController {
         window.setContentSize(NSSize(width: 960, height: 720))
         window.setFrameAutosaveName("Settings")
         super.init(window: window)
-        tabs.onSelect = { [weak self] in self?.applyFit(animate: true) }
+        tabs.onSelect = { [weak self] in
+            self?.fitted = nil
+            self?.applyFit(animate: true)
+        }
+        // 知らせはレイアウトの途中に届く。そこで窓の大きさを変えると、見えている高さが窓と食い違ったまま次の知らせが
+        // 届き、高さが振れ続けて AppKit が落ちる（Update Constraints の回数の上限）。次の回に 1 度だけ合わせる。
         SettingsFits.onChange = { [weak self] tab in
-            if tab == self?.selectedTab { self?.applyFit(animate: false) }
+            guard let self, tab == selectedTab, !fitScheduled else { return }
+            fitScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                self?.fitScheduled = false
+                self?.applyFit(animate: false)
+            }
         }
         // 開いている間に View・File History のメニューで変えた分も拾う（古い値のまま書き戻さない）。
         for name in [Notification.Name.historyRowsChanged, .historyOrderChanged, .fileHistoryMergesChanged,
@@ -1242,6 +1252,12 @@ final class SettingsWindowController: NSWindowController {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 合わせ直しを次の回に頼んであるか。
+    private var fitScheduled = false
+    /// 最後に合わせたタブと中身の高さ、その高さで合わせた回数。中身の高さが変わらないのに窓を変え続けない
+    /// （見積もりの食い違いを直す 1 回までは合わせ直す）。
+    private var fitted: (tab: String, needed: CGFloat, count: Int)?
 
     private var selectedTab: String? {
         (window?.contentViewController as? NSTabViewController)?.tabView.selectedTabViewItem?.label
@@ -1256,7 +1272,15 @@ final class SettingsWindowController: NSWindowController {
         // 窓の枠とツールバーの分。
         let frameExtra = window.frame.height - current
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
-        let height = max(200, min((fit.needed + chrome).rounded(.up), screen - frameExtra))
+        var height = max(200, min((fit.needed + chrome).rounded(.up), screen - frameExtra))
+        if abs(height - current) >= 1 {
+            if let fitted, fitted.tab == tab, fitted.needed == fit.needed {
+                // 同じ中身の高さで 2 回合わせたら、今の高さのままにする（足りなければ中でスクロールする）。
+                if fitted.count < 2 { self.fitted = (tab, fit.needed, fitted.count + 1) } else { height = current }
+            } else {
+                fitted = (tab, fit.needed, 1)
+            }
+        }
         window.contentMinSize = NSSize(width: Self.minimumWidth, height: height)
         window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: height)
         guard abs(height - current) >= 1 else { return }
