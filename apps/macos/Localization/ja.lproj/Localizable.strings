@@ -604,6 +604,11 @@
 "Next" = "次へ";
 "Explain This Hunk with AI" = "AI でこの hunk を解説";
 "Explain" = "解説";
+"Ask a follow-up…" = "続けて聞く…";
+"Continue in Claude Code" = "Claude Code で続ける";
+"Open Claude Code in Terminal at the repository with this conversation" = "この問答を持たせて、リポジトリの場所の Claude Code を Terminal で開く";
+"Couldn’t open Terminal: %@" = "Terminal を開けませんでした: %@";
+"Terminal isn’t installed." = "Terminal がありません。";
 "Binary" = "バイナリ";
 "Expand the commit details to fill the right column (click again to restore)." = "コミット情報だけを右の列いっぱいに広げる（もう一度押すと戻す）";
 "AI: Explain this commit (or the combined diff of the selected commits)." = "AI: このコミット（複数選んでいればまとめた差分）を解説する";

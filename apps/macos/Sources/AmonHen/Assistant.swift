@@ -411,9 +411,11 @@ enum Assistant {
 
     /// `purpose` のプロンプトに `variables` を差し込んで送り、返事を流しながら `onText` に渡す（それまでの全文）。
     /// `useCache` なら、同じ問い合わせの前の結果をすぐ返す。
+    /// `session` を渡すと、その問答の続き（`session.conversation`）として聞き、送ったプロンプトを `session.prompt` に
+    /// 残す（Claude Code に引き継ぐときに使う）。
     static func run(
         _ purpose: AssistPurpose, variables: [String: String], workdir: String?, useCache: Bool = true,
-        onText: @escaping @MainActor (String) -> Void
+        session: AssistSession? = nil, onText: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         let cli = Settings.assistant
         guard cli.isAvailable else {
@@ -424,8 +426,13 @@ enum Assistant {
         var vars = variables
         vars["language"] = vars["language"] ?? Settings.assistantLanguage
         let template = prompt(purpose, workdir: workdir)
+        let conversation = session?.conversation
         func build(_ vars: [String: String]) throws -> String {
             var prompt = try fill(template, vars, purpose: purpose)
+            // 続けて聞くときは、それまでの問答と新しい問いを足す（返させる形の指定は最後に置いたまま）。
+            if let conversation {
+                prompt += conversation.section(language: vars["language"] ?? "", keepsFormat: purpose.outputContract != nil)
+            }
             if let contract = purpose.outputContract { prompt += try fill(contract, vars, purpose: purpose) }
             return prompt
         }
@@ -438,6 +445,7 @@ enum Assistant {
             vars[name] = String(value.prefix(keep)) + "\n" + L("…(the rest is left out: too long for the on-device model)") + "\n"
             prompt = try build(vars)
         }
+        session?.prompt = prompt
         let model = Settings.assistantModel(cli)
         let key = sha256([cli.rawValue, model, purpose.rawValue, prompt].joined(separator: "\u{0}"))
         let cacheFile = cacheDirectory.appendingPathComponent(key + ".txt")
@@ -723,8 +731,45 @@ nonisolated enum DiffText {
     }
 }
 
+/// 解説のパネルの問答（最初の答えと、続けて聞いた問いとその答え）。
+struct AssistTurn: Sendable {
+    /// 続けて聞いた問い（最初の答えは nil）。
+    var question: String?
+    var answer: String
+}
+
+/// パネルで続けて聞くときの、それまでの問答と新しい問い。
+struct AssistConversation: Sendable {
+    var turns: [AssistTurn]
+    var question: String
+
+    /// プロンプトの後ろに足す節。`keepsFormat` なら、答えも最初と同じ形にさせる。
+    func section(language: String, keepsFormat: Bool) -> String {
+        var out = "\n\n# ここまでのやりとり\n"
+        for turn in turns {
+            if let question = turn.question { out += "\n## 利用者の問い\n\(question)\n" }
+            out += "\n## あなたの答え\n\(turn.answer)\n"
+        }
+        out += "\n# 続けての問い\n\(question)\n\n上のやりとりを踏まえて、続けての問いに\(language)で答えてください。"
+        if keepsFormat { out += "答えは最初と同じ形にしてください。" }
+        return out
+    }
+}
+
+/// パネルの 1 つの問答の続き。`Assistant.run` に渡すと、続きとして聞き、送ったプロンプトを残す。
+@MainActor final class AssistSession {
+    /// 続けて聞くときの問答（最初の問い合わせでは nil）。
+    var conversation: AssistConversation?
+    /// 最後に送ったプロンプト（Claude Code に引き継ぐときに使う）。
+    var prompt = ""
+}
+
 /// AI の返事を流しながら見せるパネル。コピー・作り直し（キャッシュを使わない）と、用途ごとの「使う」ボタン。
-final class AssistantPanel: NSObject, NSWindowDelegate {
+/// 下の欄で続けて聞ける（前の問答をプロンプトに含めて送る）。Claude Code があれば、問答を持たせて端末の
+/// Claude Code に引き継げる。
+final class AssistantPanel: NSObject, NSWindowDelegate, NSTextFieldDelegate {
+    typealias Work = (_ useCache: Bool, _ session: AssistSession, _ onText: @escaping @MainActor (String) -> Void) async throws -> String
+
     private static var open: [AssistantPanel] = []
 
     private let panel: NSPanel
@@ -733,18 +778,27 @@ final class AssistantPanel: NSObject, NSWindowDelegate {
     private let spinner = NSProgressIndicator()
     private let regenerate = NSButton(title: L("Regenerate"), target: nil, action: nil)
     private let useButton = NSButton(title: L("Use"), target: nil, action: nil)
-    private let work: (_ useCache: Bool, _ onText: @escaping @MainActor (String) -> Void) async throws -> String
+    private let handOff = NSButton(title: L("Continue in Claude Code"), target: nil, action: nil)
+    private let input = NSTextField()
+    private let send = NSButton()
+    private let work: Work
     private let onUse: ((String) -> Void)?
-    private var result = ""
+    /// Claude Code に引き継ぐときの場所（手元のリポジトリ。なければ引き継げない）。
+    private let directory: String?
+    private let session = AssistSession()
+    /// これまでの問答（最後のものは、流している途中なら途中の答え）。
+    private var turns: [AssistTurn] = []
+    private var running = false
     private var task: Task<Void, Never>?
 
     /// `work` を実行して返事を出す。`useTitle` と `onUse` を渡すと「使う」ボタンを出す（結果を画面に入れる）。
+    /// `directory`（手元のリポジトリ）を渡すと、Claude Code に引き継げる。
     @discardableResult
     static func show(
-        title: String, over window: NSWindow?, useTitle: String? = nil, onUse: ((String) -> Void)? = nil,
-        work: @escaping (_ useCache: Bool, _ onText: @escaping @MainActor (String) -> Void) async throws -> String
+        title: String, over window: NSWindow?, directory: String?, useTitle: String? = nil, onUse: ((String) -> Void)? = nil,
+        work: @escaping Work
     ) -> AssistantPanel {
-        let p = AssistantPanel(title: title, useTitle: useTitle, onUse: onUse, work: work)
+        let p = AssistantPanel(title: title, directory: directory, useTitle: useTitle, onUse: onUse, work: work)
         open.append(p)
         if let window {
             let frame = window.frame
@@ -753,18 +807,16 @@ final class AssistantPanel: NSObject, NSWindowDelegate {
             p.panel.center()
         }
         p.panel.makeKeyAndOrderFront(nil)
-        p.start(useCache: true)
+        p.start(question: nil, useCache: true)
         return p
     }
 
-    private init(
-        title: String, useTitle: String?, onUse: ((String) -> Void)?,
-        work: @escaping (_ useCache: Bool, _ onText: @escaping @MainActor (String) -> Void) async throws -> String
-    ) {
+    private init(title: String, directory: String?, useTitle: String?, onUse: ((String) -> Void)?, work: @escaping Work) {
         self.work = work
         self.onUse = onUse
+        self.directory = directory
         panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 500),
             styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
         super.init()
         panel.title = "\(title) — \(Settings.assistant.title)"
@@ -785,18 +837,41 @@ final class AssistantPanel: NSObject, NSWindowDelegate {
         status.textColor = .secondaryLabelColor
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let copy = NSButton(title: L("Copy"), target: self, action: #selector(copyResult))
         regenerate.target = self
         regenerate.action = #selector(regenerateResult)
         regenerate.toolTip = L("Ask again without using the previous result")
+        handOff.target = self
+        handOff.action = #selector(handOffToClaudeCode)
+        handOff.toolTip = L("Open Claude Code in Terminal at the repository with this conversation")
+        handOff.isHidden = directory == nil || AssistantCLI.claude.path == nil
         useButton.title = useTitle ?? ""
         useButton.isHidden = onUse == nil
         useButton.target = self
         useButton.action = #selector(useResult)
+        // Return は続けての問いを送るので、「使う」は ⌘Return。
         useButton.keyEquivalent = "\r"
-        let bar = NSStackView(views: [spinner, status, NSView(), copy, regenerate, useButton])
+        useButton.keyEquivalentModifierMask = [.command]
+        let bar = NSStackView(views: [spinner, status, NSView(), handOff, copy, regenerate, useButton])
         bar.spacing = 8
-        for v in [scroll, bar] as [NSView] {
+        input.placeholderString = L("Ask a follow-up…")
+        input.delegate = self
+        input.target = self
+        input.action = #selector(sendFollowUp)
+        input.lineBreakMode = .byWordWrapping
+        input.usesSingleLineMode = false
+        input.cell?.wraps = true
+        input.cell?.isScrollable = false
+        send.image = NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: L("Send"))
+        send.isBordered = false
+        send.imageScaling = .scaleProportionallyUpOrDown
+        send.target = self
+        send.action = #selector(sendFollowUp)
+        send.toolTip = L("Send")
+        let ask = NSStackView(views: [input, send])
+        ask.spacing = 6
+        for v in [scroll, ask, bar] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             panel.contentView?.addSubview(v)
         }
@@ -805,58 +880,179 @@ final class AssistantPanel: NSObject, NSWindowDelegate {
             scroll.topAnchor.constraint(equalTo: content.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            bar.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 8),
+            ask.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 8),
+            ask.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            ask.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            send.widthAnchor.constraint(equalToConstant: 22),
+            send.heightAnchor.constraint(equalToConstant: 22),
+            bar.topAnchor.constraint(equalTo: ask.bottomAnchor, constant: 8),
             bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             bar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
             bar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
         ])
     }
 
-    private func start(useCache: Bool) {
+    /// 最後の答え（流している途中なら途中まで）。
+    private var latestAnswer: String { turns.last?.answer ?? "" }
+
+    /// 問答をパネルに出す（問いは太字で、答えの前に区切る）。
+    private func showTurns() {
+        let out = NSMutableAttributedString()
+        let body: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
+        let asked: [NSAttributedString.Key: Any] = [
+            .font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        for (i, turn) in turns.enumerated() {
+            if let question = turn.question {
+                if i > 0 { out.append(NSAttributedString(string: "\n\n", attributes: body)) }
+                out.append(NSAttributedString(string: "› " + question + "\n\n", attributes: asked))
+            }
+            out.append(NSAttributedString(string: turn.answer, attributes: body))
+        }
+        text.textStorage?.setAttributedString(out)
+        text.scrollToEndOfDocument(nil)
+    }
+
+    /// 問い合わせる。`question` があれば続けての問い（それまでの問答を含めて送る）、なければ最初の問い合わせ。
+    private func start(question: String?, useCache: Bool) {
         task?.cancel()
-        result = ""
-        text.string = ""
+        session.conversation = question.map { AssistConversation(turns: turns, question: $0) }
+        turns.append(AssistTurn(question: question, answer: ""))
+        showTurns()
         status.stringValue = L("Waiting…")
-        spinner.startAnimation(nil)
-        regenerate.isEnabled = false
-        useButton.isEnabled = false
+        setRunning(true)
         RunningOperations.begin()
         task = Task { [weak self] in
             defer { RunningOperations.end() }
             guard let self else { return }
             do {
-                let final = try await work(useCache) { [weak self] partial in
-                    self?.text.string = partial
-                    self?.text.scrollToEndOfDocument(nil)
-                    self?.status.stringValue = L("Receiving…")
+                let final = try await work(useCache, session) { [weak self] partial in
+                    guard let self, !self.turns.isEmpty else { return }
+                    self.turns[self.turns.count - 1].answer = partial
+                    self.showTurns()
+                    self.status.stringValue = L("Receiving…")
                 }
-                result = final
-                text.string = final
+                guard !Task.isCancelled else { return }
+                turns[turns.count - 1].answer = final
+                showTurns()
                 status.stringValue = L("Done (%@)", Settings.assistantModel(Settings.assistant).isEmpty ? Settings.assistant.title : Settings.assistantModel(Settings.assistant))
                 useButton.isEnabled = true
             } catch {
+                guard !Task.isCancelled else { return }
                 status.stringValue = L("Failed")
-                text.string = "\(error)"
+                // 失敗した問いは問答から外す（続けて聞くときに送らない）。最初の問い合わせなら文言を出す。
+                let failed = turns.removeLast()
+                showTurns()
+                let message = (turns.isEmpty ? "" : "\n\n") + (failed.question.map { "› \($0)\n\n" } ?? "") + "\(error)"
+                text.textStorage?.append(NSAttributedString(
+                    string: message, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.systemRed]))
+                if let question = failed.question, input.stringValue.isEmpty { input.stringValue = question }
+                useButton.isEnabled = !turns.isEmpty
             }
-            spinner.stopAnimation(nil)
-            regenerate.isEnabled = true
+            setRunning(false)
         }
+    }
+
+    private func setRunning(_ on: Bool) {
+        running = on
+        if on { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        regenerate.isEnabled = !on
+        useButton.isEnabled = !on && !turns.isEmpty && !latestAnswer.isEmpty
+        handOff.isEnabled = !on && !turns.isEmpty
+        send.isEnabled = !on
+    }
+
+    @objc private func sendFollowUp() {
+        let question = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !running, !turns.isEmpty else { return }
+        input.stringValue = ""
+        start(question: question, useCache: true)
+    }
+
+    /// 欄の中の Return は送る、⌥Return・⇧Return は改行。
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        if flags.contains(.option) || flags.contains(.shift) {
+            textView.insertNewlineIgnoringFieldEditor(nil)
+        } else {
+            sendFollowUp()
+        }
+        return true
     }
 
     @objc private func copyResult() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(result.isEmpty ? text.string : result, forType: .string)
+        NSPasteboard.general.setString(latestAnswer.isEmpty ? text.string : latestAnswer, forType: .string)
     }
 
-    @objc private func regenerateResult() { start(useCache: false) }
+    /// 最後の問いを、前の結果を使わずに聞き直す。
+    @objc private func regenerateResult() {
+        guard !running else { return }
+        let question = turns.popLast()?.question
+        start(question: question, useCache: false)
+    }
 
     @objc private func useResult() {
-        onUse?(result)
+        onUse?(latestAnswer)
         panel.close()
+    }
+
+    /// 問答を持たせて、端末で Claude Code を開く（リポジトリの場所で、ツールも使える普通の会話として）。
+    @objc private func handOffToClaudeCode() {
+        guard let directory, let claude = AssistantCLI.claude.path, !turns.isEmpty else { return NSSound.beep() }
+        let context = session.prompt + "\n\n# あなたの答え\n" + latestAnswer + "\n\n---\n"
+            + "ここまでは Amon Hen の AI のパネルでのやりとりです。ここからは Claude Code で続けます。"
+            + "このリポジトリのファイルを読んでかまいません。上で出力の形を指定していても、ここからは普通に答えてください。"
+            + "まず、ここまでの要点を 1〜2 文で述べ、私の次の問いを待ってください。"
+        do {
+            try ClaudeCodeHandOff.open(context: context, directory: directory, claude: claude)
+        } catch {
+            status.stringValue = L("Couldn’t open Terminal: %@", "\(error)")
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
         task?.cancel()
         Self.open.removeAll { $0 === self }
+    }
+}
+
+/// AI のパネルの問答を、端末の Claude Code に引き継ぐ。
+enum ClaudeCodeHandOff {
+    /// 問答をファイルに書き、それを最初の問いにして Claude Code を起動する .command を Terminal で開く（AppleScript の
+    /// 許可は要らない）。ファイルと .command は起動したときに消す。
+    static func open(context: String, directory: String, claude: String) throws {
+        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+            throw Assistant.Failure(description: L("Terminal isn’t installed."))
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("amonhen-handoff", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let id = UUID().uuidString
+        let contextFile = folder.appendingPathComponent(id + ".md")
+        let script = folder.appendingPathComponent(id + ".command")
+        try context.write(to: contextFile, atomically: true, encoding: .utf8)
+        try self.script(context: contextFile.path, directory: directory, claude: claude)
+            .write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    /// .command の中身。
+    nonisolated static func script(context: String, directory: String, claude: String) -> String {
+        """
+        #!/bin/zsh
+        cd -- \(quote(directory)) || exit 1
+        prompt="$(cat -- \(quote(context)))"
+        rm -f -- \(quote(context)) "$0"
+        clear
+        exec \(quote(claude)) "$prompt"
+
+        """
+    }
+
+    /// シェルの単一引用符で囲む。
+    nonisolated static func quote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

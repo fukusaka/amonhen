@@ -514,10 +514,10 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         diffView.onExplainHunk = { [weak self] path, hunk in
             guard let self, Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("One hunk of %@", path)) else { return }
             let workdir = repository.workdir
-            AssistantPanel.show(title: L("Hunk Explanation"), over: view.window) { useCache, onText in
+            AssistantPanel.show(title: L("Hunk Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
                 try await Assistant.run(
                     .explainHunk, variables: ["path": path, "hunk": hunk, "message": ""], workdir: workdir,
-                    useCache: useCache, onText: onText)
+                    useCache: useCache, session: session, onText: onText)
             }
         }
         diffView.onSetStaged = { [weak self] rows, staged in self?.setStaged(rows: rows, staged: staged) }

@@ -3233,10 +3233,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     private func explainHunk(path: String, hunk: String) {
         guard Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("One hunk of %@", path)) else { return }
         let message = shownMessage, workdir = repository.workdir
-        AssistantPanel.show(title: L("Hunk Explanation"), over: view.window) { useCache, onText in
+        AssistantPanel.show(title: L("Hunk Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
             try await Assistant.run(
                 .explainHunk, variables: ["path": path, "hunk": hunk, "message": message], workdir: workdir,
-                useCache: useCache, onText: onText)
+                useCache: useCache, session: session, onText: onText)
         }
     }
 
@@ -3248,7 +3248,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
               Assistant.confirm(repository: repository.workdir ?? "remote", summary: L("The message and the diff of %ld files", files.count))
         else { return }
         let workdir = repository.workdir
-        AssistantPanel.show(title: L("Explanation"), over: view.window) { useCache, onText in
+        AssistantPanel.show(title: L("Explanation"), over: view.window, directory: workdir) { useCache, session, onText in
             // 差分の文字は裏で作る（大きければ切る）。
             let diff = await Task.detached(priority: .userInitiated) { () -> String in
                 if let stacked { return DiffText.make(stacked.view(collapsed: [])) }
@@ -3261,7 +3261,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             }.value
             return try await Assistant.run(
                 .explainCommit, variables: ["message": message, "diff": diff, "files": files.joined(separator: "\n")],
-                workdir: workdir, useCache: useCache, onText: onText)
+                workdir: workdir, useCache: useCache, session: session, onText: onText)
         }
     }
 
