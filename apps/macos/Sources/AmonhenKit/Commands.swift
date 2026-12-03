@@ -501,6 +501,22 @@ public struct MergeSides: Decodable, Sendable {
     public let markers: Int
     /// git の rerere が前の解決を当てた。
     public let rerere: Bool
+
+    /// 片側の名前と役割（`role` は `currentBranch`・`onto`・`mergedBranch`・`replayedCommit`・`pickedCommit`・
+    /// `revertedCommit`・`patch`・`other`）。`name` はブランチ名かコミットの短い ID（わからなければ空）。
+    public struct Label: Decodable, Sendable {
+        public let name: String
+        public let role: String
+        public let subject: String?
+    }
+
+    public struct Labels: Decodable, Sendable {
+        public let current: Label
+        public let incoming: Label
+    }
+
+    /// 両側の名前と役割（古いエンジンにはない）。
+    public let labels: Labels?
 }
 
 /// 結果の文章に残っているコンフリクト（`conflictRegions`）。
