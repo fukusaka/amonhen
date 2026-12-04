@@ -302,12 +302,14 @@ final class PreviewPanel: NSView {
     private var fittedWidth: CGFloat = 0
     private static let barHeight: CGFloat = 30
     private static let pictureHeight: CGFloat = 300
+    /// 読み終える前の高さ（帯と「差分を読んでいます…」）。
+    static let initialHeight: CGFloat = barHeight + 60
     /// 高さが変わった（差分の行の位置を直す）。
     var onHeightChange: (() -> Void)?
     override var isFlipped: Bool { true }
 
     init(kind: FilePreview.Kind) {
-        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.barHeight + 60))
+        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.initialHeight))
         preview.configure(kind, changed: true)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)

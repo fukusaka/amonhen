@@ -240,12 +240,24 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
         positionPanels()
     }
 
-    func setPanels(_ panels: [Int: NSView]) {
-        for v in filePanels.values { v.removeFromSuperview() }
+    /// 欄を置く。`deferred` は、まだ作っていない欄（ファイルの番号 → 作ったときの高さ）。見える所の近くに来たら
+    /// `makePanel` で作る（差分をすべて開いても、何百もの欄を一度に作って中身を読まない）。
+    func setPanels(_ panels: [Int: NSView], deferred: [Int: CGFloat] = [:]) {
+        // 続けて置く欄（使い回した欄）は、外さずにそのまま。載せるのは並べるとき（`positionPanels`、見える所の近くだけ）。
+        let kept = Set(panels.values.map(ObjectIdentifier.init))
+        for v in filePanels.values where !kept.contains(ObjectIdentifier(v)) { v.removeFromSuperview() }
         filePanels = panels
-        for v in panels.values { panelClip.addSubview(v, positioned: .below, relativeTo: nil) }
+        deferredPanels = deferred
         rebuildExtra()
     }
+
+    /// まだ作っていない欄の高さ（ファイルの番号 → 高さ）。
+    private var deferredPanels: [Int: CGFloat] = [:]
+    /// まだ作っていない欄を作る（ファイルの番号）。
+    var makePanel: ((Int) -> NSView?)?
+    /// 欄を並べている途中（作った欄が読み込みで描き直しを呼んでも、入れ子に並べない）。
+    private var positioningPanels = false
+    private var repositionPanels = false
 
     /// 木で見せるとき: ファイルの前に出すフォルダの行（名前と深さ）、ファイルの深さと名前。
     struct Folder {
@@ -280,6 +292,7 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
     private func rebuildExtraEntries() {
         var entries: [(row: Int, order: Int, height: CGFloat)] = []
         for (file, v) in filePanels where file < fileRows.count { entries.append((fileRows[file], 0, v.frame.height)) }
+        for (file, height) in deferredPanels where file < fileRows.count { entries.append((fileRows[file], 0, height)) }
         for (file, folders) in folderGroups where file < fileRows.count {
             entries.append((fileRows[file] - 1, 1, CGFloat(folders.count) * lineHeight))
         }
@@ -479,17 +492,56 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
 
     private func positionPanels() {
         guard isViewLoaded else { return }
+        // 並べている途中に欄の高さが変わって呼ばれた: 先に置いた欄の位置が古いので、終わってから並べ直す。
+        if positioningPanels { return repositionPanels = true }
+        positioningPanels = true
+        defer {
+            positioningPanels = false
+            if repositionPanels {
+                repositionPanels = false
+                DispatchQueue.main.async { [weak self] in self?.redraw() }
+            }
+        }
         let origin = scrollView.contentView.bounds.origin
         // 上に張り付いた見出しの下から切り抜く（欄は Metal で描く見出しの上に重なるので、そのままだと覆ってしまう）。
-        let inset = filePanels.isEmpty ? 0 : stickyHeader(origin: origin).map { max(0, $0.1 + lineHeight) } ?? 0
+        let hasPanels = !filePanels.isEmpty || !deferredPanels.isEmpty
+        let inset = !hasPanels ? 0 : stickyHeader(origin: origin).map { max(0, $0.1 + lineHeight) } ?? 0
         var clip = textView.frame
         clip.size.height = max(0, clip.height - inset)
         if view.isFlipped { clip.origin.y += inset }
         panelClip.frame = clip
         let width = textView.bounds.width
+        // 見えている所の近くの欄だけを作って載せる（すべて載せると、差分をすべて開いたときに何百もの欄が毎回並べ
+        // 直される）。
+        let margin = max(clip.height, 600)
+        func isNear(_ top: CGFloat, _ height: CGFloat) -> Bool { top + height > -margin && top < clip.height + margin }
+        var resized = false
+        for (file, height) in deferredPanels where file < fileRows.count {
+            guard isNear(rowY(fileRows[file]) + lineHeight - origin.y - inset, height) else { continue }
+            deferredPanels[file] = nil
+            guard let panel = makePanel?(file) else {
+                resized = true
+                continue
+            }
+            panel.frame.size.width = width
+            filePanels[file] = panel
+            if abs(panel.frame.height - height) > 0.5 { resized = true }
+        }
+        if resized {
+            // 後ろの行の位置が変わった（行はもう描いたので、次の回で描き直す）。
+            rebuildExtraEntries()
+            updateDocumentSize()
+            DispatchQueue.main.async { [weak self] in self?.redraw() }
+        }
         for (file, v) in filePanels where file < fileRows.count {
             v.frame = NSRect(
                 x: 0, y: rowY(fileRows[file]) + lineHeight - origin.y - inset, width: width, height: v.frame.height)
+            let near = isNear(v.frame.minY, v.frame.height)
+            if near, v.superview !== panelClip {
+                panelClip.addSubview(v, positioned: .below, relativeTo: nil)
+            } else if !near, v.superview != nil {
+                v.removeFromSuperview()
+            }
         }
     }
 
@@ -659,7 +711,7 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
                 hoveredBlock = changeBlock(containing: first)
             }
         }
-        if !filePanels.isEmpty || !folderGroups.isEmpty || !hiddenRows.isEmpty {
+        if !filePanels.isEmpty || !deferredPanels.isEmpty || !folderGroups.isEmpty || !hiddenRows.isEmpty {
             folderGroups = [:]
             hiddenFiles = []
             hiddenRows = []
@@ -2372,6 +2424,11 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     /// 差分の前と後のコミット（History の差分のプレビューが画像・資源を読む。rev の文字で、`^` も使う）。コミット・
     /// stash は親とそのもの、複数のコミットは一番古いものの親と一番新しいもの、範囲はその両端。
     fileprivate var previewRevs: (before: String?, after: String?) = (nil, nil)
+    /// 差分の下に置いた欄（画像の比較・プレビュー。ファイルの番号 → 欄）と、それを作ったときの差分。
+    fileprivate var panelCache: [Int: NSView] = [:]
+    fileprivate weak var panelsStacked: StackedDiff?
+    /// プレビューが読む元（差分ごとに 1 つ。欄ごとに作ると、欄の数 × 画像の数だけ中身を読む）。
+    fileprivate var cachedPreviewSource: PreviewSource?
     fileprivate var filesBrowser: CommitFilesBrowser?
     fileprivate let viewSwitch = NSSegmentedControl(labels: [L("Changes"), L("All Files")], trackingMode: .selectOne, target: nil, action: nil)
     fileprivate let barTotals = NSTextField(labelWithString: "")
@@ -3711,13 +3768,37 @@ extension CommitDetailViewController {
         diffView.fileDepths = tree?.depths ?? [:]
         diffView.fileTitles = tree?.titles ?? renameTitles(count: stacked.count)
         diffView.setFolders(tree?.groups ?? [:], hidden: hidden)
-        var panels: [Int: NSView] = [:]
-        for file in panelFiles {
-            if let panel = previews.contains(file) ? makePreviewPanel(file) : makeImagePanel(file) { panels[file] = panel }
+        // 欄は作り置きを使い回す（作り直すと、開いたままのファイルまで中身を読み直し、「差分を読んでいます…」に戻る）。
+        if panelsStacked !== stacked {
+            panelsStacked = stacked
+            panelCache = [:]
+            cachedPreviewSource = nil
         }
-        diffView.setPanels(panels)
+        // まだない欄は、見える所の近くに来たときに作る（`makePanel`）。
+        var panels: [Int: NSView] = [:]
+        var deferred: [Int: CGFloat] = [:]
+        for file in panelFiles {
+            let preview = previews.contains(file)
+            if let cached = panelCache[file], (cached is PreviewPanel) == preview {
+                panels[file] = cached
+            } else {
+                deferred[file] = preview ? PreviewPanel.initialHeight : Self.imagePanelHeight
+            }
+        }
+        // 畳んだ・テキストにしたファイルの欄は捨てる（次に開いたら、今の選びで作り直す）。
+        panelCache = panels
+        diffView.makePanel = { [weak self] file in
+            guard let self, self.stacked === stacked else { return nil }
+            let panel = previews.contains(file) ? makePreviewPanel(file) : makeImagePanel(file)
+            panelCache[file] = panel
+            return panel
+        }
+        diffView.setPanels(panels, deferred: deferred)
         updateBar()
     }
+
+    /// 画像の比較の欄の高さ。
+    private static let imagePanelHeight: CGFloat = 300
 
     /// 見出しを押した: そのファイルの差分を開く・畳む。まだ差分を取っていなければ、ここで取る。
     fileprivate func toggleOpen(_ file: Int) {
@@ -3734,7 +3815,10 @@ extension CommitDetailViewController {
     /// まだ差分を取っていないファイルの差分を取る。
     private func load(_ files: [Int]) {
         guard let stacked else { return }
-        for file in files where pendingFiles.contains(file) {
+        // 取るものがなければ何もしない（欄ごとに呼ぶので、数え直し・描き直しを欄の数だけしない）。
+        let pending = files.filter { pendingFiles.contains($0) }
+        guard !pending.isEmpty else { return }
+        for file in pending {
             do {
                 try stacked.setContext(file, 3, in: repository)
                 pendingFiles.remove(file)
@@ -3744,7 +3828,7 @@ extension CommitDetailViewController {
         }
         updatePendingCounts()
         // 開いたファイルの中身が手元になかった（partial clone）なら、取りに行かずに帯で聞く。
-        if !files.isEmpty { updateMissing() }
+        updateMissing()
     }
 
     // MARK: - partial clone で手元にない中身
@@ -3816,7 +3900,7 @@ extension CommitDetailViewController {
         load([file])
         let panel = ImageDiffPanel(
             before: fileBlob(file, after: false), after: fileBlob(file, after: true), svg: false, mode: imageMode, position: 0.5)
-        panel.frame.size.height = 300
+        panel.frame.size.height = Self.imagePanelHeight
         panel.onModeChange = { [weak self] mode in self?.imageMode = mode }
         return panel
     }
@@ -3853,19 +3937,26 @@ extension CommitDetailViewController {
     /// History の差分のプレビューが読む元: 画像は差分の後のコミットの中から（変えたファイルは変更後）、VectorDrawable の
     /// 前は前のコミットの資源、後は後のコミットの資源で描く。
     fileprivate func previewSource() -> PreviewSource {
+        if let cachedPreviewSource { return cachedPreviewSource }
         let repository = self.repository, revs = previewRevs
+        let stacked = self.stacked, changes = self.changes
         let count = stacked?.count ?? 0
-        // 変えた画像は差分の後の中身から（Markdown の中の画像）。
-        let changed = Dictionary((0..<count).compactMap { file -> (String, Data)? in
+        // 変えた画像は差分の後の中身から（Markdown の中の画像）。中身は描くときに読む（前もって全部は読まない）。
+        let changed = Dictionary((0..<count).compactMap { file -> (String, Int)? in
             let path = path(of: file)
-            guard ImageDiffPanel.isImage(path), let data = fileBlob(file, after: true) else { return nil }
-            return (path, data)
+            return ImageDiffPanel.isImage(path) ? (path, file) : nil
         }, uniquingKeysWith: { a, _ in a })
+        let changedBlob: @Sendable (Int) -> Data? = { file in
+            if let changes, file < changes.items.count {
+                return changes.items[file].kind == .deleted ? nil : changes.blob(at: file, after: true)
+            }
+            return stacked?.blob(file, after: true)
+        }
         // 裏のスレッドから呼ぶ（メインに縛らない）。
         let resolved: @Sendable (String?) -> String? = { rev in rev.flatMap { try? repository.resolveCommit($0) } }
-        return PreviewSource(
+        let source = PreviewSource(
             image: { path in
-                if let data = changed[path] { return data }
+                if let file = changed[path], let data = changedBlob(file) { return data }
                 guard let commit = resolved(revs.after) else { return nil }
                 let folder = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
                 guard let entry = (try? repository.treeEntries(commit: commit, path: folder))?.first(where: { $0.name == name })
@@ -3876,6 +3967,8 @@ extension CommitDetailViewController {
                 guard let id = resolved(before ? revs.before : revs.after).flatMap({ Data(hex: $0) }) else { return nil }
                 return try? repository.vectorDrawable(commit: id, path: path, data: data, fallback: fallback, dark: dark)
             })
+        cachedPreviewSource = source
+        return source
     }
 
     /// 帯の部品を、今の見せ方で効くものだけにする（すべてのファイルでは差分にしか効かないものを隠す、フォルダの
