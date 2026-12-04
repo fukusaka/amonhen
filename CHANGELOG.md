@@ -7,6 +7,12 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- GTK4: the expand marks on a hunk's header no longer show as boxes on systems without a font that has ⤒ ⤓.
+
 ### [0.3.5] - 2026-12-04
 
 On the Mac, the AI pane becomes a chat that can read the repository's files and answer free questions about it.
