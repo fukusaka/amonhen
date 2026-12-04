@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.5] - 2026-12-04
+
+On the Mac, the AI pane becomes a chat that can read the repository's files and answer free questions about it.
+The merge editor drops conflict markers from Result: you put in each side with the round buttons on the bands or by
+dragging, in the order you choose, and the columns are named after the branches or commits involved.
 
 #### Added
 
@@ -22,6 +26,11 @@ becomes the GitHub Release notes.
   and a line saying what the AI is reading. The right column splits the toolbar like Xcode's inspector, holds the
   conversation controls, and follows a see-through window.
 - The first AI use in each repository is asked again, since the AI can now read its files.
+- macOS: The merge editor no longer shows conflict markers in Result. Each unresolved conflict is a box; the round
+  buttons on the bands, or dragging a side into Result, put that side in, in the order you choose, and pressing a
+  taken side's button takes it back out.
+- macOS: The merge editor's columns are named after the branches or commits of the operation in progress (during a
+  rebase, the left side is the branch you rebase onto), and AI, Base and Save moved to the … menu.
 
 ### [0.3.4] - 2026-12-03
 
