@@ -297,6 +297,10 @@ struct Inner {
     /// 出している差分。
     current: RefCell<Option<Arc<Working>>>,
     generation: Cell<u64>,
+    /// プレビューを作り終えたファイル。status の読み直しで同じ中身の差分を読んでも、このファイルのプレビューが
+    /// まだなら出し直す: 作っている間に読み直しが始まると、出来上がったプレビューは古いものとして捨てられ、読み
+    /// 直しは同じ中身なので何も出さず、右の欄が空のまま残る（macOS 版と同じ）。
+    preview_resolved: RefCell<Option<String>>,
     /// 一覧を作り直している間は、チェックの変化を操作として扱わない。
     rebuilding: Cell<bool>,
     /// 裏で読んでいる数（`--snapshot` はなくなるまで待つ）。
@@ -834,6 +838,7 @@ impl WorkingCopy {
             selected: RefCell::default(),
             current: RefCell::default(),
             generation: Cell::new(0),
+            preview_resolved: RefCell::new(None),
             rebuilding: Cell::new(false),
             pending,
             toggle_once: Cell::new(None),
@@ -3817,7 +3822,12 @@ impl Inner {
                                     && a.file.whitespace == b.file.whitespace
                                     && a.file.old == b.file.old
                                     && a.file.new == b.file.new
-                            }) => {}
+                            })
+                        && (preview.is_none()
+                            || working.0.as_ref().is_some_and(|w| {
+                                this.preview_resolved.borrow().as_deref()
+                                    == Some(w.entry.path.as_str())
+                            })) => {}
                 Ok(Ok((working, _))) if preview.is_some() && working.0.is_some() => {
                     if let Some(w) = working.0.as_ref() {
                         let e = &w.entry;
@@ -4461,6 +4471,7 @@ impl Inner {
             ),
         }
         this.pending.set(this.pending.get() + 1);
+        this.preview_resolved.replace(None);
         let (p, b, a) = (path.to_owned(), before.clone(), after.clone());
         let weak = Rc::downgrade(this);
         let path = path.to_owned();
@@ -4520,6 +4531,7 @@ impl Inner {
             if this.generation.get() != generation {
                 return;
             }
+            this.preview_resolved.replace(Some(path.clone()));
             let weak = Rc::downgrade(&this);
             let on_mode: Rc<dyn Fn(crate::imagediff::Mode)> = Rc::new(move |mode| {
                 if let Some(this) = weak.upgrade() {
