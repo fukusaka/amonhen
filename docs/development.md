@@ -18,7 +18,7 @@ cargo deny check licenses        # dependencies use only the licenses allowed in
 cargo build -p amonhen-cli && cargo build -p amonhen-render && (cd apps/vscode && npm ci && npm test)   # VSCode extension
 (cd apps/vscode && npm run test:e2e)   # VSCode extension in a real VSCode (after the line above)
 (cd apps/gtk4 && cargo clippy --all-targets -- -D warnings && cargo run --release -- <repo>)   # GTK4 app (needs GTK 4.14 or later and libadwaita: libgtk-4-dev libadwaita-1-dev, or brew install gtk4 libadwaita pkgconf)
-scripts/package-gtk4.sh          # GTK4 app into dist/amonhen-gtk-<version>-linux-<arch>.tar.gz (on Linux; includes dist/engine's Linux engines if built)
+scripts/package-gtk4.sh          # GTK4 app into dist/amonhen-gtk-<version>-linux-<arch>.tar.gz, .deb and .rpm (on Linux, needs dpkg-dev and rpm; includes dist/engine's Linux engines if built)
 ```
 
 After changing a workflow in `.github/workflows` (or an action in `.github/actions`), check it with

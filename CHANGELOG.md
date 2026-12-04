@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
+  libadwaita and git.
+
 #### Fixed
 
 - GTK4: the expand marks on a hunk's header no longer show as boxes on systems without a font that has ⤒ ⤓.

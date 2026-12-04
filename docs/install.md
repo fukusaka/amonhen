@@ -23,7 +23,20 @@ The first time it opens, the app also sets up the command line tool, `amonhen` (
 ## GTK4 app (Linux, early)
 
 A native app for Linux, still early: History, Working Copy, the merge editor, Blame and File History, also for
-repositories through the shared daemon or over SSH. Download `amonhen-gtk-<version>-linux-<cpu>.tar.gz`, then:
+repositories through the shared daemon or over SSH. Download `amonhen-gtk-<version>-linux-<cpu>.deb` (Ubuntu,
+Debian) or `.rpm` (Fedora and others), then install it:
+
+```sh
+sudo apt install ./amonhen-gtk-<version>-linux-x86_64.deb
+sudo dnf install ./amonhen-gtk-<version>-linux-x86_64.rpm
+```
+
+This also installs GTK, libadwaita and git if they are missing. The command line tool (`amonhen` in `~/.local/bin`)
+is set up the first time the app opens. To update, install the newer package the same way. The packages are not
+signed; to check that one was built by this repository's CI, run
+`gh attestation verify <file> --repo fukusaka/amonhen`.
+
+Without root, download `amonhen-gtk-<version>-linux-<cpu>.tar.gz` instead, then:
 
 ```sh
 tar xzf amonhen-gtk-<version>-linux-x86_64.tar.gz
