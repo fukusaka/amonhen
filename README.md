@@ -31,8 +31,16 @@ On a Mac (macOS 14.4 or later, Apple silicon):
 2. Unzip it and move `Amon Hen.app` into `/Applications`.
 3. Open it.
 
-For Linux (an early GTK4 app, and the command line), Windows (command line), the VSCode extension, development builds and install scripts, see
-[Installation](docs/install.md).
+On Linux (x86_64 or arm64; Ubuntu 24.04, Debian 13, Fedora 40 or later), the GTK4 app is still early:
+
+1. Download the latest `amonhen-gtk-<version>-linux-<cpu>.deb` (Ubuntu, Debian) or `.rpm` (Fedora and others) from
+   [Releases](https://github.com/fukusaka/amonhen/releases/latest).
+2. Install it with `sudo apt install ./<file>.deb` or `sudo dnf install ./<file>.rpm`. This also installs GTK,
+   libadwaita and git.
+3. Open Amon Hen from the app list, or run `amonhen-gtk`.
+
+For checking the packages, a tar.gz for Linux without root, the command line, Windows (command line), the VSCode
+extension, development builds and install scripts, see [Installation](docs/install.md).
 
 ## Documents
 
