@@ -108,6 +108,9 @@ public final class StackedDiff: @unchecked Sendable {
     /// 表示を作っている間に呼ばないこと（裏のスレッドで呼ぶなら、終わるまで `view` を呼ばない）。
     public func setContext(_ file: Int, _ context: UInt32, in repository: Repository) throws {
         guard amonhen_stacked_set_context(repository.raw, raw, UInt32(file), context) else { throw AmonhenError.last() }
+        // まだ取っていなかったファイルなら、行数が入った（合計を数え直す）。
+        cachedHeaders = nil
+        cachedTotals = nil
     }
 
     /// partial clone で中身が手元になく、差分を取っていないファイルの数（見出しの `AmonhenDiffRow_MISSING`）。
