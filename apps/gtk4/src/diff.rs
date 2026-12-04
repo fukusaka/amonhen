@@ -3238,24 +3238,24 @@ impl DiffWidget {
     }
 
     /// hunk の見出しの左（行番号の欄）の、前後の行を広げる印。
+    /// hunk の見出しの左の「⤒ ⤓」（押すと前後の行を広げる）。字ではなく線で描く（⤒ ⤓ のないフォントがある）。
     fn draw_expand_mark(&self, snapshot: &gtk::Snapshot, top: f32, rh: f32, gutter: f32) {
         let accent = gdk::RGBA::new(0.21, 0.52, 0.89, 1.0);
         snapshot.append_color(
             &gdk::RGBA::new(0.21, 0.52, 0.89, 0.18),
             &graphene::Rect::new(0.0, top, gutter, rh),
         );
-        let layout = self.create_pango_layout(Some("⤒  ⤓"));
-        let attrs = pango::AttrList::new();
-        attrs.insert(pango::AttrInt::new_weight(pango::Weight::Semibold));
-        layout.set_attributes(Some(&attrs));
-        let (w, h) = layout.pixel_size();
-        snapshot.save();
-        snapshot.translate(&graphene::Point::new(
-            ((gutter - w as f32) / 2.0).round(),
-            top + ((rh - h as f32) / 2.0).round(),
-        ));
-        snapshot.append_layout(&layout, &accent);
-        snapshot.restore();
+        // 大きさは字に合わせる（数字の高さほど）。
+        let (_, line) = self.create_pango_layout(Some("0")).pixel_size();
+        let s = (line as f32 * 0.6).round().max(7.0);
+        let gap = (s * 0.9).round();
+        let left = ((gutter - (2.0 * s + gap)) / 2.0).round();
+        let y = top + ((rh - s) / 2.0).round();
+        let path = expand_marks_path(left, y, s, gap);
+        let stroke = gsk::Stroke::new(1.5);
+        stroke.set_line_cap(gsk::LineCap::Round);
+        stroke.set_line_join(gsk::LineJoin::Round);
+        snapshot.append_stroke(&path, &stroke, &accent);
     }
 
     /// 木で見せるときの、見出しの前のフォルダの行（「▾  name/」を深さだけ字下げ）。
@@ -4601,6 +4601,32 @@ fn next_hunk(rows: &[usize], hunks: &[u32]) -> Option<usize> {
     let last = *rows.iter().max()?;
     let index = hunks.iter().rposition(|&h| h as usize <= last)?;
     (index + 1 < hunks.len()).then_some(index + 1)
+}
+
+/// 「⤒ ⤓」の線: 左上 (`x`, `y`) から一辺 `s` の枠に上向きの矢印と上の棒、`gap` 空けて下向きの矢印と下の棒。
+fn expand_marks_path(x: f32, y: f32, s: f32, gap: f32) -> gsk::Path {
+    let p = gsk::PathBuilder::new();
+    let head = s * 0.35;
+    // ⤒
+    let cx = x + s / 2.0;
+    p.move_to(x, y);
+    p.line_to(x + s, y);
+    p.move_to(cx, y + s);
+    p.line_to(cx, y + s * 0.3);
+    p.move_to(cx - head, y + s * 0.3 + head);
+    p.line_to(cx, y + s * 0.3);
+    p.line_to(cx + head, y + s * 0.3 + head);
+    // ⤓
+    let x = x + s + gap;
+    let cx = x + s / 2.0;
+    p.move_to(x, y + s);
+    p.line_to(x + s, y + s);
+    p.move_to(cx, y);
+    p.line_to(cx, y + s * 0.7);
+    p.move_to(cx - head, y + s * 0.7 - head);
+    p.line_to(cx, y + s * 0.7);
+    p.line_to(cx + head, y + s * 0.7 - head);
+    p.to_path()
 }
 
 #[cfg(test)]
