@@ -14,6 +14,10 @@ becomes the GitHub Release notes.
 - The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
   libadwaita and git.
 
+#### Fixed
+
+- GTK4: the expand marks on a hunk's header no longer show as boxes on systems without a font that has ⤒ ⤓.
+
 ### [0.3.5] - 2026-12-04
 
 On the Mac, the AI pane becomes a chat that can read the repository's files and answer free questions about it.
