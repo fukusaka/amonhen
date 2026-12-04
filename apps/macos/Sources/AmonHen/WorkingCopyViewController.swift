@@ -1146,12 +1146,14 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         let repository = self.repository
         let appearance = view.effectiveAppearance
         let position = keepScroll && previewPath == path ? (previewView as? MarkdownView)?.scrollPosition : nil
+        previewResolved = nil
         Task {
             let made = await preview.view(
                 path: path, before: before, after: after, changed: changed, source: FilePreview.workingCopySource(repository),
                 appearance: appearance
             ) { [weak self] in self?.view.window }
             guard request == self.request else { return }
+            previewResolved = path
             guard let made else { return fallback() }
             removeImage()
             previewView = made
@@ -1168,6 +1170,10 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     }
 
     private var previewPath: String?
+    /// プレビューを作り終えたファイル（描けた・テキストに戻した）。status の読み直しで同じ中身の差分を読んでも、
+    /// このファイルのプレビューがまだなら出し直す: 作っている間に読み直しが始まると、出来上がったプレビューは古い
+    /// ものとして捨てられ、読み直しは同じ中身なので何も出さず、右の欄が空のまま残る。
+    private var previewResolved: String?
 
     /// 帯のプレビューの切り替えを変えた: 出しているファイルを出し直す。
     private func reloadShownFile() {
@@ -1406,7 +1412,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             }.value
             guard request == self.request else { return }
             if onlyIfChanged, let diff, let shown = current, shown.item.path == diff.item.path,
-               shown.isCombined == diff.isCombined, shown.staged == diff.staged, shown.hasSameRows(as: diff) {
+               shown.isCombined == diff.isCombined, shown.staged == diff.staged, shown.hasSameRows(as: diff),
+               preview.kind == nil || preview.wantsText || previewResolved == diff.item.path {
                 return
             }
             _ = combined
