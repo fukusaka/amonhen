@@ -67,6 +67,11 @@ typedef struct AmonhenHistory AmonhenHistory;
 typedef struct AmonhenLineageWindow AmonhenLineageWindow;
 
 /**
+ * まだ差分を取っていないファイルの変更と、裏で取った差分（「差分をすべて開く」）。
+ */
+typedef struct AmonhenPendingDiffs AmonhenPendingDiffs;
+
+/**
  * ref の一覧。
  */
 typedef struct AmonhenRefs AmonhenRefs;
@@ -1353,6 +1358,45 @@ bool amonhen_stacked_set_context(const AmonhenRepo *repo_ptr,
                                  AmonhenStacked *stacked,
                                  uint32_t file,
                                  uint32_t context);
+
+/**
+ * `stacked` の `files`（`count` 個）のうち、まだ差分を取っていないファイルの変更を写す（`amonhen_pending_diffs_free`
+ * で解放する）。なければ NULL。`amonhen_pending_diffs_load` で裏のスレッドで取り、`amonhen_stacked_fill` で入れる。
+ *
+ * # Safety
+ * `stacked` は有効、`files` は `count` 個の `u32` であること。
+ */
+AmonhenPendingDiffs *amonhen_stacked_pending(const AmonhenStacked *stacked,
+                                             const uint32_t *files,
+                                             uint32_t count);
+
+/**
+ * `pending` の差分を取る（共有の daemon につないでいれば 1 回の往復で）。並べた差分には触らないので、裏のスレッドで
+ * 呼ぶ。読めなければ false（`amonhen_last_error`）。
+ *
+ * # Safety
+ * `repo` と `pending` は有効で、`pending` をほかのスレッドで同時に使っていないこと。
+ */
+bool amonhen_pending_diffs_load(const AmonhenRepo *repo_ptr,
+                                AmonhenPendingDiffs *pending);
+
+/**
+ * `amonhen_pending_diffs_load` で取った差分を `stacked` に入れる（その間にほかで取ったファイルはそのまま）。表示は
+ * `amonhen_stacked_view` で作り直す。取っていなければ何もしない。
+ *
+ * # Safety
+ * `stacked` と `pending` は有効で、`stacked` をほかのスレッドで同時に使っていないこと。
+ */
+void amonhen_stacked_fill(AmonhenStacked *stacked,
+                          AmonhenPendingDiffs *pending);
+
+/**
+ * `amonhen_stacked_pending` で写したものを解放する。
+ *
+ * # Safety
+ * `pending` は `amonhen_stacked_pending` が返したもので、まだ解放していないこと（NULL は何もしない）。
+ */
+void amonhen_pending_diffs_free(AmonhenPendingDiffs *pending);
 
 /**
  * コミット `commit`（20 バイト）の `path` の中身を、変わっていない行として並べた表示（`amonhen_diff_free` で

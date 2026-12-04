@@ -70,6 +70,11 @@ pub struct AmonhenStacked {
     _private: [u8; 0],
 }
 
+/// まだ差分を取っていないファイルの変更と、裏で取った差分（「差分をすべて開く」）。
+pub struct AmonhenPendingDiffs {
+    _private: [u8; 0],
+}
+
 /// 差分の構文の色付け。
 pub struct AmonhenSyntax {
     _private: [u8; 0],
@@ -2430,6 +2435,98 @@ pub unsafe extern "C" fn amonhen_stacked_set_context(
             set_error(e);
             false
         }
+    }
+}
+
+/// `AmonhenPendingDiffs` の中身。
+struct PendingDiffs {
+    files: Vec<usize>,
+    changes: Vec<amonhen_model::FileChange>,
+    whitespace: amonhen_core::diff::Whitespace,
+    diffs: Option<Vec<amonhen_core::diff::FileDiff>>,
+}
+
+/// `stacked` の `files`（`count` 個）のうち、まだ差分を取っていないファイルの変更を写す（`amonhen_pending_diffs_free`
+/// で解放する）。なければ NULL。`amonhen_pending_diffs_load` で裏のスレッドで取り、`amonhen_stacked_fill` で入れる。
+///
+/// # Safety
+/// `stacked` は有効、`files` は `count` 個の `u32` であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_stacked_pending(
+    stacked: *const AmonhenStacked,
+    files: *const u32,
+    count: u32,
+) -> *mut AmonhenPendingDiffs {
+    let s = handle!(stacked, amonhen_core::diff::StackedDiff);
+    let files: Vec<usize> = array!(files, count).iter().map(|&f| f as usize).collect();
+    let (files, changes, whitespace) = s.pending(&files);
+    if files.is_empty() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(PendingDiffs {
+        files,
+        changes,
+        whitespace,
+        diffs: None,
+    }))
+    .cast()
+}
+
+/// `pending` の差分を取る（共有の daemon につないでいれば 1 回の往復で）。並べた差分には触らないので、裏のスレッドで
+/// 呼ぶ。読めなければ false（`amonhen_last_error`）。
+///
+/// # Safety
+/// `repo` と `pending` は有効で、`pending` をほかのスレッドで同時に使っていないこと。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_pending_diffs_load(
+    repo_ptr: *const AmonhenRepo,
+    pending: *mut AmonhenPendingDiffs,
+) -> bool {
+    let Some(p) = (unsafe { pending.cast::<PendingDiffs>().as_mut() }) else {
+        set_error("NULL was passed as pending");
+        return false;
+    };
+    match repo!(repo_ptr).pending_diffs(&p.changes, p.whitespace) {
+        Ok(diffs) => {
+            p.diffs = Some(diffs);
+            true
+        }
+        Err(e) => {
+            set_error(e);
+            false
+        }
+    }
+}
+
+/// `amonhen_pending_diffs_load` で取った差分を `stacked` に入れる（その間にほかで取ったファイルはそのまま）。表示は
+/// `amonhen_stacked_view` で作り直す。取っていなければ何もしない。
+///
+/// # Safety
+/// `stacked` と `pending` は有効で、`stacked` をほかのスレッドで同時に使っていないこと。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_stacked_fill(
+    stacked: *mut AmonhenStacked,
+    pending: *mut AmonhenPendingDiffs,
+) {
+    let Some(s) = (unsafe { stacked.cast::<amonhen_core::diff::StackedDiff>().as_mut() }) else {
+        return set_error("NULL was passed as stacked");
+    };
+    let Some(p) = (unsafe { pending.cast::<PendingDiffs>().as_mut() }) else {
+        return set_error("NULL was passed as pending");
+    };
+    if let Some(diffs) = p.diffs.take() {
+        s.fill(&p.files, diffs);
+    }
+}
+
+/// `amonhen_stacked_pending` で写したものを解放する。
+///
+/// # Safety
+/// `pending` は `amonhen_stacked_pending` が返したもので、まだ解放していないこと（NULL は何もしない）。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_pending_diffs_free(pending: *mut AmonhenPendingDiffs) {
+    if !pending.is_null() {
+        drop(unsafe { Box::from_raw(pending.cast::<PendingDiffs>()) });
     }
 }
 

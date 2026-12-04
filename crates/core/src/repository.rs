@@ -1368,6 +1368,31 @@ impl Repository {
                 .collect();
             return Ok(diff::StackedDiff { files });
         }
+        self.eager_stacked_diff(changes, whitespace)
+    }
+
+    /// まだ差分を取っていないファイル（`StackedDiff::pending`）の差分を、まとめて取る（「差分をすべて開く」）。
+    /// 並べた差分には触らず変更だけを受け取るので、表示を作っている間も裏のスレッドで呼べる。結果は
+    /// `StackedDiff::fill` で入れる。共有の daemon につないでいれば 1 回の往復で取る。
+    pub fn pending_diffs(
+        &self,
+        changes: &[FileChange],
+        whitespace: diff::Whitespace,
+    ) -> Result<Vec<FileDiff>> {
+        Ok(self
+            .eager_stacked_diff(changes, whitespace)?
+            .files
+            .into_iter()
+            .map(|(_, d)| d)
+            .collect())
+    }
+
+    /// `changes` のすべてのファイルの差分を、すぐに取る（ファイルが多くても見出しだけにしない）。
+    fn eager_stacked_diff(
+        &self,
+        changes: &[FileChange],
+        whitespace: diff::Whitespace,
+    ) -> Result<diff::StackedDiff> {
         if let Some(diffs) = self.change_diffs(changes)? {
             // daemon は空白を無視せずに取る。無視するなら、もらった中身でここで取り直す。
             let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
@@ -2750,6 +2775,24 @@ mod tests {
         let view = stacked.view(&[], &FrontendProfile::MACOS);
         assert_eq!(view.rows.len(), count + 3);
         assert_eq!(view.rows[0].flags & DiffRow::PENDING, 0);
+
+        // 残りはまとめて取る（「差分をすべて開く」）。もう取ったファイル 0 は写さない。
+        let all: Vec<usize> = (0..count).collect();
+        let (files, pending, whitespace) = stacked.pending(&all);
+        assert_eq!(files, (1..count).collect::<Vec<_>>());
+        let diffs = repo.pending_diffs(&pending, whitespace).unwrap();
+        // 取っている間に 1 つを別に取っても、入れるときはそのまま。
+        repo.set_stacked_context(&mut stacked, 1, 3).unwrap();
+        stacked.fill(&files, diffs);
+        assert!(stacked.files.iter().all(|(_, d)| d.pending.is_none()));
+        assert!(
+            stacked
+                .files
+                .iter()
+                .all(|(_, d)| (d.added, d.removed) == (1, 1))
+        );
+        let view = stacked.view(&[], &FrontendProfile::MACOS);
+        assert_eq!(view.rows.len(), count * 4);
     }
 
     #[test]
