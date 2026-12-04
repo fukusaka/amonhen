@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
+  libadwaita and git.
+
 ### [0.3.5] - 2026-12-04
 
 On the Mac, the AI pane becomes a chat that can read the repository's files and answer free questions about it.
@@ -15,8 +22,6 @@ dragging, in the order you choose, and the columns are named after the branches 
 
 #### Added
 
-- The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
-  libadwaita and git.
 - macOS: New Conversation in the AI pane asks free questions about the repository, and the AI can read the
   repository's files (the whole file of an explained hunk is sent; Claude Code and Codex may only read).
 
