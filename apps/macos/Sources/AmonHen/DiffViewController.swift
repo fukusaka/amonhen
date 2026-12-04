@@ -837,6 +837,20 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
         return fileRows.lastIndex { $0 <= first }
     }
 
+    /// 見えている一番上のファイルと、その見出しからのずれ（上のファイルの高さが変わっても同じ所を見せる）。
+    var scrollAnchor: (file: Int, offset: CGFloat)? {
+        guard let file = visibleTopFile else { return nil }
+        return (file, scrollView.contentView.bounds.origin.y - rowY(fileRows[file]))
+    }
+
+    func scroll(to anchor: (file: Int, offset: CGFloat)) {
+        guard anchor.file < fileRows.count else { return }
+        let clip = scrollView.contentView
+        let y = min(max(0, rowY(fileRows[anchor.file]) + anchor.offset), max(0, document.frame.height - clip.bounds.height))
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
     /// ファイル `index` の見出しが一番上に来るようにスクロールする。
     func scrollToFile(_ index: Int) {
         guard index < fileRows.count else { return }
@@ -2429,6 +2443,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     fileprivate weak var panelsStacked: StackedDiff?
     /// プレビューが読む元（差分ごとに 1 つ。欄ごとに作ると、欄の数 × 画像の数だけ中身を読む）。
     fileprivate var cachedPreviewSource: PreviewSource?
+    /// 「差分をすべて開く」で裏で取っている差分。
+    fileprivate var backgroundLoad: Task<Void, Never>?
+    /// 裏で差分を取っているファイル（見出しに「差分を読んでいます…」）。
+    fileprivate var loadingFiles: Set<Int> = []
     fileprivate var filesBrowser: CommitFilesBrowser?
     fileprivate let viewSwitch = NSSegmentedControl(labels: [L("Changes"), L("All Files")], trackingMode: .selectOne, target: nil, action: nil)
     fileprivate let barTotals = NSTextField(labelWithString: "")
@@ -3680,6 +3698,9 @@ extension CommitDetailViewController {
     /// コミットを選んだ: 先頭から `Settings.diffOpenFiles` 個のファイルを開いて並べる（変更が `collapseAbove` 行を
     /// 超えるファイルは畳んだまま）。残りは見出しだけ。
     fileprivate func showInline(_ stacked: StackedDiff) {
+        backgroundLoad?.cancel()
+        backgroundLoad = nil
+        loadingFiles = []
         openFiles = []
         previewFailed = []
         wholeFiles = []
@@ -4032,12 +4053,80 @@ extension CommitDetailViewController {
     @objc fileprivate func toggleAllDiffs() {
         if allDiffsOpen {
             openFiles = []
+            stopLoadingInBackground()
         } else {
             let targets = expandableFiles
-            load(Array(targets))
             openFiles.formUnion(targets)
+            loadInBackground(Array(targets))
         }
         reshowStacked(keepScroll: false)
+    }
+
+    private static let loadingNote = L("Loading the diff…")
+
+    /// まだ差分を取っていないファイルの差分を、裏のスレッドでまとめて取り、取れた分から出す（daemon 越しでは 1 ファイル
+    /// ごとに往復するので、メインで順に取ると何秒も止まる）。見えている所から先に取る。
+    fileprivate func loadInBackground(_ files: [Int]) {
+        guard let stacked else { return }
+        let top = diffView.visibleTopFile ?? 0
+        let pending = files.filter { pendingFiles.contains($0) && !loadingFiles.contains($0) }
+            .sorted { ($0 < top ? 1 : 0, $0) < ($1 < top ? 1 : 0, $1) }
+        guard !pending.isEmpty else { return }
+        loadingFiles.formUnion(pending)
+        updateLoadingNotes()
+        // 最初は少なく取って早く出し、あとはまとめて取る。
+        var chunks: [[Int]] = [Array(pending.prefix(16))]
+        var rest = pending.dropFirst(16)
+        while !rest.isEmpty {
+            chunks.append(Array(rest.prefix(64)))
+            rest = rest.dropFirst(64)
+        }
+        let repository = self.repository, request = self.request, previous = backgroundLoad
+        backgroundLoad = Task { [weak self] in
+            await previous?.value
+            for chunk in chunks {
+                guard let self, !Task.isCancelled, request == self.request, stacked === self.stacked else { return }
+                guard let job = stacked.pending(chunk) else {
+                    loadingFiles.subtract(chunk)
+                    continue
+                }
+                let loaded = await Task.detached(priority: .userInitiated) { () -> Bool in
+                    do {
+                        try job.load(in: repository)
+                        return true
+                    } catch {
+                        NSLog("差分を読めない（%ld ファイル）: %@", chunk.count, "\(error)")
+                        return false
+                    }
+                }.value
+                guard !Task.isCancelled, request == self.request, stacked === self.stacked else { return }
+                loadingFiles.subtract(chunk)
+                if loaded {
+                    stacked.fill(job)
+                    pendingFiles.subtract(chunk)
+                    updatePendingCounts()
+                    updateMissing()
+                }
+                updateLoadingNotes()
+                // 上のファイルが伸びても、見ている所は動かさない。
+                let anchor = diffView.scrollAnchor
+                reshowStacked(keepScroll: true)
+                if let anchor, chunk.contains(where: { $0 < anchor.file }) { diffView.scroll(to: anchor) }
+            }
+        }
+    }
+
+    fileprivate func stopLoadingInBackground() {
+        backgroundLoad?.cancel()
+        backgroundLoad = nil
+        loadingFiles = []
+        updateLoadingNotes()
+    }
+
+    fileprivate func updateLoadingNotes() {
+        var notes = diffView.fileNotes.filter { $0.value != Self.loadingNote }
+        for file in loadingFiles where notes[file] == nil { notes[file] = Self.loadingNote }
+        diffView.fileNotes = notes
     }
 
     @objc fileprivate func viewSwitchChanged() { setFilesMode(viewSwitch.selectedSegment == 1) }

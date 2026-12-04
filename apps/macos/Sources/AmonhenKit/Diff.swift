@@ -113,6 +113,23 @@ public final class StackedDiff: @unchecked Sendable {
         cachedTotals = nil
     }
 
+    /// `files` のうち、まだ差分を取っていないファイルの変更を写す（なければ nil）。`PendingDiffs.load` で裏のスレッドで
+    /// 取り、`fill` で入れる。取っている間も、この差分の表示を作ったり `setContext` を呼んだりしてよい。
+    public func pending(_ files: [Int]) -> PendingDiffs? {
+        let raw = files.map(UInt32.init).withUnsafeBufferPointer {
+            amonhen_stacked_pending(self.raw, $0.baseAddress, UInt32($0.count))
+        }
+        return raw.map(PendingDiffs.init)
+    }
+
+    /// `PendingDiffs.load` で取った差分を入れる（その間にほかで取ったファイルはそのまま）。表示は
+    /// `view(collapsed:)` で作り直す。
+    public func fill(_ pending: PendingDiffs) {
+        amonhen_stacked_fill(raw, pending.raw)
+        cachedHeaders = nil
+        cachedTotals = nil
+    }
+
     /// partial clone で中身が手元になく、差分を取っていないファイルの数（見出しの `AmonhenDiffRow_MISSING`）。
     public var missingFiles: Int { Int(amonhen_stacked_missing(raw)) }
 
@@ -166,6 +183,20 @@ public final class StackedDiff: @unchecked Sendable {
             amonhen_stacked_view(self.raw, $0.baseAddress, UInt32($0.count), UInt8(AmonhenEncoding_Utf16.rawValue))!
         }
         return FileDiff(raw: raw, owner: self, view: amonhen_diff_view(raw), free: { amonhen_diff_free($0) })
+    }
+}
+
+/// まだ差分を取っていないファイルの変更と、裏で取った差分（`StackedDiff.pending`）。
+public final class PendingDiffs: @unchecked Sendable {
+    fileprivate let raw: OpaquePointer
+
+    fileprivate init(_ raw: OpaquePointer) { self.raw = raw }
+
+    deinit { amonhen_pending_diffs_free(raw) }
+
+    /// 差分を取る（共有の daemon につないでいれば 1 回の往復で）。並べた差分には触らないので、裏のスレッドで呼ぶ。
+    public func load(in repository: Repository) throws {
+        guard amonhen_pending_diffs_load(repository.raw, raw) else { throw AmonhenError.last() }
     }
 }
 
