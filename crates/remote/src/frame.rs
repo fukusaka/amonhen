@@ -19,6 +19,8 @@ pub enum Kind {
     /// 言語つきの要求。中身の先頭の 1 バイトが言語（`Lang` の番号）、残りは `Request`。エラーの文をその言語で
     /// 作る（共有の daemon は 1 つの接続を何人もの利用者で使うので、挨拶の言語では足りない）。
     LangRequest = 6,
+    /// 途中の応答（番号の要求の答えの一部。最後は `Ok` か `Err`）。中身は要求ごとの型を postcard で書いたもの。
+    Part = 7,
 }
 
 impl Kind {
@@ -30,6 +32,7 @@ impl Kind {
             4 => Self::Notify,
             5 => Self::Cancel,
             6 => Self::LangRequest,
+            7 => Self::Part,
             _ => return None,
         })
     }

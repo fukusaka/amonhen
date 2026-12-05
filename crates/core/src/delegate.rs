@@ -5,8 +5,9 @@
 //! - 命令（操作・Undo・設定など）と、Undo の記録を書く Working Copy の操作（コミット、変更を捨てる）は daemon の
 //!   コアで実行し、操作と記録を 1 か所にする（2 つのコアが同じ記録のファイルを別々に書き換えないように）。行ごとの
 //!   stage は記録を書かず、git の処理はもともと daemon で動くので、任せない。
-//! - 差分は daemon で blob を読んで計算し、ファイルの数に関わらず 1 回の往復で返す。ファイルの中身は答えの
-//!   `parts` に分け、共有メモリで渡す（コピーしない。ソケットで送ると、大きなファイルでかえって遅くなった）。
+//! - 差分は daemon で blob を読んで計算し、ファイルの数に関わらず 1 回の往復で返す（「差分をすべて開く」は、
+//!   要求は 1 回で、できたファイルから少しずつ返す）。ファイルの中身は答えの `parts` に分け、共有メモリで渡す
+//!   （コピーしない。ソケットで送ると、大きなファイルでかえって遅くなった）。
 
 use amonhen_model::{FileChange, Result};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,9 @@ pub(crate) enum Request {
     Command(String),
     /// 変更ごとの差分（`Repository::change_diff`）。
     ChangeDiffs(Vec<FileChange>),
+    /// 変更ごとの差分を、できたファイルから少しずつ返す（`Repository::pending_diffs_each`。途中の答えは
+    /// `Reply::FileDiffs`、最後は `Reply::Done`）。ファイルが多くても見出しだけにしない。
+    StreamDiffs(Vec<FileChange>),
     /// コミットする（`Repository::commit`）。
     Commit { message: String, amend: bool },
     /// 変更を捨てる: 作業ツリーの `path` を `content` にし、Undo できるように記録する（`Repository::discard_rows`。
@@ -40,6 +44,9 @@ pub(crate) enum Reply {
     Command(String),
     /// 差分の中身以外。i 番目の差分の前後の中身は、`parts` の 2i・2i+1 番。
     ChangeDiffs(Vec<DiffMeta>),
+    /// できたファイルの差分（`Request::StreamDiffs`）。番号は頼んだ変更の中の位置。i 番目の差分の前後の中身は、
+    /// `parts` の 2i・2i+1 番。
+    FileDiffs(Vec<(u32, DiffMeta)>),
     /// できた（失敗はエラーとして返る）。
     Done,
 }

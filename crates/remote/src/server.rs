@@ -24,6 +24,17 @@ pub trait Host: Send + Sync {
     fn prepared_history(&self) -> Result<amonhen_model::PreparedHistory>;
     /// つないだ側のコアから任された処理を実行する。
     fn delegate(&self, request: &[u8]) -> Result<amonhen_model::Delegated>;
+    /// `delegate` の、答えを少しずつ返すもの。途中の答えを `part` に渡し、最後の答えを返す。`cancelled` が true に
+    /// なったら、残りはやめてよい。
+    fn delegate_stream(
+        &self,
+        request: &[u8],
+        part: &dyn Fn(amonhen_model::Delegated),
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<amonhen_model::Delegated> {
+        let _ = (part, cancelled);
+        self.delegate(request)
+    }
     /// このリポジトリのためにつないでいる SSH 先のエンジン（`ssh::RemoteEngine::describe`）。SSH 先でなければ None。
     fn remote_engine(&self) -> Option<String> {
         None
@@ -170,7 +181,25 @@ impl Server {
                                 (Request::Delegate(bytes), Some(h)) => {
                                     h.delegate(&bytes.0).and_then(|d| encode(&share(d)))
                                 }
-                                (Request::Delegate(_), None) => {
+                                (Request::DelegateStream(bytes), Some(h)) => h
+                                    .delegate_stream(
+                                        &bytes.0,
+                                        &|d| {
+                                            if let Ok(payload) = encode(&share(d)) {
+                                                let mut out = writer.lock().unwrap();
+                                                let _ = frame::write_with(
+                                                    &mut *out,
+                                                    Kind::Part,
+                                                    f.id,
+                                                    &payload,
+                                                    compress,
+                                                );
+                                            }
+                                        },
+                                        &|| cancel.load(Ordering::Relaxed),
+                                    )
+                                    .and_then(|d| encode(&share(d))),
+                                (Request::Delegate(_) | Request::DelegateStream(_), None) => {
                                     Err(tr!("This daemon doesn’t take delegated work").into())
                                 }
                                 (Request::RemoteEngine, Some(h)) => encode(&h.remote_engine()),
@@ -303,7 +332,9 @@ fn handle(
         Request::RemoteEngine => encode(&Option::<String>::None),
         // `Server::run` が受け取る（ここには来ない）。
         Request::Environment(_) => encode(&()),
-        Request::Delegate(_) => Err(tr!("This daemon doesn’t take delegated work").into()),
+        Request::Delegate(_) | Request::DelegateStream(_) => {
+            Err(tr!("This daemon doesn’t take delegated work").into())
+        }
         Request::Head => encode(&backend.head()?),
         Request::Tips => encode(&backend.tips()?),
         Request::Shallow => encode(&backend.shallow()?),

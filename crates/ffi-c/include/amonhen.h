@@ -1371,24 +1371,40 @@ AmonhenPendingDiffs *amonhen_stacked_pending(const AmonhenStacked *stacked,
                                              uint32_t count);
 
 /**
- * `pending` の差分を取る（共有の daemon につないでいれば 1 回の往復で）。並べた差分には触らないので、裏のスレッドで
- * 呼ぶ。読めなければ false（`amonhen_last_error`）。
+ * `pending` の差分を、頼んだ順に前から取る（共有の daemon につないでいれば要求は 1 回で、daemon ができたファイルから
+ * 少しずつ返す）。終わるまで戻らないので、裏のスレッドで呼ぶ。差分が届くと `ready(context)` で知らせる（呼ぶのは
+ * 裏のスレッド。入れるまで知らせは 1 回だけ）。届いた差分は `amonhen_stacked_fill` で入れる。読めない・取り消したら false
+ * （`amonhen_last_error`。それまでに届いた差分は入れられる）。
  *
  * # Safety
- * `repo` と `pending` は有効で、`pending` をほかのスレッドで同時に使っていないこと。
+ * `repo` と `pending` は有効で、終わるまで解放しないこと。`ready` は `context` とともに、ほかのスレッドから呼べること。
  */
 bool amonhen_pending_diffs_load(const AmonhenRepo *repo_ptr,
-                                AmonhenPendingDiffs *pending);
+                                const AmonhenPendingDiffs *pending,
+                                void (*ready)(void *context),
+                                void *context);
 
 /**
- * `amonhen_pending_diffs_load` で取った差分を `stacked` に入れる（その間にほかで取ったファイルはそのまま）。表示は
- * `amonhen_stacked_view` で作り直す。取っていなければ何もしない。
+ * `amonhen_pending_diffs_load` を取り消す（残りのファイルは取らない。daemon にも取り消しを送る）。どのスレッドから
+ * 呼んでもよい。
  *
  * # Safety
- * `stacked` と `pending` は有効で、`stacked` をほかのスレッドで同時に使っていないこと。
+ * `pending` は有効であること。
  */
-void amonhen_stacked_fill(AmonhenStacked *stacked,
-                          AmonhenPendingDiffs *pending);
+void amonhen_pending_diffs_cancel(const AmonhenPendingDiffs *pending);
+
+/**
+ * `amonhen_pending_diffs_load` で届いた差分を `stacked` に入れ（その間にほかで取ったファイルはそのまま）、入れた
+ * ファイルの番号を `out`（`capacity` 個まで）に書いて、その数を返す。表示は `amonhen_stacked_view` で作り直す。
+ *
+ * # Safety
+ * `stacked` と `pending` は有効で、`stacked` をほかのスレッドで同時に使っていないこと。`out` は `capacity` 個の
+ * `u32` を書ける所であること。
+ */
+uint32_t amonhen_stacked_fill(AmonhenStacked *stacked,
+                              const AmonhenPendingDiffs *pending,
+                              uint32_t *out,
+                              uint32_t capacity);
 
 /**
  * `amonhen_stacked_pending` で写したものを解放する。

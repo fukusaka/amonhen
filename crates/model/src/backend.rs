@@ -307,6 +307,18 @@ pub trait GitBackend: Send + Sync {
         Ok(None)
     }
 
+    /// `delegate` の、答えを少しずつ受け取るもの。途中の答えを届いた順に `part` に渡し（`part` が `Err` を返したら
+    /// 取り消す）、最後の答えを返す。`cancelled` が true になったら daemon に取り消しを送って `Err` を返す。任せられ
+    /// なければ `None`。
+    fn delegate_stream(
+        &self,
+        _request: &[u8],
+        _part: &mut dyn FnMut(Delegated) -> Result<()>,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<Delegated>> {
+        Ok(None)
+    }
+
     fn commit_summaries(&self, ids: &[Oid]) -> Result<Vec<CommitText>> {
         self.commit_texts(ids)
     }

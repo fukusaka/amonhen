@@ -26,6 +26,14 @@ use crate::wire::{
 };
 
 type Reply = std::result::Result<Vec<u8>, String>;
+
+/// 番号の要求に届いたもの。
+enum Incoming {
+    /// 途中の答え（`Kind::Part`）。
+    Part(Vec<u8>),
+    /// 最後の答え。
+    Last(Reply),
+}
 type Listener = Box<dyn Fn(Notification) + Send + Sync>;
 
 /// SSH 先のエンジンについて覚えていること。
@@ -39,7 +47,7 @@ enum EngineNote {
 /// daemon とのつながり。要求に番号を振り、応答を番号で待ち手に渡す（複数のスレッドから同時に呼べる）。
 pub struct Connection {
     writer: Mutex<Box<dyn Write + Send>>,
-    pending: Mutex<HashMap<u64, mpsc::Sender<Reply>>>,
+    pending: Mutex<HashMap<u64, mpsc::Sender<Incoming>>>,
     next: AtomicU64,
     closed: AtomicBool,
     listeners: Mutex<Vec<Listener>>,
@@ -211,7 +219,12 @@ impl Connection {
                     Err(String::from_utf8_lossy(&f.payload).into_owned())
                 };
                 if let Some(tx) = self.pending.lock().unwrap().remove(&f.id) {
-                    let _ = tx.send(reply);
+                    let _ = tx.send(Incoming::Last(reply));
+                }
+            }
+            Kind::Part => {
+                if let Some(tx) = self.pending.lock().unwrap().get(&f.id) {
+                    let _ = tx.send(Incoming::Part(f.payload));
                 }
             }
             Kind::Notify => {
@@ -259,7 +272,7 @@ impl Connection {
         self.closed().unwrap_or_else(|| self.lost_text("")).into()
     }
 
-    fn send(&self, request: &Request) -> Result<(u64, mpsc::Receiver<Reply>)> {
+    fn send(&self, request: &Request) -> Result<(u64, mpsc::Receiver<Incoming>)> {
         if self.closed.load(Ordering::Relaxed) {
             return Err(match self.host.lock().unwrap().as_deref() {
                 Some(host) => tr!("The connection to {host} is closed", host = host),
@@ -299,7 +312,46 @@ impl Connection {
 
     pub fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
         let (_, rx) = self.send(request)?;
-        Self::decode(rx.recv().map_err(|_| self.lost())?)
+        loop {
+            match rx.recv().map_err(|_| self.lost())? {
+                Incoming::Last(reply) => return Self::decode(reply),
+                Incoming::Part(_) => {}
+            }
+        }
+    }
+
+    /// 番号 `id` の要求を取り消す（答えはもう待たない）。
+    fn cancel(&self, id: u64) {
+        self.pending.lock().unwrap().remove(&id);
+        let _ = frame::write(&mut *self.writer.lock().unwrap(), Kind::Cancel, id, &[]);
+    }
+
+    /// 答えを少しずつ受け取る要求。途中の答えを届いた順に `part` に渡し、最後の答えを返す。`part` が `Err` を返すか
+    /// `cancelled` が true になったら、daemon に取り消しを送って `Err` を返す。
+    pub fn call_stream<T: DeserializeOwned>(
+        &self,
+        request: &Request,
+        part: &mut dyn FnMut(Vec<u8>) -> Result<()>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<T> {
+        let (id, rx) = self.send(request)?;
+        loop {
+            if cancelled() {
+                self.cancel(id);
+                return Err(amonhen_model::i18n::cancelled().into());
+            }
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(Incoming::Last(reply)) => return Self::decode(reply),
+                Ok(Incoming::Part(payload)) => {
+                    if let Err(e) = part(payload) {
+                        self.cancel(id);
+                        return Err(e);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(self.lost()),
+            }
+        }
     }
 
     /// `cancelled` が true になったら daemon に取り消しを送り、`Err` を返す。
@@ -311,12 +363,11 @@ impl Connection {
         let (id, rx) = self.send(request)?;
         loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(reply) => return Self::decode(reply),
+                Ok(Incoming::Last(reply)) => return Self::decode(reply),
+                Ok(Incoming::Part(_)) => {}
                 Err(RecvTimeoutError::Timeout) => {
                     if cancelled() {
-                        self.pending.lock().unwrap().remove(&id);
-                        let _ =
-                            frame::write(&mut *self.writer.lock().unwrap(), Kind::Cancel, id, &[]);
+                        self.cancel(id);
                         return Err(amonhen_model::i18n::cancelled().into());
                     }
                 }
@@ -324,6 +375,25 @@ impl Connection {
             }
         }
     }
+}
+
+/// daemon が任された処理の答え（`DelegateReply`）を受け取る。大きなバイト列は共有メモリから読む。
+fn delegated(reply: crate::wire::DelegateReply) -> Result<amonhen_model::Delegated> {
+    let parts = match &reply.region {
+        #[cfg(all(unix, not(target_os = "android")))]
+        Some(name) => crate::shm::parts(crate::shm::open(name)?, &reply.parts)?,
+        #[cfg(not(all(unix, not(target_os = "android"))))]
+        Some(_) => return Err(tr!("Shared memory isn’t available in this environment").into()),
+        None => reply
+            .inline
+            .into_iter()
+            .map(|b| amonhen_layout::Blob::from(b.0))
+            .collect(),
+    };
+    Ok(amonhen_model::Delegated {
+        reply: reply.reply.0,
+        parts,
+    })
 }
 
 impl Drop for Connection {
@@ -667,21 +737,24 @@ impl GitBackend for RemoteBackend {
         let reply: crate::wire::DelegateReply = self
             .conn
             .call(&Request::Delegate(Bytes(request.to_vec())))?;
-        let parts = match &reply.region {
-            #[cfg(all(unix, not(target_os = "android")))]
-            Some(name) => crate::shm::parts(crate::shm::open(name)?, &reply.parts)?,
-            #[cfg(not(all(unix, not(target_os = "android"))))]
-            Some(_) => return Err(tr!("Shared memory isn’t available in this environment").into()),
-            None => reply
-                .inline
-                .into_iter()
-                .map(|b| amonhen_layout::Blob::from(b.0))
-                .collect(),
-        };
-        Ok(Some(amonhen_model::Delegated {
-            reply: reply.reply.0,
-            parts,
-        }))
+        Ok(Some(delegated(reply)?))
+    }
+
+    fn delegate_stream(
+        &self,
+        request: &[u8],
+        part: &mut dyn FnMut(amonhen_model::Delegated) -> Result<()>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<amonhen_model::Delegated>> {
+        if !self.conn.is_local() {
+            return Ok(None);
+        }
+        let reply: crate::wire::DelegateReply = self.conn.call_stream(
+            &Request::DelegateStream(Bytes(request.to_vec())),
+            &mut |payload| part(delegated(postcard::from_bytes(&payload)?)?),
+            cancelled,
+        )?;
+        Ok(Some(delegated(reply)?))
     }
 
     fn subscribe_changes(&self, f: Box<dyn Fn(u32) + Send + Sync>) -> bool {

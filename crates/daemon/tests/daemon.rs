@@ -671,6 +671,31 @@ fn shares_one_daemon_between_clients() {
         assert_eq!(rd.lines, ld.lines);
         assert_eq!(rd.new, ld.new);
     }
+    // 「差分をすべて開く」は、daemon ができたファイルから少しずつ返す。
+    let streamed = std::sync::Mutex::new(Vec::new());
+    ra.pending_diffs_each(
+        &changes,
+        amonhen_core::diff::Whitespace::Exact,
+        &|| false,
+        &|i, d| streamed.lock().unwrap().push((i, d)),
+    )
+    .unwrap();
+    let mut streamed = streamed.into_inner().unwrap();
+    streamed.sort_by_key(|(i, _)| *i);
+    assert_eq!(streamed.len(), 2);
+    for ((i, sd), (_, ld)) in streamed.iter().zip(&local.files) {
+        assert_eq!(sd.lines, ld.lines, "{i}");
+        assert_eq!(sd.new, ld.new, "{i}");
+    }
+    // 取り消すと、daemon は答えを返さずに終わる（つながりはそのまま使える）。
+    let cancelled = ra.pending_diffs_each(
+        &changes,
+        amonhen_core::diff::Whitespace::Exact,
+        &|| true,
+        &|_, _| {},
+    );
+    assert!(cancelled.is_err());
+    assert_eq!(ra.stacked_diff(&changes).unwrap().files.len(), 2);
 
     // 開けないパスは、最初の要求に理由が返る。
     let bad = connect("/nonexistent-amonhen");
