@@ -17,8 +17,9 @@ becomes the GitHub Release notes.
 #### Fixed
 
 - GTK4: the expand marks on a hunk's header no longer show as boxes on systems without a font that has ⤒ ⤓.
-- macOS: Expand All Diffs in History's Changes is fast on commits with many SVG or Markdown files, and their pictures
-  no longer stay at "Loading the diff…" or overlap the next file.
+- macOS: Expand All Diffs in History's Changes no longer freezes on commits with many files: the diffs load in the
+  background from the visible file down and show as they arrive, and switching commits stops the loading. Pictures of
+  SVG or Markdown files no longer stay at "Loading the diff…" or overlap the next file.
 - Working Copy’s Markdown preview is no longer left empty when the status is read again while it is being drawn (macOS, GTK4).
 
 ### [0.3.5] - 2026-12-04

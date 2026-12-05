@@ -2445,6 +2445,11 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     fileprivate var cachedPreviewSource: PreviewSource?
     /// 「差分をすべて開く」で裏で取っている差分。
     fileprivate var backgroundLoad: Task<Void, Never>?
+    /// 裏で取っている差分（届いた分を入れる）と、入れるのを待っているか・最後に入れた時刻・次までの間（秒）。
+    fileprivate var loadJobs: [PendingDiffs] = []
+    fileprivate var fillScheduled = false
+    fileprivate var lastFill: TimeInterval = 0
+    fileprivate var fillInterval: TimeInterval = 1.0 / 60
     /// 裏で差分を取っているファイル（見出しに「差分を読んでいます…」）。
     fileprivate var loadingFiles: Set<Int> = []
     fileprivate var filesBrowser: CommitFilesBrowser?
@@ -3700,6 +3705,8 @@ extension CommitDetailViewController {
     fileprivate func showInline(_ stacked: StackedDiff) {
         backgroundLoad?.cancel()
         backgroundLoad = nil
+        for job in loadJobs { job.cancel() }
+        loadJobs = []
         loadingFiles = []
         openFiles = []
         previewFailed = []
@@ -4064,61 +4071,85 @@ extension CommitDetailViewController {
 
     private static let loadingNote = L("Loading the diff…")
 
-    /// まだ差分を取っていないファイルの差分を、裏のスレッドでまとめて取り、取れた分から出す（daemon 越しでは 1 ファイル
-    /// ごとに往復するので、メインで順に取ると何秒も止まる）。見えている所から先に取る。
+    /// まだ差分を取っていないファイルの差分を裏のスレッドで取り、届いた分から出す（daemon 越しでは 1 ファイルごとに
+    /// 往復するので、メインで順に取ると何秒も止まる）。見えている所から下へ順に頼む。daemon には 1 回だけ頼み、daemon は
+    /// できたファイルから返す。コミットを替える・畳むと取り消し、daemon も残りのファイルを取らない。
     fileprivate func loadInBackground(_ files: [Int]) {
         guard let stacked else { return }
         let top = diffView.visibleTopFile ?? 0
         let pending = files.filter { pendingFiles.contains($0) && !loadingFiles.contains($0) }
             .sorted { ($0 < top ? 1 : 0, $0) < ($1 < top ? 1 : 0, $1) }
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty, let job = stacked.pending(pending) else { return }
         loadingFiles.formUnion(pending)
         updateLoadingNotes()
-        // 最初は少なく取って早く出し、あとはまとめて取る。
-        var chunks: [[Int]] = [Array(pending.prefix(16))]
-        var rest = pending.dropFirst(16)
-        while !rest.isEmpty {
-            chunks.append(Array(rest.prefix(64)))
-            rest = rest.dropFirst(64)
-        }
+        loadJobs.append(job)
         let repository = self.repository, request = self.request, previous = backgroundLoad
         backgroundLoad = Task { [weak self] in
             await previous?.value
-            for chunk in chunks {
-                guard let self, !Task.isCancelled, request == self.request, stacked === self.stacked else { return }
-                guard let job = stacked.pending(chunk) else {
-                    loadingFiles.subtract(chunk)
-                    continue
-                }
-                let loaded = await Task.detached(priority: .userInitiated) { () -> Bool in
+            let ready: @Sendable () -> Void = { [weak self] in
+                DispatchQueue.main.async { self?.scheduleFill() }
+            }
+            let failure: Error? = await withTaskCancellationHandler {
+                guard !Task.isCancelled else { return nil }
+                return await Task.detached(priority: .userInitiated) { () -> Error? in
                     do {
-                        try job.load(in: repository)
-                        return true
+                        try job.load(in: repository, ready: ready)
+                        return nil
                     } catch {
-                        NSLog("差分を読めない（%ld ファイル）: %@", chunk.count, "\(error)")
-                        return false
+                        return error
                     }
                 }.value
-                guard !Task.isCancelled, request == self.request, stacked === self.stacked else { return }
-                loadingFiles.subtract(chunk)
-                if loaded {
-                    stacked.fill(job)
-                    pendingFiles.subtract(chunk)
-                    updatePendingCounts()
-                    updateMissing()
-                }
-                updateLoadingNotes()
-                // 上のファイルが伸びても、見ている所は動かさない。
-                let anchor = diffView.scrollAnchor
-                reshowStacked(keepScroll: true)
-                if let anchor, chunk.contains(where: { $0 < anchor.file }) { diffView.scroll(to: anchor) }
+            } onCancel: {
+                job.cancel()
             }
+            guard let self, request == self.request, stacked === self.stacked else { return }
+            // 最後に届いた分を入れ、届かなかったファイル（読めない・取り消した）は、開いたときに取る。
+            applyFill()
+            loadJobs.removeAll { $0 === job }
+            loadingFiles.subtract(pending)
+            updateLoadingNotes()
+            if let failure, !Task.isCancelled { NSLog("差分を読めない: %@", "\(failure)") }
         }
+    }
+
+    /// 届いた差分を入れるのを、前に入れてから間を置いて 1 回にまとめる（入れるたびに表示を作り直すので、届くたびに
+    /// 入れるとメインのスレッドがふさがる）。
+    fileprivate func scheduleFill() {
+        guard !fillScheduled else { return }
+        fillScheduled = true
+        let wait = max(0, lastFill + fillInterval - ProcessInfo.processInfo.systemUptime)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self else { return }
+            fillScheduled = false
+            applyFill()
+        }
+    }
+
+    fileprivate func applyFill() {
+        guard let stacked else { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        let filled = loadJobs.flatMap { stacked.fill($0) }
+        guard !filled.isEmpty else { return }
+        loadingFiles.subtract(filled)
+        pendingFiles.subtract(filled)
+        updatePendingCounts()
+        updateMissing()
+        updateLoadingNotes()
+        // 上のファイルが伸びても、見ている所は動かさない。
+        let anchor = diffView.scrollAnchor
+        reshowStacked(keepScroll: true)
+        if let anchor, filled.contains(where: { $0 < anchor.file }) { diffView.scroll(to: anchor) }
+        let now = ProcessInfo.processInfo.systemUptime
+        lastFill = now
+        // 作り直しに時間がかかるなら、その分だけ間を空ける（メインのスレッドの半分より多くは使わない）。
+        fillInterval = max(1.0 / 60, (now - start) * 2)
     }
 
     fileprivate func stopLoadingInBackground() {
         backgroundLoad?.cancel()
         backgroundLoad = nil
+        for job in loadJobs { job.cancel() }
+        loadJobs = []
         loadingFiles = []
         updateLoadingNotes()
     }

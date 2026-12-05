@@ -114,20 +114,27 @@ public final class StackedDiff: @unchecked Sendable {
     }
 
     /// `files` のうち、まだ差分を取っていないファイルの変更を写す（なければ nil）。`PendingDiffs.load` で裏のスレッドで
-    /// 取り、`fill` で入れる。取っている間も、この差分の表示を作ったり `setContext` を呼んだりしてよい。
+    /// 取り、届いた分から `fill` で入れる。取っている間も、この差分の表示を作ったり `setContext` を呼んだりしてよい。
     public func pending(_ files: [Int]) -> PendingDiffs? {
         let raw = files.map(UInt32.init).withUnsafeBufferPointer {
             amonhen_stacked_pending(self.raw, $0.baseAddress, UInt32($0.count))
         }
-        return raw.map(PendingDiffs.init)
+        return raw.map { PendingDiffs($0, capacity: files.count) }
     }
 
-    /// `PendingDiffs.load` で取った差分を入れる（その間にほかで取ったファイルはそのまま）。表示は
-    /// `view(collapsed:)` で作り直す。
-    public func fill(_ pending: PendingDiffs) {
-        amonhen_stacked_fill(raw, pending.raw)
-        cachedHeaders = nil
-        cachedTotals = nil
+    /// `PendingDiffs.load` で届いた差分を入れ（その間にほかで取ったファイルはそのまま）、入れたファイルの番号を返す。
+    /// 表示は `view(collapsed:)` で作り直す。
+    @discardableResult
+    public func fill(_ pending: PendingDiffs) -> [Int] {
+        var out = [UInt32](repeating: 0, count: pending.capacity)
+        let count = out.withUnsafeMutableBufferPointer {
+            amonhen_stacked_fill(raw, pending.raw, $0.baseAddress, UInt32($0.count))
+        }
+        if count > 0 {
+            cachedHeaders = nil
+            cachedTotals = nil
+        }
+        return out.prefix(Int(count)).map(Int.init)
     }
 
     /// partial clone で中身が手元になく、差分を取っていないファイルの数（見出しの `AmonhenDiffRow_MISSING`）。
@@ -186,18 +193,39 @@ public final class StackedDiff: @unchecked Sendable {
     }
 }
 
-/// まだ差分を取っていないファイルの変更と、裏で取った差分（`StackedDiff.pending`）。
+/// まだ差分を取っていないファイルの変更と、裏で取って届いた差分（`StackedDiff.pending`）。
 public final class PendingDiffs: @unchecked Sendable {
     fileprivate let raw: OpaquePointer
+    /// 頼んだファイルの数（届く差分はこれより多くならない）。
+    fileprivate let capacity: Int
 
-    fileprivate init(_ raw: OpaquePointer) { self.raw = raw }
+    fileprivate init(_ raw: OpaquePointer, capacity: Int) {
+        self.raw = raw
+        self.capacity = capacity
+    }
 
     deinit { amonhen_pending_diffs_free(raw) }
 
-    /// 差分を取る（共有の daemon につないでいれば 1 回の往復で）。並べた差分には触らないので、裏のスレッドで呼ぶ。
-    public func load(in repository: Repository) throws {
-        guard amonhen_pending_diffs_load(repository.raw, raw) else { throw AmonhenError.last() }
+    private final class Ready {
+        let call: @Sendable () -> Void
+        init(_ call: @escaping @Sendable () -> Void) { self.call = call }
     }
+
+    /// 差分を頼んだ順に前から取る（共有の daemon につないでいれば要求は 1 回で、daemon ができたファイルから少しずつ
+    /// 返す）。終わるまで戻らないので、裏のスレッドで呼ぶ。差分が届くと `ready` を裏のスレッドで呼ぶ（`fill` で入れる
+    /// まで 1 回だけ）。読めない・取り消したら投げる（それまでに届いた差分は入れられる）。
+    public func load(in repository: Repository, ready: @escaping @Sendable () -> Void) throws {
+        let box = Unmanaged.passRetained(Ready(ready))
+        defer { box.release() }
+        let ok = amonhen_pending_diffs_load(repository.raw, raw, { context in
+            guard let context else { return }
+            Unmanaged<Ready>.fromOpaque(context).takeUnretainedValue().call()
+        }, box.toOpaque())
+        guard ok else { throw AmonhenError.last() }
+    }
+
+    /// `load` を取り消す（残りのファイルは取らない。daemon にも取り消しを送る）。どのスレッドから呼んでもよい。
+    public func cancel() { amonhen_pending_diffs_cancel(raw) }
 }
 
 /// History で選んだ複数のコミットの差分の見せ方（`History.selectionDiff`）。
