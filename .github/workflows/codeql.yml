@@ -42,7 +42,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           scripts/build-core.sh
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.language == 'swift' && 'manual' || 'none' }}
@@ -51,6 +51,6 @@ jobs:
       - if: matrix.language == 'swift'
         working-directory: apps/macos
         run: swift build --arch arm64 --product AmonHen
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
