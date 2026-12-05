@@ -2124,10 +2124,9 @@ impl CommitShown {
 
 /// ファイルの変更の種類の印（前の中身がなければ足した A、後の中身がなければ消した D、ほかは変えた M）。
 pub fn change_mark(diff: &amonhen_core::diff::FileDiff) -> char {
-    // partial clone で中身が手元にないファイルは、中身がないので変更の種類から（macOS 版と同じく変更の一覧の種類）。
-    if !diff.missing.is_empty()
-        && let Some(change) = &diff.pending
-    {
+    // まだ差分を取っていないファイル（ファイルの多いコミット）と、partial clone で中身が手元にないファイルは、中身が
+    // ないので変更の種類から（macOS 版と同じく変更の一覧の種類）。
+    if let Some(change) = &diff.pending {
         return match change.kind {
             amonhen_model::ChangeKind::Added => 'A',
             amonhen_model::ChangeKind::Deleted => 'D',
