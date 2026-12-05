@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use amonhen_core::diff::{StackedDiff, Whitespace};
 use amonhen_core::{HistorySnapshot, Repository};
@@ -365,6 +366,8 @@ struct St {
     files_mode: bool,
     /// 差分の前と後のコミット（プレビューの画像と VectorDrawable の資源の元）。
     sides: Option<Sides>,
+    /// 「差分をすべて開く」で裏で差分を取っているファイル（見出しに「差分を読んでいます…」）。
+    loading: HashSet<usize>,
 }
 
 /// 上の帯の部品。
@@ -424,6 +427,27 @@ struct Inner {
     on_whitespace: RefCell<Option<Rc<dyn Fn()>>>,
     /// 空白の扱いを変えて読み直した差分に戻す、開き方。
     restore: RefCell<Option<Restore>>,
+    /// 帯のボタンで差分をすべて開いた（true）・すべて畳んだ（false）。ほかのコミットに移っても、その状態で見せる。
+    /// まだ押していなければ None（先頭のいくつかのファイルを開く）。
+    all_choice: Cell<Option<bool>>,
+    /// 裏で差分を取っている読み込みの、取り消しの印。
+    loads: RefCell<Vec<Arc<AtomicBool>>>,
+}
+
+/// 終わっていない仕事の数を、持っている間だけ 1 つ増やす。
+struct Busy(Rc<Cell<u32>>);
+
+impl Busy {
+    fn new(pending: &Rc<Cell<u32>>) -> Self {
+        pending.set(pending.get() + 1);
+        Self(pending.clone())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
 }
 
 /// 差分の上の「取ってくる」の帯（`Inner::update_missing`）。
@@ -717,6 +741,8 @@ impl CommitDiff {
             github: RefCell::default(),
             on_whitespace: RefCell::default(),
             restore: RefCell::default(),
+            all_choice: Cell::new(None),
+            loads: RefCell::default(),
         });
         OPEN.with(|open| open.borrow_mut().push(Rc::downgrade(&inner)));
         Inner::connect(&inner, &previous, &next, &done, &find, &options);
@@ -747,6 +773,7 @@ impl CommitDiff {
     /// 次を読んでいる間: 差分を消す。
     pub fn clear(&self) {
         let inner = &self.inner;
+        Inner::stop_loading(inner);
         inner.generation.set(inner.generation.get() + 1);
         *inner.st.borrow_mut() = St::default();
         Inner::drop_browser(inner);
@@ -1048,6 +1075,7 @@ impl Inner {
             changes,
             sides,
         } = prepared;
+        Inner::stop_loading(this);
         this.generation.set(this.generation.get() + 1);
         Inner::drop_browser(this);
         let count = names.len();
@@ -1100,11 +1128,20 @@ impl Inner {
         match restore {
             Some(restore) => Inner::apply_restore(this, restore),
             None => {
+                // 帯のボタンですべて開いた・畳んだなら、このコミットも同じにする（すぐに取れない差分は裏で取る）。
+                let choice = this.all_choice.get();
+                if choice == Some(true) {
+                    let all: Vec<usize> = Inner::expandable_files(this).into_iter().collect();
+                    this.st.borrow_mut().open.extend(all.iter().copied());
+                    Inner::load_in_background(this, all, 0);
+                    Inner::reshow(this, false, Vec::new(), None);
+                }
                 // 先頭から Settings > Diff & Merge > Files to open together の数だけ開く（変更が 1000 行を
                 // 超えるファイルは畳んだまま。macOS 版と同じ）。
                 let first: Vec<usize> = {
                     let st = this.st.borrow();
                     (0..count.min(crate::settings::diff_open_files()))
+                        .filter(|_| choice.is_none())
                         .filter(|&f| {
                             st.infos
                                 .get(f)
@@ -1258,6 +1295,22 @@ impl Inner {
         Some(tree_layout(&paths, &labels, &st.collapsed_folders))
     }
 
+    /// 見出しの右の知らせ（差分を読んでいる・中身が手元にない・画像）。
+    fn notes(st: &St) -> HashMap<usize, String> {
+        let mut notes = HashMap::new();
+        for file in 0..st.names.len() {
+            let path = Inner::path(st, file);
+            if st.loading.contains(&file) {
+                notes.insert(file, tr!("Loading the diff…"));
+            } else if st.infos.get(file).is_some_and(|i| i.missing) {
+                notes.insert(file, tr!("Not here yet"));
+            } else if imagediff::is_image(&path) && !imagediff::is_svg(&path) {
+                notes.insert(file, tr!("Image"));
+            }
+        }
+        notes
+    }
+
     /// 見出しの飾り（`panel_files` は欄を出すファイル、`panels` はその部品）。
     fn decor(
         this: &Rc<Self>,
@@ -1276,13 +1329,8 @@ impl Inner {
             if let Some(change) = st.changes.as_ref().and_then(|c| c.get(file)) {
                 decor.marks.insert(file, kind_mark(change.kind));
             }
-            let path = Inner::path(&st, file);
-            if st.infos.get(file).is_some_and(|i| i.missing) {
-                decor.notes.insert(file, tr!("Not here yet"));
-            } else if imagediff::is_image(&path) && !imagediff::is_svg(&path) {
-                decor.notes.insert(file, tr!("Image"));
-            }
         }
+        decor.notes = Inner::notes(&st);
         match Inner::tree_layout(&st) {
             Some(tree) => {
                 decor.folders = tree.folders;
@@ -1801,16 +1849,139 @@ impl Inner {
     }
 
     fn toggle_all_diffs(this: &Rc<Self>) {
-        let ops = if Inner::all_diffs_open(this) {
-            this.st.borrow_mut().open.clear();
-            Vec::new()
-        } else {
+        let open = !Inner::all_diffs_open(this);
+        this.all_choice.set(Some(open));
+        if open {
             let targets: Vec<usize> = Inner::expandable_files(this).into_iter().collect();
-            let ops = Inner::load_ops(this, &targets);
-            this.st.borrow_mut().open.extend(targets);
-            ops
+            this.st.borrow_mut().open.extend(targets.iter().copied());
+            let top = this.diff.visible_top_file().unwrap_or(0);
+            Inner::load_in_background(this, targets, top);
+            Inner::reshow(this, false, Vec::new(), None);
+        } else {
+            Inner::stop_loading(this);
+            this.st.borrow_mut().open.clear();
+            Inner::reshow(this, false, Vec::new(), None);
+        }
+    }
+
+    /// まだ差分を取っていないファイルの差分を裏のスレッドで取り、届いた分から出す（daemon・SSH 越しでは 1 ファイル
+    /// ごとに往復するので、順に取ると全部そろうまで何も出ない）。見えている所から下へ順に頼む。共有の daemon には
+    /// 1 回だけ頼み、daemon はできたファイルから返す。コミットを替える・畳むと取り消し、残りのファイルは取らない。
+    /// `top` は見えている一番上のファイル（そこから下を先に取る）。
+    fn load_in_background(this: &Rc<Self>, files: Vec<usize>, top: usize) {
+        let (source, job) = {
+            let mut st = this.st.borrow_mut();
+            let Some(source) = st.source.clone().filter(|s| s.repo.is_some()) else {
+                return;
+            };
+            let mut files: Vec<usize> = files
+                .into_iter()
+                .filter(|f| st.infos.get(*f).is_some_and(|i| i.pending) && !st.loading.contains(f))
+                .collect();
+            files.sort_by_key(|&f| (f < top, f));
+            let job = source.lock().pending(&files);
+            if job.0.is_empty() {
+                return;
+            }
+            st.loading.extend(job.0.iter().copied());
+            (source, job)
         };
-        Inner::reshow(this, false, ops, None);
+        Inner::update_loading_notes(this);
+        let cancel = Arc::new(AtomicBool::new(false));
+        this.loads.borrow_mut().push(cancel.clone());
+        let (files, changes, whitespace) = job;
+        let (tx, rx) = async_channel::unbounded::<(usize, amonhen_core::diff::FileDiff)>();
+        let repo = source.repo.clone().expect("checked above");
+        let thread_cancel = cancel.clone();
+        let thread_files = files.clone();
+        let done = gio::spawn_blocking(move || {
+            repo.pending_diffs_each(
+                &changes,
+                whitespace,
+                &|| thread_cancel.load(Ordering::Relaxed),
+                &|i, d| {
+                    let _ = tx.send_blocking((thread_files[i], d));
+                },
+            )
+        });
+        let weak = Rc::downgrade(this);
+        // 取っている間は、まだ終わっていない仕事に数える（`--snapshot` などが待つ）。
+        let busy = Busy::new(&this.pending);
+        glib::spawn_future_local(async move {
+            let _busy = busy;
+            // 届いた差分は、前に入れてから少し間を置いてまとめて入れる（入れるたびに表示を作り直すので）。
+            while let Ok(first) = rx.recv().await {
+                glib::timeout_future(std::time::Duration::from_millis(16)).await;
+                let Some(this) = weak.upgrade() else { return };
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let batch: Vec<_> = std::iter::once(first)
+                    .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+                    .collect();
+                Inner::fill(&this, &source, batch);
+            }
+            let result = done.await;
+            let Some(this) = weak.upgrade() else { return };
+            this.loads.borrow_mut().retain(|c| !Arc::ptr_eq(c, &cancel));
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            // 届かなかったファイル（読めない・取り消した）は、開いたときに取る。
+            for file in &files {
+                this.st.borrow_mut().loading.remove(file);
+            }
+            Inner::update_loading_notes(&this);
+            if let Ok(Err(e)) = result {
+                eprintln!("差分を読めない: {e}");
+            }
+        });
+    }
+
+    /// 裏で取った差分を入れて出し直す。上のファイルが伸びても、見ている所は動かさない。
+    fn fill(
+        this: &Rc<Self>,
+        source: &Arc<Source>,
+        batch: Vec<(usize, amonhen_core::diff::FileDiff)>,
+    ) {
+        if !this
+            .st
+            .borrow()
+            .source
+            .as_ref()
+            .is_some_and(|s| Arc::ptr_eq(s, source))
+        {
+            return;
+        }
+        let files: Vec<usize> = batch.iter().map(|(f, _)| *f).collect();
+        let (filled, diffs): (Vec<usize>, Vec<_>) = batch.into_iter().unzip();
+        source.lock().fill(&filled, diffs);
+        for file in &files {
+            this.st.borrow_mut().loading.remove(file);
+        }
+        let anchor = this
+            .diff
+            .scroll_anchor()
+            .filter(|(top, _)| files.iter().any(|f| f < top));
+        let then: Option<Then> = anchor.map(|anchor| -> Then {
+            Box::new(move |this: &Rc<Inner>| this.diff.scroll_to_anchor(anchor))
+        });
+        Inner::reshow(this, true, Vec::new(), then);
+    }
+
+    /// 裏の読み込みをやめる（残りのファイルは取らない）。
+    fn stop_loading(this: &Rc<Self>) {
+        for cancel in this.loads.borrow_mut().drain(..) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        // 見出しの知らせは、呼んだ側が出し直す。
+        this.st.borrow_mut().loading.clear();
+    }
+
+    /// 裏で取っているファイルの見出しに「差分を読んでいます…」を出す（見出しの知らせだけを差し替える）。
+    fn update_loading_notes(this: &Rc<Self>) {
+        let notes = Inner::notes(&this.st.borrow());
+        this.diff.set_notes(notes);
     }
 
     /// すべてのフォルダを開く（どれか畳んでいれば）・畳む。差分を開いているかは変えない。
