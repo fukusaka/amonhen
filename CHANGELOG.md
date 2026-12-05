@@ -13,6 +13,13 @@ becomes the GitHub Release notes.
 
 - The Linux GTK4 app is also released as `.deb` and `.rpm` packages, which install under `/usr` and pull in GTK,
   libadwaita and git.
+- macOS: + in the AI question box attaches the selected commit, the Working Copy changes or files, and AI
+  conversations are kept per repository, so they come back after quitting (Settings > AI deletes them).
+
+#### Changed
+
+- macOS: the floating AI card can go past the window's edges, moves with the window and stays in front of it.
+  Answers are drawn as Markdown while they stream, and their buttons show on the last answer or on hover.
 
 #### Fixed
 

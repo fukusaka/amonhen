@@ -1090,6 +1090,8 @@ private struct AISettings: View {
             .onChange(of: purpose, initial: true) { _, now in promptText = Assistant.userPrompt(now) }
             Section {
                 Button(L("Forget Per-Repository Permissions")) { Assistant.forgetRepositoryDecisions() }
+                Button(L("Delete Saved Conversations")) { AssistantStore.removeAll() }
+                    .help(L("Conversations are kept on this Mac per repository (the latest 20)."))
             }
         }
         .settingsForm()

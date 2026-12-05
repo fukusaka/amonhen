@@ -45,8 +45,8 @@ extension Settings {
 /// 列の上に会話の名前・履歴・新しい会話を出す。リポジトリの窓でなければ（Settings の試しなど）、小さな窓に出す。
 @MainActor final class AssistantDock: NSObject {
     private static var docks: [ObjectIdentifier: AssistantDock] = [:]
-    /// 1 つの欄に残す会話の数（古いものから外す）。
-    private static let keep = 10
+    /// 1 つの欄に持つ会話の数（古いものから外す。残すのも同じ数）。
+    private static let keep = AssistantStore.keep
 
     private weak var window: NSWindow?
     /// 右の列を置く分割（窓の外側の分割）。
@@ -63,11 +63,16 @@ extension Settings {
     /// 右の列（窓にいつも置き、隠すときはたたむ）と、その中身の入れ物。
     private var columnItem: NSSplitViewItem?
     private let columnHost = NSViewController()
-    private var card: AssistantCard?
-    private var pill: AssistantPill?
-    /// カードの置き場所（`overlay` の中）。窓ごとに覚える。
-    private var cardFrame: NSRect?
+    /// 浮くカードと、たたんだ札（どちらも窓の子の窓）。
+    private var card: AssistantFloatWindow?
+    private var pill: AssistantFloatWindow?
+    /// カードの置き場所（窓の左下からのずれ）。窓ごとに覚える。大きさは窓をまたいで覚える。
+    private var cardOffset: NSPoint?
     private var collapsed = false
+    /// 残した会話を読んだか（初めて欄を出すときに読む）。
+    private var loadedSaved = false
+    /// 「＋」で添えられるもの（窓が今選んでいるコミットなど）。
+    var attachmentSources: (() -> [AssistantAttachmentSource])?
     /// リポジトリの窓でないときの小さな窓。
     private var panel: NSPanel?
 
@@ -114,11 +119,6 @@ extension Settings {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: window)
         }
-        if let overlay {
-            overlay.postsFrameChangedNotifications = true
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(overlayResized), name: NSView.frameDidChangeNotification, object: overlay)
-        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(layoutChanged), name: .assistantLayoutChanged, object: nil)
     }
@@ -144,14 +144,14 @@ extension Settings {
 
     /// ✨ の会話を足して見せ、問い合わせる。中身のない新しい会話は外す。
     func add(_ chat: AssistantChat) {
+        loadSavedIfNeeded()
         insert(chat)
         show()
         chat.start()
     }
 
     private func insert(_ chat: AssistantChat) {
-        chat.onFinish = { [weak self] chat in self?.remove(chat) }
-        chat.onTitleChange = { [weak self] _ in self?.updateTitle() }
+        hook(chat)
         chats.removeAll { $0.isBlank && $0 !== chat }
         chats.append(chat)
         while chats.count > Self.keep, let old = chats.first, old !== chat {
@@ -159,6 +159,37 @@ extension Settings {
             chats.removeFirst()
         }
         select(chat)
+    }
+
+    /// 会話を欄につなぐ（使い終えた・名前が変わった・答えが出そろった・添えられるもの）。
+    private func hook(_ chat: AssistantChat) {
+        chat.onFinish = { [weak self] chat in self?.remove(chat) }
+        chat.onTitleChange = { [weak self] _ in self?.updateTitle() }
+        chat.onSave = { [weak self] chat in self?.save(chat) }
+        chat.attachmentSources = { [weak self] in self?.attachmentSources?() ?? [] }
+    }
+
+    /// 会話を残すか（リポジトリの窓の、手元のリポジトリだけ）。
+    private var persists: Bool { overlay != nil && directory != nil }
+
+    private func save(_ chat: AssistantChat) {
+        guard persists, let directory, let snapshot = chat.snapshot() else { return }
+        AssistantStore.save(snapshot, in: directory)
+    }
+
+    /// 残した会話を読み、欄に並べる（新しいものを今の会話にする）。
+    private func loadSavedIfNeeded() {
+        guard !loadedSaved else { return }
+        loadedSaved = true
+        guard persists, let directory else { return }
+        let saved = AssistantStore.load(directory).map { AssistantChat(saved: $0, directory: directory) }
+        guard !saved.isEmpty else { return }
+        for chat in saved { hook(chat) }
+        chats.insert(contentsOf: saved, at: 0)
+        if current == nil, let last = chats.last {
+            current = last
+            pane.show(last)
+        }
     }
 
     /// 新しい会話（空）を始める。今の会話がまだ空なら、それに入る。
@@ -182,6 +213,7 @@ extension Settings {
     func remove(_ chat: AssistantChat) {
         chat.cancel()
         chats.removeAll { $0 === chat }
+        if persists, let directory { AssistantStore.remove(chat.id, in: directory) }
         if current === chat {
             current = chats.last
             pane.show(current)
@@ -196,9 +228,10 @@ extension Settings {
 
     /// 欄を出す（カードをたたんでいれば開く）。会話がなければ新しい会話を始める。
     func show() {
+        loadSavedIfNeeded()
         if chats.isEmpty {
             let chat = AssistantChat(blankIn: directory)
-            chat.onTitleChange = { [weak self] _ in self?.updateTitle() }
+            hook(chat)
             chats.append(chat)
             current = chat
             pane.show(chat)
@@ -240,35 +273,37 @@ extension Settings {
         toolbar?.setAssistantSection(shown: shown, title: current?.title ?? "AI")
     }
 
-    /// カードをたたんで札にする。
+    /// カードをたたんで札にする（札はカードの右下に置く）。
     func collapse() {
-        guard placement == .card, let card, let overlay else { return }
-        cardFrame = card.frame
-        card.removeFromSuperview()
+        guard placement == .card, let card, let window else { return }
+        rememberCard()
+        let frame = card.frame
+        window.removeChildWindow(card)
+        card.orderOut(nil)
         self.card = nil
         collapsed = true
-        let pill = AssistantPill()
-        pill.onOpen = { [weak self] in self?.expand() }
-        pill.onMoved = { [weak self] in self?.pillMoved() }
-        overlay.addSubview(pill)
-        let size = pill.fittingSize
-        let anchor = cardFrame ?? overlay.bounds
-        pill.frame = clamp(NSRect(x: anchor.maxX - size.width, y: anchor.minY, width: size.width, height: size.height), in: overlay)
+        let content = AssistantPill()
+        content.onOpen = { [weak self] in self?.expand() }
+        content.onMoved = { [weak self] in self?.pillMoved() }
+        let pill = AssistantFloatWindow(content: content)
+        let size = content.fittingSize
+        pill.setFrame(pill.clampedToScreen(NSRect(x: frame.maxX - size.width, y: frame.minY, width: size.width, height: size.height)), display: false)
+        window.addChildWindow(pill, ordered: .above)
         self.pill = pill
     }
 
     private func expand() {
-        guard let pill else { return show() }
+        guard let pill, let window else { return show() }
         // 札の右下にカードの右下を合わせる。
-        if let frame = cardFrame {
-            cardFrame = NSRect(x: pill.frame.maxX - frame.width, y: pill.frame.minY, width: frame.width, height: frame.height)
-        }
+        let size = Self.cardSize
+        cardOffset = NSPoint(x: pill.frame.maxX - size.width - window.frame.minX, y: pill.frame.minY - window.frame.minY)
         show()
     }
 
     private func pillMoved() {
-        guard let pill, let frame = cardFrame else { return }
-        cardFrame = NSRect(x: pill.frame.maxX - frame.width, y: pill.frame.minY, width: frame.width, height: frame.height)
+        guard let pill, let window else { return }
+        let size = Self.cardSize
+        cardOffset = NSPoint(x: pill.frame.maxX - size.width - window.frame.minX, y: pill.frame.minY - window.frame.minY)
     }
 
     @objc private func layoutChanged() {
@@ -336,82 +371,61 @@ extension Settings {
 
     // MARK: 浮くカード
 
+    /// カードの大きさ（窓をまたいで覚える）。
+    private static var cardSize: NSSize {
+        if let saved = UserDefaults.standard.string(forKey: "assistantCardSize") {
+            let s = NSSizeFromString(saved)
+            if s.width >= AssistantCard.minimumSize.width, s.height >= AssistantCard.minimumSize.height { return s }
+        }
+        return NSSize(width: 400, height: 520)
+    }
+
     private func showCard() {
-        guard let overlay else { return }
-        pill?.removeFromSuperview()
-        pill = nil
+        guard let window else { return }
+        removePill()
         pane.hostedIn = .card
         if card == nil {
             pane.view.removeFromSuperview()
-            let card = AssistantCard(content: pane.view)
-            card.onChanged = { [weak self, weak card] in
-                guard let self, let card else { return }
-                cardFrame = card.frame
-                UserDefaults.standard.set(NSStringFromSize(card.frame.size), forKey: "assistantCardSize")
-            }
-            overlay.addSubview(card)
-            card.frame = clamp(cardFrame ?? defaultCardFrame(in: overlay), in: overlay)
-            cardFrame = card.frame
+            let content = AssistantCard(content: pane.view)
+            let card = AssistantFloatWindow(content: content)
+            content.onChanged = { [weak self] in self?.rememberCard() }
+            // 最初は窓の中の右下。前に置いた所があれば、窓からのずれで。
+            let size = Self.cardSize
+            let offset = cardOffset ?? NSPoint(x: window.frame.width - size.width - 16, y: 40)
+            let frame = NSRect(x: window.frame.minX + offset.x, y: window.frame.minY + offset.y, width: size.width, height: size.height)
+            card.setFrame(card.clampedToScreen(frame), display: false)
+            window.addChildWindow(card, ordered: .above)
             self.card = card
+            pane.header.dragTarget = content
         }
-        pane.header.dragTarget = card
+        card?.makeKeyAndOrderFront(nil)
         updateToolbar()
+    }
+
+    /// 動かした・大きさを変えたカードの置き場所と大きさを覚える。
+    private func rememberCard() {
+        guard let card, let window else { return }
+        cardOffset = NSPoint(x: card.frame.minX - window.frame.minX, y: card.frame.minY - window.frame.minY)
+        UserDefaults.standard.set(NSStringFromSize(card.frame.size), forKey: "assistantCardSize")
     }
 
     private func removeCard() {
         if let card {
-            cardFrame = card.frame
-            card.removeFromSuperview()
+            rememberCard()
+            window?.removeChildWindow(card)
+            card.orderOut(nil)
         }
         card = nil
-        pill?.removeFromSuperview()
-        pill = nil
+        removePill()
         pane.header.dragTarget = nil
         collapsed = false
     }
 
-    /// 右下に、前に使った大きさで。
-    private func defaultCardFrame(in overlay: NSView) -> NSRect {
-        var size = NSSize(width: 380, height: 480)
-        if let saved = UserDefaults.standard.string(forKey: "assistantCardSize") {
-            let s = NSSizeFromString(saved)
-            if s.width >= AssistantCard.minimumSize.width, s.height >= AssistantCard.minimumSize.height { size = s }
-        }
-        let area = Self.area(of: overlay)
-        let y = overlay.isFlipped ? area.maxY - size.height - 16 : area.minY + 16
-        return NSRect(x: area.maxX - size.width - 16, y: y, width: size.width, height: size.height)
-    }
-
-    /// カード・札を置ける範囲（ツールバーの下）。
-    static func area(of overlay: NSView) -> NSRect {
-        let top = overlay.safeAreaInsets.top
-        var rect = overlay.bounds
-        rect.size.height -= top
-        if overlay.isFlipped { rect.origin.y += top }
-        return rect
-    }
-
-    /// 範囲の中に収める（大きすぎれば縮める）。
-    func clamp(_ frame: NSRect, in overlay: NSView) -> NSRect {
-        let area = Self.area(of: overlay)
-        var f = frame
-        f.size.width = min(f.width, area.width)
-        f.size.height = min(f.height, area.height)
-        f.origin.x = min(max(f.minX, area.minX), area.maxX - f.width)
-        f.origin.y = min(max(f.minY, area.minY), area.maxY - f.height)
-        return f.integral
-    }
-
-    @objc private func overlayResized() {
-        guard let overlay else { return }
-        if let card {
-            let size = AssistantCard.minimumSize
-            var f = card.frame
-            f.size.width = max(f.width, min(size.width, overlay.bounds.width))
-            f.size.height = max(f.height, min(size.height, overlay.bounds.height))
-            card.frame = clamp(f, in: overlay)
-        }
-        if let pill { pill.frame = clamp(pill.frame, in: overlay) }
+    private func removePill() {
+        guard let pill else { return }
+        window?.removeChildWindow(pill)
+        pill.orderOut(nil)
+        self.pill = nil
     }
 
     // MARK: 小さな窓（リポジトリの窓でないとき）
@@ -444,6 +458,7 @@ extension Settings {
     private static var floating: [AssistantDock] = []
 
     @objc private func windowWillClose(_ note: Notification) {
+        removeCard()
         for chat in chats { chat.cancel() }
         chats.removeAll()
         current = nil
@@ -456,6 +471,7 @@ extension Settings {
 
     /// 会話の一覧（新しいものが上）、新しい会話、出し方、今の会話を閉じる。
     func menu() -> NSMenu {
+        loadSavedIfNeeded()
         let menu = NSMenu()
         if overlay != nil {
             let new = NSMenuItem(title: L("New Conversation"), action: #selector(newFromMenu), keyEquivalent: "")
@@ -656,7 +672,38 @@ final class AssistantHeader: NSView {
     }
 }
 
-/// 中身の上に浮くカード。見出しで動かし、ふちで大きさを変える。
+/// 浮くカード・札を載せる、縁のない子の窓。窓の外にもはみ出せ、親の窓を動かすと一緒に動き、いつも親の窓の前に出る。
+/// 問いを打てるよう、キーの窓にはなる（主の窓にはならないので、メニューの操作は親の窓に届く）。
+final class AssistantFloatWindow: NSPanel {
+    init(content: NSView) {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        animationBehavior = .utilityWindow
+        contentView = content
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    /// 見出しが画面から出ないよう、画面の見える範囲に寄せる（窓の外にはみ出すのはよい）。
+    func clampedToScreen(_ frame: NSRect) -> NSRect {
+        guard let visible = (screen ?? NSScreen.main)?.visibleFrame else { return frame }
+        var f = frame
+        f.size.width = min(f.width, visible.width)
+        f.size.height = min(f.height, visible.height)
+        let keep: CGFloat = 60
+        f.origin.x = min(max(f.minX, visible.minX - f.width + keep), visible.maxX - keep)
+        f.origin.y = min(max(f.minY, visible.minY - f.height + keep), visible.maxY - f.height)
+        return f.integral
+    }
+}
+
+/// 浮くカードの中身（角の丸い面と、その中の欄）。見出しで窓を動かし、ふちで大きさを変える。
 final class AssistantCard: NSView {
     /// つかんだふち。
     struct Edges: OptionSet {
@@ -664,7 +711,7 @@ final class AssistantCard: NSView {
         static let minX = Edges(rawValue: 1), maxX = Edges(rawValue: 2), minY = Edges(rawValue: 4), maxY = Edges(rawValue: 8)
     }
 
-    static let minimumSize = NSSize(width: 260, height: 220)
+    static let minimumSize = NSSize(width: 280, height: 240)
     /// 動かした・大きさを変えた。
     var onChanged: (() -> Void)?
     private let effect = NSVisualEffectView()
@@ -672,15 +719,12 @@ final class AssistantCard: NSView {
 
     init(content: NSView) {
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.shadowOpacity = 0.22
-        layer?.shadowRadius = 12
-        layer?.shadowOffset = NSSize(width: 0, height: -4)
-        effect.material = .popover
-        effect.blendingMode = .withinWindow
+        // 窓の地と同じ面（後ろに何があっても読める濃さ）。影は窓が付ける。
+        effect.material = .windowBackground
+        effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 12
+        effect.layer?.cornerRadius = 14
         effect.layer?.masksToBounds = true
         effect.layer?.borderWidth = 0.5
         effect.autoresizingMask = [.width, .height]
@@ -697,7 +741,7 @@ final class AssistantCard: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         effect.frame = bounds
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 12, cornerHeight: 12, transform: nil)
+        window?.invalidateShadow()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -738,7 +782,7 @@ final class AssistantCard: NSView {
     override func mouseDown(with event: NSEvent) {
         let set = edges(at: convert(event.locationInWindow, from: nil))
         guard !set.isEmpty else { return super.mouseDown(with: event) }
-        track(event) { start, dx, dy in
+        track { start, dx, dy in
             var f = start
             if set.contains(.minX) { f.origin.x += dx; f.size.width -= dx }
             if set.contains(.maxX) { f.size.width += dx }
@@ -762,37 +806,25 @@ final class AssistantCard: NSView {
     func trackMove(from event: NSEvent) {
         NSCursor.closedHand.push()
         defer { NSCursor.pop() }
-        track(event) { start, dx, dy in start.offsetBy(dx: dx, dy: dy) }
+        track { start, dx, dy in start.offsetBy(dx: dx, dy: dy) }
     }
 
-    /// 放すまで追う。`apply` は元の枠と動いた量（親の座標の向き）から、新しい枠を返す。
-    private func track(_ event: NSEvent, apply: (NSRect, CGFloat, CGFloat) -> NSRect) {
-        guard let window, let superview else { return }
-        let start = event.locationInWindow
-        let startFrame = frame
-        let flip: CGFloat = superview.isFlipped ? -1 : 1
+    /// 放すまで追う（画面の座標）。`apply` は元の窓の枠と動いた量から、新しい枠を返す。
+    private func track(apply: (NSRect, CGFloat, CGFloat) -> NSRect) {
+        guard let window = window as? AssistantFloatWindow else { return }
+        let start = NSEvent.mouseLocation
+        let startFrame = window.frame
         while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            let dx = e.locationInWindow.x - start.x, dy = (e.locationInWindow.y - start.y) * flip
-            frame = clampInParent(apply(startFrame, dx, dy))
+            let now = NSEvent.mouseLocation
+            window.setFrame(window.clampedToScreen(apply(startFrame, now.x - start.x, now.y - start.y)), display: true)
             if e.type == .leftMouseUp { break }
         }
         window.invalidateCursorRects(for: self)
         onChanged?()
     }
-
-    private func clampInParent(_ f: NSRect) -> NSRect {
-        guard let superview else { return f }
-        let area = AssistantDock.area(of: superview)
-        var f = f
-        f.size.width = min(f.width, area.width)
-        f.size.height = min(f.height, area.height)
-        f.origin.x = min(max(f.minX, area.minX), area.maxX - f.width)
-        f.origin.y = min(max(f.minY, area.minY), area.maxY - f.height)
-        return f.integral
-    }
 }
 
-/// たたんだカードの札。押すと開き、つかんで動かせる。
+/// たたんだカードの札。押すと開き、つかんで動かせる（子の窓ごと）。
 final class AssistantPill: NSView {
     var onOpen: (() -> Void)?
     var onMoved: (() -> Void)?
@@ -800,9 +832,8 @@ final class AssistantPill: NSView {
 
     init() {
         super.init(frame: .zero)
-        // カードと同じ面（浮いていると分かるよう、縁と影を付ける）。
-        effect.material = .popover
-        effect.blendingMode = .withinWindow
+        effect.material = .windowBackground
+        effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
         effect.layer?.cornerRadius = 14
@@ -827,20 +858,13 @@ final class AssistantPill: NSView {
             row.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
             row.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
         ])
-        wantsLayer = true
-        layer?.shadowOpacity = 0.25
-        layer?.shadowRadius = 6
-        layer?.shadowOffset = NSSize(width: 0, height: -2)
         updateBorder()
         toolTip = L("Show AI") + " (⌥⌘0)"
         setAccessibilityRole(.button)
         setAccessibilityLabel(L("Show AI"))
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 14, cornerHeight: 14, transform: nil)
-    }
+    required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -853,28 +877,20 @@ final class AssistantPill: NSView {
         }
     }
 
-    required init?(coder: NSCoder) { fatalError() }
-
     override func hitTest(_ point: NSPoint) -> NSView? {
         frame.contains(point) ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard let window, let superview else { return }
-        let start = event.locationInWindow
-        let startFrame = frame
-        let flip: CGFloat = superview.isFlipped ? -1 : 1
+        guard let window = window as? AssistantFloatWindow else { return }
+        let start = NSEvent.mouseLocation
+        let startFrame = window.frame
         var moved = false
         while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            let dx = e.locationInWindow.x - start.x, dy = (e.locationInWindow.y - start.y) * flip
+            let now = NSEvent.mouseLocation
+            let dx = now.x - start.x, dy = now.y - start.y
             if abs(dx) + abs(dy) > 3 { moved = true }
-            if moved {
-                let area = AssistantDock.area(of: superview)
-                var f = startFrame.offsetBy(dx: dx, dy: dy)
-                f.origin.x = min(max(f.minX, area.minX), area.maxX - f.width)
-                f.origin.y = min(max(f.minY, area.minY), area.maxY - f.height)
-                frame = f.integral
-            }
+            if moved { window.setFrame(window.clampedToScreen(startFrame.offsetBy(dx: dx, dy: dy)), display: true) }
             if e.type == .leftMouseUp { break }
         }
         if moved { onMoved?() } else { onOpen?() }

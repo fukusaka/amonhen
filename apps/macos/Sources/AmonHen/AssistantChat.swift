@@ -1,17 +1,32 @@
 import AmonhenKit
 import AppKit
 
+/// 問いに添えられるもの（入力の箱の「＋」のメニューの 1 項目）。選んだら中身を読む。
+struct AssistantAttachmentSource {
+    var title: String
+    /// SF Symbols の名前。
+    var symbol: String
+    var load: @MainActor () async -> AssistFile?
+}
+
 /// AI との 1 つの会話。窓の AI の欄（`AssistantDock`）に出す。
 ///
-/// よくある AI のチャットの形: 問いは右寄せの吹き出し、答えはその下に Markdown で描く（流している間は素の文字）。
-/// 下は角の丸い入力の箱で、中に送る・止めるボタンとモデルの選択。答えごとにコピー、最後の答えは作り直せ、用途に
-/// よっては「使う」（結果を画面に入れる）、Claude Code があれば問答を持たせて端末の Claude Code に引き継げる。
+/// よくある AI のチャットの形: 問いは右寄せの吹き出し、答えはその下に Markdown で描く（流している間も少しずつ組み
+/// 直す）。下は角の丸い入力の箱で、中に「＋」（選んだコミット・変更・ファイルを添える）、モデルの選択、送る・止める
+/// ボタン。答えの下のボタン（コピー、最後の答えは作り直し・Claude Code で続ける・使う）は、マウスが乗った答えと
+/// 最後の答えにだけ出す。
 ///
 /// ✨（hunk・コミット・コンフリクト）から始めた会話は、その頼みが最初の問いになる。「新しい会話」は空で始まり、
-/// 最初の問いをリポジトリについての自由な問い（`AssistPurpose.ask`）として送る。
+/// 最初の問いをリポジトリについての自由な問い（`AssistPurpose.ask`）として送る。答えが出そろうたびに、欄が会話を
+/// 残す（`onSave`）。残した会話は `init(saved:directory:)` で開き直し、続けて聞ける。
 final class AssistantChat: NSViewController {
     typealias Work = (_ useCache: Bool, _ session: AssistSession, _ onText: @escaping @MainActor (String) -> Void) async throws -> String
 
+    let id: UUID
+    /// 始めた時刻（会話の一覧に出す）。
+    let started: Date
+    /// 用途（残した会話を開き直したとき、返させる形の指定に使う）。
+    let purpose: AssistPurpose
     /// 最初の問い合わせ（nil なら、最初の問いを自由な問いとして送る）。
     private var work: Work?
     private let onUse: ((String) -> Void)?
@@ -25,6 +40,8 @@ final class AssistantChat: NSViewController {
     private let fromAction: Bool
     /// これまでの問答（最後のものは、流している途中なら途中の答え）。
     private var turns: [AssistTurn] = []
+    /// 下まで送り続けるか（読み返そうと上へスクロールしたら止める）。
+    private var followsEnd = true
     /// 失敗したときの文言（問答の後ろに赤で出す。次に聞いたら消す）。
     private var failure: String?
     /// 読んでいるファイルなどの一言（流している間だけ）。
@@ -35,25 +52,31 @@ final class AssistantChat: NSViewController {
     var onFinish: ((AssistantChat) -> Void)?
     /// 名前が変わった（自由な会話で最初の問いを送った）。
     var onTitleChange: ((AssistantChat) -> Void)?
-    /// 始めた時刻（会話の一覧に出す）。
-    let started = Date()
+    /// 答えが出そろった（欄が会話を残す）。
+    var onSave: ((AssistantChat) -> Void)?
+    /// 「＋」で添えられるもの（窓が今選んでいるコミットなど）。
+    var attachmentSources: (() -> [AssistantAttachmentSource])?
     /// まだ何も聞いていない（新しい会話）。
     var isBlank: Bool { turns.isEmpty && request == nil }
 
     private let document = FlippedView()
     private let scroll = NSScrollView()
     private let transcript = NSStackView()
-    /// 流している答えの欄（流している間はここだけ書き換える）。
-    private weak var streaming: ChatLabel?
+    /// 流している答え（流している間はここだけ書き換える）。
+    private weak var streaming: ChatMarkdown?
     private weak var activityLabel: NSTextField?
-    /// 流している答えの、一言の行の上端（文字が出始めたら、文字の下に付け替える）。
-    private weak var pendingRowTop: NSLayoutConstraint?
     private let empty = NSStackView()
     private let composer = ChatComposer()
 
     /// ✨ から始める会話。`useTitle` と `onUse` を渡すと「使う」ボタンを出す。`directory`（手元のリポジトリ）を渡すと、
     /// AI がそこのファイルを読め、Claude Code に引き継げる。
-    init(title: String, directory: String?, useTitle: String?, onUse: ((String) -> Void)?, work: Work?) {
+    init(
+        title: String, directory: String?, useTitle: String?, onUse: ((String) -> Void)?, work: Work?,
+        purpose: AssistPurpose = .ask
+    ) {
+        id = UUID()
+        started = Date()
+        self.purpose = purpose
         self.work = work
         self.onUse = onUse
         self.useTitle = useTitle
@@ -71,7 +94,38 @@ final class AssistantChat: NSViewController {
         self.init(title: L("New Conversation"), directory: directory, useTitle: nil, onUse: nil, work: nil)
     }
 
+    /// 残した会話を開き直す。続けての問いは、最初に作ったプロンプトに問答を足して送る。
+    init(saved: SavedConversation, directory: String?) {
+        id = saved.id
+        started = saved.started
+        purpose = AssistPurpose(rawValue: saved.purpose) ?? .ask
+        onUse = nil
+        useTitle = nil
+        self.directory = directory
+        fromAction = saved.fromAction
+        super.init(nibName: nil, bundle: nil)
+        title = saved.title
+        request = saved.request
+        turns = saved.turns
+        session.basePrompt = saved.basePrompt
+        session.files = saved.files
+        session.repository = directory
+        session.onActivity = { [weak self] text in self?.setActivity(text) }
+        let purpose = self.purpose
+        work = { useCache, session, onText in
+            try await Assistant.run(purpose, variables: [:], workdir: directory, useCache: useCache, session: session, onText: onText)
+        }
+    }
+
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 残す形（まだ答えのない会話は残さない）。
+    func snapshot() -> SavedConversation? {
+        guard !turns.isEmpty, !running, session.basePrompt != nil else { return nil }
+        return SavedConversation(
+            id: id, title: title ?? "", request: request, fromAction: fromAction, purpose: purpose.rawValue,
+            basePrompt: session.basePrompt, files: session.files, turns: turns, started: started, updated: Date())
+    }
 
     override func loadView() {
         let view = NSView()
@@ -82,7 +136,7 @@ final class AssistantChat: NSViewController {
         document.translatesAutoresizingMaskIntoConstraints = false
         transcript.orientation = .vertical
         transcript.alignment = .width
-        transcript.spacing = 14
+        transcript.spacing = 16
         transcript.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(transcript)
         let clip = scroll.contentView
@@ -90,10 +144,10 @@ final class AssistantChat: NSViewController {
             document.topAnchor.constraint(equalTo: clip.topAnchor),
             document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
             document.widthAnchor.constraint(equalTo: clip.widthAnchor),
-            transcript.topAnchor.constraint(equalTo: document.topAnchor, constant: 12),
-            transcript.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 14),
-            transcript.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -14),
-            document.bottomAnchor.constraint(equalTo: transcript.bottomAnchor, constant: 12),
+            transcript.topAnchor.constraint(equalTo: document.topAnchor, constant: 14),
+            transcript.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 16),
+            transcript.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -16),
+            document.bottomAnchor.constraint(equalTo: transcript.bottomAnchor, constant: 14),
         ])
 
         // 新しい会話の一言（真ん中）。
@@ -115,6 +169,7 @@ final class AssistantChat: NSViewController {
 
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.cancel() }
+        composer.onAttach = { [weak self] button in self?.showAttachMenu(from: button) }
         for v in [scroll, empty, composer] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(v)
@@ -133,8 +188,17 @@ final class AssistantChat: NSViewController {
             hint.widthAnchor.constraint(lessThanOrEqualTo: empty.widthAnchor),
         ])
         self.view = view
+        // 上へスクロールして読み返している間は、下まで送らない。下まで戻したら、また送る。
+        clip.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clipScrolled), name: NSView.boundsDidChangeNotification, object: clip)
         rebuild()
         setRunning(running)
+    }
+
+    @objc private func clipScrolled() {
+        let clip = scroll.contentView
+        followsEnd = clip.bounds.maxY >= document.frame.height - 40
     }
 
     /// 最後の答え（流している途中なら途中まで）。
@@ -148,7 +212,10 @@ final class AssistantChat: NSViewController {
         for v in transcript.arrangedSubviews { v.removeFromSuperview() }
         for (i, turn) in turns.enumerated() {
             if let shown = i == 0 ? (turn.question ?? request) : turn.question {
-                transcript.addArrangedSubview(questionBubble(shown, isRequest: i == 0 && turn.question == nil && fromAction))
+                let isRequest = i == 0 && turn.question == nil && fromAction
+                var attached = turn.attachments ?? []
+                if isRequest { attached = session.files.map { ($0.path as NSString).lastPathComponent } }
+                transcript.addArrangedSubview(questionBubble(shown, attachments: attached, isRequest: isRequest))
             }
             let isLast = i == turns.count - 1
             if running && isLast {
@@ -157,20 +224,22 @@ final class AssistantChat: NSViewController {
                 pending.widthAnchor.constraint(equalTo: transcript.widthAnchor).isActive = true
             } else {
                 let answer = ChatMarkdown(text: turn.answer)
-                transcript.addArrangedSubview(answer)
-                transcript.setCustomSpacing(4, after: answer)
-                transcript.addArrangedSubview(footer(for: i, isLast: isLast))
+                // Markdown を組んで高さが決まったら、下まで送り直す（読み返している途中なら送らない）。
+                answer.onResize = { [weak self] in self?.scrollToEnd() }
+                transcript.addArrangedSubview(ChatAnswerRow(
+                    answer: answer, footer: footer(for: i, isLast: isLast), alwaysShowsFooter: isLast))
             }
         }
         if let failure { transcript.addArrangedSubview(ChatLabel(text: failure, color: .systemRed)) }
         scrollToEnd()
     }
 
-    /// 流している途中の答え（素の文字）と、読んでいるファイルなどの一言。
+    /// 流している途中の答えと、読んでいるファイルなどの一言。
     private func pendingAnswer(_ text: String) -> NSView {
-        let label = ChatLabel(text: text, color: .labelColor)
-        label.isHidden = text.isEmpty
-        streaming = label
+        let answer = ChatMarkdown(text: text)
+        answer.isHidden = text.isEmpty
+        answer.onResize = { [weak self] in self?.scrollToEnd() }
+        streaming = answer
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -181,32 +250,19 @@ final class AssistantChat: NSViewController {
         note.lineBreakMode = .byTruncatingMiddle
         note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         activityLabel = note
-        let row = NSStackView(views: [spinner, note])
+        let row = NSStackView(views: [spinner, note, NSView()])
         row.spacing = 6
-        let stack = NSView()
-        for v in [label, row] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            stack.addSubview(v)
-        }
-        // 文字がまだなければ、一言の行を上に詰める。
-        let rowTop = text.isEmpty
-            ? row.topAnchor.constraint(equalTo: stack.topAnchor)
-            : row.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 6)
-        pendingRowTop = rowTop
-        NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: stack.topAnchor),
-            label.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
-            label.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
-            rowTop,
-            row.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
-            row.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor),
-            row.bottomAnchor.constraint(equalTo: stack.bottomAnchor),
-        ])
+        let stack = NSStackView(views: [answer, row])
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 8
+        stack.detachesHiddenViews = true
         return stack
     }
 
-    /// 問いの吹き出し（右寄せ、幅は欄の 85% まで）。✨ の頼みは、アクセントの色で用途の名前と添えたファイルを出す。
-    private func questionBubble(_ text: String, isRequest: Bool) -> NSView {
+    /// 問いの吹き出し（右寄せ、幅は欄の 85% まで）。添えたものは、その下に小さく並べる。✨ の頼みは、アクセントの色で
+    /// 用途の名前を出す。
+    private func questionBubble(_ text: String, attachments: [String], isRequest: Bool) -> NSView {
         let row = NSView()
         let bubble = BubbleView()
         bubble.wantsLayer = true
@@ -214,18 +270,29 @@ final class AssistantChat: NSViewController {
         if isRequest {
             label.font = .systemFont(ofSize: 12, weight: .medium)
             label.textColor = .controlAccentColor
-            let files = session.files.map { ($0.path as NSString).lastPathComponent }
-            if !files.isEmpty { label.setText(text + " · " + files.joined(separator: ", ")) }
         }
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        for v in [bubble, label] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+        var views: [NSView] = [label]
+        if !attachments.isEmpty {
+            let attached = NSTextField(labelWithString: "📎 " + attachments.joined(separator: ", "))
+            attached.font = .systemFont(ofSize: 11)
+            attached.textColor = .secondaryLabelColor
+            attached.lineBreakMode = .byTruncatingMiddle
+            attached.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            views.append(attached)
+        }
+        let content = NSStackView(views: views)
+        content.orientation = .vertical
+        content.alignment = .trailing
+        content.spacing = 3
+        for v in [bubble, content] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
         row.addSubview(bubble)
-        bubble.addSubview(label)
+        bubble.addSubview(content)
         NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 7),
-            label.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -7),
-            label.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 11),
-            label.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -11),
+            content.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 8),
+            content.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -8),
+            content.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 13),
+            content.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -13),
             bubble.topAnchor.constraint(equalTo: row.topAnchor),
             bubble.bottomAnchor.constraint(equalTo: row.bottomAnchor),
             bubble.trailingAnchor.constraint(equalTo: row.trailingAnchor),
@@ -259,7 +326,7 @@ final class AssistantChat: NSViewController {
             views.append(use)
         }
         let row = NSStackView(views: views)
-        row.spacing = 10
+        row.spacing = 12
         return row
     }
 
@@ -275,9 +342,9 @@ final class AssistantChat: NSViewController {
     /// 下まで送る（読み返している途中なら送らない）。
     private func scrollToEnd(force: Bool = false) {
         let clip = scroll.contentView
-        let atEnd = clip.bounds.maxY >= document.frame.height - 40
         view.layoutSubtreeIfNeeded()
-        guard force || atEnd else { return }
+        if force { followsEnd = true }
+        guard followsEnd else { return }
         let y = max(0, document.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(clip)
@@ -288,16 +355,67 @@ final class AssistantChat: NSViewController {
         activityLabel?.stringValue = text
     }
 
+    // MARK: 添えるもの
+
+    /// 「＋」のメニュー: 窓が出すもの（選んでいるコミット、Working Copy の変更）と、ファイルを選ぶ。
+    private func showAttachMenu(from button: NSButton) {
+        let menu = NSMenu()
+        for source in attachmentSources?() ?? [] {
+            let item = ClosureMenuItem(title: source.title) { [weak self] in
+                Task { [weak self] in
+                    guard let file = await source.load() else { return NSSound.beep() }
+                    self?.composer.attach(ChatAttachment(symbol: source.symbol, file: file))
+                }
+            }
+            item.image = NSImage(systemSymbolName: source.symbol, accessibilityDescription: nil)
+            menu.addItem(item)
+        }
+        if directory != nil {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let files = ClosureMenuItem(title: L("Files…")) { [weak self] in self?.chooseFiles() }
+            files.image = NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
+            menu.addItem(files)
+        }
+        if menu.items.isEmpty {
+            menu.addItem(NSMenuItem(title: L("Nothing to attach"), action: nil, keyEquivalent: ""))
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    }
+
+    /// リポジトリの中のファイルを選んで添える（文字でないものは添えない）。
+    private func chooseFiles() {
+        guard let directory, let window = view.window else { return }
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: directory)
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = L("Attach")
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self else { return }
+            let root = (directory as NSString).standardizingPath + "/"
+            for url in panel.urls {
+                guard let text = try? String(contentsOf: url, encoding: .utf8) else { NSSound.beep(); continue }
+                let path = url.path.hasPrefix(root) ? String(url.path.dropFirst(root.count)) : url.lastPathComponent
+                composer.attach(ChatAttachment(symbol: "doc", file: AssistFile(path: path, text: text)))
+            }
+        }
+    }
+
+    // MARK: 問い合わせ
+
     /// ✨ の会話の最初の問い合わせ（欄に出した後で呼ぶ）。
     func start() {
         guard work != nil, turns.isEmpty else { return }
-        ask(question: nil, useCache: true)
+        ask(question: nil, attachments: [], useCache: true)
     }
 
-    /// 欄の問いを送る。空の会話なら、最初の問いを自由な問いとして送る。
+    /// 欄の問いを送る。空の会話なら、最初の問いを自由な問いとして送る。添えたものは会話に足し、それ以降のどの問いにも
+    /// 入れる。
     private func send(_ text: String) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !running else { return }
+        let attached = composer.attachments
         if turns.isEmpty, work == nil {
             guard Assistant.confirm(repository: directory ?? "remote", summary: L("Your question")) else { return }
             let directory = self.directory
@@ -308,23 +426,25 @@ final class AssistantChat: NSViewController {
                 try await Assistant.run(
                     .ask, variables: ["question": question], workdir: directory, useCache: useCache, session: session, onText: onText)
             }
+            session.files += attached.map(\.file)
             composer.clear()
-            ask(question: nil, useCache: true)
+            ask(question: nil, attachments: attached.map(\.label), useCache: true)
             return
         }
         guard !turns.isEmpty else { return }
+        session.files += attached.map(\.file)
         composer.clear()
-        ask(question: question, useCache: true)
+        ask(question: question, attachments: attached.map(\.label), useCache: true)
     }
 
     /// 問い合わせる。`question` があれば続けての問い（それまでの問答を含めて送る）、なければ最初の問い合わせ。
-    private func ask(question: String?, useCache: Bool) {
+    private func ask(question: String?, attachments: [String], useCache: Bool) {
         guard let work else { return }
         task?.cancel()
         failure = nil
         activity = nil
         session.conversation = question.map { AssistConversation(turns: turns, question: $0) }
-        turns.append(AssistTurn(question: question, answer: ""))
+        turns.append(AssistTurn(question: question, answer: "", attachments: attachments.isEmpty ? nil : attachments))
         setRunning(true)
         rebuild()
         scrollToEnd(force: true)
@@ -336,20 +456,16 @@ final class AssistantChat: NSViewController {
                 let final = try await work(useCache, session) { [weak self] partial in
                     guard let self, running, !turns.isEmpty else { return }
                     turns[turns.count - 1].answer = partial
-                    if let label = streaming, label.isHidden, !partial.isEmpty, let top = pendingRowTop,
-                       let row = top.firstItem as? NSView {
-                        // 文字が出始めた: 一言の行を文字の下へ。
-                        top.isActive = false
-                        let below = row.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 6)
-                        below.isActive = true
-                        pendingRowTop = below
-                    }
-                    streaming?.setText(partial)
                     streaming?.isHidden = partial.isEmpty
+                    streaming?.update(partial)
                     scrollToEnd()
                 }
                 guard !Task.isCancelled else { return }
                 turns[turns.count - 1].answer = final
+                setRunning(false)
+                rebuild()
+                onSave?(self)
+                return
             } catch {
                 guard !Task.isCancelled else { return }
                 // 失敗した問いは問答から外す（続けて聞くときに送らない）。続けての問いなら欄に戻す。
@@ -370,6 +486,7 @@ final class AssistantChat: NSViewController {
             if let last = turns.last, last.answer.isEmpty { turns.removeLast() }
             setRunning(false)
             rebuild()
+            if !turns.isEmpty { onSave?(self) }
         }
     }
 
@@ -392,9 +509,8 @@ final class AssistantChat: NSViewController {
 
     /// 最後の問いを、前の結果を使わずに聞き直す。
     @objc private func regenerateResult() {
-        guard !running, !turns.isEmpty else { return }
-        let question = turns.popLast()?.question
-        ask(question: question, useCache: false)
+        guard !running, let last = turns.popLast() else { return }
+        ask(question: last.question, attachments: last.attachments ?? [], useCache: false)
     }
 
     @objc private func useResult() {
@@ -418,12 +534,64 @@ final class AssistantChat: NSViewController {
     }
 }
 
-/// 角の丸い入力の箱。問いの欄（打つと高さが伸びる）、下の行にモデルの選択と、送る（流している間は止める）ボタン。
+/// 答えと、その下のボタンの行。ボタンは、マウスが乗っている間（最後の答えはいつも）だけ出す。
+final class ChatAnswerRow: NSView {
+    private let footer: NSView
+    private let alwaysShowsFooter: Bool
+
+    init(answer: NSView, footer: NSView, alwaysShowsFooter: Bool) {
+        self.footer = footer
+        self.alwaysShowsFooter = alwaysShowsFooter
+        super.init(frame: .zero)
+        for v in [answer, footer] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            answer.topAnchor.constraint(equalTo: topAnchor),
+            answer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            answer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            footer.topAnchor.constraint(equalTo: answer.bottomAnchor, constant: 6),
+            footer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        footer.alphaValue = alwaysShowsFooter ? 1 : 0
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { footer.animator().alphaValue = 1 }
+
+    override func mouseExited(with event: NSEvent) {
+        if !alwaysShowsFooter { footer.animator().alphaValue = 0 }
+    }
+}
+
+/// 入力の箱に添えたもの（札に出す）。
+struct ChatAttachment {
+    var symbol: String
+    var file: AssistFile
+    var label: String { (file.path as NSString).lastPathComponent }
+}
+
+/// 角の丸い入力の箱。上に添えたものの札、問いの欄（打つと高さが伸びる）、下の行に「＋」・モデルの選択・送る
+/// （流している間は止める）ボタン。
 final class ChatComposer: NSView, NSTextViewDelegate {
     var onSend: ((String) -> Void)?
     var onStop: (() -> Void)?
+    var onAttach: ((NSButton) -> Void)?
+    private(set) var attachments: [ChatAttachment] = []
+    private let chips = NSStackView()
     private let field = ChatInputView()
     private let fieldScroll = NSScrollView()
+    private let attach = NSButton()
     private let model = NSPopUpButton(frame: .zero, pullsDown: false)
     private let send = NSButton()
     private var fieldHeight: NSLayoutConstraint!
@@ -453,6 +621,10 @@ final class ChatComposer: NSView, NSTextViewDelegate {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
+        chips.orientation = .horizontal
+        chips.spacing = 6
+        chips.detachesHiddenViews = true
+        chips.setHuggingPriority(.defaultLow, for: .horizontal)
         field.delegate = self
         field.onReturn = { [weak self] in self?.submit() }
         field.isRichText = false
@@ -468,6 +640,13 @@ final class ChatComposer: NSView, NSTextViewDelegate {
         fieldScroll.drawsBackground = false
         fieldScroll.hasVerticalScroller = true
         fieldScroll.autohidesScrollers = true
+        attach.image = NSImage(systemSymbolName: "plus", accessibilityDescription: L("Attach"))?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+        attach.isBordered = false
+        attach.contentTintColor = .secondaryLabelColor
+        attach.target = self
+        attach.action = #selector(attachClicked(_:))
+        attach.toolTip = L("Attach the selected commit, changes or files")
         model.isBordered = false
         model.controlSize = .small
         model.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -478,22 +657,24 @@ final class ChatComposer: NSView, NSTextViewDelegate {
         send.imageScaling = .scaleProportionallyUpOrDown
         send.target = self
         send.action = #selector(sendOrStop)
-        let row = NSStackView(views: [model, NSView(), send])
+        let row = NSStackView(views: [attach, model, NSView(), send])
         row.spacing = 6
-        for v in [fieldScroll, row] as [NSView] {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
+        let column = NSStackView(views: [chips, fieldScroll, row])
+        column.orientation = .vertical
+        column.alignment = .width
+        column.spacing = 6
+        column.detachesHiddenViews = true
+        column.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(column)
+        chips.isHidden = true
         fieldHeight = fieldScroll.heightAnchor.constraint(equalToConstant: 20)
         NSLayoutConstraint.activate([
-            fieldScroll.topAnchor.constraint(equalTo: topAnchor, constant: 9),
-            fieldScroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            fieldScroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            column.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            column.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
             fieldHeight,
-            row.topAnchor.constraint(equalTo: fieldScroll.bottomAnchor, constant: 6),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
+            attach.widthAnchor.constraint(equalToConstant: 20),
             send.widthAnchor.constraint(equalToConstant: 24),
             send.heightAnchor.constraint(equalToConstant: 24),
         ])
@@ -507,7 +688,7 @@ final class ChatComposer: NSView, NSTextViewDelegate {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = 14
         layer?.borderWidth = 1
         // 地は文字の色を薄く敷く（明暗どちらでも、透かした窓でも、周りから浮いて箱に見える）。
         layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.18).cgColor
@@ -516,7 +697,37 @@ final class ChatComposer: NSView, NSTextViewDelegate {
 
     func focus() { window?.makeFirstResponder(field) }
 
-    func clear() { text = "" }
+    /// 欄と添えたものを空にする（送った後）。
+    func clear() {
+        text = ""
+        attachments = []
+        updateChips()
+    }
+
+    /// 添えるものを足す（同じパスは置き換える）。
+    func attach(_ attachment: ChatAttachment) {
+        attachments.removeAll { $0.file.path == attachment.file.path }
+        attachments.append(attachment)
+        updateChips()
+        focus()
+    }
+
+    private func updateChips() {
+        for v in chips.arrangedSubviews { v.removeFromSuperview() }
+        for (i, a) in attachments.enumerated() {
+            let chip = ChatChip(symbol: a.symbol, title: a.label, toolTip: a.file.path) { [weak self] in
+                guard let self, attachments.indices.contains(i) else { return }
+                attachments.remove(at: i)
+                updateChips()
+            }
+            chips.addArrangedSubview(chip)
+        }
+        // 札は左に寄せる（残りは空ける）。
+        chips.addArrangedSubview(NSView())
+        chips.isHidden = attachments.isEmpty
+    }
+
+    @objc private func attachClicked(_ sender: NSButton) { onAttach?(sender) }
 
     func textDidChange(_ notification: Notification) { fitField() }
 
@@ -581,6 +792,56 @@ final class ChatComposer: NSView, NSTextViewDelegate {
     }
 }
 
+/// 添えたものの札（印・名前・外す ✕）。
+final class ChatChip: NSView {
+    private let onRemove: () -> Void
+
+    init(symbol: String, title: String, toolTip: String, onRemove: @escaping () -> Void) {
+        self.onRemove = onRemove
+        super.init(frame: .zero)
+        wantsLayer = true
+        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        icon.symbolConfiguration = .init(pointSize: 10, weight: .regular)
+        icon.contentTintColor = .secondaryLabelColor
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 11)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("Remove")) ?? NSImage(),
+                             target: nil, action: nil)
+        close.isBordered = false
+        close.symbolConfiguration = .init(pointSize: 8, weight: .semibold)
+        close.contentTintColor = .secondaryLabelColor
+        close.target = self
+        close.action = #selector(remove)
+        close.toolTip = L("Remove")
+        let row = NSStackView(views: [icon, label, close])
+        row.spacing = 4
+        row.edgeInsets = NSEdgeInsets(top: 2, left: 7, bottom: 2, right: 5)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: topAnchor),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            label.widthAnchor.constraint(lessThanOrEqualToConstant: 180),
+        ])
+        self.toolTip = toolTip
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.cornerRadius = 8
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+    }
+
+    @objc private func remove() { onRemove() }
+}
+
 /// 入力の箱の中の欄。Return で送り、⌥Return・⇧Return で改行。空のときは薄い一言を出す。
 final class ChatInputView: NSTextView {
     var onReturn: (() -> Void)?
@@ -613,15 +874,24 @@ final class ChatInputView: NSTextView {
     }
 }
 
-/// 答え（Markdown を描く）。高さは今の幅で組んだときの中身の高さ。組むまでは素の文字を出す。
+/// 答え（Markdown を描く）。高さは今の幅で組んだときの中身の高さ。組むまでは素の文字を出す。流している間は
+/// `update` で少しずつ組み直す（0.25 秒に 1 回まで）。
 final class ChatMarkdown: NSView {
     private var markdown: MarkdownView?
     private let plain: ChatLabel
     private var height: NSLayoutConstraint!
     private var measuredWidth: CGFloat = 0
+    /// 組み直しを待っている文字（流している途中）。
+    private var latest: String
+    private var scheduled = false
+    /// 組んで高さが変わった（会話を下まで送り直す）。
+    var onResize: (() -> Void)?
+    /// 組んだ順の番号（古い組み立ての結果で新しいものを上書きしない）。
+    private var generation = 0
 
     init(text: String) {
         plain = ChatLabel(text: text, color: .labelColor)
+        latest = text
         super.init(frame: .zero)
         plain.translatesAutoresizingMaskIntoConstraints = false
         addSubview(plain)
@@ -632,19 +902,40 @@ final class ChatMarkdown: NSView {
             plain.trailingAnchor.constraint(equalTo: trailingAnchor),
             plain.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
-        Task { [weak self] in
-            let blocks = await Task.detached(priority: .userInitiated) { MarkdownBlock.parse(text) }.value
-            self?.show(blocks)
-        }
+        if !text.isEmpty { parse(text) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 流れてきた文字。まだ組んでいなければ素の文字で出し、0.25 秒ごとに組み直す。
+    func update(_ text: String) {
+        latest = text
+        if markdown == nil { plain.setText(text) }
+        guard !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            scheduled = false
+            parse(latest)
+        }
+    }
+
+    private func parse(_ text: String) {
+        generation += 1
+        let mine = generation
+        Task { [weak self] in
+            let blocks = await Task.detached(priority: .userInitiated) { MarkdownBlock.parse(text) }.value
+            guard let self, mine == generation else { return }
+            show(blocks)
+        }
+    }
 
     private func show(_ blocks: [MarkdownBlock]) {
         let view = MarkdownView(blocks: blocks, path: "") { _ in nil }
         view.fitsContent = true
         view.text.textContainerInset = NSSize(width: 0, height: 0)
         view.translatesAutoresizingMaskIntoConstraints = false
+        markdown?.removeFromSuperview()
         plain.removeFromSuperview()
         addSubview(view)
         NSLayoutConstraint.activate([
@@ -652,19 +943,23 @@ final class ChatMarkdown: NSView {
             view.leadingAnchor.constraint(equalTo: leadingAnchor),
             view.trailingAnchor.constraint(equalTo: trailingAnchor),
             view.bottomAnchor.constraint(equalTo: bottomAnchor),
-            height,
         ])
+        height.isActive = true
         markdown = view
         measuredWidth = 0
         needsLayout = true
+        if bounds.width > 0 { layout() }
     }
 
     override func layout() {
         super.layout()
         guard let markdown, bounds.width > 0, abs(bounds.width - measuredWidth) > 0.5 else { return }
         measuredWidth = bounds.width
-        height.constant = ceil(markdown.contentHeight(width: bounds.width))
-        markdown.frame.size.height = height.constant
+        let new = ceil(markdown.contentHeight(width: bounds.width))
+        markdown.frame.size.height = new
+        guard new != height.constant else { return }
+        height.constant = new
+        DispatchQueue.main.async { [weak self] in self?.onResize?() }
     }
 }
 
@@ -708,7 +1003,7 @@ final class BubbleView: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = 14
         layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
     }
 }

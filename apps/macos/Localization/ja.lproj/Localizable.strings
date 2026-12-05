@@ -605,6 +605,15 @@
 "Explain This Hunk with AI" = "AI でこの hunk を解説";
 "Explain" = "解説";
 "Ask a follow-up…" = "続けて聞く…";
+"Files…" = "ファイル…";
+"Nothing to attach" = "添えられるものがありません";
+"Attach" = "添える";
+"Attach the selected commit, changes or files" = "選んでいるコミット・変更・ファイルを添える";
+"Selected Commits" = "選んでいるコミット";
+"Selected Commit (%@)" = "選んでいるコミット（%@）";
+"Working Copy Changes" = "Working Copy の変更";
+"Delete Saved Conversations" = "残した会話を消す";
+"Conversations are kept on this Mac per repository (the latest 20)." = "会話はリポジトリごとにこの Mac に残します（最近の 20 件）。";
 "Question" = "質問";
 "Reading %@…" = "%@ を読んでいます…";
 "Searching for %@…" = "%@ を探しています…";
