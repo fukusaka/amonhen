@@ -22,6 +22,8 @@ becomes the GitHub Release notes.
   SVG or Markdown files no longer stay at "Loading the diff…" or overlap the next file.
 - macOS: Expand All Diffs and Collapse All Diffs in History's Changes carry over to the next commit you select, and the
   button shows the state of the commit on screen.
+- GTK4: Expand All Diffs in History's Changes shows the diffs of commits with many files as they arrive, stops loading
+  when you switch commits, and Expand All and Collapse All carry over to the next commit you select.
 - Working Copy’s Markdown preview is no longer left empty when the status is read again while it is being drawn (macOS, GTK4).
 
 ### [0.3.5] - 2026-12-04

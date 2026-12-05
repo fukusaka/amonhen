@@ -1345,6 +1345,12 @@ impl DiffWidget {
         self.queue_draw();
     }
 
+    /// 見出しの右の知らせ（`Decor::notes`）だけを差し替える（表示は作り直さない）。
+    pub fn set_notes(&self, notes: HashMap<usize, String>) {
+        self.state().decor.notes = notes;
+        self.queue_draw();
+    }
+
     /// 見出しを押したら `f(ファイルの番号)` を呼ぶ（その場で畳む・開く代わりに）。
     pub fn connect_toggle_file(&self, f: impl Fn(usize) + 'static) {
         self.state().on_toggle_file = Some(Rc::new(f));
@@ -2077,6 +2083,30 @@ impl DiffWidget {
             .file_rows
             .iter()
             .rposition(|&f| f <= first)
+    }
+
+    /// 見ている所（一番上のファイルと、その見出しからのずれ）。上のファイルが伸び縮みしても、`scroll_to_anchor` で
+    /// 同じ所に戻せる。
+    pub fn scroll_anchor(&self) -> Option<(usize, f64)> {
+        let file = self.visible_top_file()?;
+        let scroll = self.vadjustment().map_or(0.0, |a| a.value());
+        let mut st = self.state();
+        self.ensure_font(&mut st);
+        let y = st.file_row(file).map(|row| st.row_y(row) as f64)?;
+        Some((file, scroll - y))
+    }
+
+    /// `scroll_anchor` で覚えた所に戻す。
+    pub fn scroll_to_anchor(&self, (file, offset): (usize, f64)) {
+        let y = {
+            let mut st = self.state();
+            self.ensure_font(&mut st);
+            st.file_row(file).map(|row| st.row_y(row) as f64)
+        };
+        let (Some(y), Some(adj)) = (y, self.vadjustment()) else {
+            return;
+        };
+        adj.set_value((y + offset).clamp(0.0, (adj.upper() - adj.page_size()).max(0.0)));
     }
 
     /// `index` 番目のファイルの見出しが一番上に来るようにスクロールする。
