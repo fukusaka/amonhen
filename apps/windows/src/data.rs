@@ -911,7 +911,6 @@ impl WorkingShown {
                 tree: Some(tree),
                 counts: None,
                 loading: None,
-                loading: None,
                 widen: false,
                 stacked: Some(stacked),
                 image_views: Some(&self.image_views),
