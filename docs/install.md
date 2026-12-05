@@ -132,7 +132,7 @@ gh attestation verify <file> --repo fukusaka/amonhen
 ## Requirements
 
 - **App**: macOS 14.4 or later on Apple silicon.
-- **GTK4 app**: Linux (x86_64 or arm64) with GTK 4.14 or later (Ubuntu 24.04, Debian 13 or later).
+- **GTK4 app**: Linux (x86_64 or arm64) with GTK 4.14 or later (Ubuntu 24.04, Debian 13, Fedora 40 or later).
 - **Command line and VSCode extension**: macOS on Apple silicon, Linux (x86_64 or arm64, any distribution), or Windows
   (x86_64 or arm64). The extension needs VSCode 1.120 or later.
 - `git` 2.23 or later must be installed, on the Mac and on SSH hosts alike (it covers the git of every Ubuntu,

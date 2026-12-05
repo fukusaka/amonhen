@@ -32,8 +32,16 @@ Mac（macOS 14.4 以降、Apple シリコン）の場合:
 2. 展開して、`Amon Hen.app` を `/Applications` に移します。
 3. 開きます。
 
-Linux（作り始めの GTK4 のアプリとコマンド）・Windows（コマンド）、VSCode 拡張、開発中の版、インストールのスクリプトについては、
-[インストール](docs/ja/install.md)を見てください。
+Linux（x86_64・arm64。Ubuntu 24.04・Debian 13・Fedora 40 以降）では、作り始めの GTK4 のアプリを使えます:
+
+1. [Releases](https://github.com/fukusaka/amonhen/releases/latest) から最新の `amonhen-gtk-<版>-linux-<CPU>.deb`
+   （Ubuntu・Debian）か `.rpm`（Fedora など）を取ってきます。
+2. `sudo apt install ./<ファイル>.deb` か `sudo dnf install ./<ファイル>.rpm` で入れます。GTK・libadwaita・git も
+   一緒に入ります。
+3. アプリの一覧から Amon Hen を開くか、`amonhen-gtk` を実行します。
+
+パッケージの確かめ方、root なしで入れる Linux の tar.gz、コマンド、Windows（コマンド）、VSCode 拡張、開発中の版、
+インストールのスクリプトについては、[インストール](docs/ja/install.md)を見てください。
 
 ## 文書
 

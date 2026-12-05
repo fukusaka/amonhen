@@ -130,7 +130,7 @@ gh attestation verify <ファイル> --repo fukusaka/amonhen
 ## 動作環境
 
 - **アプリ**: macOS 14.4 以降、Apple シリコンの Mac。
-- **GTK4 のアプリ**: Linux（x86_64・arm64）で GTK 4.14 以降（Ubuntu 24.04・Debian 13 以降）。
+- **GTK4 のアプリ**: Linux（x86_64・arm64）で GTK 4.14 以降（Ubuntu 24.04・Debian 13・Fedora 40 以降）。
 - **コマンドと VSCode 拡張**: Apple シリコンの macOS、Linux（x86_64・arm64、ディストリビューションは問いません）、
   Windows（x86_64・arm64）。拡張には VSCode 1.120 以降が要ります。
 - `git` 2.23 以降が入っている必要があります（Mac でも SSH 先でも）。通常のサポートが続いている Ubuntu・Debian・RHEL
