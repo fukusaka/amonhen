@@ -3368,6 +3368,29 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         }
     }
 
+    /// AI の入力の箱の「＋」: 選んでいるコミット（メッセージと差分）を添える。何も出していなければ nil。
+    func assistantAttachment() -> AssistantAttachmentSource? {
+        let message = shownMessage
+        let stacked = self.stacked, changes = self.changes
+        guard stacked != nil || changes != nil else { return nil }
+        let oid = info?.oid
+        let short = oid.map { String($0.prefix(8)) } ?? L("Selected Commits")
+        let subject = message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        return AssistantAttachmentSource(title: L("Selected Commit (%@)", short), symbol: "point.3.connected.trianglepath.dotted") {
+            let diff = await Task.detached(priority: .userInitiated) { () -> String in
+                if let stacked { return DiffText.make(stacked.view(collapsed: [])) }
+                guard let changes else { return "" }
+                var out = ""
+                for i in changes.items.indices where out.utf8.count < DiffText.limit {
+                    if let d = try? changes.diff(at: i) { out += DiffText.make(d, path: changes.items[i].path) }
+                }
+                return out
+            }.value
+            let name = subject.isEmpty ? short : "\(short) \(subject)"
+            return AssistFile(path: name, text: "# メッセージ\n\(message)\n\n# 差分\n\(diff)")
+        }
+    }
+
     /// 詳細の欄を広げているか（変更ファイルと差分を畳んでいる）。
     private var isExpanded: Bool { splitViewItems.count > 1 && splitViewItems[1].isCollapsed }
 

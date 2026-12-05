@@ -445,8 +445,11 @@ enum Assistant {
         let template = prompt(purpose, workdir: workdir)
         let conversation = session?.conversation
         var files = session?.files ?? []
+        // 残した会話を開き直したときは、最初に作ったプロンプト（テンプレートを埋めたもの）をそのまま使う。
+        let base = session?.basePrompt
         func build(_ vars: [String: String]) throws -> String {
-            var prompt = try fill(template, vars, purpose: purpose)
+            var prompt = try base ?? fill(template, vars, purpose: purpose)
+            if base == nil { session?.basePrompt = prompt }
             // 会話に添えたファイル（hunk のあるファイルの全体など）。
             if !files.isEmpty { prompt += AssistFile.section(files) }
             // 続けて聞くときは、それまでの問答と新しい問いを足す（返させる形の指定は最後に置いたまま）。
@@ -790,10 +793,12 @@ nonisolated enum DiffText {
 }
 
 /// 解説のパネルの問答（最初の答えと、続けて聞いた問いとその答え）。
-struct AssistTurn: Sendable {
+struct AssistTurn: Sendable, Codable {
     /// 続けて聞いた問い（最初の答えは nil）。
     var question: String?
     var answer: String
+    /// その問いに添えたもの（名前。中身は会話のファイルに入れる）。
+    var attachments: [String]? = nil
 }
 
 /// パネルで続けて聞くときの、それまでの問答と新しい問い。
@@ -826,10 +831,13 @@ struct AssistConversation: Sendable {
     var repository: String?
     /// 読んでいるファイルなどの一言（会話に出す）。
     var onActivity: (@MainActor (String) -> Void)?
+    /// 最初の問い合わせで作ったプロンプト（テンプレートを埋めたもの。添えたファイル・問答は含まない）。会話を残し、
+    /// 開き直して続けて聞くときに使う。
+    var basePrompt: String?
 }
 
 /// 会話に添えるファイルの中身。
-struct AssistFile: Sendable {
+struct AssistFile: Sendable, Codable {
     var path: String
     var text: String
 

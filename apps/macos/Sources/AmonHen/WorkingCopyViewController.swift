@@ -2178,6 +2178,24 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
 
     /// AI: stage 済みの変更からメッセージを提案し、流れてくるまま Summary と Description に入れる。前の文は
     /// ⌘Z 1 回で戻る。提案している間にもう一度押すと止め、前の文に戻す。
+    /// AI の入力の箱の「＋」: Working Copy の変更（stage 済みと、まだのもの）の差分を添える。変更がなければ nil。
+    func assistantAttachment() -> AssistantAttachmentSource? {
+        guard let status else { return nil }
+        let items = status.items.filter { $0.kind != .unmerged && ($0.isStaged || $0.isUnstaged) }
+        guard !items.isEmpty else { return nil }
+        return AssistantAttachmentSource(title: L("Working Copy Changes"), symbol: "square.and.pencil") {
+            let diff = await Task.detached(priority: .userInitiated) { () -> String in
+                var out = ""
+                for item in items where out.utf8.count < DiffText.limit {
+                    if item.isStaged, let d = try? status.diff(of: item, staged: true) { out += DiffText.make(d, path: item.path) }
+                    if item.isUnstaged, let d = try? status.diff(of: item, staged: false) { out += DiffText.make(d, path: item.path) }
+                }
+                return out
+            }.value
+            return AssistFile(path: "Working Copy", text: diff)
+        }
+    }
+
     @objc private func suggestMessage() {
         if suggestTask != nil {
             suggestTask?.cancel()

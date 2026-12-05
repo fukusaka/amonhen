@@ -170,6 +170,14 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         window.contentViewController = host
         // AI の会話の欄（右の列は外側の分割に、浮くカードはステータスバーを含む中身の上に）。
         AssistantDock.register(window: window, split: split, overlay: status.view, toolbar: toolbar, directory: repository.workdir)
+        // AI の入力の箱の「＋」: History で選んでいるコミットと、Working Copy の変更。
+        AssistantDock.existing(for: window)?.attachmentSources = { [weak self] in
+            guard let self else { return [] }
+            var sources: [AssistantAttachmentSource] = []
+            if pages.page == .history, let commit = detail.assistantAttachment() { sources.append(commit) }
+            if let changes = workingCopy.assistantAttachment() { sources.append(changes) }
+            return sources
+        }
         applyBackdrop()
         NotificationCenter.default.addObserver(
             self, selector: #selector(backdropSettingChanged), name: .backdropChanged, object: nil)
