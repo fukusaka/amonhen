@@ -1368,6 +1368,83 @@ impl Repository {
                 .collect();
             return Ok(diff::StackedDiff { files });
         }
+        self.eager_stacked_diff(changes, whitespace)
+    }
+
+    /// まだ差分を取っていないファイル（`StackedDiff::pending`）の差分を取り、できたファイルから順に `on_file` に渡す
+    /// （「差分をすべて開く」。番号は `changes` の中の位置で、順はそろわない）。並べた差分には触らず変更だけを
+    /// 受け取るので、表示を作っている間も裏のスレッドで呼べる。結果は `StackedDiff::fill` で入れる。
+    ///
+    /// 共有の daemon につないでいれば要求は 1 回で、daemon ができたファイルから少しずつ返す。`cancelled` が true に
+    /// なったら daemon にも取り消しを送り、残りのファイルは取らない（取り消したら `Err`）。
+    pub fn pending_diffs_each(
+        &self,
+        changes: &[FileChange],
+        whitespace: diff::Whitespace,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        on_file: &(dyn Fn(usize, FileDiff) + Sync),
+    ) -> Result<()> {
+        use crate::delegate::{Reply, Request};
+        if changes.is_empty() {
+            return Ok(());
+        }
+        // daemon は空白を無視せずに取る。無視するなら、もらった中身でここで取り直す。
+        let mut attrs: Option<Vec<amonhen_model::DiffAttributes>> = None;
+        let mut part = |d: amonhen_model::Delegated| -> Result<()> {
+            let Reply::FileDiffs(metas) = crate::delegate::decode(&d.reply)? else {
+                return Err(tr!("Unexpected reply from the daemon").into());
+            };
+            if d.parts.len() != metas.len() * 2 {
+                return Err(tr!("The daemon’s diff has the wrong number of files").into());
+            }
+            let attrs = attrs.get_or_insert_with(|| {
+                if whitespace == diff::Whitespace::Exact {
+                    Vec::new()
+                } else {
+                    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+                    self.diff_attributes(&paths)
+                }
+            });
+            let mut parts = d.parts.into_iter();
+            for (i, meta) in metas {
+                let (old, new) = (parts.next().unwrap(), parts.next().unwrap());
+                let i = i as usize;
+                let change = changes
+                    .get(i)
+                    .ok_or_else(|| tr!("The daemon’s diff has the wrong number of files"))?;
+                let d = meta.into_diff(old, new);
+                // 手元になかった中身は、頼まれたら取り直せるよう変更を持っておく。
+                let d = if !d.missing.is_empty() {
+                    diff::missing_file(change.clone(), d.missing, whitespace)
+                } else {
+                    match attrs.get(i) {
+                        Some(a) => Self::rediff(d, a, whitespace),
+                        None => d,
+                    }
+                };
+                on_file(i, d);
+            }
+            Ok(())
+        };
+        let request = crate::delegate::encode(&Request::StreamDiffs(changes.to_vec()))?;
+        match self
+            .backend
+            .delegate_stream(&request, &mut part, cancelled)?
+        {
+            Some(last) => match crate::delegate::decode(&last.reply)? {
+                Reply::Done => Ok(()),
+                _ => Err(tr!("Unexpected reply from the daemon").into()),
+            },
+            None => self.diffs_each(changes, whitespace, cancelled, on_file),
+        }
+    }
+
+    /// `changes` のすべてのファイルの差分を、すぐに取る（ファイルが多くても見出しだけにしない）。
+    fn eager_stacked_diff(
+        &self,
+        changes: &[FileChange],
+        whitespace: diff::Whitespace,
+    ) -> Result<diff::StackedDiff> {
         if let Some(diffs) = self.change_diffs(changes)? {
             // daemon は空白を無視せずに取る。無視するなら、もらった中身でここで取り直す。
             let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
@@ -1393,6 +1470,33 @@ impl Repository {
             let files = changes.iter().map(|c| c.path.clone()).zip(diffs).collect();
             return Ok(diff::StackedDiff { files });
         }
+        let slots: Vec<Mutex<Option<FileDiff>>> =
+            changes.iter().map(|_| Mutex::new(None)).collect();
+        self.diffs_each(changes, whitespace, &|| false, &|i, d| {
+            *slots[i].lock().unwrap() = Some(d);
+        })?;
+        let files = changes
+            .iter()
+            .zip(slots)
+            .map(|(c, slot)| {
+                let d = slot.into_inner().unwrap();
+                Ok((c.path.clone(), d.ok_or_else(|| tr!("Can’t get the diff"))?))
+            })
+            .collect::<Result<_>>()?;
+        Ok(diff::StackedDiff { files })
+    }
+
+    /// このプロセスで `changes` の差分を取り、できたファイルから `on_file` に渡す（番号は `changes` の中の位置）。
+    /// ファイルごとの差分は独立しているので、多ければいくつかのスレッドで前から順に取る（コミットを選んでから
+    /// 表示までの時間。前から取るので、見ている所から並べて頼めば、そこから埋まる）。`cancelled` が true になったら
+    /// 残りは取らずに `Err` を返す。どれかのファイルで失敗したら、残りは取らずにそのエラーを返す。
+    fn diffs_each(
+        &self,
+        changes: &[FileChange],
+        whitespace: diff::Whitespace,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        on_file: &(dyn Fn(usize, FileDiff) + Sync),
+    ) -> Result<()> {
         // partial clone で手元にない中身は取りに行かない（利用者が頼んだら取る、`fetch_stacked_missing`）。
         // 足りないファイルは差分を取らずに印を付け、ほかのファイルの差分は出す。
         let ids: Vec<Oid> = changes
@@ -1405,8 +1509,7 @@ impl Repository {
             self.backend.missing_blobs(&ids)?.into_iter().collect();
         let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
         let attrs = self.diff_attributes(&paths);
-        let items: Vec<_> = changes.iter().zip(&attrs).collect();
-        let one = |&(c, a): &(&FileChange, &amonhen_model::DiffAttributes)| {
+        let one = |c: &FileChange, a: &amonhen_model::DiffAttributes| -> Result<FileDiff> {
             let absent: Vec<Oid> = if c.submodule {
                 Vec::new()
             } else {
@@ -1417,46 +1520,52 @@ impl Repository {
                     .collect()
             };
             if !absent.is_empty() {
-                return Ok((
-                    c.path.clone(),
-                    diff::missing_file(c.clone(), absent, whitespace),
-                ));
+                return Ok(diff::missing_file(c.clone(), absent, whitespace));
             }
-            Ok((c.path.clone(), self.change_diff(c, a, whitespace)?))
+            self.change_diff(c, a, whitespace)
         };
-        // ファイルごとの差分は独立しているので、多ければ分けて並列に取る（コミットを選んでから表示までの時間）。
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let failed: Mutex<Option<amonhen_model::Error>> = Mutex::new(None);
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let work = || {
+            loop {
+                if stop.load(Ordering::Relaxed) || cancelled() {
+                    return;
+                }
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = changes.get(i) else {
+                    return;
+                };
+                match one(c, &attrs[i]) {
+                    Ok(d) => on_file(i, d),
+                    Err(e) => {
+                        stop.store(true, Ordering::Relaxed);
+                        failed.lock().unwrap().get_or_insert(e);
+                        return;
+                    }
+                }
+            }
+        };
         let threads = std::thread::available_parallelism()
             .map_or(1, |n| n.get())
-            .min(8);
-        if changes.len() < 4 || threads < 2 {
-            let files = items.iter().map(one).collect::<Result<_>>()?;
-            return Ok(diff::StackedDiff { files });
-        }
-        let chunk = changes.len().div_ceil(threads);
+            .min(8)
+            .min(changes.len().div_ceil(2))
+            .max(1);
         // 分けたスレッドでも、共有の daemon なら要求した FE の環境と言語で動かす。
         let carried = &amonhen_model::process::carry();
-        let parts: Vec<Result<Vec<_>>> = std::thread::scope(|scope| {
-            let handles: Vec<_> = items
-                .chunks(chunk)
-                .map(|part| {
-                    scope.spawn(move || {
-                        carried.run(|| part.iter().map(one).collect::<Result<Vec<_>>>())
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join()
-                        .unwrap_or_else(|_| Err(tr!("Can’t get the diff").into()))
-                })
-                .collect()
+        std::thread::scope(|scope| {
+            for _ in 1..threads {
+                scope.spawn(|| carried.run(work));
+            }
+            work();
         });
-        let mut files = Vec::with_capacity(changes.len());
-        for part in parts {
-            files.extend(part?);
+        if let Some(e) = failed.into_inner().unwrap() {
+            return Err(e);
         }
-        Ok(diff::StackedDiff { files })
+        if next.load(Ordering::Relaxed) < changes.len() && cancelled() {
+            return Err(amonhen_model::i18n::cancelled().into());
+        }
+        Ok(())
     }
 
     /// History で選んだコミット（行、順不同）の差分の見せ方と、その全ファイルの差分。
@@ -1605,6 +1714,22 @@ impl Repository {
                 self.set_history_order(order)?;
                 (Reply::Done, Vec::new())
             }
+            Request::StreamDiffs(changes) => {
+                // 少しずつ返せない所から頼まれたら、全部取ってから返す。
+                let diffs = self.eager_stacked_diff(&changes, diff::Whitespace::Exact)?;
+                let metas = diffs
+                    .files
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, d))| (i as u32, DiffMeta::from(d)))
+                    .collect();
+                let parts = diffs
+                    .files
+                    .into_iter()
+                    .flat_map(|(_, d)| [d.old, d.new])
+                    .collect();
+                (Reply::FileDiffs(metas), parts)
+            }
             Request::ChangeDiffs(changes) => {
                 let diffs = self.stacked_diff(&changes)?;
                 let metas = diffs.files.iter().map(|(_, d)| DiffMeta::from(d)).collect();
@@ -1619,6 +1744,57 @@ impl Repository {
         Ok(amonhen_model::Delegated {
             reply: crate::delegate::encode(&reply)?,
             parts,
+        })
+    }
+
+    /// daemon の側: `serve_delegated` の、答えを少しずつ返すもの。差分（`Request::StreamDiffs`）は、できたファイルを
+    /// `part` に渡していく（前の分を送っている間にできたものは、まとめて次に渡す）。`cancelled` が true になったら
+    /// 残りのファイルは取らない。ほかの要求は `serve_delegated` と同じで、答えは最後に 1 回。
+    pub fn serve_delegated_stream(
+        &self,
+        request: &[u8],
+        part: &dyn Fn(amonhen_model::Delegated),
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<amonhen_model::Delegated> {
+        use crate::delegate::{DiffMeta, Reply, Request};
+        let Request::StreamDiffs(changes) = crate::delegate::decode::<Request>(request)? else {
+            return self.serve_delegated(request);
+        };
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, FileDiff)>();
+        let result = std::thread::scope(|scope| {
+            let carried = amonhen_model::process::carry();
+            let changes = &changes;
+            let work = scope.spawn(move || {
+                carried.run(|| {
+                    self.diffs_each(changes, diff::Whitespace::Exact, cancelled, &|i, d| {
+                        let _ = tx.send((i, d));
+                    })
+                })
+            });
+            while let Ok(first) = rx.recv() {
+                let batch: Vec<(usize, FileDiff)> =
+                    std::iter::once(first).chain(rx.try_iter()).collect();
+                let metas = batch
+                    .iter()
+                    .map(|(i, d)| (*i as u32, DiffMeta::from(d)))
+                    .collect();
+                let parts = batch
+                    .into_iter()
+                    .flat_map(|(_, d)| [d.old, d.new])
+                    .collect();
+                let reply = crate::delegate::encode(&Reply::FileDiffs(metas));
+                match reply {
+                    Ok(reply) => part(amonhen_model::Delegated { reply, parts }),
+                    Err(_) => break,
+                }
+            }
+            work.join()
+                .unwrap_or_else(|_| Err(tr!("Can’t get the diff").into()))
+        });
+        result?;
+        Ok(amonhen_model::Delegated {
+            reply: crate::delegate::encode(&Reply::Done)?,
+            parts: Vec::new(),
         })
     }
 
@@ -2750,6 +2926,65 @@ mod tests {
         let view = stacked.view(&[], &FrontendProfile::MACOS);
         assert_eq!(view.rows.len(), count + 3);
         assert_eq!(view.rows[0].flags & DiffRow::PENDING, 0);
+
+        // 残りはまとめて取る（「差分をすべて開く」）。もう取ったファイル 0 は写さない。
+        let all: Vec<usize> = (0..count).collect();
+        let (files, pending, whitespace) = stacked.pending(&all);
+        assert_eq!(files, (1..count).collect::<Vec<_>>());
+        let got = Mutex::new(Vec::new());
+        repo.pending_diffs_each(&pending, whitespace, &|| false, &|i, d| {
+            got.lock().unwrap().push((files[i], d));
+        })
+        .unwrap();
+        let mut got = got.into_inner().unwrap();
+        got.sort_by_key(|(i, _)| *i);
+        assert_eq!(got.len(), count - 1);
+        // 取っている間に 1 つを別に取っても、入れるときはそのまま。
+        repo.set_stacked_context(&mut stacked, 1, 3).unwrap();
+        let (filled, diffs): (Vec<usize>, Vec<FileDiff>) = got.into_iter().unzip();
+        stacked.fill(&filled, diffs);
+        assert!(stacked.files.iter().all(|(_, d)| d.pending.is_none()));
+        assert!(
+            stacked
+                .files
+                .iter()
+                .all(|(_, d)| (d.added, d.removed) == (1, 1))
+        );
+        let view = stacked.view(&[], &FrontendProfile::MACOS);
+        assert_eq!(view.rows.len(), count * 4);
+    }
+
+    #[test]
+    fn pending_diffs_stop_when_cancelled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        std::fs::create_dir(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        let count = 40;
+        for i in 0..count {
+            std::fs::write(dir.join(format!("f{i:03}.txt")), "a\n").unwrap();
+        }
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-q", "-m", "first"]);
+        for i in 0..count {
+            std::fs::write(dir.join(format!("f{i:03}.txt")), "b\n").unwrap();
+        }
+        git(&dir, &["commit", "-qam", "second"]);
+        let repo = Repository::with_cache(GixBackend::open(&dir).unwrap(), tmp.path().join("c"));
+        let head = repo.backend.head().unwrap().unwrap();
+        let changes = repo.commit_changes(&head).unwrap();
+        // 3 つ目が届いたら取り消す。走っているスレッドの分のほかは取らない。
+        let got = std::sync::atomic::AtomicUsize::new(0);
+        let result = repo.pending_diffs_each(
+            &changes,
+            diff::Whitespace::Exact,
+            &|| got.load(Ordering::Relaxed) >= 3,
+            &|_, _| {
+                got.fetch_add(1, Ordering::Relaxed);
+            },
+        );
+        assert!(result.is_err());
+        assert!(got.load(Ordering::Relaxed) < count, "{got:?}");
     }
 
     #[test]

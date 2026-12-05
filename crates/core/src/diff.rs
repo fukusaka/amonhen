@@ -940,6 +940,39 @@ impl StackedDiff {
         })
     }
 
+    /// `files` のうち、まだ差分を取っていないファイルの番号とその変更、空白の扱い（`Repository::pending_diffs` に
+    /// 渡す。並べた差分から写すので、取っている間に並べた差分を使っても構わない）。
+    pub fn pending(
+        &self,
+        files: &[usize],
+    ) -> (Vec<usize>, Vec<amonhen_model::FileChange>, Whitespace) {
+        let mut out = (Vec::new(), Vec::new(), Whitespace::Exact);
+        for &i in files {
+            let Some((_, d)) = self.files.get(i) else {
+                continue;
+            };
+            if let (Some(change), true) = (&d.pending, d.missing.is_empty()) {
+                out.0.push(i);
+                out.1.push((**change).clone());
+                out.2 = d.whitespace;
+            }
+        }
+        out
+    }
+
+    /// `Repository::pending_diffs` で取った差分を入れる（`files[i]` 番目に `diffs[i]`）。その間にほかで取った
+    /// ファイル（もう `pending` でない）はそのまま。
+    pub fn fill(&mut self, files: &[usize], diffs: Vec<FileDiff>) {
+        for (&i, d) in files.iter().zip(diffs) {
+            if let Some((_, slot)) = self.files.get_mut(i)
+                && slot.pending.is_some()
+                && slot.missing.is_empty()
+            {
+                *slot = d;
+            }
+        }
+    }
+
     /// 各ファイルの見出しの行（`DiffRow::FILE`。文字列はパス、`old_no` は削除の行数、`new_no` は追加の行数）に、
     /// 畳まないファイルの差分の行を続けた表示。`collapsed[i]` が true のファイルは見出しだけ。
     pub fn view(&self, collapsed: &[bool], profile: &FrontendProfile) -> DiffView {

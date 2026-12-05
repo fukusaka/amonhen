@@ -183,6 +183,9 @@ pub enum Request {
     TreeEntries(Oid, String),
     /// → `Vec<TreeEntry>`（コミットの木のすべて。`name` は根からのパス）
     TreePaths(Oid),
+    /// → `DelegateReply`: `Delegate` の、答えを少しずつ返すもの。途中の答えは `Kind::Part` のフレーム（中身は
+    /// `DelegateReply`）で、最後の答えは `Ok` のフレーム。手元の共有の daemon でだけ使う。
+    DelegateStream(Bytes),
 }
 
 /// 書き込み系の操作。応答の型はそれぞれの `Operations` のメソッドの戻り値。

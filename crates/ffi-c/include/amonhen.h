@@ -67,6 +67,11 @@ typedef struct AmonhenHistory AmonhenHistory;
 typedef struct AmonhenLineageWindow AmonhenLineageWindow;
 
 /**
+ * まだ差分を取っていないファイルの変更と、裏で取った差分（「差分をすべて開く」）。
+ */
+typedef struct AmonhenPendingDiffs AmonhenPendingDiffs;
+
+/**
  * ref の一覧。
  */
 typedef struct AmonhenRefs AmonhenRefs;
@@ -1353,6 +1358,61 @@ bool amonhen_stacked_set_context(const AmonhenRepo *repo_ptr,
                                  AmonhenStacked *stacked,
                                  uint32_t file,
                                  uint32_t context);
+
+/**
+ * `stacked` の `files`（`count` 個）のうち、まだ差分を取っていないファイルの変更を写す（`amonhen_pending_diffs_free`
+ * で解放する）。なければ NULL。`amonhen_pending_diffs_load` で裏のスレッドで取り、`amonhen_stacked_fill` で入れる。
+ *
+ * # Safety
+ * `stacked` は有効、`files` は `count` 個の `u32` であること。
+ */
+AmonhenPendingDiffs *amonhen_stacked_pending(const AmonhenStacked *stacked,
+                                             const uint32_t *files,
+                                             uint32_t count);
+
+/**
+ * `pending` の差分を、頼んだ順に前から取る（共有の daemon につないでいれば要求は 1 回で、daemon ができたファイルから
+ * 少しずつ返す）。終わるまで戻らないので、裏のスレッドで呼ぶ。差分が届くと `ready(context)` で知らせる（呼ぶのは
+ * 裏のスレッド。入れるまで知らせは 1 回だけ）。届いた差分は `amonhen_stacked_fill` で入れる。読めない・取り消したら false
+ * （`amonhen_last_error`。それまでに届いた差分は入れられる）。
+ *
+ * # Safety
+ * `repo` と `pending` は有効で、終わるまで解放しないこと。`ready` は `context` とともに、ほかのスレッドから呼べること。
+ */
+bool amonhen_pending_diffs_load(const AmonhenRepo *repo_ptr,
+                                const AmonhenPendingDiffs *pending,
+                                void (*ready)(void *context),
+                                void *context);
+
+/**
+ * `amonhen_pending_diffs_load` を取り消す（残りのファイルは取らない。daemon にも取り消しを送る）。どのスレッドから
+ * 呼んでもよい。
+ *
+ * # Safety
+ * `pending` は有効であること。
+ */
+void amonhen_pending_diffs_cancel(const AmonhenPendingDiffs *pending);
+
+/**
+ * `amonhen_pending_diffs_load` で届いた差分を `stacked` に入れ（その間にほかで取ったファイルはそのまま）、入れた
+ * ファイルの番号を `out`（`capacity` 個まで）に書いて、その数を返す。表示は `amonhen_stacked_view` で作り直す。
+ *
+ * # Safety
+ * `stacked` と `pending` は有効で、`stacked` をほかのスレッドで同時に使っていないこと。`out` は `capacity` 個の
+ * `u32` を書ける所であること。
+ */
+uint32_t amonhen_stacked_fill(AmonhenStacked *stacked,
+                              const AmonhenPendingDiffs *pending,
+                              uint32_t *out,
+                              uint32_t capacity);
+
+/**
+ * `amonhen_stacked_pending` で写したものを解放する。
+ *
+ * # Safety
+ * `pending` は `amonhen_stacked_pending` が返したもので、まだ解放していないこと（NULL は何もしない）。
+ */
+void amonhen_pending_diffs_free(AmonhenPendingDiffs *pending);
 
 /**
  * コミット `commit`（20 バイト）の `path` の中身を、変わっていない行として並べた表示（`amonhen_diff_free` で
