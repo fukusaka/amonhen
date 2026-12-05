@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.6] - 2026-12-05
+
+Expanding every diff of a commit with many files no longer freezes the app on macOS, GTK4 or Windows: the diffs load in
+the background and show as they arrive, and Expand All or Collapse All carries over to the next commit. The GTK4 app is
+also released as `.deb` and `.rpm` packages.
 
 #### Added
 
