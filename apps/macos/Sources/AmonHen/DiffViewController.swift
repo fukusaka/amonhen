@@ -2293,6 +2293,8 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             // ファイルの多いコミットで、まだ差分を取っていないファイルの行数は、詳細と一緒に読んだもので出す。
             fileStats = Dictionary((extras?.stats ?? []).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
             updatePendingCounts()
+            // 変更の多いファイルは「すべて開く」で開かないので、行数が届いたらボタンの状態も合わせる。
+            updateBar()
         }
     }
     private var fileStats: [String: CommitExtras.FileStat] = [:]
@@ -2450,6 +2452,9 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
     fileprivate var fillScheduled = false
     fileprivate var lastFill: TimeInterval = 0
     fileprivate var fillInterval: TimeInterval = 1.0 / 60
+    /// 帯のボタンで差分をすべて開いた（true）・すべて畳んだ（false）。ほかのコミットに移っても、その状態で見せる。
+    /// まだ押していなければ nil（先頭のいくつかのファイルを開く）。
+    fileprivate var allDiffsChoice: Bool?
     /// 裏で差分を取っているファイル（見出しに「差分を読んでいます…」）。
     fileprivate var loadingFiles: Set<Int> = []
     fileprivate var filesBrowser: CommitFilesBrowser?
@@ -2692,7 +2697,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             changes = nil
             stacked = nil
             shownCommit = nil
-            diffView.show(nil, message: L("Select a commit to see its changes."))
+            showMessage(L("Select a commit to see its changes."))
             info = nil
             extras = nil
             header.string = ""
@@ -2701,6 +2706,8 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         shownCommit = (commit, stash)
         shownSelection = nil
         shownRange = nil
+        // 前のコミットの行数で、次のコミットのファイルを数えない（詳細はヘッダーの後に届く）。
+        extras = nil
         let repository = self.repository
         let hex = commit.map { String(format: "%02x", $0) }.joined()
         commitHex = stash ? nil : hex
@@ -2752,10 +2759,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             self.stacked = stacked
             if changes == nil || (stacked == nil && changes?.items.isEmpty == false) {
                 // 読めなかった（変更がないのとは違う）。
-                diffView.show(nil, message: L("Couldn’t load the diff"))
+                showMessage(L("Couldn’t load the diff"))
                 onDiffShown?()
             } else if changes?.items.isEmpty ?? true {
-                diffView.show(nil, message: L("No changes"))
+                showMessage(L("No changes"))
                 onDiffShown?()
             } else if let stacked {
                 showStacked(stacked, key: hex)
@@ -2787,7 +2794,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         changes = nil
         stacked = nil
         renderSelectionHeader(rows: rows, history: history, kind: nil)
-        diffView.show(nil, message: L("Loading the diff…"))
+        showMessage(L("Loading the diff…"))
         let started = CACurrentMediaTime()
         let whitespace = self.whitespace
         shownRange = nil
@@ -2798,14 +2805,14 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             guard request == self.request else { return }
             guard let (kind, stacked) = result else {
                 renderSelectionHeader(rows: rows, history: history, kind: nil, failed: true)
-                diffView.show(nil, message: L("Couldn’t load the diff"))
+                showMessage(L("Couldn’t load the diff"))
                 return
             }
             NSLog("選んだ %d コミットの差分を %.0f ms で読んだ", rows.count, (CACurrentMediaTime() - started) * 1000)
             self.stacked = stacked
             renderSelectionHeader(rows: rows, history: history, kind: kind, pair: pair)
             if stacked.count == 0 {
-                diffView.show(nil, message: L("No changes"))
+                showMessage(L("No changes"))
                 return
             }
             let ids = rows.sorted().compactMap { history.commitID(row: $0) }
@@ -2831,7 +2838,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         changes = nil
         stacked = nil
         renderRangeHeader(title: title, lines: lines, note: L("Loading the diff…"))
-        diffView.show(nil, message: L("Loading the diff…"))
+        showMessage(L("Loading the diff…"))
         let repository = self.repository
         let whitespace = self.whitespace
         shownRange = (base, tip, title, lines)
@@ -2842,13 +2849,13 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             guard request == self.request else { return }
             guard let stacked = result else {
                 renderRangeHeader(title: title, lines: lines, note: L("Couldn’t load the diff"))
-                diffView.show(nil, message: L("Couldn’t load the diff"))
+                showMessage(L("Couldn’t load the diff"))
                 return
             }
             self.stacked = stacked
             renderRangeHeader(title: title, lines: lines, note: L("%ld files changed", stacked.count))
             if stacked.count == 0 {
-                diffView.show(nil, message: L("No changes"))
+                showMessage(L("No changes"))
                 return
             }
             let hex = { (d: Data) in d.map { String(format: "%02x", $0) }.joined() }
@@ -3703,6 +3710,7 @@ extension CommitDetailViewController {
     /// コミットを選んだ: 先頭から `Settings.diffOpenFiles` 個のファイルを開いて並べる（変更が `collapseAbove` 行を
     /// 超えるファイルは畳んだまま）。残りは見出しだけ。
     fileprivate func showInline(_ stacked: StackedDiff) {
+        let choice = allDiffsChoice
         backgroundLoad?.cancel()
         backgroundLoad = nil
         for job in loadJobs { job.cancel() }
@@ -3732,17 +3740,20 @@ extension CommitDetailViewController {
         let sizes = stacked.view(collapsed: [Bool](repeating: true, count: stacked.count)).withRows { rows in
             rows.filter { $0.kind == UInt8(AmonhenDiffRow_FILE) }.map { Int($0.old_no) + Int($0.new_no) }
         }
-        let first = (0..<min(Settings.diffOpenFiles, stacked.count)).filter { file in
+        // 帯のボタンですべて開いた・畳んだなら、このコミットも同じにする（すぐに取れない差分は裏で取る）。
+        let first = choice != nil ? [] : (0..<min(Settings.diffOpenFiles, stacked.count)).filter { file in
             let size = pendingFiles.contains(file)
                 ? fileStats[path(of: file)].map { ($0.added ?? 0) + ($0.removed ?? 0) } ?? 0
                 : file < sizes.count ? sizes[file] : 0
             return size <= Self.collapseAbove
         }
         load(first)
-        openFiles = Set(first)
+        let all = choice == true ? expandableFiles : []
+        openFiles = Set(first).union(all)
         filesBrowser = nil
         setFilesMode(false)
         reshowStacked(keepScroll: false)
+        if !all.isEmpty { loadInBackground(Array(all)) }
         applySnapshotOptions()
     }
 
@@ -3999,6 +4010,12 @@ extension CommitDetailViewController {
         return source
     }
 
+    /// 差分の代わりに知らせを出す（帯のボタンも、差分がないときの状態にする）。
+    fileprivate func showMessage(_ message: String) {
+        diffView.show(nil, message: message)
+        updateBar()
+    }
+
     /// 帯の部品を、今の見せ方で効くものだけにする（すべてのファイルでは差分にしか効かないものを隠す、フォルダの
     /// 操作はツリーのとき）。
     fileprivate func updateBar() {
@@ -4009,8 +4026,9 @@ extension CommitDetailViewController {
         expandAllButton.isHidden = files
         whitespacePopUp.isHidden = files
         foldersButton.isHidden = !tree
-        expandAllButton.toolTip = allDiffsOpen ? L("Collapse All Diffs") : L("Expand All Diffs")
-        expandAllButton.image = AppIcons.image(symbol: allDiffsOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical", label: expandAllButton.toolTip)
+        let allOpen = allDiffsOpen
+        expandAllButton.toolTip = allOpen ? L("Collapse All Diffs") : L("Expand All Diffs")
+        expandAllButton.image = AppIcons.image(symbol: allOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical", label: expandAllButton.toolTip)
         let expanded = files ? filesBrowser?.anyFolderExpanded ?? false : collapsedFolders.isEmpty
         foldersButton.toolTip = expanded ? L("Collapse All Folders") : L("Expand All Folders")
         foldersButton.image = AppIcons.image(symbol: expanded ? "folder.fill" : "folder", label: foldersButton.toolTip)
@@ -4058,6 +4076,7 @@ extension CommitDetailViewController {
     }
 
     @objc fileprivate func toggleAllDiffs() {
+        allDiffsChoice = !allDiffsOpen
         if allDiffsOpen {
             openFiles = []
             stopLoadingInBackground()
