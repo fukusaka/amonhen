@@ -104,6 +104,8 @@ pub struct DiffContent<'a> {
     pub tree: Option<&'a DiffTree>,
     /// まだ差分を取っていないファイルの、足した・消した行の数（パスごと。コミットの詳細の `stats`）。
     pub counts: Option<&'a HashMap<String, (u32, u32)>>,
+    /// 「差分をすべて開く」で裏で差分を取っているファイル（パス。見出しに「差分を読んでいます…」）。
+    pub loading: Option<&'a HashSet<String>>,
     /// hunk の見出しに、前後の行を広げる印を出す（History のコミットの差分）。
     pub widen: bool,
     /// 全ファイルの差分（画像の比べる欄の前と後の中身）と、欄ごとの見せ方。
@@ -908,6 +910,7 @@ impl WorkingShown {
                 file_marks: &[],
                 tree: Some(tree),
                 counts: None,
+                loading: None,
                 widen: false,
                 stacked: Some(stacked),
                 image_views: Some(&self.image_views),
@@ -937,6 +940,7 @@ impl WorkingShown {
             file_marks,
             tree: self.tree.as_ref(),
             counts: None,
+            loading: None,
             widen: false,
             stacked: None,
             image_views: None,
@@ -1307,6 +1311,7 @@ impl FileShown {
             file_marks: &[],
             tree: Some(&self.tree),
             counts: None,
+            loading: None,
             widen: false,
             stacked: None,
             image_views: None,
@@ -1516,6 +1521,7 @@ impl CompareShown {
             file_marks: &[],
             tree: Some(&self.tree),
             counts: None,
+            loading: None,
             widen: false,
             stacked: Some(&self.stacked),
             image_views: Some(&self.image_views),
@@ -1633,6 +1639,8 @@ pub struct CommitShown {
     tree: Option<DiffTree>,
     /// まだ差分を取っていないファイルの行の数（パスごと。詳細の `stats`）。
     counts: HashMap<String, (u32, u32)>,
+    /// 「差分をすべて開く」で裏で差分を取っているファイル（パス）。
+    loading: HashSet<String>,
     /// ファイルごとの前後の行の数（広げたものだけ）と、ファイル全体で見せているファイル。
     contexts: HashMap<usize, u32>,
     whole: HashSet<usize>,
@@ -1683,6 +1691,7 @@ impl CommitShown {
             collapsed_folders: HashSet::new(),
             tree: None,
             counts: HashMap::new(),
+            loading: HashSet::new(),
             contexts: HashMap::new(),
             whole: HashSet::new(),
             image_views: HashMap::new(),
@@ -1729,6 +1738,7 @@ impl CommitShown {
             file_marks: &self.file_marks,
             tree: self.tree.as_ref(),
             counts: Some(&self.counts),
+            loading: Some(&self.loading),
             widen: true,
             stacked: Some(&self.stacked),
             image_views: Some(&self.image_views),
@@ -1805,6 +1815,38 @@ impl CommitShown {
     /// 「取ってくる」や、ほかの画面で取った中身で取り直したファイルの差分（`files`。ファイルの番号と差分）を
     /// 入れる。まだ手元になかったファイルだけを入れ替える（まだ足りないものは、足りない中身を狭めた印のまま）。
     /// 差分を取れたもののうち、広げた前後・ファイル全体にしていたものはその形で取り直す。変えたら true。
+    /// 「差分をすべて開く」で裏で取った差分（ファイルの番号と差分）を入れる（その間にほかで取ったファイルは
+    /// そのまま）。入れたファイルは「読んでいる」から外す。
+    fn fill_pending(&mut self, files: Vec<(usize, amonhen_core::diff::FileDiff)>) -> bool {
+        if files.is_empty() {
+            return false;
+        }
+        if Arc::get_mut(&mut self.stacked).is_none() {
+            // 構文の色を求めている裏の仕事が持っているので、写してから変える。
+            self.stacked = Arc::new(StackedDiff {
+                files: self.stacked.files.clone(),
+            });
+        }
+        let Some(stacked) = Arc::get_mut(&mut self.stacked) else {
+            return false;
+        };
+        let (indices, diffs): (Vec<usize>, Vec<_>) = files.into_iter().unzip();
+        for &file in &indices {
+            if let Some((path, _)) = stacked.files.get(file) {
+                self.loading.remove(path);
+            }
+        }
+        stacked.fill(&indices, diffs);
+        for &file in &indices {
+            if let (Some(mark), Some((_, d))) =
+                (self.file_marks.get_mut(file), stacked.files.get(file))
+            {
+                *mark = change_mark(d);
+            }
+        }
+        true
+    }
+
     fn take_fetched(
         &mut self,
         files: Vec<(usize, amonhen_core::diff::FileDiff)>,
@@ -2082,10 +2124,9 @@ impl CommitShown {
 
 /// ファイルの変更の種類の印（前の中身がなければ足した A、後の中身がなければ消した D、ほかは変えた M）。
 pub fn change_mark(diff: &amonhen_core::diff::FileDiff) -> char {
-    // partial clone で中身が手元にないファイルは、中身がないので変更の種類から（macOS 版と同じく変更の一覧の種類）。
-    if !diff.missing.is_empty()
-        && let Some(change) = &diff.pending
-    {
+    // まだ差分を取っていないファイル（ファイルの多いコミット）と、partial clone で中身が手元にないファイルは、中身が
+    // ないので変更の種類から（macOS 版と同じく変更の一覧の種類）。
+    if let Some(change) = &diff.pending {
         return match change.kind {
             amonhen_model::ChangeKind::Added => 'A',
             amonhen_model::ChangeKind::Deleted => 'D',
@@ -2334,7 +2375,25 @@ enum Event {
         bool,
         Result<Vec<(usize, amonhen_core::diff::FileDiff)>, String>,
     ),
+    /// 「差分をすべて開く」で裏で取った差分が届いた（差分の番号）。届いたものは `PendingLoad::ready` にある。
+    PendingReady(u64),
+    /// 「差分をすべて開く」の裏の読み込みが終わった（差分の番号、読み込みの番号、失敗の文）。
+    PendingDone(u64, u64, Result<(), String>),
     Failed(String),
+}
+
+/// 「差分をすべて開く」の裏の読み込み。差分は届くたびに `ready` にためて 1 回だけ知らせ、メインスレッドが
+/// まとめて入れる。
+struct PendingLoad {
+    /// 差分の番号（`CommitShown::id`）と、この読み込みの番号。
+    commit: u64,
+    key: u64,
+    /// 頼んだファイル（パス。終わったら、届かなかったものも「読んでいる」から外す）。
+    paths: Vec<String>,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    ready: Arc<std::sync::Mutex<Vec<(usize, amonhen_core::diff::FileDiff)>>>,
+    /// 届いたことを知らせて、まだ入れていない。
+    signalled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// partial clone で手元にない中身を取ってくる様子（「取ってくる」の帯）。
@@ -2384,6 +2443,13 @@ pub struct Data {
     pub missing_changed: bool,
     /// 取ってきた中身でコミットの差分を作り直した（同じ所のまま描き直す。見たら `false` に戻す）。
     pub commit_refetched: bool,
+    /// 「差分をすべて開く」で裏で取った差分を入れた（同じ所のまま描き直す。入れたファイルの番号）。
+    pub pending_filled: Option<Vec<usize>>,
+    /// 帯のボタンで差分をすべて開いた（true）・すべて畳んだ（false）。ほかのコミットに移っても、その状態で見せる。
+    /// まだ押していなければ None（先頭のいくつかのファイルを開く）。
+    all_choice: Option<bool>,
+    /// 「差分をすべて開く」の裏の読み込み。
+    pending_loads: Vec<PendingLoad>,
     /// 差分の欄に、すべてのファイルで開いたファイルを出しているか。
     pub show_file: bool,
     /// 長い行を折り返すときの、差分の欄の幅と等幅の字の幅（DIP。折り返さないなら None）。
@@ -2869,6 +2935,9 @@ impl Data {
             commit_fetch: Fetch::Idle,
             missing_changed: false,
             commit_refetched: false,
+            pending_filled: None,
+            all_choice: None,
+            pending_loads: Vec::new(),
             syntax_changed: false,
             extras_changed: false,
             history_changed: false,
@@ -3716,6 +3785,7 @@ impl Data {
                         && self.commit_wanted == Some(shown.row)
                     {
                         let mut shown = shown;
+                        self.stop_pending();
                         if let Some((row, extras)) = self.early_extras.take()
                             && row == shown.row
                         {
@@ -3732,6 +3802,9 @@ impl Data {
                         if let Some(restore) = self.restore.take() {
                             self.restore_layout(restore);
                             self.commit_reloaded = true;
+                        } else {
+                            // 帯のボタンですべて開いた・畳んだなら、このコミットも同じにする。
+                            self.apply_all_choice();
                         }
                     }
                 }
@@ -3925,6 +3998,20 @@ impl Data {
                         self.missing_changed = true;
                         changed = true;
                     }
+                }
+                Event::PendingReady(id) => {
+                    if self.take_pending(id, None) {
+                        changed = true;
+                    }
+                }
+                Event::PendingDone(id, key, result) => {
+                    self.take_pending(id, Some(key));
+                    if let Err(e) = result
+                        && self.commit.as_ref().is_some_and(|c| c.id == id)
+                    {
+                        eprintln!("差分を読めない: {e}");
+                    }
+                    changed = true;
                 }
                 Event::StackedFetched(id, refresh, result) => {
                     if self.commit.as_ref().is_some_and(|c| c.id == id) {
@@ -4737,22 +4824,168 @@ impl Data {
     }
 
     /// 生成物と変更の多いファイルのほかをすべて開く（すべて開いていれば、すべて畳む）。帯の「差分をすべて開く・
-    /// 畳む」。変わったら true。
-    pub fn toggle_all_files(&mut self) -> bool {
-        let repo = self.repo.clone();
-        self.relayout(|commit| {
-            if commit.all_open() {
+    /// 畳む」。まだ差分を取っていないファイルは裏のスレッドで取り、届いた分から出す（`top` は見えている一番上の
+    /// ファイルで、そこから下を先に取る）。変わったら true。
+    pub fn toggle_all_files(&mut self, top: usize) -> bool {
+        let Some(open) = self.commit.as_ref().map(|c| !c.all_open()) else {
+            return false;
+        };
+        self.all_choice = Some(open);
+        if open {
+            self.open_all(top)
+        } else {
+            self.stop_pending();
+            self.relayout(|commit| {
                 commit.collapsed.fill(true);
-            } else {
-                for i in commit.expandable() {
-                    if let Some(repo) = &repo {
-                        commit.load_pending(repo, i);
-                    }
-                    commit.collapsed[i] = false;
-                }
+                true
+            })
+        }
+    }
+
+    /// 生成物と変更の多いファイルのほかをすべて開き、まだ差分を取っていないものを裏で取り始める。
+    fn open_all(&mut self, top: usize) -> bool {
+        let mut targets = match self.commit.as_ref() {
+            Some(commit) => commit.expandable(),
+            None => return false,
+        };
+        targets.sort_by_key(|&f| (f < top, f));
+        self.load_in_background(&targets);
+        self.relayout(|commit| {
+            for &i in &targets {
+                commit.collapsed[i] = false;
             }
             true
         })
+    }
+
+    /// 届いたコミットを、帯のボタンで選んだ状態（すべて開く・畳む）にする。
+    fn apply_all_choice(&mut self) {
+        match self.all_choice {
+            Some(true) => {
+                self.open_all(0);
+            }
+            Some(false) => {
+                self.relayout(|commit| {
+                    commit.collapsed.fill(true);
+                    true
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// まだ差分を取っていないファイル（`files` の順に頼む）の差分を、裏のスレッドで取る（共有の daemon には 1 回だけ
+    /// 頼み、daemon はできたファイルから返す）。届くたびに 1 回だけ知らせ、`take_pending` でまとめて入れる。
+    fn load_in_background(&mut self, files: &[usize]) {
+        let Some(repo) = self.repo.clone() else {
+            return;
+        };
+        let Some(commit) = self.commit.as_mut() else {
+            return;
+        };
+        let files: Vec<usize> = files
+            .iter()
+            .copied()
+            .filter(|&f| {
+                commit
+                    .stacked
+                    .files
+                    .get(f)
+                    .is_some_and(|(path, _)| !commit.loading.contains(path))
+            })
+            .collect();
+        let (files, changes, whitespace) = commit.stacked.pending(&files);
+        if files.is_empty() {
+            return;
+        }
+        let paths: Vec<String> = files
+            .iter()
+            .map(|&f| commit.stacked.files[f].0.clone())
+            .collect();
+        commit.loading.extend(paths.iter().cloned());
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let load = PendingLoad {
+            commit: commit.id,
+            key: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            paths,
+            cancel: Arc::default(),
+            ready: Arc::default(),
+            signalled: Arc::default(),
+        };
+        let (id, key) = (load.commit, load.key);
+        let (cancel, ready, signalled) = (
+            load.cancel.clone(),
+            load.ready.clone(),
+            load.signalled.clone(),
+        );
+        self.pending_loads.push(load);
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            use std::sync::atomic::Ordering;
+            let result = repo
+                .pending_diffs_each(
+                    &changes,
+                    whitespace,
+                    &|| cancel.load(Ordering::Relaxed),
+                    &|i, d| {
+                        ready.lock().unwrap().push((files[i], d));
+                        if !signalled.swap(true, Ordering::AcqRel) {
+                            let _ = tx.send(Event::PendingReady(id));
+                            wake();
+                        }
+                    },
+                )
+                .map_err(|e| e.to_string());
+            let _ = tx.send(Event::PendingDone(id, key, result));
+            wake();
+        });
+    }
+
+    /// 裏で取った差分のうち、届いたものを入れる（`done` ならその読み込みは終わった: 届かなかったファイルを
+    /// 「読んでいる」から外す）。入れたら true。
+    fn take_pending(&mut self, id: u64, done: Option<u64>) -> bool {
+        if !self.commit.as_ref().is_some_and(|c| c.id == id) {
+            return false;
+        }
+        let mut arrived = Vec::new();
+        for load in self.pending_loads.iter().filter(|l| l.commit == id) {
+            // 次に届いたものは、また知らせる。
+            load.signalled
+                .store(false, std::sync::atomic::Ordering::Release);
+            arrived.append(&mut load.ready.lock().unwrap());
+        }
+        let mut finished = Vec::new();
+        if let Some(key) = done
+            && let Some(at) = self.pending_loads.iter().position(|l| l.key == key)
+        {
+            finished = self.pending_loads.remove(at).paths;
+        }
+        let files: Vec<usize> = arrived.iter().map(|(f, _)| *f).collect();
+        let changed = self.relayout(|commit| {
+            let filled = commit.fill_pending(arrived);
+            let mut cleared = false;
+            for path in &finished {
+                cleared |= commit.loading.remove(path);
+            }
+            filled || cleared
+        });
+        if changed && !files.is_empty() {
+            self.pending_filled
+                .get_or_insert_with(Vec::new)
+                .extend(files);
+        }
+        changed
+    }
+
+    /// 裏の読み込みをやめる（残りのファイルは取らない。daemon にも取り消しを送る）。
+    fn stop_pending(&mut self) {
+        for load in self.pending_loads.drain(..) {
+            load.cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(commit) = self.commit.as_mut() {
+            commit.loading.clear();
+        }
     }
 
     /// 行を比べるときに無視する空白を変え、出している差分を開き方を保って読み直す（Working Copy の差分も）。

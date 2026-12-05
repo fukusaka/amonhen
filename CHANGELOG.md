@@ -24,6 +24,9 @@ becomes the GitHub Release notes.
   button shows the state of the commit on screen.
 - GTK4: Expand All Diffs in History's Changes shows the diffs of commits with many files as they arrive, stops loading
   when you switch commits, and Expand All and Collapse All carry over to the next commit you select.
+- Windows: Expand All Diffs in History's Changes no longer freezes on commits with many files: the diffs load in the
+  background and show as they arrive, and Expand All and Collapse All carry over to the next commit you select.
+- Windows: on commits with many files, added and deleted files no longer show M before their diff is loaded.
 - Working Copy’s Markdown preview is no longer left empty when the status is read again while it is being drawn (macOS, GTK4).
 
 ### [0.3.5] - 2026-12-04

@@ -3875,7 +3875,8 @@ impl Root {
             }
             Message::DiffFilesToggled => {}
             Message::ToggleAllDiffs => self.with_history(|h| {
-                if h.session.data.toggle_all_files() {
+                let top = h.diff_anchor().map_or(0, |(file, _)| file);
+                if h.session.data.toggle_all_files(top) {
                     h.session.renderer.forget_diff();
                     h.diff.dirty = true;
                     let rows = h.diff_rows();
@@ -24050,6 +24051,24 @@ impl HistoryView {
             self.diff.scroll_by(0.0, rows);
             self.sender.send(Message::DiffFilesToggled);
         }
+        // 「差分をすべて開く」で裏で取った差分を入れた: 上のファイルが伸びても、見ている所は動かさない。
+        if let Some(filled) = self.session.data.pending_filled.take()
+            && !self.working_page
+            && !diff_replaced
+        {
+            let anchor = self
+                .diff_anchor()
+                .filter(|(top, _)| filled.iter().any(|f| f < top));
+            self.session.renderer.forget_diff();
+            self.diff.dirty = true;
+            if let Some(anchor) = anchor {
+                self.restore_diff_anchor(anchor);
+            } else {
+                let rows = self.diff_rows();
+                self.diff.scroll_by(0.0, rows);
+            }
+            self.sender.send(Message::DiffFilesToggled);
+        }
         let s = &mut self.session;
         // 「取ってくる」の帯の様子が変わった（取っている・取れなかった・出す・消す）: 帯を出し直す。
         if std::mem::take(&mut s.data.missing_changed) {
@@ -24423,6 +24442,41 @@ impl HistoryView {
     }
 
     /// 差分の `row` 行目の、表示の行（隠したファイルの見出しなら None）。
+    /// 差分の欄で見ている所（一番上のファイルと、その見出しからのずれ）。
+    fn diff_anchor(&self) -> Option<(usize, f32)> {
+        let commit = self.session.data.commit.as_ref()?;
+        let y = self.diff.scroll_y;
+        let mut found = None;
+        for (file, &row) in commit.file_rows.iter().enumerate() {
+            let Some(line) = self.line_of_row(row) else {
+                continue;
+            };
+            let top = line as f32 * DIFF_ROW_HEIGHT;
+            if top > y {
+                break;
+            }
+            found = Some((file, y - top));
+        }
+        found
+    }
+
+    /// `diff_anchor` で覚えた所に戻す（表示を作り直した後）。
+    fn restore_diff_anchor(&mut self, (file, offset): (usize, f32)) {
+        let line = self
+            .session
+            .data
+            .commit
+            .as_ref()
+            .and_then(|c| c.file_rows.get(file).copied())
+            .and_then(|row| self.line_of_row(row));
+        if let Some(line) = line {
+            self.diff.scroll_y = line as f32 * DIFF_ROW_HEIGHT + offset;
+        }
+        let rows = self.diff_rows();
+        self.diff.scroll_by(0.0, rows);
+        self.diff.dirty = true;
+    }
+
     fn line_of_row(&self, row: u32) -> Option<u32> {
         if self.working_page {
             return self.session.data.working_content()?.line_of(row);
