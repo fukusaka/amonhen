@@ -356,6 +356,8 @@ The GTK4 app aims to behave like the macOS app. These are the only intended diff
 | AI conversations beside the main view (right column or floating card) | ✓ | — | — | — | — | — |  |
 | New AI conversations with free questions about the repository | ✓ | — | — | — | — | — |  |
 | AI reads the repository's files (whole file of an explained hunk, read-only tools) | ✓ | — | — | — | — | — |  |
+| Attach the selected commit, changes or files to an AI question | ✓ | — | — | — | — | — |  |
+| AI conversations kept per repository after quitting | ✓ | — | — | — | — | — |  |
 | Continue an AI conversation in Claude Code | ✓ | ✓ | — | — | — | — |  |
 | Resolve a conflict with AI | ✓ | ✓ | — | — | — | — |  |
 | Resolve every file with AI | — | — | — | — | — | — | Designed in docs/ux.md (chapter 9), not built: the merge editor resolves one conflict at a time. |

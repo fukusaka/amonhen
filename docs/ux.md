@@ -845,27 +845,38 @@ Explanations (of a hunk, a commit or a conflict) and conflict resolutions open a
 AI pane, beside the main view, not in a window of their own.
 
 - Settings > AI (Show conversations in) chooses where the pane goes: Right Column (the default) or Floating Card (a
-  card over the main view, at the bottom right at first; dragged by its header, resized from its edges, and
-  collapsed with − to a small AI pill that can also be dragged and opens the card again). The card's place is kept
-  per window and its size across windows; both stay inside the window as it is resized. The Conversations menu
-  switches between the two too (the same setting).
+  card in front of the window, at its bottom right at first; dragged by its header, resized from its edges, and
+  collapsed with − to a small AI pill that can also be dragged and opens the card again). The card and the pill are
+  child windows of the repository window: they can go past its edges, move with it, and stay in front of it (not of
+  other apps). The card's place is kept per window, as an offset from the window, and its size across windows. The
+  Conversations menu switches between the two too (the same setting).
 - The right column is an inspector: the toolbar splits at its edge like Xcode's, the main toolbar's items that no
   longer fit go into its » menu, and over the column sit the conversation's name, Conversations (the menu), New (a new
   conversation) and AI (show or hide), which stays at the toolbar's right end while the column is hidden. The column's
   width is remembered. When the window is see-through (Settings > Appearance), the column is too (on macOS 26 its glass
   is made clear).
 - View > Show AI (⌥⌘0, also the AI toolbar item) shows and hides the pane. Each window (tab) has its own pane and
-  keeps its last ten conversations, listed newest first in the Conversations menu with how long ago they started; a
+  keeps its last twenty conversations, listed newest first in the Conversations menu with how long ago they started; a
   new explanation starts a new conversation and shows it. Close Conversation in the menu, or Use, removes one, and
   the pane hides when none is left. On a floating card the same controls are on its header.
+- Conversations are kept on the Mac per repository (local repositories only), the latest twenty, in
+  `~/Library/Application Support/Amon Hen/conversations`, and come back when the pane is opened again, even after the
+  app is quit. A follow-up to a kept conversation is sent with the prompt it started with, its attached files and the
+  questions and answers so far. Close Conversation deletes one, and Delete Saved Conversations in Settings > AI
+  deletes all. Use isn't offered on a conversation opened again.
 - New Conversation starts an empty one: its first question goes as a free question about the repository (the
   Question prompt in Settings > AI). Opening the pane with no conversation starts one too.
 - It is laid out like common AI chats: questions are right-aligned bubbles (for an explanation the first is what was
   asked for and the files sent with it, such as Hunk Explanation · load.rs), answers are drawn as Markdown under them
-  once they have arrived (plain text while streaming), and the question goes in a rounded box at the bottom with the
-  model (Claude Code and Codex can switch it there) and Send, which becomes Stop while an answer is coming. While
+  (redrawn about four times a second while streaming), and the question goes in a rounded box at the bottom with +,
+  the model (Claude Code and Codex can switch it there) and Send, which becomes Stop while an answer is coming. While
   waiting, a line says what the AI is doing (Thinking…, or Reading load.rs… when Claude Code reads a file). Each
-  answer has Copy; the last one also has Regenerate, Continue in Claude Code and Use where the request has one.
+  answer has Copy; the last one also has Regenerate, Continue in Claude Code and Use where the request has one. These
+  buttons show under the last answer and under an earlier one while the pointer is on it.
+- + in the question box attaches things to the next question: the selected commit (its message and diff, while
+  History is shown), Working Copy Changes (the staged and unstaged diff) and Files… (text files of the repository).
+  They show as chips above the question (✕ removes one) and under the question once it is sent, and stay with every
+  later question of that conversation.
 - The AI sees the source: an explanation of a hunk sends the whole file it is in (after the change in History, the
   working tree's in Working Copy) with every question of that conversation, and Claude Code and Codex run in the
   repository with only reading allowed (Claude Code's Read, Grep and Glob; Codex's read-only sandbox), so follow-ups
