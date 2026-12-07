@@ -7,6 +7,14 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- macOS: Working Copy's All Files tree updates only the rows that changed instead of rebuilding and re-expanding the
+  whole tree on every status change, which made History scrolling stutter on busy repositories and, on macOS 27, grew
+  memory without bound.
+
 ### [0.3.6] - 2026-12-05
 
 Expanding every diff of a commit with many files no longer freezes the app on macOS, GTK4 or Windows: the diffs load in
