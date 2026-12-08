@@ -51,6 +51,9 @@ final class SyncSheet: UITableViewController {
     /// 押せない理由。あれば右上のボタンを押せなくする。
     var blocked: String?
     var lists: [(title: String, range: CommitRange)] = []
+    /// 前と後の絵（選んだものに合わせて `update` で替えてよい）。説明の下、コミットの一覧の上に出す。
+    var drawing: GraphDrawingView?
+    private var shownDrawing: GraphDrawingView?
     /// 選んだもの・入れた名前が変わったとき。`note`・`blocked` を書き直す。
     var update: ((SyncSheet) -> Void)?
     var completion: ((Choice, SyncSheet) -> Void)?
@@ -107,6 +110,11 @@ final class SyncSheet: UITableViewController {
 
     private func changed() {
         update?(self)
+        if drawing !== shownDrawing, isViewLoaded, tableView.window != nil {
+            shownDrawing = drawing
+            UIView.performWithoutAnimation { tableView.reloadSections([1], with: .none) }
+        }
+        shownDrawing = drawing
         navigationItem.rightBarButtonItem?.isEnabled = blocked == nil && (field == nil || !fieldText.isEmpty)
         // 説明の段（最初の節の脚注）だけを書き直す（選ぶものの行は作り直さない）。
         if let footer = tableView.footerView(forSection: 0) {
@@ -126,16 +134,18 @@ final class SyncSheet: UITableViewController {
         dismiss(animated: true) { [self] in completion?(choice, self) }
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 1 + lists.count }
+    /// 節: 0 は選ぶもの、1 は絵、2 から先はコミットの一覧。
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 + lists.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if section == 0 { return pickers.count + (field == nil ? 0 : 1) }
-        let range = lists[section - 1].range
+        if section == 1 { return drawing == nil ? 0 : 1 }
+        let range = lists[section - 2].range
         return max(range.commits.count, 1) + (range.count > range.commits.count ? 1 : 0)
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? nil : "\(lists[section - 1].title) (\(lists[section - 1].range.count))"
+        section < 2 ? nil : "\(lists[section - 2].title) (\(lists[section - 2].range.count))"
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -144,7 +154,31 @@ final class SyncSheet: UITableViewController {
 
     override func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         // 最初の節には見出しがないので、上に空きを作らない。
-        section == 0 ? 8 : UITableView.automaticDimension
+        switch section {
+        case 0: 8
+        case 1: drawing == nil ? .leastNonzeroMagnitude : 8
+        default: UITableView.automaticDimension
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, heightForFooterInSection section: Int) -> CGFloat {
+        section == 1 && drawing == nil ? .leastNonzeroMagnitude : UITableView.automaticDimension
+    }
+
+    /// 絵の行の中の、絵の幅（inset grouped の行の幅から、左右の余白を引いたもの）。
+    private var drawingWidth: CGFloat {
+        tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right - 24
+    }
+
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        guard indexPath.section == 1, let drawing else { return UITableView.automaticDimension }
+        return drawing.height(for: drawingWidth) + 20
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        // 幅が変われば、絵は左右と上下で並べ替わり、高さも変わる。
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.tableView.reloadSections([1], with: .none) }
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -179,7 +213,14 @@ final class SyncSheet: UITableViewController {
             cell.contentConfiguration = content
             return cell
         }
-        let range = lists[indexPath.section - 1].range
+        if indexPath.section == 1, let drawing {
+            drawing.removeFromSuperview()
+            drawing.frame = cell.contentView.bounds.insetBy(dx: 12, dy: 10)
+            drawing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cell.contentView.addSubview(drawing)
+            return cell
+        }
+        let range = lists[indexPath.section - 2].range
         var content = cell.defaultContentConfiguration()
         if range.commits.isEmpty {
             content.text = "None"
@@ -407,8 +448,22 @@ final class RepositoryActions {
     func pull() {
         struct Defaults: Decodable { let pull: String; let pullRefuses: String? }
         read("Couldn’t Pull", { [repository] in
-            (try self.syncState(), try? repository.info(["op": "syncDefaults"], as: Defaults.self))
-        }) { [self] state, defaults in
+            let state = try self.syncState()
+            let defaults = try? repository.info(["op": "syncDefaults"], as: Defaults.self)
+            // 取り込み方ごとの前と後の絵の材料（取り込むものがあるときだけ。読めなければ絵なし）。
+            var previews = PullPreviews()
+            if let upstream = state.upstream, state.incoming.count > 0 {
+                if state.outgoing.count == 0 {
+                    previews.move = try? repository.info(
+                        ["op": "movePreview", "from": "HEAD", "to": upstream, "branch": state.status.branch ?? ""], as: MovePreview.self)
+                } else {
+                    previews.merge = try? repository.info(
+                        ["op": "mergePreview", "theirs": upstream, "ours": "HEAD", "ffSetting": "pull.ff"], as: MergePreview.self)
+                    previews.rebase = try? repository.info(["op": "rewritePreview", "onto": upstream], as: RewritePreview.self)
+                }
+            }
+            return (state, defaults, previews)
+        }) { [self] state, defaults, previews in
             guard let branch = state.status.branch else { return inform("Can’t Pull", "HEAD is detached (on no branch).") }
             let upstream = state.upstream
             var sources: [String] = []
@@ -438,6 +493,7 @@ final class RepositoryActions {
             if upstream != nil {
                 sheet.lists = [("Commits to pull", incoming), ("Commits only here", outgoing)]
             }
+            let drawings = previews.drawings(branch: branch)
             sheet.update = { sheet in
                 let mode = modes[sheet.pickers.last?.selected ?? 0]
                 let method = mode == .git ? byGit : mode
@@ -463,6 +519,8 @@ final class RepositoryActions {
                 if changed > 0 { lines.append("\(changed) files have uncommitted changes. Pull stops if the incoming changes touch them.") }
                 sheet.note = lines.joined(separator: "\n")
                 sheet.blocked = blocked
+                // 押せない取り込み方では今だけ、ほかは取り込み方の後の絵。
+                sheet.drawing = blocked != nil ? drawings.now : method == .rebase ? drawings.rebase : drawings.merge
             }
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok else { return }
@@ -485,7 +543,16 @@ final class RepositoryActions {
     /// 送るコミットを見せてから送る。上流が先に進んでいれば、消えるコミットを見せて Pull… か Force Push を選ばせる。
     /// 上流がなければ Publish（リモートと名前を選ぶ）。
     func push(force: Bool = false) {
-        read("Couldn’t Push", { try self.syncState() }) { [self] state in
+        read("Couldn’t Push", { [repository] in
+            let state = try self.syncState()
+            // 送った後の形（上流の札が手元の先端へ。上流から消えるコミットは赤で）。
+            let preview = state.upstream.flatMap { upstream in
+                state.status.branch.flatMap { branch in
+                    try? repository.info(["op": "movePreview", "from": upstream, "to": branch], as: MovePreview.self)
+                }
+            }
+            return (state, preview)
+        }) { [self] state, preview in
             guard let branch = state.status.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
             guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
             let (outgoing, incoming) = (state.outgoing, state.incoming)
@@ -509,6 +576,11 @@ final class RepositoryActions {
             let sheet = SyncSheet(title: title, ok: replacing ? "Force Push" : "Push", destructive: replacing,
                                   other: diverged ? "Pull…" : nil)
             sheet.note = note
+            if let drawing = preview?.drawing {
+                sheet.drawing = MoveDrawingView(
+                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? "After the force push" : "After the push",
+                    lostNote: "removed from \(upstream)", lostColor: .systemRed)
+            }
             sheet.lists = [("Commits to send", outgoing)]
             if replacing { sheet.lists.append(("Commits \(upstream) will lose", incoming)) }
             sheet.completion = { [self] choice, _ in
@@ -719,4 +791,35 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
 /// "1 commit", "2 commits"; `kind` goes before the noun ("local ").
 func commits(_ count: Int, _ kind: String = "") -> String {
     "\(count) \(kind)\(count == 1 ? "commit" : "commits")"
+}
+
+/// Pull の前と後の絵の材料。手元に新しいコミットがなければ `move`（どの取り込み方でも先へ進めるだけ）、あれば
+/// `merge` と `rebase`。
+nonisolated private struct PullPreviews: Sendable {
+    var move: MovePreview?
+    var merge: MergePreview?
+    var rebase: RewritePreview?
+
+    /// 取り込み方ごとの絵と、押せないときの今だけの絵。
+    @MainActor
+    func drawings(branch: String) -> (merge: GraphDrawingView?, rebase: GraphDrawingView?, now: GraphDrawingView?) {
+        if let drawing = move?.drawing {
+            let view = MoveDrawingView(drawing, moving: branch, kind: "local", afterTitle: "After the pull", lostNote: "", lostColor: nil)
+            return (view, view, nil)
+        }
+        var merged: GraphDrawingView?
+        var now: GraphDrawingView?
+        if let merge {
+            if merge.fastForward == true, let drawing = merge.move?.drawing {
+                merged = MoveDrawingView(drawing, moving: branch, kind: "local", afterTitle: "After the pull", lostNote: "", lostColor: nil)
+            } else if let drawing = merge.drawing {
+                merged = MergeDrawingView(drawing, current: branch, afterTitle: "After the pull")
+                let only = MergeDrawingView(drawing, current: branch, afterTitle: "After the pull")
+                only.nowOnly = true
+                now = only
+            }
+        }
+        let rebased = rebase.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: "After the rebase") }
+        return (merged, rebased, now)
+    }
 }
