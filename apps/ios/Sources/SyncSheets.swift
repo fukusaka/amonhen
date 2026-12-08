@@ -340,7 +340,7 @@ final class RepositoryActions {
     // MARK: - 実行
 
     /// 命令を順に実行し、終わったら読み直す。失敗すれば `failure` を題にして知らせる。
-    private func perform(_ commands: [[String: Any]], failure: String) {
+    func perform(_ commands: [[String: Any]], failure: String) {
         guard let json = try? commands.map(Repository.json) else { return }
         running += 1
         bars.compactMap(\.item).forEach(layout)
@@ -374,7 +374,7 @@ final class RepositoryActions {
         host?.present(alert, animated: true)
     }
 
-    private func ask(_ title: String, _ message: String?, actions: [(String, UIAlertAction.Style, () -> Void)]) {
+    func ask(_ title: String, _ message: String?, actions: [(String, UIAlertAction.Style, () -> Void)]) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         for (name, style, action) in actions { alert.addAction(UIAlertAction(title: name, style: style) { _ in action() }) }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))

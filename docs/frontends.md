@@ -46,9 +46,9 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Workspace rows switch the main view (Working Copy, History, Stashes, Reflog…) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: Working Copy and History; with the engine, Reflog and Repository Settings, and Range Diff while one is open; Conflicts while there are conflicts, opening the first in the merge editor. Stashes is a section of the sidebar.<br>TUI: Changes, History and Reflog (also `1` `2` `3`); stashes are listed in the sidebar.<br>iOS: Working Copy and History. |
+| Workspace rows switch the main view (Working Copy, History, Stashes, Reflog…) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: Working Copy and History; with the engine, Reflog and Repository Settings, and Range Diff while one is open; Conflicts while there are conflicts, opening the first in the merge editor. Stashes is a section of the sidebar.<br>TUI: Changes, History and Reflog (also `1` `2` `3`); stashes are listed in the sidebar.<br>iOS: Working Copy, History and Stashes. |
 | Conflicts row with a count while there are conflicts | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: A Conflicts group inside the Working Copy view.<br>TUI: Under Workspace in the sidebar; it opens the Working Copy. |
-| Stashes row with a count only when there are stashes | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: The Stashes section.<br>TUI: A Stashes section in the sidebar while there are stashes, its heading with the count. |
+| Stashes row with a count only when there are stashes | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: The Stashes section.<br>TUI: A Stashes section in the sidebar while there are stashes, its heading with the count. |
 | Range Diff row while a range diff is open | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: Until another file's Blame or File History takes its place. |
 | Filter field over Branches, Remotes and Tags | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: The filter button on the sidebar's title asks for the words; the matching branches, remote branches and tags are listed flat with their full names.<br>TUI: `/` in the sidebar. |
 | Several branches or tags selected at once | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: Copy Names, Merge into Current Branch, Delete Branch, favorites and Archive act on all of them, and with tags only, Push, Replace, Delete and Delete from a remote.<br>TUI: `v` marks refs in the sidebar; `m` merges them in one commit, `D` deletes the marked branches, and `*` `z` add them to Favorites or archive them. |
@@ -201,9 +201,9 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Stashes view (list and contents) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: Sidebar list; Show Stash opens it in the main view with Apply, Pop, Drop and Branch…, and Open Changes in VSCode's multi-file diff.<br>CLI: Listed by `refs`; `show stash@{n}`.<br>TUI: In the sidebar; Enter shows a stash's diff in the details. |
-| Stash row details (branch, base against HEAD, untracked) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: In the description, as the app's row: the branch, the base against HEAD, the time, untracked files and the base's short ID (the base and untracked with the engine); a row's right-click has Copy Name.<br>CLI: Via `amonhen run` (`stashBases`).<br>TUI: On the bottom line when Enter shows the stash. |
-| Apply, Pop, Drop… (undoable), Branch… | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: Branch… with the engine; Apply and Pop restore the index (`--index`) when they can.<br>CLI: Via `amonhen run`.<br>TUI: `a`, `o`, `x` and `b` in the sidebar. |
+| Stashes view (list and contents) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: Sidebar list; Show Stash opens it in the main view with Apply, Pop, Drop and Branch…, and Open Changes in VSCode's multi-file diff.<br>CLI: Listed by `refs`; `show stash@{n}`.<br>TUI: In the sidebar; Enter shows a stash's diff in the details.<br>iOS: A Workspace page; a row opens its contents, with the files' diffs. |
+| Stash row details (branch, base against HEAD, untracked) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: In the description, as the app's row: the branch, the base against HEAD, the time, untracked files and the base's short ID (the base and untracked with the engine); a row's right-click has Copy Name.<br>CLI: Via `amonhen run` (`stashBases`).<br>TUI: On the bottom line when Enter shows the stash.<br>iOS: In the row's subtitle, as the app's row. |
+| Apply, Pop, Drop… (undoable), Branch… | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: Branch… with the engine; Apply and Pop restore the index (`--index`) when they can.<br>CLI: Via `amonhen run`.<br>TUI: `a`, `o`, `x` and `b` in the sidebar.<br>iOS: A row's swipes (Pop and Apply, Drop) and long press; not undoable yet. |
 
 ## 5b. Reflog
 

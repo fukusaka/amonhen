@@ -8,6 +8,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let sidebar: SidebarViewController
     private let history: HistoryViewController
     private let workingCopy: WorkingCopyViewController
+    private let stashes: StashesViewController
     private let details = CommitDetailViewController()
     /// 真ん中の列（History と Working Copy を入れ替える）。
     private let middle = UINavigationController()
@@ -21,6 +22,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         sidebar = SidebarViewController(close: close)
         history = HistoryViewController(repository: repository, location: location, connected: connected)
         workingCopy = WorkingCopyViewController(repository: repository)
+        stashes = StashesViewController(repository: repository)
         right = UINavigationController(rootViewController: details)
         actions = RepositoryActions(repository: repository)
         super.init(style: .tripleColumn)
@@ -37,7 +39,15 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         setViewController(right, for: .secondary)
         delegate = self
         sidebar.title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
-        history.onLoaded = { [weak self] refs in self?.sidebar.show(refs: refs) }
+        history.onLoaded = { [weak self] refs in
+            self?.sidebar.show(refs: refs)
+            self?.stashes.show(refs: refs)
+        }
+        stashes.onOpen = { [weak self] stash in
+            guard let self else { return }
+            details.show(commit: stash, stash: true)
+            showRight(details)
+        }
         history.onSelect = { [weak self] commit in self?.select(commit) }
         sidebar.onSelect = { [weak self] target in
             self?.showMiddle(.history)
@@ -56,6 +66,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.host = self
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
+        actions.install(on: stashes.navigationItem)
+        stashes.actions = actions
         actions.onChanged = { [weak self] in
             self?.history.reload()
             self?.workingCopy.reload()
@@ -88,11 +100,20 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     /// 真ん中の列を History か Working Copy にする。
     private func showMiddle(_ page: SidebarViewController.Page) {
-        let target: UIViewController = page == .history ? history : workingCopy
+        let target: UIViewController = switch page {
+        case .history: history
+        case .workingCopy: workingCopy
+        case .stashes: stashes
+        }
         if middle.viewControllers.first !== target {
             middle.setViewControllers([target], animated: false)
             // 右の列は、その画面で選んだもの（まだなら空）にする。
-            right.setViewControllers([page == .workingCopy ? placeholderPage("No File Selected") : details], animated: false)
+            let first: UIViewController = switch page {
+            case .history: details
+            case .workingCopy: placeholderPage("No File Selected")
+            case .stashes: placeholderPage("No Stash Selected")
+            }
+            right.setViewControllers([first], animated: false)
         }
         sidebar.select(page)
         show(.supplementary)
@@ -141,7 +162,7 @@ final class SidebarViewController: UICollectionViewController {
     /// Workspace の行を選んだとき。
     var onWorkspace: ((Page) -> Void)?
 
-    enum Page { case workingCopy, history }
+    enum Page { case workingCopy, history, stashes }
     private let close: () -> Void
     private var data: UICollectionViewDiffableDataSource<Section, Item>!
 
@@ -189,29 +210,55 @@ final class SidebarViewController: UICollectionViewController {
         select(.history)
     }
 
-    private static func workspaceItem(_ page: Page, changes: Int? = nil) -> Item {
-        Item(section: .workspace, name: page == .history ? "History" : "Working Copy", target: nil, isHead: false,
-             detail: changes.map { $0 == 0 ? "No changes" : "\($0) changed" })
+    private func workspaceItem(_ page: Page) -> Item {
+        switch page {
+        case .workingCopy:
+            Item(section: .workspace, name: "Working Copy", target: nil, isHead: false,
+                 detail: changes.map { $0 == 0 ? "No changes" : "\($0) changed" })
+        case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil)
+        case .stashes:
+            Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
+        }
+    }
+
+    private static func page(of item: Item) -> Page {
+        switch item.name {
+        case "History": .history
+        case "Stashes": .stashes
+        default: .workingCopy
+        }
     }
 
     private var changes: Int?
+    private var stashCount: Int?
     /// 中央の列に出ている画面。
     private var page: Page = .history
 
     /// Working Copy の行に変更の数を出す。
     func show(changes: Int?) {
         guard isViewLoaded, changes != self.changes || data.snapshot(for: .workspace).items.isEmpty else { return }
+        self.changes = changes
+        applyWorkspace()
+    }
+
+    /// Stashes の行に stash の数を出す。
+    private func show(stashes: Int) {
+        guard isViewLoaded, stashes != stashCount else { return }
+        stashCount = stashes
+        applyWorkspace()
+    }
+
+    private func applyWorkspace() {
         let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
         let wasWorkspace = selected.map { $0.section == .workspace } ?? false
-        self.changes = changes
-        apply(section: .workspace, [Self.workspaceItem(.workingCopy, changes: changes), Self.workspaceItem(.history)])
+        apply(section: .workspace, [workspaceItem(.workingCopy), workspaceItem(.history), workspaceItem(.stashes)])
         if wasWorkspace { select(page) }
     }
 
     /// Workspace の行を選んだ形にする。
     func select(_ page: Page) {
         self.page = page
-        let item = page == .history ? Self.workspaceItem(.history) : Self.workspaceItem(.workingCopy, changes: changes)
+        let item = workspaceItem(page)
         if let path = data.indexPath(for: item) {
             collectionView.selectItem(at: path, animated: false, scrollPosition: [])
         }
@@ -219,7 +266,12 @@ final class SidebarViewController: UICollectionViewController {
 
     private static func symbol(_ item: Item) -> String {
         switch item.section {
-        case .workspace: item.name == "History" ? "clock" : "square.and.pencil"
+        case .workspace:
+            switch page(of: item) {
+            case .history: "clock"
+            case .workingCopy: "square.and.pencil"
+            case .stashes: "archivebox"
+            }
         case .branches: item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
         case .remotes: "network"
         case .tags: "tag"
@@ -238,6 +290,7 @@ final class SidebarViewController: UICollectionViewController {
         apply(section: .branches, items(.local, .branches))
         apply(section: .remotes, items(.remote, .remotes))
         apply(section: .tags, items(.tag, .tags), expanded: false)
+        show(stashes: refs.items.filter { $0.kind == .stash }.count)
     }
 
     private func apply(section: Section, _ items: [Item], expanded: Bool = true) {
@@ -252,7 +305,7 @@ final class SidebarViewController: UICollectionViewController {
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = data.itemIdentifier(for: indexPath) else { return }
         if item.section == .workspace {
-            onWorkspace?(item.name == "History" ? .history : .workingCopy)
+            onWorkspace?(Self.page(of: item))
         } else if let target = item.target {
             onSelect?(target)
         }
@@ -263,6 +316,8 @@ final class SidebarViewController: UICollectionViewController {
 final class CommitDetailViewController: UITableViewController {
     var repository: Repository?
     private var commit: Data?
+    /// stash を出している（中身は土台からの変更、未追跡のファイルも）。
+    private var stash = false
     private var info: CommitInfo?
     private var changes: CommitChanges?
     private var failure: String?
@@ -286,9 +341,10 @@ final class CommitDetailViewController: UITableViewController {
         updateTitle()
     }
 
-    func show(commit: Data) {
-        guard commit != self.commit, let repository else { return }
+    func show(commit: Data, stash: Bool = false) {
+        guard commit != self.commit || stash != self.stash, let repository else { return }
         self.commit = commit
+        self.stash = stash
         info = nil
         changes = nil
         failure = nil
@@ -297,7 +353,7 @@ final class CommitDetailViewController: UITableViewController {
         let oid = commit.map { String(format: "%02x", $0) }.joined()
         DispatchQueue.global(qos: .userInitiated).async {
             let info = Result { try repository.commitInfo(oid: oid) }
-            let changes = Result { try repository.changes(of: commit) }
+            let changes = Result { try stash ? repository.stashChanges(of: commit) : repository.changes(of: commit) }
             DispatchQueue.main.async { [self] in
                 guard self.commit == commit else { return }
                 self.info = try? info.get()
