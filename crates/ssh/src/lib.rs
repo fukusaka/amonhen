@@ -390,12 +390,76 @@ impl Transport for NativeSsh {
         Ok(conn)
     }
 
-    fn upload(&self, target: &Target, _local: &Path, _remote: &str) -> Result<()> {
-        Err(tr!(
-            "The built-in SSH can’t send the engine to a Windows SSH host ({host}) yet",
-            host = target.destination
-        )
-        .into())
+    /// SSH 先の `scp -t`（scp の受け手。Windows の OpenSSH にもある）に、scp の古い取り決めで 1 つのファイルを送る
+    /// （Windows の SSH 先にエンジンを置くのに使う）。
+    fn upload(&self, target: &Target, local: &Path, remote: &str) -> Result<()> {
+        let address = self.address(target)?;
+        let data = std::fs::read(local)
+            .map_err(|e| tr!("Can’t read {path}: {e}", path = local.display(), e = e))?;
+        let name = remote
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(remote)
+            .to_owned();
+        let failed = |e: String| -> amonhen_model::Error {
+            tr!(
+                "Can’t send {name} to the SSH host ({host}): {e}",
+                name = name,
+                host = address.host,
+                e = e
+            )
+            .into()
+        };
+        self.runtime.block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let handle = self.session(&address, true).await.map_err(failed)?;
+            let channel = handle
+                .channel_open_session()
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            channel
+                .exec(true, format!("scp -t \"{remote}\""))
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            let mut stream = channel.into_stream();
+            // 受け手は区切りごとに 0 を返す（1・2 なら続く 1 行がエラー）。
+            async fn ack(
+                stream: &mut (impl AsyncReadExt + Unpin),
+            ) -> std::result::Result<(), String> {
+                let mut byte = [0u8; 1];
+                stream
+                    .read_exact(&mut byte)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if byte[0] == 0 {
+                    return Ok(());
+                }
+                let mut line = Vec::new();
+                while stream.read_exact(&mut byte).await.is_ok() && byte[0] != b'\n' {
+                    line.push(byte[0]);
+                }
+                Err(String::from_utf8_lossy(&line).trim().to_owned())
+            }
+            ack(&mut stream).await.map_err(failed)?;
+            let header = format!("C0755 {} {name}\n", data.len());
+            stream
+                .write_all(header.as_bytes())
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            ack(&mut stream).await.map_err(failed)?;
+            stream
+                .write_all(&data)
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            stream
+                .write_all(&[0])
+                .await
+                .map_err(|e| failed(e.to_string()))?;
+            stream.flush().await.map_err(|e| failed(e.to_string()))?;
+            ack(&mut stream).await.map_err(failed)?;
+            let _ = stream.shutdown().await;
+            Ok(())
+        })
     }
 }
 
