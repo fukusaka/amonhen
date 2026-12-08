@@ -191,7 +191,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Pop the latest stash (asks first) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: Pop Latest Stash… on the Stashes header and in the Command Palette; a row's Pop asks too.<br>CLI: Via `amonhen run`.<br>TUI: `S`, naming the stash and its message, as do `a` and `o` on a stash in the sidebar. |
 | Activity spinner and count | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: VSCode's progress notifications.<br>TUI: The top line names the running operation.<br>iOS: A spinner in the toolbar while an operation runs; no count. |
 | Refresh, Rebuild History and Verify Signatures Again | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: Rebuild History in the sidebar's ⋯ and the command palette, with the engine; Verify Signatures Again there too, with or without it.<br>CLI: `log --rebuild`, `daemon rebuild`.<br>TUI: `Ctrl-r` refreshes; Rebuild History and Verify Signatures Again are in the command list; `Ctrl-l` redraws the screen without reloading. |
-| Undo the last operation (asks, names what it puts back) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | VSCode: The title's Undo and the Command Palette ask; a notification's Undo, pressed right after the operation, doesn't.<br>CLI: `undo` (`--peek` to see it first).<br>TUI: `u`. |
+| Undo the last operation (asks, names what it puts back) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: The title's Undo and the Command Palette ask; a notification's Undo, pressed right after the operation, doesn't.<br>CLI: `undo` (`--peek` to see it first).<br>TUI: `u`.<br>iOS: The toolbar's Undo, in a sheet with the drawing when branches move. |
 | History search with scopes (subject, author, ID, path, contents) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | VSCode: With the engine; the ▾ before the field has the app's nine ways to search.<br>CLI: `log <query>`.<br>TUI: `/` in History. |
 | Ahead/behind badges | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: On the sidebar's branch rows.<br>CLI: In `status`.<br>TUI: On the sidebar's branches and the top line.<br>iOS: On the Push and Pull buttons. |
 | Toolbar customization | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: The palette works like NSToolbar's and slides down under the header bar over the content like its sheet, without changing the window's size, with no Show (icon/text) choice since the header bar shows icons; the Repository menu and the main menu take the menu bar's place and stay put.<br>Windows: The palette slides down over the content like NSToolbar's sheet. The toolbar is edited in a row at the top of the sheet, as the window's title bar takes no drags; the title bar's toolbar dims and follows each change. Drag items, spaces, flexible spaces or the default set onto that row, drag along it to reorder, and drag back onto the palette or drop anywhere else to remove; Show picks icon and text, icon only or text only.<br>TUI: No toolbar; operations are keys. |
@@ -203,7 +203,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | Stashes view (list and contents) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: Sidebar list; Show Stash opens it in the main view with Apply, Pop, Drop and Branch…, and Open Changes in VSCode's multi-file diff.<br>CLI: Listed by `refs`; `show stash@{n}`.<br>TUI: In the sidebar; Enter shows a stash's diff in the details.<br>iOS: A Workspace page; a row opens its contents, with the files' diffs. |
 | Stash row details (branch, base against HEAD, untracked) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: In the description, as the app's row: the branch, the base against HEAD, the time, untracked files and the base's short ID (the base and untracked with the engine); a row's right-click has Copy Name.<br>CLI: Via `amonhen run` (`stashBases`).<br>TUI: On the bottom line when Enter shows the stash.<br>iOS: In the row's subtitle, as the app's row. |
-| Apply, Pop, Drop… (undoable), Branch… | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: Branch… with the engine; Apply and Pop restore the index (`--index`) when they can.<br>CLI: Via `amonhen run`.<br>TUI: `a`, `o`, `x` and `b` in the sidebar.<br>iOS: A row's swipes (Pop and Apply, Drop) and long press; not undoable yet. |
+| Apply, Pop, Drop… (undoable), Branch… | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: Branch… with the engine; Apply and Pop restore the index (`--index`) when they can.<br>CLI: Via `amonhen run`.<br>TUI: `a`, `o`, `x` and `b` in the sidebar.<br>iOS: A row's swipes (Pop and Apply, Drop) and long press. |
 
 ## 5b. Reflog
 
@@ -216,7 +216,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Reset to a commit (Soft / Mixed / Hard, Hard stashes first, undoable) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: With the engine only.<br>CLI: Via `amonhen run`.<br>TUI: `R` in History or Reflog.<br>iOS: From Reflog's long press, in a sheet with the drawing; not undoable yet. |
+| Reset to a commit (Soft / Mixed / Hard, Hard stashes first, undoable) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: With the engine only.<br>CLI: Via `amonhen run`.<br>TUI: `R` in History or Reflog.<br>iOS: From Reflog's long press, in a sheet with the drawing. |
 
 ## 5d. Range Diff
 
@@ -409,7 +409,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | A sheet before remote, HEAD-moving and deleting operations | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | GTK4: Name prompts and every confirmation are the same sheet. Return presses the default button wherever the focus is (a drop-down or a radio too), as on macOS.<br>VSCode: Modals, and QuickPicks for Fetch, Pull and Push; Switch Branch… switches at once, as the app's switcher does.<br>TUI: Asked on the bottom line; the before and after drawings lie over the screen. |
-| Undo of git operations (`undo.json`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |  |
+| Undo of git operations (`undo.json`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | Disabled controls say why in their tooltip | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: Commands that can't be used aren't shown (when clauses). The sidebar title's Pull and Push can't be disabled with a tooltip, so they stay enabled (Push becomes Publish for a branch without an upstream), and pressing one with nothing to do says why in a message.<br>Windows: WinUI shows no tooltip on a disabled control, so disabled buttons and boxes carry theirs on a wrapper, and the toolbar's Push, which can't be wrapped, is drawn faded while it stays enabled (pressing it beeps); Commit says why.<br>TUI: A key that can't act says why on the bottom line. |
 
 ## 12. GitHub

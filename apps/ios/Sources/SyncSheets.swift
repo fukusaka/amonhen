@@ -273,6 +273,8 @@ final class RepositoryActions {
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
     var currentBranch: String? { status?.branch }
+    /// 次に Undo される操作の名前（なければ nil）。
+    private var undoLabel: String?
     private var outgoing = 0
     private var incoming = 0
     private var bars: [WeakItem] = []
@@ -294,6 +296,7 @@ final class RepositoryActions {
     func refresh() {
         DispatchQueue.global(qos: .utility).async { [repository] in
             let status = try? repository.loadStatus()
+            let undo = (try? repository.undoPeek())??.label
             var counts = (0, 0)
             if let upstream = status?.upstream {
                 func count(_ base: String, _ tip: String) -> Int {
@@ -303,6 +306,7 @@ final class RepositoryActions {
             }
             DispatchQueue.main.async { [self] in
                 self.status = status
+                undoLabel = undo
                 (outgoing, incoming) = counts
                 bars.compactMap(\.item).forEach(layout)
             }
@@ -329,7 +333,13 @@ final class RepositoryActions {
             pull.badge = incoming > 0 ? .count(incoming) : nil
             push.badge = outgoing > 0 ? .count(outgoing) : nil
         }
-        var right = [push, pull, fetch]
+        // 最後の操作を戻す（macOS のツールバーの Undo と同じ。戻すものがなければ押せない）。
+        let undo = UIBarButtonItem(
+            title: "Undo", image: UIImage(systemName: "arrow.uturn.backward"),
+            primaryAction: UIAction { [weak self] _ in self?.undoWithConfirmation() })
+        undo.isEnabled = undoLabel != nil && running == 0
+        undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? "Nothing to Undo"
+        var right = [push, pull, fetch, undo]
         if running > 0 {
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
@@ -823,5 +833,44 @@ nonisolated private struct PullPreviews: Sendable {
         }
         let rebased = rebase.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: "After the rebase") }
         return (merged, rebased, now)
+    }
+}
+
+// MARK: - Undo
+
+extension RepositoryActions {
+    /// 最後の操作を戻す前に、何を戻すか（記録の名前と種類）と、ブランチが戻るなら前と後の絵を見せる。
+    func undoWithConfirmation() {
+        read("Couldn’t Undo", { [repository] () -> (UndoPeek, MovePreview?)? in
+            guard let peek = try repository.undoPeek() else { return nil }
+            // 今のブランチを先に。作られた・消されたブランチは描かない。
+            let move = peek.moves.first { $0.name == peek.head && $0.from != nil && $0.to != nil }
+                ?? peek.moves.first { $0.from != nil && $0.to != nil }
+            let preview = move.flatMap { m in
+                try? repository.info(["op": "movePreview", "from": m.from!, "to": m.to!], as: MovePreview.self)
+            }
+            return (peek, preview)
+        }) { [self] found in
+            guard let (peek, preview) = found else { return inform("Nothing to Undo", "There is no operation to undo.") }
+            // 何を戻すかは記録による（ファイルだけを戻す記録は、HEAD とブランチに触らない）。
+            let what = switch peek.kind {
+            case "files": "Puts the files back as they were. HEAD and the index stay."
+            case "stash": "Brings back the dropped stash."
+            case "rename": "Gives the branch its earlier name back."
+            default: "Returns HEAD and the branches to where they were."
+            }
+            let sheet = SyncSheet(title: "Undo “\(peek.label)”?", ok: "Undo")
+            sheet.note = what
+            let move = peek.moves.first { $0.name == peek.head && $0.from != nil && $0.to != nil }
+                ?? peek.moves.first { $0.from != nil && $0.to != nil }
+            if let move, let drawing = preview?.drawing {
+                sheet.drawing = MoveDrawingView(drawing, moving: move.name, kind: "local", afterTitle: "After the undo",
+                                                lostNote: "taken off", lostColor: nil)
+            }
+            sheet.completion = { [self] choice, _ in
+                if choice == .ok { perform([["op": "undo"]], failure: "Couldn’t Undo") }
+            }
+            if let host { sheet.present(on: host) }
+        }
     }
 }
