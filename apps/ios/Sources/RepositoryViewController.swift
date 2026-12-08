@@ -13,6 +13,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let middle = UINavigationController()
     /// 右の列（コミットの詳細か、Working Copy のファイルの差分）。
     private let right: UINavigationController
+    /// バーのボタン（ブランチの切り替え・Fetch・Pull・Push）。
+    private let actions: RepositoryActions
 
     init(repository: Repository, location: String, connected: TimeInterval, close: @escaping () -> Void) {
         self.repository = repository
@@ -20,6 +22,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         history = HistoryViewController(repository: repository, location: location, connected: connected)
         workingCopy = WorkingCopyViewController(repository: repository)
         right = UINavigationController(rootViewController: details)
+        actions = RepositoryActions(repository: repository)
         super.init(style: .tripleColumn)
         details.repository = repository
         preferredDisplayMode = .twoBesideSecondary
@@ -45,8 +48,19 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy.onRefresh = { [weak self] page in self?.replaceRight(page) }
         workingCopy.onChange = { [weak self] committed, count in
             self?.sidebar.show(changes: count)
-            if committed { self?.history.reload() }
+            if committed {
+                self?.history.reload()
+                self?.actions.refresh()
+            }
         }
+        actions.host = self
+        actions.install(on: history.navigationItem)
+        actions.install(on: workingCopy.navigationItem)
+        actions.onChanged = { [weak self] in
+            self?.history.reload()
+            self?.workingCopy.reload()
+        }
+        actions.refresh()
         // 変更の数をサイドバーに出すため、最初に一度読む。
         workingCopy.loadViewIfNeeded()
     }
@@ -60,13 +74,13 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         showRight(details)
     }
 
-    /// 右の列に `page` だけを置く。1 列のときはそのページへ進む。
     /// 右の列の中身だけを替える（前には出さない）。たたんだ形（iPhone）では右の列が見えていないので何もしない。
     private func replaceRight(_ page: UIViewController) {
         guard !isCollapsed else { return }
         right.setViewControllers([page], animated: false)
     }
 
+    /// 右の列に `page` だけを置く。1 列のときはそのページへ進む。
     private func showRight(_ page: UIViewController) {
         if right.viewControllers != [page] { right.setViewControllers([page], animated: false) }
         show(.secondary)

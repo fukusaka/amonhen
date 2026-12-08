@@ -75,11 +75,6 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     staged = status.items.filter(\.isStaged)
                     unstaged = status.items.filter(\.isUnstaged)
                     failure = nil
-                    navigationItem.prompt = status.branch.map { branch in
-                        var text = branch
-                        if status.ahead > 0 || status.behind > 0 { text += "  ↑\(status.ahead) ↓\(status.behind)" }
-                        return text
-                    }
                     onChange?(false, status.items.count)
                     reopen()
                 case let .failure(error):

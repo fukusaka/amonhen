@@ -1,0 +1,722 @@
+import AmonhenKit
+import UIKit
+
+/// `between` の答え: 片側にだけあるコミット（新しい順）。
+struct CommitRange: Decodable, Sendable {
+    struct Commit: Decodable, Sendable {
+        let oid: String
+        let subject: String
+        let author: String
+        let time: Int64
+    }
+
+    let count: Int
+    let commits: [Commit]
+
+    static let empty = CommitRange(count: 0, commits: [])
+}
+
+/// pull での上流の取り込み方（`crates/model` の `PullMode`）。
+enum PullMode: String, CaseIterable {
+    /// git の設定（`pull.rebase`・`pull.ff`）に任せる。端末の `git pull` と同じ。
+    case git
+    case merge, rebase, fastForwardOnly
+
+    var title: String {
+        switch self {
+        case .git: "Follow git’s settings"
+        case .merge: "Merge"
+        case .rebase: "Rebase"
+        case .fastForwardOnly: "Fast-Forward Only"
+        }
+    }
+}
+
+/// Fetch・Pull・Push の確認のシート（macOS のシートを iOS の形にしたもの）。上に選ぶもの（取り込み元・取り込み方・
+/// 名前）と説明、その下に送る・取り込むコミットの一覧。右上のボタンで実行し、左上の Cancel で閉じる。
+final class SyncSheet: UITableViewController {
+    struct Picker {
+        let title: String
+        let options: [String]
+        var selected = 0
+    }
+
+    enum Choice { case ok, other, cancel }
+
+    var pickers: [Picker] = []
+    /// 名前を入れる欄（Publish の「Name there」）。
+    var field: (title: String, text: String)?
+    /// 説明（選んだものに合わせて `update` で書き直す）。
+    var note = ""
+    /// 押せない理由。あれば右上のボタンを押せなくする。
+    var blocked: String?
+    var lists: [(title: String, range: CommitRange)] = []
+    /// 選んだもの・入れた名前が変わったとき。`note`・`blocked` を書き直す。
+    var update: ((SyncSheet) -> Void)?
+    var completion: ((Choice, SyncSheet) -> Void)?
+    private let ok: String
+    private let destructive: Bool
+    private let other: String?
+    private var answered = false
+    private let textField = UITextField()
+
+    init(title: String, ok: String, destructive: Bool = false, other: String? = nil) {
+        self.ok = ok
+        self.destructive = destructive
+        self.other = other
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    var fieldText: String { textField.text?.trimmingCharacters(in: .whitespaces) ?? "" }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(.cancel) })
+        let button = UIBarButtonItem(title: ok, primaryAction: UIAction { [weak self] _ in self?.finish(.ok) })
+        button.style = .done
+        if destructive { button.tintColor = .systemRed }
+        navigationItem.rightBarButtonItem = button
+        // 題は長くなる（ブランチ名・数）ので、iPhone の幅でも切れないよう 2 行まで折り返して縮める。
+        let heading = UILabel()
+        heading.text = title
+        heading.font = .preferredFont(forTextStyle: .headline)
+        heading.numberOfLines = 2
+        heading.textAlignment = .center
+        heading.adjustsFontSizeToFitWidth = true
+        heading.minimumScaleFactor = 0.8
+        navigationItem.titleView = heading
+        if let other {
+            toolbarItems = [.flexibleSpace(), UIBarButtonItem(title: other, primaryAction: UIAction { [weak self] _ in
+                self?.finish(.other)
+            }), .flexibleSpace()]
+            navigationController?.isToolbarHidden = false
+        }
+        textField.text = field?.text
+        textField.clearButtonMode = .whileEditing
+        textField.autocapitalizationType = .none
+        textField.autocorrectionType = .no
+        textField.addAction(UIAction { [weak self] _ in self?.changed() }, for: .editingChanged)
+        changed()
+    }
+
+    private func changed() {
+        update?(self)
+        navigationItem.rightBarButtonItem?.isEnabled = blocked == nil && (field == nil || !fieldText.isEmpty)
+        // 説明の段（最初の節の脚注）だけを書き直す（選ぶものの行は作り直さない）。
+        if let footer = tableView.footerView(forSection: 0) {
+            var content = footer.defaultContentConfiguration()
+            content.text = footerText
+            footer.contentConfiguration = content
+            UIView.performWithoutAnimation { tableView.performBatchUpdates(nil) }
+        }
+    }
+
+    private var footerText: String { [blocked, note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n") }
+
+    private func finish(_ choice: Choice) {
+        guard !answered else { return }
+        answered = true
+        view.endEditing(true)
+        dismiss(animated: true) { [self] in completion?(choice, self) }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 1 + lists.count }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if section == 0 { return pickers.count + (field == nil ? 0 : 1) }
+        let range = lists[section - 1].range
+        return max(range.commits.count, 1) + (range.count > range.commits.count ? 1 : 0)
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 0 ? nil : "\(lists[section - 1].title) (\(lists[section - 1].range.count))"
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        section == 0 ? footerText : nil
+    }
+
+    override func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        // 最初の節には見出しがないので、上に空きを作らない。
+        section == 0 ? 8 : UITableView.automaticDimension
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        if indexPath.section == 0 {
+            var content = UIListContentConfiguration.valueCell()
+            if indexPath.row < pickers.count {
+                let index = indexPath.row
+                content.text = pickers[index].title
+                content.textProperties.numberOfLines = 1
+                let button = UIButton(configuration: .plain())
+                button.menu = UIMenu(children: pickers[index].options.enumerated().map { option in
+                    UIAction(title: option.element, state: option.offset == pickers[index].selected ? .on : .off) { [weak self] _ in
+                        self?.pickers[index].selected = option.offset
+                        self?.changed()
+                    }
+                })
+                button.showsMenuAsPrimaryAction = true
+                button.changesSelectionAsPrimaryAction = true
+                button.configuration?.titleLineBreakMode = .byTruncatingTail
+                button.sizeToFit()
+                // 選んだものの名前が長いときは、見出しの分を残して末尾を切る。
+                button.frame.size.width = min(button.frame.width, max(tableView.bounds.width - 190, 120))
+                cell.accessoryView = button
+            } else if let field {
+                content.text = field.title
+                textField.frame.size = CGSize(width: 220, height: 34)
+                textField.textAlignment = .right
+                cell.accessoryView = textField
+            }
+            cell.contentConfiguration = content
+            return cell
+        }
+        let range = lists[indexPath.section - 1].range
+        var content = cell.defaultContentConfiguration()
+        if range.commits.isEmpty {
+            content.text = "None"
+            content.textProperties.color = .secondaryLabel
+        } else if indexPath.row < range.commits.count {
+            let commit = range.commits[indexPath.row]
+            content.text = commit.subject
+            content.textProperties.numberOfLines = 1
+            let date = Date(timeIntervalSince1970: TimeInterval(commit.time))
+            content.secondaryText = "\(commit.oid.prefix(8)) · \(commit.author) · \(date.formatted(date: .abbreviated, time: .shortened))"
+            content.secondaryTextProperties.color = .secondaryLabel
+        } else {
+            content.text = "\(range.count - range.commits.count) more"
+            content.textProperties.color = .secondaryLabel
+        }
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    /// `host` の上にシートとして出す。
+    func present(on host: UIViewController) {
+        let navigation = UINavigationController(rootViewController: self)
+        navigation.modalPresentationStyle = .formSheet
+        navigation.sheetPresentationController?.detents = [.medium(), .large()]
+        navigation.sheetPresentationController?.prefersGrabberVisible = true
+        // 外を押して閉じたときも Cancel と同じに扱う。
+        navigation.presentationController?.delegate = self
+        host.present(navigation, animated: true)
+    }
+}
+
+extension SyncSheet: UIAdaptivePresentationControllerDelegate {
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard !answered else { return }
+        answered = true
+        completion?(.cancel, self)
+    }
+}
+
+/// ツールバーの操作（ブランチの切り替え・Fetch・Pull・Push）。History と Working Copy のバーに同じボタンを出す。
+/// 状態は SSH 先から読むので、読むのも実行するのも裏のスレッドで行う。
+@MainActor
+final class RepositoryActions {
+    private let repository: Repository
+    /// シートを出す先。
+    weak var host: UIViewController?
+    /// 操作でリポジトリが変わったとき（History・Working Copy・サイドバーを読み直す）。
+    var onChanged: (() -> Void)?
+    private var running = 0
+    private var status: WorkingStatus?
+    private var outgoing = 0
+    private var incoming = 0
+    private var bars: [WeakItem] = []
+
+    private struct WeakItem { weak var item: UINavigationItem? }
+
+    init(repository: Repository) {
+        self.repository = repository
+    }
+
+    /// `item` のバーにボタンを置く（今の状態は `refresh` で入れる）。
+    func install(on item: UINavigationItem) {
+        bars.append(WeakItem(item: item))
+        item.leftItemsSupplementBackButton = true
+        layout(item)
+    }
+
+    /// 今のブランチと、送る・取り込むコミットの数を読み直してボタンに出す。
+    func refresh() {
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            let status = try? repository.loadStatus()
+            var counts = (0, 0)
+            if let upstream = status?.upstream {
+                func count(_ base: String, _ tip: String) -> Int {
+                    (try? repository.info(["op": "between", "base": base, "tip": tip, "limit": 1], as: CommitRange.self))?.count ?? 0
+                }
+                counts = (count(upstream, "HEAD"), count("HEAD", upstream))
+            }
+            DispatchQueue.main.async { [self] in
+                self.status = status
+                (outgoing, incoming) = counts
+                bars.compactMap(\.item).forEach(layout)
+            }
+        }
+    }
+
+    private func layout(_ item: UINavigationItem) {
+        // 今のブランチの名前（macOS のツールバーのブランチの切り替えと同じく、名前そのものを押す）。
+        let branch = UIBarButtonItem(
+            title: status.map { $0.branch ?? "Detached HEAD" } ?? "…",
+            primaryAction: UIAction { [weak self] _ in self?.switchBranch() })
+        let fetch = UIBarButtonItem(
+            title: "Fetch", image: UIImage(systemName: "arrow.trianglehead.2.clockwise"),
+            primaryAction: UIAction { [weak self] _ in self?.fetch() })
+        let pull = UIBarButtonItem(
+            title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.pull() })
+        let push = UIBarButtonItem(
+            title: "Push", image: UIImage(systemName: "arrow.up"), primaryAction: UIAction { [weak self] _ in self?.push() })
+        // detached HEAD では Pull・Push はできない（macOS と同じくボタンを押せなくする）。
+        let detached = status != nil && status?.branch == nil
+        pull.isEnabled = !detached
+        push.isEnabled = !detached
+        if #available(iOS 26.0, *) {
+            pull.badge = incoming > 0 ? .count(incoming) : nil
+            push.badge = outgoing > 0 ? .count(outgoing) : nil
+        }
+        var right = [push, pull, fetch]
+        if running > 0 {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.startAnimating()
+            right.append(UIBarButtonItem(customView: spinner))
+        }
+        item.leftBarButtonItems = [branch]
+        item.rightBarButtonItems = right
+    }
+
+    // MARK: - 実行
+
+    /// 命令を順に実行し、終わったら読み直す。失敗すれば `failure` を題にして知らせる。
+    private func perform(_ commands: [[String: Any]], failure: String) {
+        guard let json = try? commands.map(Repository.json) else { return }
+        running += 1
+        bars.compactMap(\.item).forEach(layout)
+        DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            let result = Result { for command in json { try repository.run(json: command) } }
+            DispatchQueue.main.async { [self] in
+                running -= 1
+                if case let .failure(error) = result { inform(failure, "\(error)") }
+                onChanged?()
+                refresh()
+            }
+        }
+    }
+
+    /// 裏で読んでから、表で続ける。読めなければ知らせる。
+    private func read<T>(_ failure: String, _ work: @escaping () throws -> T, then: @escaping (T) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result(catching: work)
+            DispatchQueue.main.async { [self] in
+                switch result {
+                case let .success(value): then(value)
+                case let .failure(error): inform(failure, "\(error)")
+                }
+            }
+        }
+    }
+
+    private func inform(_ title: String, _ message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        host?.present(alert, animated: true)
+    }
+
+    private func ask(_ title: String, _ message: String?, actions: [(String, UIAlertAction.Style, () -> Void)]) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        for (name, style, action) in actions { alert.addAction(UIAlertAction(title: name, style: style) { _ in action() }) }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        host?.present(alert, animated: true)
+    }
+
+    nonisolated private struct Remotes: Decodable { struct Remote: Decodable { let name: String }; let remotes: [Remote] }
+
+    nonisolated private func remotes() throws -> [String] { try repository.info(["op": "remotes"], as: Remotes.self).remotes.map(\.name) }
+
+    // MARK: - Fetch
+
+    /// どこから取るかを確かめてから取る（リモートがいくつもあれば、すべてか 1 つかを選ぶ）。
+    func fetch() {
+        read("Couldn’t Fetch", remotes) { [self] remotes in
+            guard !remotes.isEmpty else { return inform("Can’t Fetch", "This repository has no remotes.") }
+            if remotes.count == 1 {
+                return ask("Fetch from \(remotes[0])?", nil, actions: [("Fetch", .default, { [self] in
+                    perform([["op": "fetch"]], failure: "Couldn’t Fetch")
+                })])
+            }
+            let sheet = SyncSheet(title: "Fetch?", ok: "Fetch")
+            sheet.pickers = [.init(title: "From", options: ["All Remotes (\(remotes.joined(separator: ", ")))"] + remotes)]
+            sheet.completion = { [self] choice, sheet in
+                guard choice == .ok else { return }
+                var command: [String: Any] = ["op": "fetch"]
+                let picked = sheet.pickers[0].selected
+                if picked > 0 { command["remote"] = remotes[picked - 1] }
+                perform([command], failure: "Couldn’t Fetch")
+            }
+            if let host { sheet.present(on: host) }
+        }
+    }
+
+    // MARK: - Pull・Push の前に読むもの
+
+    nonisolated private struct SyncState {
+        let status: WorkingStatus
+        let refs: Refs
+        /// 上流（消えていれば nil）。
+        let upstream: String?
+        /// 上流になくて手元にある（push で送る）。
+        let outgoing: CommitRange
+        /// 上流にあって手元にない（pull で取り込む）。
+        let incoming: CommitRange
+        /// 上流のコミット（16 進、最後の Fetch の時点）。Force Push はリモートがこれのときだけ置き換える。
+        let upstreamTarget: String?
+    }
+
+    nonisolated private func syncState() throws -> SyncState {
+        let status = try repository.loadStatus()
+        let refs = try repository.loadRefs()
+        // 上流が消えた（gone）ブランチは上流なしとして扱う（Publish・Pull で取り込み元を選ぶ）。
+        let entry = status.branch.flatMap { name in refs.items.first { $0.kind == .local && $0.name == name } }
+        let upstream = entry.map { $0.gone ? nil : $0.detail } ?? status.upstream
+        guard let upstream else {
+            return SyncState(status: status, refs: refs, upstream: nil, outgoing: .empty, incoming: .empty, upstreamTarget: nil)
+        }
+        func range(_ base: String, _ tip: String) throws -> CommitRange {
+            try repository.info(["op": "between", "base": base, "tip": tip, "limit": 500], as: CommitRange.self)
+        }
+        let target = refs.items.first { $0.kind == .remote && $0.name == upstream }?.target
+        return SyncState(
+            status: status, refs: refs, upstream: upstream, outgoing: try range(upstream, "HEAD"),
+            incoming: try range("HEAD", upstream), upstreamTarget: target.map { $0.map { String(format: "%02x", $0) }.joined() })
+    }
+
+    // MARK: - Pull
+
+    /// 取り込むコミットと取り込み方を見せてから取り込む。上流がなければ取り込み元を選び、それを上流にして取り込む。
+    func pull() {
+        struct Defaults: Decodable { let pull: String; let pullRefuses: String? }
+        read("Couldn’t Pull", { [repository] in
+            (try self.syncState(), try? repository.info(["op": "syncDefaults"], as: Defaults.self))
+        }) { [self] state, defaults in
+            guard let branch = state.status.branch else { return inform("Can’t Pull", "HEAD is detached (on no branch).") }
+            let upstream = state.upstream
+            var sources: [String] = []
+            if upstream == nil {
+                let remotes = state.refs.items.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }.map(\.name)
+                let same = { (name: String) in name.split(separator: "/", maxSplits: 1).last.map(String.init) == branch }
+                sources = remotes.filter(same) + remotes.filter { !same($0) }
+                guard !sources.isEmpty else {
+                    return inform("No remote branch to pull from", "Fetch, or add a remote in the repository’s settings.")
+                }
+            }
+            let (outgoing, incoming) = (state.outgoing, state.incoming)
+            let changed = state.status.items.filter { $0.kind != .untracked }.count
+            let byGit = defaults.flatMap { PullMode(rawValue: $0.pull) } ?? .merge
+            let unset = defaults?.pullRefuses != nil
+            // 取り込み方を何も決めていなければ、git は分かれたブランチの pull を断る。
+            let refused = upstream != nil && outgoing.count > 0
+                && (incoming.count > 0 || defaults?.pullRefuses == "notFastForward") && unset
+            let title = upstream.map { incoming.count > 0 ? "Pull \(commits(incoming.count)) from \($0)?" : "Pull from \($0)?" }
+                ?? "Pull into \(branch)?"
+            let sheet = SyncSheet(title: title, ok: "Pull")
+            if !sources.isEmpty { sheet.pickers.append(.init(title: "From", options: sources)) }
+            let modes = PullMode.allCases
+            sheet.pickers.append(.init(title: "Integrate with", options: modes.map {
+                $0 == .git ? "\($0.title) (\(unset ? "not set" : byGit.title))" : $0.title
+            }))
+            if upstream != nil {
+                sheet.lists = [("Commits to pull", incoming), ("Commits only here", outgoing)]
+            }
+            sheet.update = { sheet in
+                let mode = modes[sheet.pickers.last?.selected ?? 0]
+                let method = mode == .git ? byGit : mode
+                var lines: [String] = []
+                var blocked: String?
+                if upstream == nil {
+                    lines.append("Sets \(sources[sheet.pickers[0].selected]) as the upstream, then pulls.")
+                } else if mode == .git && refused {
+                    blocked = "git won’t pull: the branches have diverged, and neither pull.rebase nor pull.ff says how to reconcile them. Choose Merge or Rebase for this pull (your settings stay as they are)."
+                } else if incoming.count == 0 {
+                    lines.append("Nothing new as of the last Fetch (Pull fetches first).")
+                } else if outgoing.count == 0 {
+                    lines.append("Moves \(branch) forward (fast-forward).")
+                } else {
+                    switch method {
+                    case .merge: lines.append("You have \(commits(outgoing.count, "local ")), so this makes a merge commit.")
+                    case .rebase: lines.append("Your \(commits(outgoing.count, "local ")) \(outgoing.count == 1 ? "is" : "are") replayed on top (\(outgoing.count == 1 ? "its ID changes" : "their IDs change")).")
+                    case .fastForwardOnly:
+                        blocked = "Fast-Forward Only can’t pull these: you have \(commits(outgoing.count, "local ")). Choose Merge or Rebase."
+                    case .git: break
+                    }
+                }
+                if changed > 0 { lines.append("\(changed) files have uncommitted changes. Pull stops if the incoming changes touch them.") }
+                sheet.note = lines.joined(separator: "\n")
+                sheet.blocked = blocked
+            }
+            sheet.completion = { [self] choice, sheet in
+                guard choice == .ok else { return }
+                let pull: [String: Any] = ["op": "pull", "mode": modes[sheet.pickers.last?.selected ?? 0].rawValue]
+                guard upstream == nil else { return perform([pull], failure: "Couldn’t Pull") }
+                let picked = sources[sheet.pickers[0].selected]
+                guard let slash = picked.firstIndex(of: "/") else { return }
+                perform([
+                    ["op": "configSet", "key": "branch.\(branch).remote", "value": String(picked[..<slash])],
+                    ["op": "configSet", "key": "branch.\(branch).merge", "value": "refs/heads/" + String(picked[picked.index(after: slash)...])],
+                    pull,
+                ], failure: "Couldn’t Pull")
+            }
+            if let host { sheet.present(on: host) }
+        }
+    }
+
+    // MARK: - Push
+
+    /// 送るコミットを見せてから送る。上流が先に進んでいれば、消えるコミットを見せて Pull… か Force Push を選ばせる。
+    /// 上流がなければ Publish（リモートと名前を選ぶ）。
+    func push(force: Bool = false) {
+        read("Couldn’t Push", { try self.syncState() }) { [self] state in
+            guard let branch = state.status.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
+            guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
+            let (outgoing, incoming) = (state.outgoing, state.incoming)
+            let diverged = !force && incoming.count > 0
+            guard force || outgoing.count > 0 else {
+                return inform("Nothing to push", "\(branch) has no commits that \(upstream) doesn’t have (as of the last Fetch).")
+            }
+            let replacing = force || diverged
+            let title: String
+            var note = ""
+            if diverged {
+                title = "\(upstream) has \(commits(incoming.count)) you don’t have"
+                note = "Pull them first, or force push to replace them. Force Push can’t be undone."
+            } else if force {
+                title = "Force push \(branch)?"
+                note = incoming.count > 0 ? "\(upstream) loses \(commits(incoming.count)). This can’t be undone."
+                    : "It fails if \(upstream) has moved since you last fetched."
+            } else {
+                title = "Push \(commits(outgoing.count)) to \(upstream)?"
+            }
+            let sheet = SyncSheet(title: title, ok: replacing ? "Force Push" : "Push", destructive: replacing,
+                                  other: diverged ? "Pull…" : nil)
+            sheet.note = note
+            sheet.lists = [("Commits to send", outgoing)]
+            if replacing { sheet.lists.append(("Commits \(upstream) will lose", incoming)) }
+            sheet.completion = { [self] choice, _ in
+                switch choice {
+                case .ok:
+                    guard let slash = upstream.firstIndex(of: "/") else { return }
+                    var command: [String: Any] = [
+                        "op": "push", "remote": String(upstream[..<slash]), "branch": branch,
+                        "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": replacing, "setUpstream": false,
+                    ]
+                    if replacing, let expect = state.upstreamTarget { command["expect"] = expect }
+                    perform([command], failure: "Couldn’t Push")
+                case .other: pull()
+                case .cancel: break
+                }
+            }
+            if let host { sheet.present(on: host) }
+        }
+    }
+
+    /// 上流のないブランチを、選んだリモートに作って上流にする。
+    private func publish(branch: String, state: SyncState) {
+        struct Entries: Decodable { struct Entry: Decodable { let key: String; let value: String }; let entries: [Entry] }
+        read("Couldn’t Publish", { [repository] in
+            (try self.remotes(), (try? repository.info(["op": "configList"], as: Entries.self))?.entries ?? [])
+        }) { [self] remotes, entries in
+            guard !remotes.isEmpty else { return inform("Can’t Publish", "This repository has no remotes.") }
+            let value = { (key: String) in entries.last { $0.key.lowercased() == key.lowercased() }?.value }
+            let preferred = [value("branch.\(branch).pushRemote"), value("remote.pushDefault"),
+                             remotes.count == 1 ? remotes[0] : "origin"].compactMap { $0 }.first { remotes.contains($0) }
+            let sheet = SyncSheet(title: "Publish \(branch)?", ok: "Publish")
+            sheet.pickers = [.init(title: "Remote", options: remotes, selected: preferred.flatMap(remotes.firstIndex) ?? 0)]
+            sheet.field = ("Name there", branch)
+            sheet.note = "This creates the branch on the remote and makes it the upstream (where Pull and Push go from now on)."
+            sheet.completion = { [self] choice, sheet in
+                guard choice == .ok, !sheet.fieldText.isEmpty else { return }
+                let remote = remotes[sheet.pickers[0].selected]
+                let remoteBranch = sheet.fieldText
+                let target = "\(remote)/\(remoteBranch)"
+                let push: [String: Any] = ["op": "push", "remote": remote, "branch": branch, "remoteBranch": remoteBranch,
+                                           "force": false, "setUpstream": true]
+                // その名前のブランチがもうリモートにある（最後の Fetch の時点）なら、作るのではなくそれを上流にする。
+                guard state.refs.items.contains(where: { $0.kind == .remote && $0.name == target }) else {
+                    return perform([push], failure: "Couldn’t Publish")
+                }
+                let setUpstream: [[String: Any]] = [
+                    ["op": "configSet", "key": "branch.\(branch).remote", "value": remote],
+                    ["op": "configSet", "key": "branch.\(branch).merge", "value": "refs/heads/\(remoteBranch)"],
+                ]
+                read("Couldn’t Publish", { [repository] in
+                    func range(_ base: String, _ tip: String) -> Int {
+                        (try? repository.info(["op": "between", "base": base, "tip": tip, "limit": 1], as: CommitRange.self))?.count ?? 0
+                    }
+                    return (range(target, branch), range(branch, target))
+                }) { [self] outgoing, incoming in
+                    if incoming > 0 {
+                        return ask("\(target) already exists",
+                                   "It has \(commits(incoming)) that \(branch) doesn’t (as of the last Fetch), so pushing would be refused. Make it the upstream and Pull first.",
+                                   actions: [("Set Upstream", .default, { [self] in perform(setUpstream, failure: "Couldn’t Publish") })])
+                    }
+                    ask("\(target) already exists",
+                        outgoing > 0 ? "This pushes \(commits(outgoing)) to it and makes it the upstream." : "It is the same as \(branch). This makes it the upstream.",
+                        actions: [(outgoing > 0 ? "Push" : "Set Upstream", .default, { [self] in perform([push], failure: "Couldn’t Publish") })])
+                }
+            }
+            if let host { sheet.present(on: host) }
+        }
+    }
+
+    // MARK: - ブランチの切り替え
+
+    /// ブランチを選んで切り替える（探す欄つきの一覧。新しいブランチもここから）。
+    func switchBranch() {
+        read("Couldn’t Read Branches", { [repository] in (try repository.loadRefs(), try repository.loadStatus()) }) { [self] refs, status in
+            let picker = BranchPicker(refs: refs)
+            picker.onPick = { [self] target in
+                let changed = status.items.filter { $0.kind != .untracked }.count
+                let carry = changed > 0 ? "\(changed) files with uncommitted changes come along." : nil
+                switch target {
+                case let .local(name):
+                    ask("Checkout \(name)?", carry, actions: [("Checkout", .default, { [self] in
+                        perform([["op": "checkout", "branch": name]], failure: "Couldn’t Checkout")
+                    })])
+                case let .remote(name):
+                    let local = String(name.split(separator: "/", maxSplits: 1).last ?? "")
+                    ask("Checkout \(name)?", (["Creates \(local) tracking \(name)."] + [carry].compactMap { $0 }).joined(separator: "\n"),
+                        actions: [("Checkout", .default, { [self] in
+                            perform([["op": "track", "remoteBranch": name]], failure: "Couldn’t Checkout")
+                        })])
+                case .new:
+                    newBranch()
+                }
+            }
+            let navigation = UINavigationController(rootViewController: picker)
+            navigation.modalPresentationStyle = .formSheet
+            navigation.sheetPresentationController?.detents = [.medium(), .large()]
+            navigation.sheetPresentationController?.prefersGrabberVisible = true
+            host?.present(navigation, animated: true)
+        }
+    }
+
+    /// 今の HEAD から新しいブランチを作って切り替える。
+    private func newBranch() {
+        let alert = UIAlertController(title: "New Branch", message: "Starts at HEAD and checks it out.", preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Name"
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Create", style: .default) { [self, weak alert] _ in
+            let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard !name.isEmpty else { return }
+            perform([["op": "createBranch", "name": name, "start": "HEAD", "checkout": true]], failure: "Couldn’t Create the Branch")
+        })
+        host?.present(alert, animated: true)
+    }
+}
+
+/// ブランチの一覧（今のブランチに ✓、手元のブランチ、手元にないリモートのブランチ）。上の欄で名前を絞り込む。
+final class BranchPicker: UITableViewController, UISearchResultsUpdating {
+    enum Target { case local(String), remote(String), new }
+
+    var onPick: ((Target) -> Void)?
+    private let head: String?
+    private let locals: [RefItem]
+    private let remotes: [RefItem]
+    private var query = ""
+
+    init(refs: Refs) {
+        head = refs.headBranch
+        locals = refs.items.filter { $0.kind == .local }
+        // 手元に同じ名前のブランチがあるリモートのブランチは出さない（そちらを選べばよい）。
+        let names = Set(locals.map(\.name))
+        remotes = refs.items.filter { item in
+            item.kind == .remote && !item.name.hasSuffix("/HEAD")
+                && !names.contains(String(item.name.split(separator: "/", maxSplits: 1).last ?? ""))
+        }
+        super.init(style: .insetGrouped)
+        title = "Branches"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "New Branch…", primaryAction: UIAction { [weak self] _ in self?.pick(.new) })
+        let search = UISearchController()
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        query = searchController.searchBar.text ?? ""
+        tableView.reloadData()
+    }
+
+    private func shown(_ items: [RefItem]) -> [RefItem] {
+        query.isEmpty ? items : items.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        shown(section == 0 ? locals : remotes).count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        shown(section == 0 ? locals : remotes).isEmpty ? nil : section == 0 ? "Branches" : "Remote Branches"
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let item = shown(indexPath.section == 0 ? locals : remotes)[indexPath.row]
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        var content = UIListContentConfiguration.subtitleCell()
+        content.text = item.name
+        content.image = UIImage(systemName: indexPath.section == 0 ? "arrow.triangle.branch" : "network")
+        var detail: [String] = []
+        if let upstream = item.detail, indexPath.section == 0 { detail.append(upstream) }
+        if item.ahead > 0 || item.behind > 0 { detail.append("↑\(item.ahead) ↓\(item.behind)") }
+        content.secondaryText = detail.isEmpty ? nil : detail.joined(separator: "  ")
+        content.secondaryTextProperties.color = .secondaryLabel
+        cell.contentConfiguration = content
+        cell.accessoryType = indexPath.section == 0 && item.name == head ? .checkmark : .none
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let item = shown(indexPath.section == 0 ? locals : remotes)[indexPath.row]
+        if indexPath.section == 0 && item.name == head { return dismiss(animated: true) }
+        pick(indexPath.section == 0 ? .local(item.name) : .remote(item.name))
+    }
+
+    private func pick(_ target: Target) {
+        // 検索の欄を閉じてからシートを閉じ、閉じ終えてから確かめる（シートの上には重ねられない）。
+        navigationItem.searchController?.isActive = false
+        let onPick = self.onPick
+        dismiss(animated: true) { onPick?(target) }
+    }
+}
+
+/// "1 commit", "2 commits"; `kind` goes before the noun ("local ").
+func commits(_ count: Int, _ kind: String = "") -> String {
+    "\(count) \(kind)\(count == 1 ? "commit" : "commits")"
+}
