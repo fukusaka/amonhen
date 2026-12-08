@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.7] - 2026-12-08
+
+On the Mac, History no longer stutters while scrolling on busy repositories, and memory no longer keeps growing on
+macOS 27: the sidebar and Working Copy update only the rows that changed. Commit messages are easier to read, drawn
+larger and with translations wrapped at 72 columns like the original.
 
 #### Changed
 
