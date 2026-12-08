@@ -25,6 +25,7 @@ amonhen-math = { path = "crates/math" }
 amonhen-dot = { path = "crates/dot" }
 amonhen-syntax = { path = "crates/syntax" }
 amonhen-remote = { path = "crates/remote" }
+amonhen-ssh = { path = "crates/ssh" }
 amonhen-daemon = { path = "crates/daemon" }
 amonhen-front = { path = "crates/front" }
 amonhen-commands = { path = "crates/commands" }

@@ -1,0 +1,18 @@
+[package]
+name = "amonhen-ssh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+amonhen-model.workspace = true
+amonhen-remote.workspace = true
+# 暗号は ring で（aws-lc-rs は iOS に向けると C のビルドが重い）。
+russh = { version = "0.66.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util"] }
+tokio-util = { version = "0.7", features = ["io-util"] }
+
+[dev-dependencies]
+amonhen-core.workspace = true

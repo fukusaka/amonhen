@@ -2655,3 +2655,14 @@
 "Moves {name} forward (fast-forward)." = "{name} を進めます（fast-forward）。";
 "Expand All" = "すべて開く";
 "Collapse All" = "すべて畳む";
+"Can’t read the SSH key {path}: {e}" = "SSH の鍵 {path} を読めません: {e}";
+"Can’t read the SSH key: {e}" = "SSH の鍵を読めません: {e}";
+"Can’t start SSH: {e}" = "SSH を始められません: {e}";
+"Not a port number: {port}" = "ポート番号ではありません: {port}";
+"The SSH host ({host}) didn’t show its key" = "SSH 先（{host}）が鍵を示しませんでした";
+"The SSH host ({host}) isn’t known yet. Check that its key is {fingerprint} before trusting it" = "SSH 先（{host}）はまだ知らない相手です。鍵が {fingerprint} であることを確かめてから信頼してください";
+"The SSH host ({host}) didn’t accept the key for {user}" = "SSH 先（{host}）が {user} の鍵を受け付けませんでした";
+"Can’t reach ssh-agent: {e}" = "ssh-agent に届きません: {e}";
+"Can’t connect to the SSH host ({host}): {e}" = "SSH 先（{host}）につなげません: {e}";
+"The SSH host ({host}) closed the session without an exit status" = "SSH 先（{host}）が終了コードなしでセッションを閉じました";
+"The built-in SSH can’t send the engine to a Windows SSH host ({host}) yet" = "内蔵の SSH では、まだ Windows の SSH 先（{host}）にエンジンを送れません";
