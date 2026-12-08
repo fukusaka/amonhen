@@ -137,7 +137,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
 
     /// 一覧の 1 ファイル。
     private final class Entry {
-        let item: StatusItem
+        /// 読み直しで同じ行（同じパス・節・コンフリクトか）に当たれば、Entry を使い回して中身だけ替える。
+        var item: StatusItem
         /// 節分けの一覧で、どの節の行か（Mixed とコンフリクトは nil）。一部だけ stage したファイルは両方の節に出る。
         let section: DiffSide?
         init(item: StatusItem, section: DiffSide? = nil) {
@@ -162,8 +163,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     private final class Section {
         /// nil なら Unmerged。
         let side: DiffSide?
-        let entries: [Entry]
-        let tree: Dir?
+        var entries: [Entry]
+        var tree: Dir?
         init(side: DiffSide?, entries: [Entry], tree: Dir?) {
             self.side = side
             self.entries = entries
@@ -722,7 +723,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             $0.isConflict != $1.isConflict ? $0.isConflict : $0.item.path < $1.item.path
         }
         notifySequence()
-        rebuildList()
+        rebuildList(inPlace: true)
         if wantsFirstConflict {
             wantsFirstConflict = false
             selectFirstConflict()
@@ -783,11 +784,14 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     }
 
     /// 絞り込みと見せ方（一覧・木）に合わせて並べ直し、選んでいたファイルを選び直す。
-    private func rebuildList() {
+    private func rebuildList(inPlace: Bool = false) {
         // 選んでいた行（いくつでも。パスと節分けの節）。読み直しても、一覧に残っているものは選んだままにする。
         let selectedKeys = files.selectedRowIndexes.compactMap { (files.item(atRow: $0) as? Entry).map(Self.reselectKey) }
         let query = filterField.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
         let filtered = query.isEmpty ? allEntries : allEntries.filter { $0.item.path.lowercased().contains(query) }
+        // status が変わっただけ（見せ方は同じ）なら、前の一覧の行を使い回して、増えた・減った行だけを足し引きする。
+        let shape = [showsSections ? 1 : 0, layout.rawValue]
+        let old: ListSnapshot? = inPlace && builtShape == shape ? snapshotList() : nil
         if showsSections {
             // git status と同じ節: Unmerged（あれば）、Staged、Unstaged。
             let conflicts = filtered.filter(\.isConflict)
@@ -803,14 +807,20 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             entries = filtered
             tree = showsTree ? Self.makeTree(entries) : nil
         }
-        files.reloadData()
-        if let sections {
-            for section in sections {
-                files.expandItem(section)
-                expandTree(below: section.tree)
+        if let old, patchList(from: old) {
+            // 印・チェック・節の数とボタンは、行を作り直さずに描き直す。
+            files.reloadData(forRowIndexes: IndexSet(integersIn: 0..<files.numberOfRows), columnIndexes: [0])
+        } else {
+            files.reloadData()
+            if let sections {
+                for section in sections {
+                    files.expandItem(section)
+                    expandTree(below: section.tree)
+                }
             }
+            expandTree(below: tree)
+            builtShape = shape
         }
-        expandTree(below: tree)
         emptyLabel.stringValue = allEntries.isEmpty ? L("No changes") : L("No matching files")
         emptyLabel.isHidden = !entries.isEmpty
         updateHeader()
@@ -1004,6 +1014,153 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             }
         }
         expand(dir)
+    }
+
+    /// 一覧を最後に作り直したときの見せ方（節分け・Layout）。同じ見せ方の読み直しだけ、行を使い回す。
+    private var builtShape: [Int]?
+
+    /// 読み直す前の一覧: 入れ物（節・ディレクトリ）ごとの子と、使い回せる行。
+    private struct ListSnapshot {
+        var root: [AnyObject]
+        var children: [ObjectIdentifier: [AnyObject]] = [:]
+        var entries: [String: Entry] = [:]
+        var dirs: [String: Dir] = [:]
+        var sections: [Section]
+        var tree: Dir?
+    }
+
+    /// 表の行の子（データソースと同じ並び）。
+    private func listChildren(of item: AnyObject?) -> [AnyObject] {
+        switch item {
+        case nil:
+            if let sections { return sections }
+            if let tree { return tree.dirs + tree.files }
+            return entries
+        case let section as Section:
+            if let tree = section.tree { return tree.dirs + tree.files }
+            return section.entries
+        case let dir as Dir:
+            return dir.dirs + dir.files
+        default:
+            return []
+        }
+    }
+
+    /// 同じ行かどうかの鍵。コンフリクトかどうかで並びの位置が変わるので、鍵に含める。
+    private static func listKey(_ entry: Entry) -> String {
+        "\(entry.section?.rawValue ?? -1)|\(entry.isConflict)|\(entry.item.path)"
+    }
+
+    /// 節ごとの木で同じディレクトリかどうかの鍵（`side` は節のない木で -2、Unmerged の節で -1）。
+    private static func listKey(_ dir: Dir, side: Int) -> String { "\(side)|\(dir.path)|\(dir.name)" }
+
+    private static func sideKey(_ section: Section) -> Int { section.side?.rawValue ?? -1 }
+
+    private func snapshotList() -> ListSnapshot {
+        var snapshot = ListSnapshot(root: listChildren(of: nil), sections: sections ?? [], tree: tree)
+        for entry in entries { snapshot.entries[Self.listKey(entry)] = entry }
+        func walk(_ item: AnyObject, side: Int) {
+            let children = listChildren(of: item)
+            snapshot.children[ObjectIdentifier(item)] = children
+            for case let dir as Dir in children {
+                snapshot.dirs[Self.listKey(dir, side: side)] = dir
+                walk(dir, side: side)
+            }
+        }
+        if let sections {
+            for section in sections { walk(section, side: Self.sideKey(section)) }
+        } else {
+            for dir in tree?.dirs ?? [] {
+                snapshot.dirs[Self.listKey(dir, side: -2)] = dir
+                walk(dir, side: -2)
+            }
+        }
+        return snapshot
+    }
+
+    /// 作り直した一覧の行を、前の一覧の同じ行（Entry・ディレクトリ・節）に置き換え、表には増えた・減った行だけを
+    /// 伝える。作り直すと開いていた行をすべて開き直して開閉ボタンを作り直すので、変化の続くリポジトリでは
+    /// macOS 27 でそのボタンが解放されずに残り続けた。並びが前と食い違えば false（呼ぶ側で作り直す）。
+    private func patchList(from old: ListSnapshot) -> Bool {
+        func entry(_ new: Entry) -> Entry {
+            guard let reused = old.entries[Self.listKey(new)] else { return new }
+            reused.item = new.item
+            return reused
+        }
+        func fill(_ target: Dir, from new: Dir, side: Int) -> Dir {
+            let dirs = new.dirs.map { fill(old.dirs[Self.listKey($0, side: side)] ?? $0, from: $0, side: side) }
+            let files = new.files.map(entry)
+            target.dirs = dirs
+            target.files = files
+            return target
+        }
+        entries = entries.map(entry)
+        if let current = sections {
+            sections = current.map { new in
+                let previous = old.sections.first { $0.side == new.side }
+                let target = previous ?? new
+                let reusedEntries = new.entries.map(entry)
+                let reusedTree = new.tree.map { fill(previous?.tree ?? $0, from: $0, side: Self.sideKey(new)) }
+                target.entries = reusedEntries
+                target.tree = reusedTree
+                return target
+            }
+        } else if let current = tree {
+            tree = fill(old.tree ?? current, from: current, side: -2)
+        }
+
+        var steps: [(parent: AnyObject?, removed: IndexSet, inserted: IndexSet)] = []
+        var opened: [AnyObject] = []
+        var reload: [AnyObject] = []
+        // `hidden`: 畳んである、いちばん外の入れ物（その中の行は見えていない）。
+        var queue: [(item: AnyObject?, hidden: AnyObject?)] = [(nil, nil)]
+        while let (item, hidden) = queue.popLast() {
+            let before = item.map { old.children[ObjectIdentifier($0)] ?? [] } ?? old.root
+            let after = listChildren(of: item)
+            let beforeIDs = Set(before.map(ObjectIdentifier.init))
+            let afterIDs = Set(after.map(ObjectIdentifier.init))
+            let kept = after.filter { beforeIDs.contains(ObjectIdentifier($0)) }
+            let removed = IndexSet(before.indices.filter { !afterIDs.contains(ObjectIdentifier(before[$0])) })
+            let inserted = IndexSet(after.indices.filter { !beforeIDs.contains(ObjectIdentifier(after[$0])) })
+            let hiddenHere = hidden ?? item.flatMap { files.isItemExpanded($0) ? nil : $0 }
+            guard kept.elementsEqual(before.filter { afterIDs.contains(ObjectIdentifier($0)) }, by: ===) else {
+                guard let item else { return false }
+                reload.append(hiddenHere ?? item)
+                continue
+            }
+            if let hiddenHere {
+                if !removed.isEmpty || !inserted.isEmpty { reload.append(hiddenHere) }
+            } else if !removed.isEmpty || !inserted.isEmpty {
+                steps.append((item, removed, inserted))
+                opened += inserted.map { after[$0] }
+            }
+            for child in kept where child is Dir || child is Section { queue.append((child, hiddenHere)) }
+        }
+
+        files.beginUpdates()
+        for step in steps {
+            if !step.removed.isEmpty { files.removeItems(at: step.removed, inParent: step.parent, withAnimation: []) }
+            if !step.inserted.isEmpty { files.insertItems(at: step.inserted, inParent: step.parent, withAnimation: []) }
+        }
+        files.endUpdates()
+        var reloaded = Set<ObjectIdentifier>()
+        for item in reload where reloaded.insert(ObjectIdentifier(item)).inserted {
+            files.reloadItem(item, reloadChildren: true)
+            if files.isItemExpanded(item) { opened.append(contentsOf: listChildren(of: item)) }
+        }
+        // 足したディレクトリ・節は、作り直したときと同じように開く（使う人が畳んだものは畳んだまま）。
+        for item in opened {
+            if let section = item as? Section {
+                files.expandItem(section)
+                expandTree(below: section.tree)
+            } else if let dir = item as? Dir, !collapsedDirs.contains(dir.path) {
+                isExpandingTree = true
+                files.expandItem(dir)
+                isExpandingTree = false
+                expandTree(below: dir)
+            }
+        }
+        return true
     }
 
     @objc private func layoutChanged() {
@@ -1387,6 +1544,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         }
         // Unstaged・Staged では、変更のかたまりのボタンで Stage・Unstage する（空白を無視していれば出さない）。
         diffView.splitStageTitle = side == .all || whitespace != .exact ? nil : side == .staged ? "Unstage" : "Stage"
+        let item = entry.item
         Task {
             // All は HEAD と作業ツリーの 1 本の差分（行ごとに staged か）。表せないとき・空白を無視するときは、そう出す。
             let (diff, combined, failure) = await Task.detached(priority: .userInitiated) { () -> (WorkingFileDiff?, Bool, String?) in
@@ -1395,7 +1553,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
                         return (nil, false, L("All can’t be shown while whitespace is ignored. See Unstaged and Staged."))
                     }
                     do {
-                        if let combined = try status.combinedDiff(of: entry.item, context: context, openGaps: open) {
+                        if let combined = try status.combinedDiff(of: item, context: context, openGaps: open) {
                             return (combined, true, nil)
                         }
                         return (nil, false, L("This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged."))
@@ -1404,7 +1562,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
                     }
                 }
                 do {
-                    return (try status.diff(of: entry.item, staged: side == .staged, context: context, openGaps: open, whitespace: whitespace),
+                    return (try status.diff(of: item, staged: side == .staged, context: context, openGaps: open, whitespace: whitespace),
                             false, nil)
                 } catch {
                     return (nil, false, L("Can’t read the diff: %@", "\(error)"))
