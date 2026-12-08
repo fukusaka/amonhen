@@ -112,6 +112,8 @@ final class ReflogViewController: UITableViewController {
     private static let relative: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .short
+        // 0 秒は「今」（「0 秒後」と出さない）。
+        f.dateTimeStyle = .named
         return f
     }()
 
