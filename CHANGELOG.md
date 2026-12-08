@@ -13,6 +13,7 @@ becomes the GitHub Release notes.
 
 - macOS: the commit message in the details is drawn larger, and a translated message is wrapped at 72 columns like the
   original instead of running across the whole pane.
+- GTK4: a translated commit message is wrapped at 72 columns like the original.
 
 ### [0.3.6] - 2026-12-05
 

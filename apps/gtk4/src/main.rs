@@ -80,6 +80,7 @@ mod subtreesheet;
 mod tabs;
 mod tagsign;
 mod templates;
+mod textfold;
 mod theme;
 mod themesettings;
 mod titles;
