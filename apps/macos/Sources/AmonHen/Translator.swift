@@ -165,6 +165,80 @@ enum Translator {
         }.joined(separator: "\n")
     }
 
+    /// 訳の段落と項目を `width` 桁で折り返す（全角は 2 桁）。訳すときに 72 桁の改行をつないで 1 行にするので、
+    /// 広い欄では 1 行がとても長くなる。原文と同じ git の慣習の幅に戻す。件名とコードの行は折り返さない。
+    nonisolated static func fold(_ translated: String, width: Int = 72) -> String {
+        let pieces = pieces(of: translated)
+        var lines: [String] = []
+        for (index, piece) in pieces.enumerated() {
+            guard piece.translates, index > 0 else {
+                lines.append(piece.lead + piece.text)
+                continue
+            }
+            let indent = String(repeating: " ", count: displayWidth(piece.lead))
+            let folded = foldLine(joiningWideLines(piece.text), width: max(width - displayWidth(piece.lead), 20))
+            lines.append(contentsOf: folded.enumerated().map { ($0 == 0 ? piece.lead : indent) + $1 })
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// 段落の行をつないだときに全角の文字の間に入った空白を除く（AI が折り返して返した日本語の段落）。
+    private nonisolated static func joiningWideLines(_ text: String) -> String {
+        let chars = Array(text)
+        var out = ""
+        for (i, c) in chars.enumerated() {
+            if c == " ", i > 0, i + 1 < chars.count, isWide(chars[i - 1]), isWide(chars[i + 1]) { continue }
+            out.append(c)
+        }
+        return out
+    }
+
+    /// 全角（日本語・中国語・韓国語の文字と全角の記号）か。
+    nonisolated static func isWide(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value else { return false }
+        return (0x1100...0x115F).contains(v) || (0x2E80...0x303E).contains(v) || (0x3041...0x33FF).contains(v)
+            || (0x3400...0x4DBF).contains(v) || (0x4E00...0x9FFF).contains(v) || (0xA000...0xA4CF).contains(v)
+            || (0xAC00...0xD7A3).contains(v) || (0xF900...0xFAFF).contains(v) || (0xFE30...0xFE4F).contains(v)
+            || (0xFF00...0xFF60).contains(v) || (0xFFE0...0xFFE6).contains(v) || (0x20000...0x3FFFD).contains(v)
+    }
+
+    nonisolated static func displayWidth(_ s: String) -> Int { s.reduce(0) { $0 + (isWide($1) ? 2 : 1) } }
+
+    /// 行頭に来てはいけない文字・行末に来てはいけない文字（禁則）。
+    private nonisolated static let noLineStart = Set("、。，．,.：；:;！？!?）」』】〕〉》］｝)]}・ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々〜…")
+    private nonisolated static let noLineEnd = Set("（「『【〔〈《［｛([{")
+
+    /// 1 行を `width` 桁までの行に分ける。英語などは空白で、全角の文字はその前後で切る（禁則は守る）。
+    /// 切れる所がなければ桁で切る。
+    nonisolated static func foldLine(_ text: String, width: Int) -> [String] {
+        let chars = Array(text)
+        var lines: [String] = []
+        var start = 0
+        while start < chars.count {
+            var used = 0, end = start, lastBreak: Int?
+            while end < chars.count {
+                let w = isWide(chars[end]) ? 2 : 1
+                if used + w > width, end > start { break }
+                used += w
+                end += 1
+                if end < chars.count, canBreak(before: end, in: chars) { lastBreak = end }
+            }
+            if end < chars.count, let lastBreak, lastBreak > start { end = lastBreak }
+            lines.append(String(chars[start..<end]).trimmingCharacters(in: .whitespaces))
+            start = end
+            while start < chars.count, chars[start] == " " { start += 1 }
+        }
+        return lines.isEmpty ? [""] : lines
+    }
+
+    private nonisolated static func canBreak(before i: Int, in chars: [Character]) -> Bool {
+        let prev = chars[i - 1], next = chars[i]
+        if next == " " { return false }
+        if prev == " " { return true }
+        guard isWide(prev) || isWide(next) else { return false }
+        return !noLineStart.contains(next) && !noLineEnd.contains(prev)
+    }
+
     /// 訳さない部分を原文の書き方に戻す。訳さない印を付けても、文頭に動いたパスや URL の頭が大文字になる
     /// （`Src/cache.rs`）ので、大文字・小文字だけが違うものを原文の綴りにする。
     nonisolated static func restoreUntranslated(_ translated: String, source: String) -> String {
