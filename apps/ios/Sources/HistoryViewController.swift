@@ -14,10 +14,15 @@ final class HistoryViewController: UITableViewController {
     private let graphLayer = CAMetalLayer()
     private var graphWidth: CGFloat = 32
     private var animation: CADisplayLink?
+    /// 最後にグラフを描いた時刻（スクロールで描いたフレームに、レーンの動きでもう一度描かない）。
+    private var lastGraphDraw: CFTimeInterval = 0
     /// 行ごとのブランチ・タグの札（今のブランチ、ローカル、リモート、タグの順）。
     private var labels: [Int: [RefLabel]] = [:]
     private var chunks: [Int: HistoryChunk] = [:]
+    private var loadingChunks: Set<Int> = []
     private static let chunkRows = 256
+    /// 持っておくチャンクの数（見えている所から遠いものは捨てる）。
+    private static let maxChunks = 16
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .short
@@ -81,10 +86,16 @@ final class HistoryViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "commit", for: indexPath) as! CommitCell
         let row = indexPath.row
-        guard let chunk = chunk(for: row) else { return cell }
+        cell.leading.constant = graphWidth
+        guard let chunk = chunk(for: row) else {
+            // まだ読んでいない（裏で読み、読めたら描き直す）。
+            cell.subject.text = nil
+            cell.detail.text = nil
+            cell.show(labels: labels[row] ?? [])
+            return cell
+        }
         cell.subject.text = chunk.subject(row: row)
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
-        cell.leading.constant = graphWidth
         cell.show(labels: labels[row] ?? [])
         return cell
     }
@@ -118,16 +129,22 @@ final class HistoryViewController: UITableViewController {
         let width = CGFloat(renderer.prepareLanes(history: history, scrollY: Float(scrollY), height: Float(height)))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        graphLayer.frame = CGRect(x: 0, y: scrollY, width: max(width, 1), height: height)
-        graphLayer.drawableSize = CGSize(width: max(width, 1) * graphLayer.contentsScale, height: height * graphLayer.contentsScale)
+        // 層の幅はグラフの列の最大の幅で決めておく（列の幅が動くたびに描き先を作り直さない）。
+        let m = renderer.metrics
+        let layerWidth = CGFloat(m.leftInset + m.maxWidth + m.rightInset)
+        let frame = CGRect(x: 0, y: scrollY, width: layerWidth, height: height)
+        if graphLayer.frame != frame { graphLayer.frame = frame }
+        let drawable = CGSize(width: layerWidth * graphLayer.contentsScale, height: height * graphLayer.contentsScale)
+        if graphLayer.drawableSize != drawable { graphLayer.drawableSize = drawable }
         CATransaction.commit()
         renderer.draw(history: history, layer: graphLayer, scrollY: Float(scrollY), onPresented: nil)
+        lastGraphDraw = CACurrentMediaTime()
         if abs(width - graphWidth) >= 0.5 {
             graphWidth = width
             for case let cell as CommitCell in tableView.visibleCells { cell.leading.constant = width }
         }
         if renderer.isAnimating, animation == nil {
-            let link = CADisplayLink(target: self, selector: #selector(animate))
+            let link = CADisplayLink(target: self, selector: #selector(animate(_:)))
             link.add(to: .main, forMode: .common)
             animation = link
         } else if !renderer.isAnimating {
@@ -136,17 +153,53 @@ final class HistoryViewController: UITableViewController {
         }
     }
 
-    @objc private func animate() {
+    @objc private func animate(_ link: CADisplayLink) {
+        // このフレームはスクロールで描いた。
+        if lastGraphDraw >= link.timestamp { return }
         redrawGraph()
     }
 
+    /// 読み終えていれば返す。まだなら裏で読み始め（前後のチャンクも先読みし）、読めたら行を描き直す。
+    /// チャンクは SSH 先から受け取るので、メインスレッドでは待たない（macOS と同じ）。
     private func chunk(for row: Int) -> HistoryChunk? {
-        guard let history else { return nil }
-        let start = row / Self.chunkRows * Self.chunkRows
-        if let chunk = chunks[start] { return chunk }
-        guard let chunk = try? history.chunk(rows: start..<min(start + Self.chunkRows, history.rowCount)) else { return nil }
-        chunks[start] = chunk
-        return chunk
+        let index = row / Self.chunkRows
+        prefetch(chunk: index, qos: .userInitiated)
+        for i in [index + 1, index - 1] { prefetch(chunk: i, qos: .utility) }
+        return chunks[index]
+    }
+
+    private func prefetch(chunk index: Int, qos: DispatchQoS.QoSClass) {
+        guard let history, index >= 0, index * Self.chunkRows < history.rowCount,
+              chunks[index] == nil, !loadingChunks.contains(index) else { return }
+        loadingChunks.insert(index)
+        let rows = index * Self.chunkRows..<min(history.rowCount, (index + 1) * Self.chunkRows)
+        DispatchQueue.global(qos: qos).async {
+            let started = CACurrentMediaTime()
+            let chunk = try? history.chunk(rows: rows)
+            let took = CACurrentMediaTime() - started
+            DispatchQueue.main.async { [self] in
+                // 読んでいる間に History が変わっていたら捨てる。
+                guard self.history === history else { return }
+                if ProcessInfo.processInfo.environment["AMONHEN_MEASURE_SCROLL"] == "1" {
+                    print(String(format: "chunk %d: %.1f ms", index, took * 1000))
+                }
+                loadingChunks.remove(index)
+                chunks[index] = chunk
+                trimChunks()
+                let visible = (tableView.indexPathsForVisibleRows ?? []).filter { rows.contains($0.row) }
+                if !visible.isEmpty { tableView.reconfigureRows(at: visible) }
+            }
+        }
+    }
+
+    /// 見えている所から遠いチャンクを捨てる（戻ってきたら読み直す）。
+    private func trimChunks() {
+        guard chunks.count > Self.maxChunks else { return }
+        let center = (tableView.indexPathsForVisibleRows?.first?.row ?? 0) / Self.chunkRows
+        let keep = Set(chunks.keys.sorted { abs($0 - center) < abs($1 - center) }.prefix(Self.maxChunks))
+        for index in Array(chunks.keys) where !keep.contains(index) {
+            chunks.removeValue(forKey: index)
+        }
     }
 }
 
