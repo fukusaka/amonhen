@@ -14,6 +14,8 @@ final class HistoryViewController: UITableViewController {
     private let graphLayer = CAMetalLayer()
     private var graphWidth: CGFloat = 32
     private var animation: CADisplayLink?
+    /// 行ごとのブランチ・タグの札（今のブランチ、ローカル、リモート、タグの順）。
+    private var labels: [Int: [RefLabel]] = [:]
     private var chunks: [Int: HistoryChunk] = [:]
     private static let chunkRows = 256
     private let dates: DateFormatter = {
@@ -56,6 +58,7 @@ final class HistoryViewController: UITableViewController {
                     let loaded = Date().timeIntervalSince(started)
                     self.history = history
                     renderer?.head = refs?.head
+                    if let refs { labels = Self.labels(refs: refs, history: history) }
                     print(String(format: "connected in %.2f s, history: %d commits in %.2f s", connected, history.rowCount, loaded))
                     navigationItem.prompt = String(format: "%d commits · connect %.2fs · history %.2fs", history.rowCount, connected, loaded)
                     tableView.reloadData()
@@ -82,7 +85,20 @@ final class HistoryViewController: UITableViewController {
         cell.subject.text = chunk.subject(row: row)
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
         cell.leading.constant = graphWidth
+        cell.show(labels: labels[row] ?? [])
         return cell
+    }
+
+    private static func labels(refs: Refs, history: History) -> [Int: [RefLabel]] {
+        var byRow: [Int: [RefLabel]] = [:]
+        for item in refs.items {
+            guard let target = item.target, [.local, .remote, .tag].contains(item.kind),
+                  let row = history.row(of: target) else { continue }
+            byRow[row, default: []].append(
+                RefLabel(name: item.name, kind: item.kind, isHead: item.kind == .local && item.name == refs.headBranch))
+        }
+        let order: (RefLabel) -> Int = { $0.isHead ? 0 : [.local: 1, .remote: 2, .tag: 3][$0.kind] ?? 4 }
+        return byRow.mapValues { $0.sorted { (order($0), $0.name) < (order($1), $1.name) } }
     }
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -134,32 +150,96 @@ final class HistoryViewController: UITableViewController {
     }
 }
 
+struct RefLabel {
+    let name: String
+    let kind: RefKind
+    /// 今のブランチ。
+    let isHead: Bool
+
+    /// 札の色（macOS と同じ。ローカルは青、リモートは紫、タグは橙、今のブランチは濃く）。
+    var colors: (fill: UIColor, ink: UIColor) {
+        let base: UIColor = switch kind {
+        case .local: .systemBlue
+        case .remote: .systemPurple
+        default: .systemOrange
+        }
+        return isHead ? (base.withAlphaComponent(0.85), .white) : (base.withAlphaComponent(0.22), .label)
+    }
+}
+
 final class CommitCell: UITableViewCell {
     let subject = UILabel()
     let detail = UILabel()
     /// グラフの列の右に文字を置く（列の幅は見えているレーンで変わる）。
     private(set) var leading: NSLayoutConstraint!
+    private let line = UIStackView()
+    /// 札は 3 つまで、残りは「+N」（macOS と同じ）。
+    private static let names = 3
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         subject.font = .preferredFont(forTextStyle: .body)
+        subject.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.font = .preferredFont(forTextStyle: .caption1)
         detail.textColor = .secondaryLabel
-        let stack = UIStackView(arrangedSubviews: [subject, detail])
+        line.axis = .horizontal
+        line.spacing = 4
+        line.alignment = .center
+        line.addArrangedSubview(subject)
+        let stack = UIStackView(arrangedSubviews: [line, detail])
         stack.axis = .vertical
+        stack.alignment = .leading
         stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stack)
         leading = stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32)
         NSLayoutConstraint.activate([
             leading,
-            stack.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.layoutMarginsGuide.trailingAnchor),
+            line.trailingAnchor.constraint(lessThanOrEqualTo: contentView.layoutMarginsGuide.trailingAnchor),
             stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
         ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func show(labels: [RefLabel]) {
+        for view in line.arrangedSubviews where view !== subject { view.removeFromSuperview() }
+        var chips = labels.prefix(Self.names).map { Self.chip($0.name, colors: $0.colors) }
+        if labels.count > Self.names {
+            chips.append(Self.chip("+\(labels.count - Self.names)", colors: (UIColor.systemGray.withAlphaComponent(0.25), .label)))
+        }
+        for (i, chip) in chips.enumerated() { line.insertArrangedSubview(chip, at: i) }
+    }
+
+    private static func chip(_ text: String, colors: (fill: UIColor, ink: UIColor)) -> UIView {
+        let label = PaddedLabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .caption1)
+        label.textColor = colors.ink
+        label.backgroundColor = colors.fill
+        label.layer.cornerRadius = 4
+        label.layer.masksToBounds = true
+        label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        label.widthAnchor.constraint(lessThanOrEqualToConstant: 160).isActive = true
+        return label
+    }
+}
+
+/// 札の文字の左右に余白をとるラベル。
+final class PaddedLabel: UILabel {
+    private let inset = UIEdgeInsets(top: 1, left: 5, bottom: 1, right: 5)
+
+    override func drawText(in rect: CGRect) {
+        super.drawText(in: rect.inset(by: inset))
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: size.width + inset.left + inset.right, height: size.height + inset.top + inset.bottom)
+    }
 }
 
 /// 一定の速さでスクロールし、フレームの間隔を数える（macOS の `--measure-scroll` に当たるもの）。
