@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- An upstream set after the repository was opened (by Publish or by `git config` in a terminal) is seen without
+  reopening it, so Push no longer offers to publish the branch again.
+
 ### [0.3.6] - 2026-12-05
 
 Expanding every diff of a commit with many files no longer freezes the app on macOS, GTK4 or Windows: the diffs load in
