@@ -10,6 +10,10 @@ final class HistoryViewController: UITableViewController {
     private let location: String
     private let connected: TimeInterval
     private var history: History?
+    /// History とブランチを読んだとき（サイドバーに出す）。
+    var onLoaded: ((Refs) -> Void)?
+    /// コミットを選んだとき（20 バイトの ID）。
+    var onSelect: ((Data) -> Void)?
     private let renderer = GraphRenderer()
     private let graphLayer = CAMetalLayer()
     private var graphWidth: CGFloat = 32
@@ -50,7 +54,6 @@ final class HistoryViewController: UITableViewController {
             graphLayer.device = renderer.device
             graphLayer.pixelFormat = .bgra8Unorm
             graphLayer.isOpaque = false
-            graphLayer.contentsScale = traitCollection.displayScale
             graphLayer.zPosition = 1
             tableView.layer.addSublayer(graphLayer)
         }
@@ -63,9 +66,11 @@ final class HistoryViewController: UITableViewController {
                     let loaded = Date().timeIntervalSince(started)
                     self.history = history
                     renderer?.head = refs?.head
-                    if let refs { labels = Self.labels(refs: refs, history: history) }
+                    if let refs {
+                        labels = Self.labels(refs: refs, history: history)
+                        onLoaded?(refs)
+                    }
                     print(String(format: "connected in %.2f s, history: %d commits in %.2f s", connected, history.rowCount, loaded))
-                    navigationItem.prompt = String(format: "%d commits · connect %.2fs · history %.2fs", history.rowCount, connected, loaded)
                     tableView.reloadData()
                     redrawGraph()
                     if ProcessInfo.processInfo.environment["AMONHEN_MEASURE_SCROLL"] == "1" {
@@ -100,6 +105,19 @@ final class HistoryViewController: UITableViewController {
         return cell
     }
 
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard let commit = history?.commitID(row: indexPath.row) else { return }
+        onSelect?(commit)
+    }
+
+    /// サイドバーで選んだコミットの行を選び、見える所へ動かす。
+    func select(commit: Data) {
+        guard let row = history?.row(of: commit) else { return }
+        let path = IndexPath(row: row, section: 0)
+        tableView.selectRow(at: path, animated: true, scrollPosition: .middle)
+        onSelect?(commit)
+    }
+
     private static func labels(refs: Refs, history: History) -> [Int: [RefLabel]] {
         var byRow: [Int: [RefLabel]] = [:]
         for item in refs.items {
@@ -124,15 +142,21 @@ final class HistoryViewController: UITableViewController {
     /// 見えている範囲のグラフを描く。レーンの位置が動いている間は、止まるまで毎フレーム描き直す。
     private func redrawGraph() {
         guard let renderer, let history else { return }
-        let scrollY = tableView.contentOffset.y
-        let height = tableView.bounds.height
+        // ナビゲーションバーの下から描く（バーの下に透けて重ならないように）。
+        let top = tableView.adjustedContentInset.top
+        let scrollY = tableView.contentOffset.y + top
+        let height = tableView.bounds.height - top
         let width = CGFloat(renderer.prepareLanes(history: history, scrollY: Float(scrollY), height: Float(height)))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // 層の幅はグラフの列の最大の幅で決めておく（列の幅が動くたびに描き先を作り直さない）。
+        // 窓に入るまで画面の倍率は分からない（split の列は viewDidLoad の時点で窓の外）。
+        let scale = view.window?.screen.scale ?? traitCollection.displayScale
+        if scale > 0, graphLayer.contentsScale != scale { graphLayer.contentsScale = scale }
         let m = renderer.metrics
         let layerWidth = CGFloat(m.leftInset + m.maxWidth + m.rightInset)
-        let frame = CGRect(x: 0, y: scrollY, width: layerWidth, height: height)
+        // iPad では表がサイドバーの下まで延びる。行の中身と同じく、安全な領域の内側に置く。
+        let frame = CGRect(x: tableView.safeAreaInsets.left, y: scrollY, width: layerWidth, height: height)
         if graphLayer.frame != frame { graphLayer.frame = frame }
         let drawable = CGSize(width: layerWidth * graphLayer.contentsScale, height: height * graphLayer.contentsScale)
         if graphLayer.drawableSize != drawable { graphLayer.drawableSize = drawable }

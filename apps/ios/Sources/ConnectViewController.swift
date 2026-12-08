@@ -51,8 +51,12 @@ final class ConnectViewController: UIViewController {
                 switch result {
                 case let .success(repository):
                     let connected = Date().timeIntervalSince(started)
-                    navigationController?.pushViewController(
-                        HistoryViewController(repository: repository, location: text, connected: connected), animated: true)
+                    // リポジトリの窓に替える。閉じたらこの画面に戻る。
+                    guard let window = view.window else { return }
+                    let connect = window.rootViewController
+                    window.rootViewController = RepositoryViewController(
+                        repository: repository, location: text, connected: connected,
+                        close: { [weak window] in window?.rootViewController = connect })
                 case let .failure(error):
                     failed(error, location: text)
                 }
