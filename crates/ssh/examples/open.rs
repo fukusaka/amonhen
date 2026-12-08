@@ -2,7 +2,7 @@
 //!
 //! `cargo run -p amonhen-ssh --example open -- ssh://user@host/path/to/repo <engine>`
 //!
-//! 鍵は ssh-agent、SSH 先の鍵は `~/.ssh/known_hosts` で確かめる。`<engine>` は SSH 先と同じ OS と CPU の
+//! 鍵は環境変数 `AMONHEN_KEY` の秘密鍵のファイル（なければ ssh-agent）、SSH 先の鍵は `~/.ssh/known_hosts` で確かめる。`<engine>` は SSH 先と同じ OS と CPU の
 //! エンジン（手元と同じなら `target/debug/amonhen`）。送る前に聞かず、送る。
 
 use std::time::Instant;
@@ -19,17 +19,23 @@ fn main() -> amonhen_model::Result<()> {
     let target = Target::parse(&location)?;
     let home = std::env::var("HOME").unwrap_or_default();
     let user = std::env::var("USER").unwrap_or_default();
-    #[cfg(unix)]
-    let auth = Auth::Agent;
-    #[cfg(not(unix))]
-    let auth = Auth::key_file(&std::path::Path::new(&home).join(".ssh/id_ed25519"), None)?;
+    let auth = match std::env::var_os("AMONHEN_KEY") {
+        Some(key) => Auth::key_file(std::path::Path::new(&key), None)?,
+        #[cfg(unix)]
+        None => Auth::Agent,
+        #[cfg(not(unix))]
+        None => Auth::key_file(&std::path::Path::new(&home).join(".ssh/id_ed25519"), None)?,
+    };
     let native = NativeSsh::new(
         auth,
         std::path::Path::new(&home).join(".ssh/known_hosts"),
         user,
     )?;
     let daemons = Daemons {
-        dir: std::env::temp_dir(),
+        dir: std::path::PathBuf::from(&engine)
+            .parent()
+            .map(Into::into)
+            .unwrap_or_default(),
         local: Some((ssh::local_platform(), engine.into())),
         remote_engine: None,
         push: Some(true),
