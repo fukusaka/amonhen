@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Changed
+
+- macOS: the commit message in the details is drawn larger, and a translated message is wrapped at 72 columns like the
+  original instead of running across the whole pane.
+
 ### [0.3.6] - 2026-12-05
 
 Expanding every diff of a commit with many files no longer freezes the app on macOS, GTK4 or Windows: the diffs load in
