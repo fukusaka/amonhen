@@ -14,7 +14,7 @@ scripts/build-engine.sh          # engines into dist/engine and the VSCode drawi
 scripts/build-app.sh snapshot   # build the .app and zip into dist/ (compile-app.sh, Linux engines, package-app.sh)
 scripts/check-engine.sh dist/engine/amonhen-darwin-aarch64   # run a built engine and its drawing helper in dist/render once (version, reads this repository, draws)
 scripts/third-party-notices.sh   # dist/THIRD-PARTY-NOTICES.md (cargo install --locked cargo-about --features cli)
-cargo deny check licenses        # dependencies use only the licenses allowed in deny.toml (cargo install --locked cargo-deny)
+cargo deny check licenses advisories   # dependencies use only the licenses allowed in deny.toml and have no known vulnerabilities (cargo install --locked cargo-deny)
 cargo build -p amonhen-cli && cargo build -p amonhen-render && (cd apps/vscode && npm ci && npm test)   # VSCode extension
 (cd apps/vscode && npm run test:e2e)   # VSCode extension in a real VSCode (after the line above)
 (cd apps/gtk4 && cargo clippy --all-targets -- -D warnings && cargo run --release -- <repo>)   # GTK4 app (needs GTK 4.14 or later and libadwaita: libgtk-4-dev libadwaita-1-dev, or brew install gtk4 libadwaita pkgconf)

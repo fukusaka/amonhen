@@ -274,9 +274,9 @@ jobs:
       - run: cargo test
         working-directory: apps/windows
 
-  # 配るものに入る依存が、許したライセンスだけか（deny.toml）。
+  # 配るものに入る依存が、許したライセンスだけか、知られた脆弱性がないか（deny.toml）。
   licenses:
-    name: Licenses
+    name: Licenses and advisories
     needs: changes
     if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
@@ -290,7 +290,7 @@ jobs:
       - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
           tool: cargo-deny
-      - run: cargo deny check licenses
+      - run: cargo deny check licenses advisories
 
   # VSCode 拡張（apps/vscode）。daemon の試験に、このリポジトリのエンジンを使う（Windows は名前付きパイプ）。
   vscode:
