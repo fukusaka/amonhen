@@ -1,15 +1,19 @@
+import AmonhenKit
 import CAmonhen
 import QuartzCore
 import UIKit
 
 /// History の 1 画面。行は表示するときに 256 行ずつコアから受け取る（文字列はコアのメモリを指したまま）。
-/// 点はレーンの位置に描くだけで、線はまだ描かない。
+/// グラフは macOS と同じ `GraphRenderer`（Metal）で、表の左に重ねた層に描く。
 final class HistoryViewController: UITableViewController {
     private let repository: Repository
     private let location: String
     private let connected: TimeInterval
     private var history: History?
-    private var lanes: [UInt16] = []
+    private let renderer = GraphRenderer()
+    private let graphLayer = CAMetalLayer()
+    private var graphWidth: CGFloat = 32
+    private var animation: CADisplayLink?
     private var chunks: [Int: HistoryChunk] = [:]
     private static let chunkRows = 256
     private let dates: DateFormatter = {
@@ -34,18 +38,28 @@ final class HistoryViewController: UITableViewController {
         title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
         tableView.register(CommitCell.self, forCellReuseIdentifier: "commit")
         tableView.rowHeight = 52
+        if let renderer {
+            renderer.metrics.rowHeight = 52
+            graphLayer.device = renderer.device
+            graphLayer.pixelFormat = .bgra8Unorm
+            graphLayer.isOpaque = false
+            graphLayer.contentsScale = UIScreen.main.scale
+            graphLayer.zPosition = 1
+            tableView.layer.addSublayer(graphLayer)
+        }
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
-            let result = Result { try repository.loadHistory() }
+            let result = Result { (try repository.loadHistory(), try? repository.loadRefs()) }
             DispatchQueue.main.async { [self] in
                 switch result {
-                case let .success(history):
+                case let .success((history, refs)):
                     let loaded = Date().timeIntervalSince(started)
                     self.history = history
-                    lanes = history.withNodes { $0.map(\.lane) }
+                    renderer?.head = refs?.head
                     print(String(format: "connected in %.2f s, history: %d commits in %.2f s", connected, history.rowCount, loaded))
                     navigationItem.prompt = String(format: "%d commits · connect %.2fs · history %.2fs", history.rowCount, connected, loaded)
                     tableView.reloadData()
+                    redrawGraph()
                     if ProcessInfo.processInfo.environment["AMONHEN_MEASURE_SCROLL"] == "1" {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ScrollMeasure(tableView: self.tableView).start() }
                     }
@@ -67,8 +81,47 @@ final class HistoryViewController: UITableViewController {
         guard let chunk = chunk(for: row) else { return cell }
         cell.subject.text = chunk.subject(row: row)
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
-        cell.lane = Int(lanes[row])
+        cell.leading.constant = graphWidth
         return cell
+    }
+
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        redrawGraph()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        redrawGraph()
+    }
+
+    /// 見えている範囲のグラフを描く。レーンの位置が動いている間は、止まるまで毎フレーム描き直す。
+    private func redrawGraph() {
+        guard let renderer, let history else { return }
+        let scrollY = tableView.contentOffset.y
+        let height = tableView.bounds.height
+        let width = CGFloat(renderer.prepareLanes(history: history, scrollY: Float(scrollY), height: Float(height)))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        graphLayer.frame = CGRect(x: 0, y: scrollY, width: max(width, 1), height: height)
+        graphLayer.drawableSize = CGSize(width: max(width, 1) * graphLayer.contentsScale, height: height * graphLayer.contentsScale)
+        CATransaction.commit()
+        renderer.draw(history: history, layer: graphLayer, scrollY: Float(scrollY), onPresented: nil)
+        if abs(width - graphWidth) >= 0.5 {
+            graphWidth = width
+            for case let cell as CommitCell in tableView.visibleCells { cell.leading.constant = width }
+        }
+        if renderer.isAnimating, animation == nil {
+            let link = CADisplayLink(target: self, selector: #selector(animate))
+            link.add(to: .main, forMode: .common)
+            animation = link
+        } else if !renderer.isAnimating {
+            animation?.invalidate()
+            animation = nil
+        }
+    }
+
+    @objc private func animate() {
+        redrawGraph()
     }
 
     private func chunk(for row: Int) -> HistoryChunk? {
@@ -84,27 +137,11 @@ final class HistoryViewController: UITableViewController {
 final class CommitCell: UITableViewCell {
     let subject = UILabel()
     let detail = UILabel()
-    private let dot = CALayer()
-    private static let laneWidth: CGFloat = 12
-    private static let colors: [UIColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPink, .systemPurple, .systemTeal]
-    private var leading: NSLayoutConstraint!
-
-    var lane = 0 {
-        didSet {
-            let x = 12 + CGFloat(min(lane, 8)) * Self.laneWidth
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            dot.frame = CGRect(x: x, y: 21, width: 10, height: 10)
-            dot.backgroundColor = Self.colors[lane % Self.colors.count].cgColor
-            CATransaction.commit()
-            leading.constant = x + 20
-        }
-    }
+    /// グラフの列の右に文字を置く（列の幅は見えているレーンで変わる）。
+    private(set) var leading: NSLayoutConstraint!
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        dot.cornerRadius = 5
-        contentView.layer.addSublayer(dot)
         subject.font = .preferredFont(forTextStyle: .body)
         detail.font = .preferredFont(forTextStyle: .caption1)
         detail.textColor = .secondaryLabel

@@ -1,3 +1,4 @@
+import AmonhenKit
 import UIKit
 
 /// SSH 先の場所を入れて開く画面。知らない SSH 先なら指紋を見せ、確かめたら覚える。

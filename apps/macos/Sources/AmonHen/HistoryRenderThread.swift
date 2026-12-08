@@ -51,9 +51,12 @@ nonisolated final class HistoryRenderThread: @unchecked Sendable {
         guard job.size.width > 0, job.size.height > 0, let drawable = job.layer.nextDrawable(),
               let commands = commandQueue.makeCommandBuffer() else { return }
         job.encode(drawable.texture, commands, self)
+        #if os(macOS)
+        // iOS の SDK には表示した時刻の知らせがない（計測だけに使う）。
         if let onPresented = job.onPresented {
             drawable.addPresentedHandler { onPresented($0.presentedTime) }
         }
+        #endif
         if let onCompleted = job.onCompleted {
             commands.addCompletedHandler { onCompleted($0.gpuEndTime) }
         }
