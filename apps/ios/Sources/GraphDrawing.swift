@@ -31,6 +31,11 @@ nonisolated struct MovePreview: Decodable, Sendable {
         let labels: [DrawingLabel]
     }
 
+    /// 行き先から今のところまでに変わったファイルの数。
+    let files: Int?
+    /// 動かすブランチの上流と、それが外れるコミットをいくつ持っているか。
+    let upstream: String?
+    let upstreamHas: Int?
     /// 同じところなら nil。
     let drawing: Drawing?
 }

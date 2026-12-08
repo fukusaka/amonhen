@@ -9,6 +9,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let history: HistoryViewController
     private let workingCopy: WorkingCopyViewController
     private let stashes: StashesViewController
+    private let reflog: ReflogViewController
     private let details = CommitDetailViewController()
     /// 真ん中の列（History と Working Copy を入れ替える）。
     private let middle = UINavigationController()
@@ -23,6 +24,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         history = HistoryViewController(repository: repository, location: location, connected: connected)
         workingCopy = WorkingCopyViewController(repository: repository)
         stashes = StashesViewController(repository: repository)
+        reflog = ReflogViewController(repository: repository)
         right = UINavigationController(rootViewController: details)
         actions = RepositoryActions(repository: repository)
         super.init(style: .tripleColumn)
@@ -42,11 +44,21 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         history.onLoaded = { [weak self] refs in
             self?.sidebar.show(refs: refs)
             self?.stashes.show(refs: refs)
+            self?.reflog.reload()
         }
         stashes.onOpen = { [weak self] stash in
             guard let self else { return }
             details.show(commit: stash, stash: true)
             showRight(details)
+        }
+        reflog.onOpen = { [weak self] commit in
+            guard let self else { return }
+            details.show(commit: commit)
+            showRight(details)
+        }
+        reflog.onShowInHistory = { [weak self] commit in
+            self?.showMiddle(.history)
+            self?.history.select(commit: commit)
         }
         history.onSelect = { [weak self] commit in self?.select(commit) }
         sidebar.onSelect = { [weak self] target in
@@ -67,7 +79,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
         actions.install(on: stashes.navigationItem)
+        actions.install(on: reflog.navigationItem)
         stashes.actions = actions
+        reflog.actions = actions
         actions.onChanged = { [weak self] in
             self?.history.reload()
             self?.workingCopy.reload()
@@ -104,6 +118,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         case .history: history
         case .workingCopy: workingCopy
         case .stashes: stashes
+        case .reflog: reflog
         }
         if middle.viewControllers.first !== target {
             middle.setViewControllers([target], animated: false)
@@ -112,6 +127,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             case .history: details
             case .workingCopy: placeholderPage("No File Selected")
             case .stashes: placeholderPage("No Stash Selected")
+            case .reflog: placeholderPage("No Entry Selected")
             }
             right.setViewControllers([first], animated: false)
         }
@@ -162,7 +178,7 @@ final class SidebarViewController: UICollectionViewController {
     /// Workspace の行を選んだとき。
     var onWorkspace: ((Page) -> Void)?
 
-    enum Page { case workingCopy, history, stashes }
+    enum Page { case workingCopy, history, stashes, reflog }
     private let close: () -> Void
     private var data: UICollectionViewDiffableDataSource<Section, Item>!
 
@@ -218,6 +234,7 @@ final class SidebarViewController: UICollectionViewController {
         case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil)
         case .stashes:
             Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
+        case .reflog: Item(section: .workspace, name: "Reflog", target: nil, isHead: false, detail: nil)
         }
     }
 
@@ -225,6 +242,7 @@ final class SidebarViewController: UICollectionViewController {
         switch item.name {
         case "History": .history
         case "Stashes": .stashes
+        case "Reflog": .reflog
         default: .workingCopy
         }
     }
@@ -251,7 +269,7 @@ final class SidebarViewController: UICollectionViewController {
     private func applyWorkspace() {
         let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
         let wasWorkspace = selected.map { $0.section == .workspace } ?? false
-        apply(section: .workspace, [workspaceItem(.workingCopy), workspaceItem(.history), workspaceItem(.stashes)])
+        apply(section: .workspace, [workspaceItem(.workingCopy), workspaceItem(.history), workspaceItem(.stashes), workspaceItem(.reflog)])
         if wasWorkspace { select(page) }
     }
 
@@ -271,6 +289,7 @@ final class SidebarViewController: UICollectionViewController {
             case .history: "clock"
             case .workingCopy: "square.and.pencil"
             case .stashes: "archivebox"
+            case .reflog: "clock.arrow.circlepath"
             }
         case .branches: item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
         case .remotes: "network"

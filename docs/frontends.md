@@ -46,7 +46,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Workspace rows switch the main view (Working Copy, History, Stashes, Reflog…) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: Working Copy and History; with the engine, Reflog and Repository Settings, and Range Diff while one is open; Conflicts while there are conflicts, opening the first in the merge editor. Stashes is a section of the sidebar.<br>TUI: Changes, History and Reflog (also `1` `2` `3`); stashes are listed in the sidebar.<br>iOS: Working Copy, History and Stashes. |
+| Workspace rows switch the main view (Working Copy, History, Stashes, Reflog…) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: Working Copy and History; with the engine, Reflog and Repository Settings, and Range Diff while one is open; Conflicts while there are conflicts, opening the first in the merge editor. Stashes is a section of the sidebar.<br>TUI: Changes, History and Reflog (also `1` `2` `3`); stashes are listed in the sidebar.<br>iOS: Working Copy, History, Stashes and Reflog. |
 | Conflicts row with a count while there are conflicts | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: A Conflicts group inside the Working Copy view.<br>TUI: Under Workspace in the sidebar; it opens the Working Copy. |
 | Stashes row with a count only when there are stashes | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: The Stashes section.<br>TUI: A Stashes section in the sidebar while there are stashes, its heading with the count. |
 | Range Diff row while a range diff is open | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: Until another file's Blame or File History takes its place. |
@@ -209,14 +209,14 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Reflog view with "not on any branch" | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: With the engine only.<br>CLI: Via `amonhen run`.<br>TUI: `3`; entries whose commit isn't in History are dimmed, and `L` on a branch shows its reflog. |
-| Reflog actions (New Branch, Checkout, New Tag, Reset, Show in History, Copy) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: Via `amonhen run`.<br>TUI: `b` new branch, `c` checkout, `T` new tag, `R` reset, `H` Show in History and `Y` copy. |
+| Reflog view with "not on any branch" | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: With the engine only.<br>CLI: Via `amonhen run`.<br>TUI: `3`; entries whose commit isn't in History are dimmed, and `L` on a branch shows its reflog.<br>iOS: A Workspace page; a row opens its commit. |
+| Reflog actions (New Branch, Checkout, New Tag, Reset, Show in History, Copy) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: Via `amonhen run`.<br>TUI: `b` new branch, `c` checkout, `T` new tag, `R` reset, `H` Show in History and `Y` copy.<br>iOS: A row's long press; Reset asks in a sheet with the drawing. |
 
 ## 5c. Reset
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Reset to a commit (Soft / Mixed / Hard, Hard stashes first, undoable) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: With the engine only.<br>CLI: Via `amonhen run`.<br>TUI: `R` in History or Reflog. |
+| Reset to a commit (Soft / Mixed / Hard, Hard stashes first, undoable) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: With the engine only.<br>CLI: Via `amonhen run`.<br>TUI: `R` in History or Reflog.<br>iOS: From Reflog's long press, in a sheet with the drawing; not undoable yet. |
 
 ## 5d. Range Diff
 

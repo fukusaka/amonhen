@@ -264,13 +264,15 @@ extension SyncSheet: UIAdaptivePresentationControllerDelegate {
 /// 状態は SSH 先から読むので、読むのも実行するのも裏のスレッドで行う。
 @MainActor
 final class RepositoryActions {
-    private let repository: Repository
+    let repository: Repository
     /// シートを出す先。
     weak var host: UIViewController?
     /// 操作でリポジトリが変わったとき（History・Working Copy・サイドバーを読み直す）。
     var onChanged: (() -> Void)?
     private var running = 0
     private var status: WorkingStatus?
+    /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
+    var currentBranch: String? { status?.branch }
     private var outgoing = 0
     private var incoming = 0
     private var bars: [WeakItem] = []
@@ -356,7 +358,7 @@ final class RepositoryActions {
     }
 
     /// 裏で読んでから、表で続ける。読めなければ知らせる。
-    private func read<T>(_ failure: String, _ work: @escaping () throws -> T, then: @escaping (T) -> Void) {
+    func read<T>(_ failure: String, _ work: @escaping () throws -> T, then: @escaping (T) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result(catching: work)
             DispatchQueue.main.async { [self] in
@@ -368,7 +370,7 @@ final class RepositoryActions {
         }
     }
 
-    private func inform(_ title: String, _ message: String) {
+    func inform(_ title: String, _ message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         host?.present(alert, animated: true)
