@@ -60,12 +60,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private final class Node {
         var title: String
-        let item: RefItem?
-        let page: Page?
+        var item: RefItem?
+        var page: Page?
         /// Remotes の下のリモートそのもの（ブランチを落とすと push する）。
         var remote: String?
         var children: [Node]
-        let isHead: Bool
+        var isHead: Bool
         /// 右に薄く出す数（Working Copy の変更の数）。
         var badge: String?
         /// Pull Requests の下のプルリクエスト。
@@ -91,6 +91,31 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             self.page = page
             self.children = children
             self.isHead = isHead
+        }
+
+        /// 作り直した木で同じ行かどうかの鍵（同じ親の下で比べる）。
+        var key: String {
+            [item.map { "\($0.kind):\($0.name)" } ?? "t:" + title, page.map { "\($0)" } ?? "", remote ?? "",
+             pullRequest.map { "#\($0.number)" } ?? "", worktree?.path ?? "", branchGroup ?? "", subtree?.dir ?? "",
+             isCleanWorktrees ? "c" : "", isPullRequests ? "p" : "", isPinned ? "*" : ""].joined(separator: "\u{1F}")
+        }
+
+        /// 作り直した行の中身（子のほか）を写す。
+        func take(_ other: Node) {
+            title = other.title
+            item = other.item
+            page = other.page
+            remote = other.remote
+            isHead = other.isHead
+            badge = other.badge
+            pullRequest = other.pullRequest
+            worktree = other.worktree
+            isCleanWorktrees = other.isCleanWorktrees
+            branchGroup = other.branchGroup
+            stackedOn = other.stackedOn
+            isPinned = other.isPinned
+            subtree = other.subtree
+            isPullRequests = other.isPullRequests
         }
     }
 
@@ -562,6 +587,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private func rebuild(first: Bool) {
         guard let refs else { return }
+        // 前の木（行ごとの子）。作り直した木の同じ行に使い回し、表には増えた・減った・動いた行だけを伝える。
+        let before: SidebarSnapshot? = !first && filterWords.isEmpty && builtUnfiltered ? snapshotSidebar() : nil
+        builtUnfiltered = filterWords.isEmpty
         // 作り直しの間に届く「閉じた」の知らせで、開いていたフォルダの覚えを消さない。
         rebuilding = true
         defer { rebuilding = false }
@@ -668,8 +696,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         if !submodules.isEmpty { groups.append(Node(title: "Submodules", children: submodules)) }
 
 
-        self.groups = [workspace] + groups
-        outline.reloadData()
+        if let before, patchSidebar(from: before, groups: [workspace] + groups) {
+            // 印・数・名前は、行を作り直さずに描き直す。
+            outline.reloadData(forRowIndexes: IndexSet(integersIn: 0..<outline.numberOfRows), columnIndexes: [0])
+        } else {
+            self.groups = [workspace] + groups
+            outline.reloadData()
+        }
         if workspaceOpen { outline.expandItem(workspace) }
         if workingCopyOpen { outline.expandItem(workingCopyNode) }
         if cleanOpen { outline.expandItem(cleanWorktreesNode) }
@@ -679,7 +712,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             pullRequestsFirstShown = false
         }
         if pullRequestsOpen { outline.expandItem(pullRequestsNode) }
-        for group in groups {
+        // 使い回した行を開く（`groups` は作り直した行で、表にはないことがある）。
+        for group in self.groups.dropFirst() {
             let open = expanded.contains(group.title) || (first && group.title == "Branches")
             if open { outline.expandItem(group) }
         }
@@ -688,6 +722,91 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         // 作り直す前に選んでいた Working Copy・History を選び直す。
         if let (_, page) = selectedTitle, let page { select(page: page) }
         reselect(selectedRefs)
+    }
+
+    /// 前の作り直しが絞り込みなしだった（絞り込みの木とは形が違うので、使い回さない）。
+    private var builtUnfiltered = false
+
+    /// 作り直す前の木: 行ごとの子（表が知っている並び）。
+    private struct SidebarSnapshot {
+        var root: [Node]
+        var children: [ObjectIdentifier: [Node]] = [:]
+    }
+
+    private func snapshotSidebar() -> SidebarSnapshot {
+        var snapshot = SidebarSnapshot(root: groups)
+        var stack = groups
+        while let node = stack.popLast() {
+            snapshot.children[ObjectIdentifier(node)] = node.children
+            stack.append(contentsOf: node.children)
+        }
+        return snapshot
+    }
+
+    /// 作り直した木 `fresh` の行を、前の木の同じ行（同じ親の下で鍵が同じもの）に置き換え、表には増えた・減った・
+    /// 動いた行だけを伝える。作り直すと開いていた行をすべて開き直して開閉ボタンを作り直すので、ref の変わり続ける
+    /// リポジトリでは macOS 27 でそのボタンが解放されずに残り続けた。見出しの並びが食い違えば false（作り直す）。
+    private func patchSidebar(from before: SidebarSnapshot, groups fresh: [Node]) -> Bool {
+        func merge(_ old: [Node], _ new: [Node]) -> [Node] {
+            let same = Set(old.map(ObjectIdentifier.init)).intersection(new.map(ObjectIdentifier.init))
+            var pool: [String: [Node]] = [:]
+            for node in old where !same.contains(ObjectIdentifier(node)) { pool[node.key, default: []].append(node) }
+            return new.map { node in
+                var target = node
+                if !same.contains(ObjectIdentifier(node)), let reused = pool[node.key]?.first {
+                    pool[node.key]?.removeFirst()
+                    reused.take(node)
+                    target = reused
+                }
+                target.children = merge(before.children[ObjectIdentifier(target)] ?? [], node.children)
+                return target
+            }
+        }
+        let merged = merge(before.root, fresh)
+        guard merged.elementsEqual(before.root, by: ===) else { return false }
+        groups = merged
+
+        var steps: [(parent: Node, removed: IndexSet, moves: [(Int, Int)], inserted: IndexSet)] = []
+        var reload: [Node] = []
+        var queue: [(node: Node, hidden: Node?)] = merged.map { ($0, nil) }
+        while let (node, hidden) = queue.popLast() {
+            let old = before.children[ObjectIdentifier(node)] ?? []
+            let new = node.children
+            let oldIDs = Set(old.map(ObjectIdentifier.init))
+            let newIDs = Set(new.map(ObjectIdentifier.init))
+            let removed = IndexSet(old.indices.filter { !newIDs.contains(ObjectIdentifier(old[$0])) })
+            let inserted = IndexSet(new.indices.filter { !oldIDs.contains(ObjectIdentifier(new[$0])) })
+            // 残った行を新しい並びにする動き（消した後、足す前の位置で）。
+            var current = old.filter { newIDs.contains(ObjectIdentifier($0)) }
+            let target = new.filter { oldIDs.contains(ObjectIdentifier($0)) }
+            var moves: [(Int, Int)] = []
+            for i in target.indices where current[i] !== target[i] {
+                guard let j = current.firstIndex(where: { $0 === target[i] }) else { continue }
+                moves.append((j, i))
+                current.insert(current.remove(at: j), at: i)
+            }
+            let hiddenHere = hidden ?? (outline.isItemExpanded(node) ? nil : node)
+            let changed = !removed.isEmpty || !inserted.isEmpty || !moves.isEmpty
+            if let hiddenHere {
+                // 畳んである行の中は見えていない。中が変わったら、いちばん外の畳んだ行ごと読み直す。
+                if changed { reload.append(hiddenHere) }
+            } else if changed {
+                steps.append((node, removed, moves, inserted))
+            }
+            for child in target { queue.append((child, hiddenHere)) }
+        }
+        outline.beginUpdates()
+        for step in steps {
+            if !step.removed.isEmpty { outline.removeItems(at: step.removed, inParent: step.parent, withAnimation: []) }
+            for (from, to) in step.moves { outline.moveItem(at: from, inParent: step.parent, to: to, inParent: step.parent) }
+            if !step.inserted.isEmpty { outline.insertItems(at: step.inserted, inParent: step.parent, withAnimation: []) }
+        }
+        outline.endUpdates()
+        var reloaded = Set<ObjectIdentifier>()
+        for node in reload where reloaded.insert(ObjectIdentifier(node)).inserted {
+            outline.reloadItem(node, reloadChildren: true)
+        }
+        return true
     }
 
     /// 作り直す前に選んでいたブランチ・タグを選び直す（History はそれに絞ったままなので、知らせない）。
