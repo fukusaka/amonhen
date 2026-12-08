@@ -36,6 +36,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     private func select(_ commit: Data) {
         details.show(commit: commit)
+        // 前のコミットのファイルの差分を開いていたら、詳細に戻す。
+        if !isCollapsed { details.navigationController?.popToViewController(details, animated: false) }
         // 1 列のときは詳細の画面へ進む。3 列のときは右の列を出す（隠れていれば）。
         show(.secondary)
     }
@@ -246,6 +248,7 @@ final class CommitDetailViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
         cell.selectionStyle = .none
+        cell.accessoryType = .none
         var content = UIListContentConfiguration.valueCell()
         guard let info else {
             content = .cell()
@@ -280,6 +283,8 @@ final class CommitDetailViewController: UITableViewController {
             content.textProperties.font = .preferredFont(forTextStyle: .callout)
         case .files:
             let item = changes!.items[indexPath.row]
+            cell.selectionStyle = .default
+            cell.accessoryType = .disclosureIndicator
             content = .cell()
             content.text = item.label
             content.textProperties.numberOfLines = 1
@@ -290,6 +295,12 @@ final class CommitDetailViewController: UITableViewController {
         }
         cell.contentConfiguration = content
         return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard info != nil, Section(rawValue: indexPath.section) == .files, let changes else { return }
+        tableView.deselectRow(at: indexPath, animated: true)
+        navigationController?.pushViewController(DiffViewController(changes: changes, index: indexPath.row), animated: true)
     }
 
     /// 変わり方の印（macOS と同じ色: 足したら緑、消したら赤、変えたら橙、名前を変えたら青）。
