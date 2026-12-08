@@ -5,8 +5,9 @@ import UIKit
 /// 1 つのファイルの差分。行の番号（前・後）、追加・削除・hunk の見出しの地の色、変わった単語の強調、構文の色を
 /// macOS と同じ色で付ける。差分は SSH 先から受け取るので裏で読み、構文の色は後から付ける。
 final class DiffViewController: UITableViewController {
-    private let changes: CommitChanges
-    private let index: Int
+    private let path: String
+    private let label: String
+    private let load: () throws -> FileDiff
     private var diff: FileDiff?
     private var highlights: [Int: [Range<Int>]] = [:]
     private var syntax: [Int: [(range: Range<Int>, kind: UInt8)]] = [:]
@@ -15,10 +16,18 @@ final class DiffViewController: UITableViewController {
     private var gutterDigits = 1
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
-    init(changes: CommitChanges, index: Int) {
-        self.changes = changes
-        self.index = index
+    /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
+    init(path: String, label: String, load: @escaping () throws -> FileDiff) {
+        self.path = path
+        self.label = label
+        self.load = load
         super.init(style: .plain)
+    }
+
+    /// コミットの `index` 番目のファイル。
+    convenience init(changes: CommitChanges, index: Int) {
+        let item = changes.items[index]
+        self.init(path: item.path, label: item.label) { try changes.diff(at: index) }
     }
 
     @available(*, unavailable)
@@ -26,17 +35,16 @@ final class DiffViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let item = changes.items[index]
-        title = (item.path as NSString).lastPathComponent
-        navigationItem.prompt = item.label
+        title = (path as NSString).lastPathComponent
+        navigationItem.prompt = label
         tableView.register(DiffCell.self, forCellReuseIdentifier: "row")
         tableView.separatorStyle = .none
         tableView.allowsSelection = false
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
         let started = CACurrentMediaTime()
-        DispatchQueue.global(qos: .userInitiated).async { [changes, index] in
-            let result = Result { try changes.diff(at: index) }
+        DispatchQueue.global(qos: .userInitiated).async { [load] in
+            let result = Result { try load() }
             DispatchQueue.main.async { [self] in
                 switch result {
                 case let .success(diff):
@@ -62,7 +70,7 @@ final class DiffViewController: UITableViewController {
         highlights = byRow
         let largest = diff.withRows { rows in rows.reduce(0) { max($0, Int($1.old_no), Int($1.new_no)) } }
         gutterDigits = max(1, String(largest).count)
-        navigationItem.prompt = "\(changes.items[index].label)  +\(diff.added) −\(diff.removed)"
+        navigationItem.prompt = "\(label)  +\(diff.added) −\(diff.removed)"
         tableView.reloadData()
         // ファイル全体の解析は時間がかかることがあるので、色なしで出した後に裏で求めて描き直す（macOS と同じ）。
         DispatchQueue.global(qos: .utility).async {

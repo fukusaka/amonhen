@@ -1,0 +1,290 @@
+import AmonhenKit
+import UIKit
+
+/// Working Copy。上にコミットのメッセージと Commit、その下に stage したファイルと、していないファイル
+/// （untracked を含む）。ファイルを押すと右の列（iPhone では次のページ）に差分を出し、左へのスワイプか
+/// 見出しのボタンで stage・unstage する。状態は SSH 先から読むので、操作はどれも裏のスレッドで行う。
+final class WorkingCopyViewController: UITableViewController, UITextViewDelegate {
+    private let repository: Repository
+    private var status: WorkingStatus?
+    private var staged: [StatusItem] = []
+    private var unstaged: [StatusItem] = []
+    private var failure: String?
+    private var busy = false
+    private let message = UITextView()
+    private let commitButton = UIButton(configuration: .filled())
+    private let placeholder = UILabel()
+    /// 差分を出しているファイル（stage した側か）。読み直したら差分も出し直す。
+    private var opened: (path: String, staged: Bool)?
+    /// ファイルを選んだとき（差分を出す）。
+    var onOpen: ((UIViewController) -> Void)?
+    /// 読み直した後に、出している差分を新しい中身に替える（前には出さない）。
+    var onRefresh: ((UIViewController) -> Void)?
+    /// コミットした・stage を変えたとき（History・サイドバー・数を読み直す）。
+    var onChange: ((_ committed: Bool, _ count: Int) -> Void)?
+
+    private enum Section: Int, CaseIterable { case commit, staged, unstaged }
+
+    init(repository: Repository) {
+        self.repository = repository
+        super.init(style: .insetGrouped)
+        title = "Working Copy"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "file")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "commit")
+        refreshControl = UIRefreshControl()
+        refreshControl?.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
+        message.font = .preferredFont(forTextStyle: .body)
+        message.backgroundColor = .clear
+        message.isScrollEnabled = false
+        message.delegate = self
+        placeholder.text = "Commit message"
+        placeholder.font = message.font
+        placeholder.textColor = .placeholderText
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        message.addSubview(placeholder)
+        NSLayoutConstraint.activate([
+            placeholder.leadingAnchor.constraint(equalTo: message.leadingAnchor, constant: message.textContainer.lineFragmentPadding),
+            placeholder.topAnchor.constraint(equalTo: message.topAnchor, constant: message.textContainerInset.top),
+        ])
+        commitButton.setTitle("Commit", for: .normal)
+        commitButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
+        reload()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if status != nil { reload() }
+    }
+
+    /// 状態を読み直す。
+    func reload() {
+        DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            let result = Result { try repository.loadStatus() }
+            DispatchQueue.main.async { [self] in
+                refreshControl?.endRefreshing()
+                switch result {
+                case let .success(status):
+                    self.status = status
+                    staged = status.items.filter(\.isStaged)
+                    unstaged = status.items.filter(\.isUnstaged)
+                    failure = nil
+                    navigationItem.prompt = status.branch.map { branch in
+                        var text = branch
+                        if status.ahead > 0 || status.behind > 0 { text += "  ↑\(status.ahead) ↓\(status.behind)" }
+                        return text
+                    }
+                    onChange?(false, status.items.count)
+                    reopen()
+                case let .failure(error):
+                    failure = Self.describe(error)
+                }
+                updateCommitButton()
+                tableView.reloadData()
+            }
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        (error as? AmonhenError)?.description ?? "\(error)"
+    }
+
+    private func updateCommitButton() {
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        commitButton.isEnabled = !busy && !staged.isEmpty && !text.isEmpty
+        var configuration = commitButton.configuration
+        configuration?.showsActivityIndicator = busy
+        commitButton.configuration = configuration
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        placeholder.isHidden = !message.text.isEmpty
+        updateCommitButton()
+        // 行が増えたら欄を伸ばす。
+        tableView.performBatchUpdates(nil)
+    }
+
+    // MARK: - 操作
+
+    /// `work` を裏で行い、終わったら状態を読み直す。失敗はアラートで知らせる。
+    private func perform(_ work: @escaping @Sendable () throws -> Void, committed: Bool = false) {
+        busy = true
+        updateCommitButton()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try work() }
+            DispatchQueue.main.async { [self] in
+                busy = false
+                if case let .failure(error) = result {
+                    let alert = UIAlertController(title: "Failed", message: Self.describe(error), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    present(alert, animated: true)
+                } else if committed {
+                    message.text = ""
+                    placeholder.isHidden = false
+                    onChange?(true, 0)
+                }
+                reload()
+            }
+        }
+    }
+
+    private func stage(_ items: [StatusItem]) {
+        let paths = items.map(\.path)
+        perform { [repository] in try repository.stage(paths: paths) }
+    }
+
+    private func unstage(_ items: [StatusItem]) {
+        let paths = items.map(\.path)
+        perform { [repository] in try repository.unstage(paths: paths) }
+    }
+
+    private func commit() {
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !staged.isEmpty else { return }
+        message.resignFirstResponder()
+        perform({ [repository] in try repository.commit(message: text, amend: false) }, committed: true)
+    }
+
+    // MARK: - 表
+
+    override func numberOfSections(in tableView: UITableView) -> Int { Section.allCases.count }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch Section(rawValue: section)! {
+        case .commit: 2
+        case .staged: staged.count
+        case .unstaged: max(unstaged.count, status == nil || failure != nil || staged.isEmpty ? 1 : 0)
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        let section = Section(rawValue: section)!
+        let (title, action): (String, String?) = switch section {
+        case .commit: ("Message", nil)
+        case .staged: ("Staged (\(staged.count))", staged.isEmpty ? nil : "Unstage All")
+        case .unstaged: ("Changes (\(unstaged.count))", unstaged.isEmpty ? nil : "Stage All")
+        }
+        var label = UIListContentConfiguration.groupedHeader()
+        label.text = title
+        let header = UIListContentView(configuration: label)
+        guard let action else { return header }
+        let button = UIButton(type: .system)
+        button.setTitle(action, for: .normal)
+        button.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+        button.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            section == .staged ? unstage(staged) : stage(unstaged)
+        }, for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [header, button])
+        stack.alignment = .center
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
+        return stack
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let section = Section(rawValue: indexPath.section)!
+        if section == .commit {
+            let cell = tableView.dequeueReusableCell(withIdentifier: "commit", for: indexPath)
+            cell.selectionStyle = .none
+            cell.contentView.subviews.forEach { $0.removeFromSuperview() }
+            let view: UIView = indexPath.row == 0 ? message : commitButton
+            view.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(view)
+            let guide = cell.contentView.layoutMarginsGuide
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+                view.topAnchor.constraint(equalTo: guide.topAnchor),
+                view.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+                view.heightAnchor.constraint(greaterThanOrEqualToConstant: indexPath.row == 0 ? 66 : 34),
+            ])
+            return cell
+        }
+        let cell = tableView.dequeueReusableCell(withIdentifier: "file", for: indexPath)
+        var content = UIListContentConfiguration.subtitleCell()
+        let items = section == .staged ? staged : unstaged
+        guard indexPath.row < items.count else {
+            content.text = failure ?? (status == nil ? "Loading…" : "No changes")
+            content.textProperties.color = .secondaryLabel
+            cell.contentConfiguration = content
+            cell.selectionStyle = .none
+            cell.accessoryType = .none
+            return cell
+        }
+        let item = items[indexPath.row]
+        let name = (item.path as NSString).lastPathComponent
+        let folder = (item.path as NSString).deletingLastPathComponent
+        content.text = name
+        content.secondaryText = folder.isEmpty ? nil : folder
+        content.secondaryTextProperties.color = .secondaryLabel
+        let (symbol, color) = Self.mark(item, staged: section == .staged)
+        content.image = UIImage(systemName: symbol)
+        content.imageProperties.tintColor = color
+        cell.contentConfiguration = content
+        cell.selectionStyle = .default
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    /// 変わり方の印（コミットの変更ファイルと同じ色。untracked は灰色の ?）。
+    private static func mark(_ item: StatusItem, staged: Bool) -> (String, UIColor) {
+        if item.kind == .untracked { return ("questionmark.square.fill", .systemGray) }
+        if item.kind == .unmerged { return ("exclamationmark.triangle.fill", .systemRed) }
+        switch staged ? item.indexState : item.worktreeState {
+        case "A": return ("plus.square.fill", .systemGreen)
+        case "D": return ("minus.square.fill", .systemRed)
+        case "R": return ("arrow.right.square.fill", .systemBlue)
+        default: return ("pencil.circle.fill", .systemOrange)
+        }
+    }
+
+    private func item(at indexPath: IndexPath) -> (StatusItem, Bool)? {
+        switch Section(rawValue: indexPath.section)! {
+        case .commit: nil
+        case .staged: indexPath.row < staged.count ? (staged[indexPath.row], true) : nil
+        case .unstaged: indexPath.row < unstaged.count ? (unstaged[indexPath.row], false) : nil
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard let (item, isStaged) = item(at: indexPath), let status else { return }
+        open(item, staged: isStaged, in: status)
+    }
+
+    private func open(_ item: StatusItem, staged isStaged: Bool, in status: WorkingStatus) {
+        opened = (item.path, isStaged)
+        let label = (isStaged ? "Staged: " : "") + item.path
+        onOpen?(DiffViewController(path: item.path, label: label) { try status.diff(of: item, staged: isStaged) })
+    }
+
+    /// 読み直した後、出している差分を新しい状態で出し直す。そのファイルがその側になくなっていれば空にする。
+    private func reopen() {
+        guard let opened, let status, view.window != nil else { return }
+        let items = opened.staged ? staged : unstaged
+        if let item = items.first(where: { $0.path == opened.path }) {
+            let label = (opened.staged ? "Staged: " : "") + item.path
+            onRefresh?(DiffViewController(path: item.path, label: label) { try status.diff(of: item, staged: opened.staged) })
+        } else {
+            self.opened = nil
+            onRefresh?(placeholderPage("No File Selected"))
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
+        -> UISwipeActionsConfiguration? {
+        guard let (item, isStaged) = item(at: indexPath) else { return nil }
+        let action = UIContextualAction(style: .normal, title: isStaged ? "Unstage" : "Stage") { [weak self] _, _, done in
+            isStaged ? self?.unstage([item]) : self?.stage([item])
+            done(true)
+        }
+        action.backgroundColor = isStaged ? .systemOrange : .systemGreen
+        return UISwipeActionsConfiguration(actions: [action])
+    }
+}

@@ -7,12 +7,19 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     let repository: Repository
     private let sidebar: SidebarViewController
     private let history: HistoryViewController
+    private let workingCopy: WorkingCopyViewController
     private let details = CommitDetailViewController()
+    /// 真ん中の列（History と Working Copy を入れ替える）。
+    private let middle = UINavigationController()
+    /// 右の列（コミットの詳細か、Working Copy のファイルの差分）。
+    private let right: UINavigationController
 
     init(repository: Repository, location: String, connected: TimeInterval, close: @escaping () -> Void) {
         self.repository = repository
         sidebar = SidebarViewController(close: close)
         history = HistoryViewController(repository: repository, location: location, connected: connected)
+        workingCopy = WorkingCopyViewController(repository: repository)
+        right = UINavigationController(rootViewController: details)
         super.init(style: .tripleColumn)
         details.repository = repository
         preferredDisplayMode = .twoBesideSecondary
@@ -22,13 +29,26 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         maximumSupplementaryColumnWidth = 900
         preferredSupplementaryColumnWidthFraction = 0.5
         setViewController(sidebar, for: .primary)
-        setViewController(history, for: .supplementary)
-        setViewController(UINavigationController(rootViewController: details), for: .secondary)
+        middle.setViewControllers([history], animated: false)
+        setViewController(middle, for: .supplementary)
+        setViewController(right, for: .secondary)
         delegate = self
         sidebar.title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
         history.onLoaded = { [weak self] refs in self?.sidebar.show(refs: refs) }
         history.onSelect = { [weak self] commit in self?.select(commit) }
-        sidebar.onSelect = { [weak self] target in self?.history.select(commit: target) }
+        sidebar.onSelect = { [weak self] target in
+            self?.showMiddle(.history)
+            self?.history.select(commit: target)
+        }
+        sidebar.onWorkspace = { [weak self] page in self?.showMiddle(page) }
+        workingCopy.onOpen = { [weak self] page in self?.showRight(page) }
+        workingCopy.onRefresh = { [weak self] page in self?.replaceRight(page) }
+        workingCopy.onChange = { [weak self] committed, count in
+            self?.sidebar.show(changes: count)
+            if committed { self?.history.reload() }
+        }
+        // 変更の数をサイドバーに出すため、最初に一度読む。
+        workingCopy.loadViewIfNeeded()
     }
 
     @available(*, unavailable)
@@ -36,10 +56,32 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     private func select(_ commit: Data) {
         details.show(commit: commit)
-        // 前のコミットのファイルの差分を開いていたら、詳細に戻す。
-        if !isCollapsed { details.navigationController?.popToViewController(details, animated: false) }
-        // 1 列のときは詳細の画面へ進む。3 列のときは右の列を出す（隠れていれば）。
+        // 前のコミットのファイルや Working Copy の差分を開いていたら、詳細に戻す。
+        showRight(details)
+    }
+
+    /// 右の列に `page` だけを置く。1 列のときはそのページへ進む。
+    /// 右の列の中身だけを替える（前には出さない）。たたんだ形（iPhone）では右の列が見えていないので何もしない。
+    private func replaceRight(_ page: UIViewController) {
+        guard !isCollapsed else { return }
+        right.setViewControllers([page], animated: false)
+    }
+
+    private func showRight(_ page: UIViewController) {
+        if right.viewControllers != [page] { right.setViewControllers([page], animated: false) }
         show(.secondary)
+    }
+
+    /// 真ん中の列を History か Working Copy にする。
+    private func showMiddle(_ page: SidebarViewController.Page) {
+        let target: UIViewController = page == .history ? history : workingCopy
+        if middle.viewControllers.first !== target {
+            middle.setViewControllers([target], animated: false)
+            // 右の列は、その画面で選んだもの（まだなら空）にする。
+            right.setViewControllers([page == .workingCopy ? placeholderPage("No File Selected") : details], animated: false)
+        }
+        sidebar.select(page)
+        show(.supplementary)
     }
 
     func splitViewController(_ svc: UISplitViewController,
@@ -48,6 +90,14 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         // 1 列に畳むときは History を上に（詳細はコミットを選んでから）。
         .supplementary
     }
+}
+
+/// 右の列に何も選んでいないときのページ。
+func placeholderPage(_ title: String) -> UIViewController {
+    let page = UIViewController()
+    page.view.backgroundColor = .systemGroupedBackground
+    page.title = title
+    return page
 }
 
 /// 左の列。Workspace（History）と、ブランチ・リモート・タグ。押すとそのコミットを History で選ぶ。
@@ -74,6 +124,10 @@ final class SidebarViewController: UICollectionViewController {
     }
 
     var onSelect: ((Data) -> Void)?
+    /// Workspace の行を選んだとき。
+    var onWorkspace: ((Page) -> Void)?
+
+    enum Page { case workingCopy, history }
     private let close: () -> Void
     private var data: UICollectionViewDiffableDataSource<Section, Item>!
 
@@ -89,6 +143,8 @@ final class SidebarViewController: UICollectionViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // 出ている画面の行は選んだままにする（既定では出るたびに選択が外れる）。
+        clearsSelectionOnViewWillAppear = false
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.close() })
         let header = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { cell, _, item in
@@ -115,12 +171,41 @@ final class SidebarViewController: UICollectionViewController {
         var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
         snapshot.appendSections(Section.allCases)
         data.apply(snapshot, animatingDifferences: false)
-        apply(section: .workspace, [Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil)])
+        show(changes: nil)
+        select(.history)
+    }
+
+    private static func workspaceItem(_ page: Page, changes: Int? = nil) -> Item {
+        Item(section: .workspace, name: page == .history ? "History" : "Working Copy", target: nil, isHead: false,
+             detail: changes.map { $0 == 0 ? "No changes" : "\($0) changed" })
+    }
+
+    private var changes: Int?
+    /// 中央の列に出ている画面。
+    private var page: Page = .history
+
+    /// Working Copy の行に変更の数を出す。
+    func show(changes: Int?) {
+        guard isViewLoaded, changes != self.changes || data.snapshot(for: .workspace).items.isEmpty else { return }
+        let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
+        let wasWorkspace = selected.map { $0.section == .workspace } ?? false
+        self.changes = changes
+        apply(section: .workspace, [Self.workspaceItem(.workingCopy, changes: changes), Self.workspaceItem(.history)])
+        if wasWorkspace { select(page) }
+    }
+
+    /// Workspace の行を選んだ形にする。
+    func select(_ page: Page) {
+        self.page = page
+        let item = page == .history ? Self.workspaceItem(.history) : Self.workspaceItem(.workingCopy, changes: changes)
+        if let path = data.indexPath(for: item) {
+            collectionView.selectItem(at: path, animated: false, scrollPosition: [])
+        }
     }
 
     private static func symbol(_ item: Item) -> String {
         switch item.section {
-        case .workspace: "clock"
+        case .workspace: item.name == "History" ? "clock" : "square.and.pencil"
         case .branches: item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
         case .remotes: "network"
         case .tags: "tag"
@@ -152,7 +237,11 @@ final class SidebarViewController: UICollectionViewController {
 
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = data.itemIdentifier(for: indexPath) else { return }
-        if let target = item.target { onSelect?(target) }
+        if item.section == .workspace {
+            onWorkspace?(item.name == "History" ? .history : .workingCopy)
+        } else if let target = item.target {
+            onSelect?(target)
+        }
     }
 }
 

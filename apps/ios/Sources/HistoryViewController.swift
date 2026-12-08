@@ -57,6 +57,16 @@ final class HistoryViewController: UITableViewController {
             graphLayer.zPosition = 1
             tableView.layer.addSublayer(graphLayer)
         }
+        load()
+    }
+
+    /// History とブランチを読み直す（コミットした後など）。
+    func reload() {
+        guard isViewLoaded else { return }
+        load()
+    }
+
+    private func load() {
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
             let result = Result { (try repository.loadHistory(), try? repository.loadRefs()) }
@@ -65,6 +75,8 @@ final class HistoryViewController: UITableViewController {
                 case let .success((history, refs)):
                     let loaded = Date().timeIntervalSince(started)
                     self.history = history
+                    chunks = [:]
+                    loadingChunks = []
                     renderer?.head = refs?.head
                     if let refs {
                         labels = Self.labels(refs: refs, history: history)
