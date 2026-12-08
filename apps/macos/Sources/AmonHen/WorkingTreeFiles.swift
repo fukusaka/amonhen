@@ -96,7 +96,11 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
                     .append(((folder as NSString).lastPathComponent, true))
             }
             if let head, tree?.head != head { loadTree(head) }
-            reloadKeepingState()
+            if layout == .tree, let head, builtHead == head, anyFolderExpanded {
+                refreshInPlace()
+            } else {
+                reloadKeepingState()
+            }
         }
         for item in items {
             for path in [item.path] + (item.origPath.map { [$0] } ?? []) {
@@ -161,6 +165,8 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
         let (expanded, selected) = keptState ?? (expandedPaths(), selectedPath)
         keptState = nil
         root = Node(name: "", path: "", isDirectory: true)
+        // HEAD の木を読み終えて作ったときだけ、次からは Node を使い回して直す（読む前の木は変更のファイルだけ）。
+        builtHead = tree?.head == head ? head : nil
         flatCache = nil
         if layout != .tree { loadAll() }
         outline.reloadData()
@@ -193,28 +199,87 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
     /// フォルダの中を作る（まだなら）。読んだ HEAD の木に、HEAD にない変更のファイル・フォルダを足す。
     private func load(_ node: Node) {
         guard node.isDirectory, node.children == nil else { return }
-        var children: [Node] = []
+        let children = childEntries(of: node).map { Node(name: $0.name, path: $0.path, isDirectory: $0.isDirectory) }
+        children.forEach(decorate)
+        node.children = children
+    }
+
+    /// フォルダの中の名前（並べた順）。読んだ HEAD の木に、HEAD にない変更のファイル・フォルダを足す。
+    private func childEntries(of node: Node) -> [(name: String, path: String, isDirectory: Bool)] {
+        var entries: [(name: String, path: String, isDirectory: Bool)] = []
+        var names: Set<String> = []
+        func add(_ name: String, _ isDirectory: Bool) {
+            guard names.insert(name).inserted else { return }
+            entries.append((name, node.path.isEmpty ? name : node.path + "/" + name, isDirectory))
+        }
         // HEAD の木は読み終えたものだけを使う（読み終えたら作り直す）。
         if let head, let tree, tree.head == head {
-            for entry in tree.folders[node.path] ?? [] {
-                let path = node.path.isEmpty ? entry.name : node.path + "/" + entry.name
-                children.append(Node(name: entry.name, path: path, isDirectory: entry.isDirectory))
+            for entry in tree.folders[node.path] ?? [] { add(entry.name, entry.isDirectory) }
+        }
+        for entry in changedByParent[node.path] ?? [] { add(entry.name, entry.isDirectory) }
+        return entries
+            .map { (key: ($0.isDirectory ? 0 : 1, $0.name.lowercased()), entry: $0) }
+            .sorted { $0.key < $1.key }
+            .map(\.entry)
+    }
+
+    /// 変更の印・消したか・変更を含むかを、今の status で付け直す。
+    private func decorate(_ node: Node) {
+        let change = node.isDirectory ? nil : changed[node.path]
+        node.mark = change?.mark
+        node.deleted = change?.deleted ?? false
+        node.containsChanges = node.isDirectory ? changedFolders.contains(node.path) : change != nil
+    }
+
+    /// 木を作った HEAD（HEAD の木を読み終えて作ったときだけ。それ以外は nil）。
+    private var builtHead: String?
+
+    /// 同じ HEAD の木のまま status だけが変わったとき: 読んであるフォルダの Node を使い回し、増えた・減った行だけを
+    /// 足し引きして、印の変わった行だけを描き直す。作り直すと開いていたフォルダをすべて開き直し、行と開閉ボタンを
+    /// すべて作り直すので、変化の続くリポジトリではメインスレッドを占め（History のスクロールが引っかかる）、
+    /// macOS 27 では作り直した開閉ボタンが解放されずにメモリが膨らみ続けた。
+    private func refreshInPlace() {
+        var redraw: [Node] = []
+        var collapsed: [Node] = []
+        outline.beginUpdates()
+        var stack = [root]
+        while let node = stack.popLast() {
+            guard let old = node.children else { continue }
+            let byPath = Dictionary(old.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+            let fresh = childEntries(of: node).map { entry in
+                byPath[entry.path].flatMap { $0.isDirectory == entry.isDirectory ? $0 : nil }
+                    ?? Node(name: entry.name, path: entry.path, isDirectory: entry.isDirectory)
+            }
+            let oldIDs = Set(old.map(ObjectIdentifier.init))
+            let freshIDs = Set(fresh.map(ObjectIdentifier.init))
+            let removed = IndexSet(old.indices.filter { !freshIDs.contains(ObjectIdentifier(old[$0])) })
+            let inserted = IndexSet(fresh.indices.filter { !oldIDs.contains(ObjectIdentifier(fresh[$0])) })
+            if node !== root, !outline.isItemExpanded(node) {
+                // 畳んであるフォルダは、中が変わったら捨てて、開いたときに読み直す（見えている行はない）。
+                if !removed.isEmpty || !inserted.isEmpty {
+                    node.children = nil
+                    collapsed.append(node)
+                    continue
+                }
+            } else {
+                node.children = fresh
+                let parent: Node? = node === root ? nil : node
+                if !removed.isEmpty { outline.removeItems(at: removed, inParent: parent, withAnimation: []) }
+                if !inserted.isEmpty { outline.insertItems(at: inserted, inParent: parent, withAnimation: []) }
+            }
+            for child in fresh {
+                let before = (child.mark?.0, child.deleted, child.containsChanges)
+                decorate(child)
+                if oldIDs.contains(ObjectIdentifier(child)), before != (child.mark?.0, child.deleted, child.containsChanges) {
+                    redraw.append(child)
+                }
+                if child.isDirectory { stack.append(child) }
             }
         }
-        var names = Set(children.map(\.name))
-        for entry in changedByParent[node.path] ?? [] where names.insert(entry.name).inserted {
-            let path = node.path.isEmpty ? entry.name : node.path + "/" + entry.name
-            children.append(Node(name: entry.name, path: path, isDirectory: entry.isDirectory))
-        }
-        for child in children {
-            if let change = changed[child.path], !child.isDirectory {
-                child.mark = change.mark
-                child.deleted = change.deleted
-            }
-            child.containsChanges = child.isDirectory ? changedFolders.contains(child.path) : changed[child.path] != nil
-        }
-        children.sort { ($0.isDirectory ? 0 : 1, $0.name.lowercased()) < ($1.isDirectory ? 0 : 1, $1.name.lowercased()) }
-        node.children = children
+        outline.endUpdates()
+        for node in collapsed { outline.reloadItem(node, reloadChildren: true) }
+        let rows = IndexSet(redraw.map { outline.row(forItem: $0) }.filter { $0 >= 0 })
+        if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: [0]) }
     }
 
     /// リストのために、すべてのフォルダを読む。
