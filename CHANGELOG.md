@@ -7,12 +7,26 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.8] - 2026-12-09
+
+On the Mac, the app no longer crashes while Working Copy's list of changes updates, which could happen in 0.3.7.
+Repositories are watched with notify 9, which fixes missed changes on Linux, and serde_json is updated for three
+security advisories that did not affect Amon Hen.
+
+#### Changed
+
+- Repositories are watched with notify 9. On Linux this fixes changes missed after a folder is renamed and while a large
+  working tree starts being watched.
 
 #### Fixed
 
 - macOS: the app no longer crashes when Working Copy's list of changes updates while its rows are out of step with
   the changes, which could happen in 0.3.7. The list, the sidebar and All Files are rebuilt in that case instead.
+
+#### Security
+
+- serde_json is updated to 1.0.157 for RUSTSEC-2026-0649, 0650 and 0659. The released builds were not affected: they
+  don't enable the feature the first two need and don't read maps with `bool` keys.
 
 ### [0.3.7] - 2026-12-08
 
