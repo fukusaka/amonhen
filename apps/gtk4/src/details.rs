@@ -1640,10 +1640,11 @@ impl Details {
             .collect();
         let body = match self.translated_text() {
             // 訳はトレーラーを除いたものから作る。
+            // 訳は段落ごとに 1 行で返るので、原文と同じ 72 桁で折り返す。
             Some(text) => text
                 .trim()
                 .split_once('\n')
-                .map(|(_, b)| b.trim().to_owned())
+                .map(|(_, b)| crate::textfold::fold_body(b.trim(), crate::textfold::WIDTH))
                 .unwrap_or_default(),
             None => body_without_trailers(str_of(info, "message"), !trailers.is_empty()),
         };
