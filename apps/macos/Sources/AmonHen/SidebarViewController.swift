@@ -795,6 +795,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
             for child in target { queue.append((child, hiddenHere)) }
         }
+        // 表の知っている並びが前の木と食い違っていれば、足し引きせずに作り直す（例外で落ちないように）。
+        let expected = steps.map { ($0.parent as AnyObject?, (before.children[ObjectIdentifier($0.parent)] ?? []) as [AnyObject]) }
+        guard outline.showsChildren(expected, in: "Sidebar", describe: { ($0 as? Node)?.key ?? "?" }) else { return false }
         outline.beginUpdates()
         for step in steps {
             if !step.removed.isEmpty { outline.removeItems(at: step.removed, inParent: step.parent, withAnimation: []) }

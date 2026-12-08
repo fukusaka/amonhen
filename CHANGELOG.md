@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- macOS: the app no longer crashes when Working Copy's list of changes updates while its rows are out of step with
+  the changes, which could happen in 0.3.7. The list, the sidebar and All Files are rebuilt in that case instead.
+
 ### [0.3.7] - 2026-12-08
 
 On the Mac, History no longer stutters while scrolling on busy repositories, and memory no longer keeps growing on
