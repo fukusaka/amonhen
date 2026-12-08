@@ -48,6 +48,39 @@ struct TranslatorTests {
         #expect(Translator.join(pieces, translated: ["件名", "一", "二"]) == "件名\n\n- 一\n- 二")
     }
 
+    @Test func foldsTranslatedParagraphsAt72Columns() {
+        let paragraph = String(repeating: "キャッシュの当たりの割合を数える。", count: 6)
+        let folded = Translator.fold("件名はそのまま長くても折り返さない" + String(repeating: "。", count: 40) + "\n\n" + paragraph)
+        let lines = folded.components(separatedBy: "\n")
+        #expect(lines[0].hasPrefix("件名"))
+        #expect(Translator.displayWidth(lines[0]) > 72)
+        #expect(lines.count > 3)
+        #expect(lines.dropFirst(2).allSatisfy { Translator.displayWidth($0) <= 72 })
+        #expect(lines.dropFirst(2).joined() == paragraph)
+        // 句点は行頭に来ない。
+        #expect(lines.dropFirst(2).allSatisfy { !$0.hasPrefix("。") })
+    }
+
+    @Test func foldsBulletsWithAHangingIndentAndKeepsCode() {
+        let item = String(repeating: "項目の説明", count: 20)
+        let folded = Translator.fold("件名\n\n- " + item + "\n\n    let x = 1 // " + String(repeating: "x", count: 80))
+        let lines = folded.components(separatedBy: "\n")
+        #expect(lines[2].hasPrefix("- "))
+        #expect(lines[3].hasPrefix("  "))
+        #expect(lines.contains("    let x = 1 // " + String(repeating: "x", count: 80)))
+    }
+
+    @Test func foldsEnglishAtSpaces() {
+        let words = Array(repeating: "translation", count: 20).joined(separator: " ")
+        let lines = Translator.foldLine(words, width: 72)
+        #expect(lines.allSatisfy { $0.count <= 72 && !$0.hasPrefix(" ") && !$0.hasSuffix(" ") })
+        #expect(lines.joined(separator: " ") == words)
+    }
+
+    @Test func dropsSpacesBetweenRewrappedJapaneseLines() {
+        #expect(Translator.fold("件名\n\n一行目の\n続き") == "件名\n\n一行目の続き")
+    }
+
     @Test func findsWhatNotToTranslate() {
         let text = "Fix `parse_args` in src/cli/main.rs (see 1a2b3c4d, https://example.com/x)"
         let found = Translator.untranslatedRanges(in: text).map { String(text[$0]) }

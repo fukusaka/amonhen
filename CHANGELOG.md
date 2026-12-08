@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Changed
+
+- macOS: the commit message in the details is drawn larger, and a translated message is wrapped at 72 columns like the
+  original instead of running across the whole pane.
+
 #### Fixed
 
 - macOS: Working Copy's change list and All Files tree update only the rows that changed instead of rebuilding and
