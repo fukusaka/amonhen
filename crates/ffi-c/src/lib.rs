@@ -20,6 +20,9 @@ use amonhen_projection::{FrontendProfile, HistoryChunk, StringEncoding};
 use amonhen_watch::Watcher;
 use std::path::Path;
 
+#[cfg(feature = "native-ssh")]
+mod native_ssh;
+
 /// 開いたリポジトリ。
 pub struct AmonhenRepo {
     _private: [u8; 0],

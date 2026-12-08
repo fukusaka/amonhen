@@ -1,0 +1,145 @@
+//! プロセスの中の SSH（`amonhen-ssh`）で SSH 先のリポジトリを開く入口。`ssh` のコマンドを起動できない FE（iOS）が
+//! 使う。
+
+use std::ffi::{CString, c_char};
+use std::path::Path;
+use std::sync::Arc;
+
+use amonhen_core::{Repository, cache};
+use amonhen_remote::ssh;
+use amonhen_ssh::{Auth, NativeSsh};
+
+use crate::{AmonhenRepo, host_options_arg, set_error, str_arg};
+
+/// プロセスの中の SSH。開いたリポジトリより長く持っておくこと（つながりはこの中の非同期の実行環境で動く）。
+pub struct AmonhenNativeSsh {
+    _private: [u8; 0],
+}
+
+fn native<'a>(ptr: *const AmonhenNativeSsh) -> Option<&'a Arc<NativeSsh>> {
+    unsafe { ptr.cast::<Arc<NativeSsh>>().as_ref() }
+}
+
+/// 秘密鍵 `key`（OpenSSH の形の文字列。NULL なら ssh-agent。agent は試しの用で、iOS のシミュレータに手元の
+/// `SSH_AUTH_SOCK` を渡して使う）、パスフレーズ `passphrase`（NULL ならなし）、SSH 先の鍵を確かめる
+/// known_hosts の形のファイル `known_hosts`、場所に利用者名がないときの利用者名 `user` で、SSH を用意する。
+///
+/// # Safety
+/// `known_hosts`・`user` は NUL 終端の UTF-8、`key`・`passphrase` は NULL か NUL 終端の UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_native_ssh_new(
+    key: *const c_char,
+    passphrase: *const c_char,
+    known_hosts: *const c_char,
+    user: *const c_char,
+) -> *mut AmonhenNativeSsh {
+    let result = (|| -> amonhen_model::Result<NativeSsh> {
+        let passphrase = (!passphrase.is_null())
+            .then(|| str_arg(passphrase))
+            .transpose()?;
+        let auth = if key.is_null() {
+            agent()?
+        } else {
+            Auth::key_text(str_arg(key)?, passphrase)?
+        };
+        NativeSsh::new(
+            auth,
+            str_arg(known_hosts)?.into(),
+            str_arg(user)?.to_owned(),
+        )
+    })();
+    match result {
+        Ok(native) => Box::into_raw(Box::new(Arc::new(native))).cast(),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[cfg(unix)]
+fn agent() -> amonhen_model::Result<Auth> {
+    Ok(Auth::Agent)
+}
+
+#[cfg(not(unix))]
+fn agent() -> amonhen_model::Result<Auth> {
+    Err(amonhen_model::tr!("No SSH key"))
+}
+
+/// # Safety
+/// `ssh` は `amonhen_native_ssh_new` が返したもので、まだ解放していないこと。これで開いたリポジトリを先に解放すること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_native_ssh_free(ssh: *mut AmonhenNativeSsh) {
+    if !ssh.is_null() {
+        drop(unsafe { Box::from_raw(ssh.cast::<Arc<NativeSsh>>()) });
+    }
+}
+
+/// `location`（`ssh://…`）の SSH 先の今の鍵を known_hosts に足し、その指紋（`SHA256:…`）を返す
+/// （`amonhen_string_free` で解放）。利用者が指紋を確かめた後に呼ぶ。
+///
+/// # Safety
+/// `ssh` は有効なもの、`location` は NUL 終端の UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_native_ssh_trust_host(
+    ssh: *const AmonhenNativeSsh,
+    location: *const c_char,
+) -> *mut c_char {
+    let result = (|| -> amonhen_model::Result<String> {
+        let native = native(ssh).ok_or_else(|| amonhen_model::tr!("No SSH"))?;
+        native.trust_host(&ssh::Target::parse(str_arg(location)?)?)
+    })();
+    match result {
+        Ok(text) => CString::new(text).unwrap_or_default().into_raw(),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// `location`（`ssh://[user@]host[:port]/path`）のリポジトリを、プロセスの中の SSH で開く。SSH 先に送るエンジンは
+/// `daemons_dir` の `amonhen-<os>-<arch>`。`cache_dir`・`host_options` は `amonhen_repo_open_location` と同じ。
+/// 知らない SSH 先なら、指紋を添えた失敗を返す。
+///
+/// # Safety
+/// `ssh` は有効なもの、`location`・`daemons_dir` は NUL 終端の UTF-8、`cache_dir`・`host_options` は NULL か
+/// NUL 終端の UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_repo_open_native_ssh(
+    ssh: *const AmonhenNativeSsh,
+    location: *const c_char,
+    daemons_dir: *const c_char,
+    cache_dir: *const c_char,
+    host_options: *const c_char,
+) -> *mut AmonhenRepo {
+    let result = (|| -> amonhen_model::Result<Repository> {
+        let native = native(ssh).ok_or_else(|| amonhen_model::tr!("No SSH"))?;
+        let location = str_arg(location)?;
+        let options = unsafe { host_options_arg(host_options) }?;
+        let daemons = ssh::Daemons::new(str_arg(daemons_dir)?.into(), None);
+        let conn = ssh::connect_with(
+            native.as_ref(),
+            &ssh::Target::parse(location)?,
+            &daemons,
+            &options,
+        )?;
+        let backend = amonhen_remote::RemoteBackend::connect(conn)?;
+        Ok(if cache_dir.is_null() {
+            Repository::new(backend)
+        } else {
+            Repository::with_cache(
+                backend,
+                cache::path_for(Path::new(str_arg(cache_dir)?), location),
+            )
+        })
+    })();
+    match result {
+        Ok(repo) => Box::into_raw(Box::new(repo)).cast(),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}

@@ -189,6 +189,7 @@ dependencies = [
  "amonhen-model",
  "amonhen-projection",
  "amonhen-remote",
+ "amonhen-ssh",
  "amonhen-watch",
  "cbindgen",
  "serde_json",

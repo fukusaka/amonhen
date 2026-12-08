@@ -147,6 +147,8 @@
 "Connect to ssh:// locations with ssh::connect (to send the daemon there)" = "ssh:// の場所は ssh::connect でつなぐ（daemon を送り込むため）";
 "Not an ssh:// location" = "ssh:// で始まる場所ではありません";
 "No SSH destination" = "SSH の接続先がありません";
+"No SSH" = "SSH を用意していません";
+"No SSH key" = "SSH の鍵がありません";
 "No engine (amonhen) for the SSH host ({platform}) in {dir}, and the SSH host has none of this build" = "{dir} に SSH 先（{platform}）に合うエンジン（amonhen）がなく、SSH 先にもこのビルドのものがありません";
 "Error on the SSH host ({host}): {message}" = "SSH 先（{host}）でエラー: {message}";
 "ssh to {host} didn’t finish in {seconds} seconds" = "{host} への ssh が {seconds} 秒たっても終わりません";

@@ -14,6 +14,9 @@ cpp_compat = true
 parse_deps = true
 include = ["amonhen-layout"]
 
+[defines]
+"feature = native-ssh" = "AMONHEN_NATIVE_SSH"
+
 [export]
 include = ["StrRef", "Node", "Edge", "DiffRow", "Highlight", "SyntaxSpan"]
 prefix = ""

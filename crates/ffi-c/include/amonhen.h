@@ -66,6 +66,13 @@ typedef struct AmonhenHistory AmonhenHistory;
 
 typedef struct AmonhenLineageWindow AmonhenLineageWindow;
 
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * プロセスの中の SSH。開いたリポジトリより長く持っておくこと（つながりはこの中の非同期の実行環境で動く）。
+ */
+typedef struct AmonhenNativeSsh AmonhenNativeSsh;
+#endif
+
 /**
  * まだ差分を取っていないファイルの変更と、裏で取った差分（「差分をすべて開く」）。
  */
@@ -2062,6 +2069,58 @@ bool amonhen_is_cancelled(const char *message);
  * `daemon` は NUL 終端の UTF-8 であること。
  */
 bool amonhen_daemon_start(const char *daemon);
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * 秘密鍵 `key`（OpenSSH の形の文字列。NULL なら ssh-agent。agent は試しの用で、iOS のシミュレータに手元の
+ * `SSH_AUTH_SOCK` を渡して使う）、パスフレーズ `passphrase`（NULL ならなし）、SSH 先の鍵を確かめる
+ * known_hosts の形のファイル `known_hosts`、場所に利用者名がないときの利用者名 `user` で、SSH を用意する。
+ *
+ * # Safety
+ * `known_hosts`・`user` は NUL 終端の UTF-8、`key`・`passphrase` は NULL か NUL 終端の UTF-8 であること。
+ */
+AmonhenNativeSsh *amonhen_native_ssh_new(const char *key,
+                                         const char *passphrase,
+                                         const char *known_hosts,
+                                         const char *user);
+#endif
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * # Safety
+ * `ssh` は `amonhen_native_ssh_new` が返したもので、まだ解放していないこと。これで開いたリポジトリを先に解放すること。
+ */
+void amonhen_native_ssh_free(AmonhenNativeSsh *ssh);
+#endif
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * `location`（`ssh://…`）の SSH 先の今の鍵を known_hosts に足し、その指紋（`SHA256:…`）を返す
+ * （`amonhen_string_free` で解放）。利用者が指紋を確かめた後に呼ぶ。
+ *
+ * # Safety
+ * `ssh` は有効なもの、`location` は NUL 終端の UTF-8 であること。
+ */
+char *amonhen_native_ssh_trust_host(const AmonhenNativeSsh *ssh,
+                                    const char *location);
+#endif
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * `location`（`ssh://[user@]host[:port]/path`）のリポジトリを、プロセスの中の SSH で開く。SSH 先に送るエンジンは
+ * `daemons_dir` の `amonhen-<os>-<arch>`。`cache_dir`・`host_options` は `amonhen_repo_open_location` と同じ。
+ * 知らない SSH 先なら、指紋を添えた失敗を返す。
+ *
+ * # Safety
+ * `ssh` は有効なもの、`location`・`daemons_dir` は NUL 終端の UTF-8、`cache_dir`・`host_options` は NULL か
+ * NUL 終端の UTF-8 であること。
+ */
+AmonhenRepo *amonhen_repo_open_native_ssh(const AmonhenNativeSsh *ssh,
+                                          const char *location,
+                                          const char *daemons_dir,
+                                          const char *cache_dir,
+                                          const char *host_options);
+#endif
 
 #ifdef __cplusplus
 }  // extern "C"
