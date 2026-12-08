@@ -45,7 +45,7 @@ final class HistoryViewController: UITableViewController {
             graphLayer.device = renderer.device
             graphLayer.pixelFormat = .bgra8Unorm
             graphLayer.isOpaque = false
-            graphLayer.contentsScale = UIScreen.main.scale
+            graphLayer.contentsScale = traitCollection.displayScale
             graphLayer.zPosition = 1
             tableView.layer.addSublayer(graphLayer)
         }

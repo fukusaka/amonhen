@@ -25,6 +25,13 @@
 		<integer>1</integer>
 		<integer>2</integer>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Amon Hen connects to your SSH hosts on the local network to open their repositories.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
