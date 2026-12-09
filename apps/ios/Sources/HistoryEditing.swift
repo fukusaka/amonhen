@@ -113,6 +113,20 @@ extension RepositoryActions {
         ) { _ in ["kind": "drop", "oid": oid] }
     }
 
+    /// 続いた `oids`（新しい順）を、いちばん古いものに 1 つにまとめる（macOS の Combine N Commits）。メッセージは最初、
+    /// 古い順につないだもの（git の squash の既定）。`line` は `editableLine` の並びで、`oids` を含むこと。
+    func combine(_ oids: [String], line: [(oid: String, merge: Bool)]) {
+        guard let oldest = oids.last else { return }
+        let count = oids.count
+        editWithSheet(
+            title: "Combine \(count) Commits?", ok: "Combine", label: "Combine \(count) commits", failure: "Couldn’t Combine",
+            message: { repository in
+                try oids.reversed().map { try Self.commitMessage($0, repository) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            }, subjectOID: oldest,
+            preview: { Self.combinePlan(line, oids: oids, message: $0) }
+        ) { message in Self.combinePlan(line, oids: oids, message: message) ?? [:] }
+    }
+
     /// `oid` で止め、その変更を作業ツリーに戻す。分けてコミットしてから、窓の下の帯の Continue で続ける。
     func split(_ oid: String) {
         let short = String(oid.prefix(8))
@@ -133,6 +147,21 @@ extension RepositoryActions {
         let steps: [[String: Any]] = line[...end].reversed().map { commit in
             var step: [String: Any] = ["oid": commit.oid, "action": commit.oid == oid ? action : "pick"]
             if commit.oid == oid, let message { step["message"] = message }
+            return step
+        }
+        return ["kind": "plan", "steps": steps]
+    }
+
+    /// `oids`（新しい順）のいちばん古いものから HEAD までを古い順に並べ、ほかの `oids` を squash にする。まとめた
+    /// メッセージは、まとまりの最後（いちばん新しいもの）に付ける。
+    nonisolated private static func combinePlan(
+        _ line: [(oid: String, merge: Bool)], oids: [String], message: String?
+    ) -> [String: Any]? {
+        guard let oldest = oids.last, let newest = oids.first, let end = line.firstIndex(where: { $0.oid == oldest }) else { return nil }
+        let squashed = Set(oids.dropLast())
+        let steps: [[String: Any]] = line[...end].reversed().map { commit in
+            var step: [String: Any] = ["oid": commit.oid, "action": squashed.contains(commit.oid) ? "squash" : "pick"]
+            if commit.oid == newest, let message { step["message"] = message }
             return step
         }
         return ["kind": "plan", "steps": steps]

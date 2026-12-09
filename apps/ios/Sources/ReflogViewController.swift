@@ -229,22 +229,32 @@ extension RepositoryActions {
 
     /// コミットを今のブランチに cherry-pick・revert する前に、前と後の絵で確かめる。
     func pick(_ oid: String, isMerge: Bool, revert: Bool) {
+        pick([(oid, isMerge)], revert: revert)
+    }
+
+    /// 1 つの命令で（`git cherry-pick A B C` と同じく、コンフリクトで止まったら残りは git が覚えていて Continue・Skip で
+    /// 続く）。並びは渡した順（cherry-pick は古い順、revert は新しい順）。
+    func pick(_ commits: [(hex: String, isMerge: Bool)], revert: Bool) {
         let failure = revert ? "Couldn’t Revert" : "Couldn’t Cherry-pick"
+        let oids = commits.map(\.hex)
         read(failure, { [repository] in
-            let command: [String: Any] = ["op": "pickPreview", "oids": [oid], "revert": revert]
+            let command: [String: Any] = ["op": "pickPreview", "oids": oids, "revert": revert]
             return (try repository.loadStatus().branch, try? repository.info(command, as: PickPreview.self))
         }) { [self] branch, preview in
             let onto = branch ?? "HEAD"
-            let short = String(oid.prefix(8))
-            let sheet = SyncSheet(title: revert ? "Revert \(short) on \(onto)?" : "Cherry-pick \(short) onto \(onto)?",
+            let what = commits.count == 1 ? String(oids[0].prefix(8)) : "\(commits.count) commits"
+            let sheet = SyncSheet(title: revert ? "Revert \(what) on \(onto)?" : "Cherry-pick \(what) onto \(onto)?",
                                   ok: revert ? "Revert" : "Cherry-pick")
-            sheet.note = (revert ? "Adds a commit that undoes it." : "Adds a copy of it.") + " You can Undo this."
+            let one = commits.count == 1
+            sheet.note = (revert ? (one ? "Adds a commit that undoes it." : "Adds commits that undo them.")
+                : (one ? "Adds a copy of it." : "Adds copies of them.")) + " You can Undo this."
             if let drawing = preview?.drawing {
                 sheet.drawing = PickDrawingView(drawing, current: onto, revert: revert)
             }
             sheet.completion = { [self] choice, _ in
                 guard choice == .ok else { return }
-                perform([["op": revert ? "revert" : "cherryPick", "oids": [oid], "isMerge": isMerge]], failure: failure)
+                perform([["op": revert ? "revert" : "cherryPick", "oids": oids, "isMerge": commits.contains(where: \.isMerge)]],
+                        failure: failure)
             }
             if let host { sheet.present(on: host) }
         }

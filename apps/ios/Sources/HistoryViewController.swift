@@ -51,6 +51,8 @@ final class HistoryViewController: UITableViewController {
         title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
         tableView.register(CommitCell.self, forCellReuseIdentifier: "commit")
         tableView.rowHeight = 52
+        // 複数のコミットを選ぶ（行の長押しの Select か、2 本指で縦になぞる）。
+        tableView.allowsMultipleSelectionDuringEditing = true
         if let renderer {
             renderer.metrics.rowHeight = 52
             graphLayer.device = renderer.device
@@ -80,6 +82,8 @@ final class HistoryViewController: UITableViewController {
                     chunks = [:]
                     loadingChunks = []
                     renderer?.head = refs?.head
+                    // 書き換えた後は行が入れ替わるので、選んでいたものは意味がない。
+                    if isEditing { setEditing(false, animated: true) }
                     if let refs {
                         labels = Self.labels(refs: refs, history: history)
                         onLoaded?(refs)
@@ -120,14 +124,117 @@ final class HistoryViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if isEditing { return updateSelectionBar() }
         guard let commit = history?.commitID(row: indexPath.row) else { return }
         onSelect?(commit)
+    }
+
+    override func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
+        if isEditing { updateSelectionBar() }
+    }
+
+    override func tableView(_ tableView: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
+        true
+    }
+
+    override func tableView(_ tableView: UITableView, didBeginMultipleSelectionInteractionAt indexPath: IndexPath) {
+        if !isEditing { setEditing(true, animated: true) }
+    }
+
+    // MARK: - 複数のコミットを選ぶ
+
+    override func setEditing(_ editing: Bool, animated: Bool) {
+        super.setEditing(editing, animated: animated)
+        navigationController?.setToolbarHidden(!editing, animated: animated)
+        updateSelectionBar()
+        // 選ぶ印の分だけ行の中身が右へ動くので、グラフも合わせて描き直す（動き終えてから）。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.redrawGraph() }
+    }
+
+    /// 行の長押しの Select: 選ぶ状態にして、その行を選ぶ。
+    private func startSelecting(row: Int) {
+        setEditing(true, animated: true)
+        tableView.selectRow(at: IndexPath(row: row, section: 0), animated: false, scrollPosition: .none)
+        updateSelectionBar()
+    }
+
+    /// 選んだ行（新しい順）とコミット。
+    private var selectedCommits: [(row: Int, hex: String, isMerge: Bool)] {
+        guard let history else { return [] }
+        return (tableView.indexPathsForSelectedRows ?? []).map(\.row).sorted().compactMap { row in
+            guard let id = history.commitID(row: row) else { return nil }
+            let isMerge = history.withNodes { $0[row].flags & UInt16(AmonhenNode_MERGE) != 0 }
+            return (row, id.map { String(format: "%02x", $0) }.joined(), isMerge)
+        }
+    }
+
+    /// 下の帯: Done・選んだ数・選んだものの操作。
+    private func updateSelectionBar() {
+        guard isEditing else { return }
+        let count = tableView.indexPathsForSelectedRows?.count ?? 0
+        let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.setEditing(false, animated: true) })
+        let label = UIBarButtonItem(title: count == 0 ? "Select Commits" : "\(count) Selected")
+        label.isEnabled = false
+        let menu = UIBarButtonItem(title: "Actions", image: UIImage(systemName: "ellipsis.circle"),
+                                   menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] provide in
+                                       provide(self?.selectionMenu().children ?? [])
+                                   }]))
+        menu.isEnabled = count > 0
+        toolbarItems = [done, .flexibleSpace(), label, .flexibleSpace(), menu]
+    }
+
+    /// 選んだコミットの操作（macOS の複数選択の右クリックと同じ並び: ID のコピー、続いていれば 1 つにまとめる、古い順に
+    /// cherry-pick、新しい順に revert）。
+    private func selectionMenu() -> UIMenu {
+        let commits = selectedCommits
+        guard let actions, !commits.isEmpty else { return UIMenu() }
+        let count = commits.count
+        let hexes = commits.map(\.hex)
+        let copies = UIMenu(options: .displayInline, children: [
+            UIAction(title: count == 1 ? "Copy Commit ID" : "Copy Commit IDs", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = hexes.joined(separator: "\n")
+            },
+            UIAction(title: count == 1 ? "Copy Short ID" : "Copy Short IDs") { _ in
+                UIPasteboard.general.string = hexes.map { String($0.prefix(8)) }.joined(separator: " ")
+            },
+        ])
+        // 続いた行で、HEAD から first-parent で辿れる merge でないコミットなら、1 つにまとめられる（並びは開いたときに読む）。
+        let rows = commits.map(\.row)
+        let contiguous = zip(rows, rows.dropFirst()).allSatisfy { $1 == $0 + 1 }
+        var combine: [UIMenuElement] = []
+        if count >= 2, contiguous, !commits.contains(where: \.isMerge) {
+            combine = [UIDeferredMenuElement.uncached { provide in
+                actions.editableLine { line in
+                    guard let line, let first = line.firstIndex(where: { $0.oid == hexes[0] }), first + count <= line.count,
+                          zip(line[first...], hexes).allSatisfy({ $0.oid == $1 && !$0.merge }) else { return provide([]) }
+                    provide([UIAction(title: "Combine \(count) Commits…", image: UIImage(systemName: "arrow.down.to.line")) { _ in
+                        actions.combine(hexes, line: line)
+                    }])
+                }
+            }]
+        }
+        let picks = UIMenu(options: .displayInline, children: [
+            UIAction(title: count == 1 ? "Cherry-pick \(hexes[0].prefix(8))…" : "Cherry-pick \(count) Commits…",
+                     image: UIImage(systemName: "arrow.right.doc.on.clipboard")) { _ in
+                actions.pick(commits.reversed().map { ($0.hex, $0.isMerge) }, revert: false)
+            },
+            UIAction(title: count == 1 ? "Revert \(hexes[0].prefix(8))…" : "Revert \(count) Commits…",
+                     image: UIImage(systemName: "arrow.uturn.backward.circle")) { _ in
+                actions.pick(commits.map { ($0.hex, $0.isMerge) }, revert: true)
+            },
+        ])
+        return UIMenu(children: [copies, UIMenu(options: .displayInline, children: combine), picks])
     }
 
     /// コミットの行の長押し（macOS の History の右クリックと同じ並び: コピー・作る・移る・取り込む）。
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
         let row = indexPath.row
+        // 選んでいる間は、選んだ行の長押しで選んだものの操作。
+        if isEditing {
+            guard tableView.indexPathsForSelectedRows?.contains(indexPath) == true else { return nil }
+            return UIContextMenuConfiguration(actionProvider: { [weak self] _ in self?.selectionMenu() })
+        }
         guard let actions, let history, let id = history.commitID(row: row) else { return nil }
         let hex = id.map { String(format: "%02x", $0) }.joined()
         let short = String(hex.prefix(8))
@@ -144,6 +251,9 @@ final class HistoryViewController: UITableViewController {
                 })
             }
             return UIMenu(children: [
+                UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in
+                    self?.startSelecting(row: row)
+                },
                 UIMenu(options: .displayInline, children: copies),
                 UIMenu(options: .displayInline, children: [
                     UIAction(title: "New Branch from \(short)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
@@ -245,7 +355,9 @@ final class HistoryViewController: UITableViewController {
         let m = renderer.metrics
         let layerWidth = CGFloat(m.leftInset + m.maxWidth + m.rightInset)
         // iPad では表がサイドバーの下まで延びる。行の中身と同じく、安全な領域の内側に置く。
-        let frame = CGRect(x: tableView.safeAreaInsets.left, y: scrollY, width: layerWidth, height: height)
+        // 選んでいる間は、行の左の選ぶ印の分だけ右へ。
+        let indent = isEditing ? (tableView.visibleCells.first?.contentView.frame.minX ?? 0) : 0
+        let frame = CGRect(x: tableView.safeAreaInsets.left + indent, y: scrollY, width: layerWidth, height: height)
         if graphLayer.frame != frame { graphLayer.frame = frame }
         let drawable = CGSize(width: layerWidth * graphLayer.contentsScale, height: height * graphLayer.contentsScale)
         if graphLayer.drawableSize != drawable { graphLayer.drawableSize = drawable }
