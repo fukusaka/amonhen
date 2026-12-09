@@ -226,6 +226,29 @@ extension RepositoryActions {
         }
     }
 
+    /// コミットを今のブランチに cherry-pick・revert する前に、前と後の絵で確かめる。
+    func pick(_ oid: String, isMerge: Bool, revert: Bool) {
+        let failure = revert ? "Couldn’t Revert" : "Couldn’t Cherry-pick"
+        read(failure, { [repository] in
+            let command: [String: Any] = ["op": "pickPreview", "oids": [oid], "revert": revert]
+            return (try repository.loadStatus().branch, try? repository.info(command, as: PickPreview.self))
+        }) { [self] branch, preview in
+            let onto = branch ?? "HEAD"
+            let short = String(oid.prefix(8))
+            let sheet = SyncSheet(title: revert ? "Revert \(short) on \(onto)?" : "Cherry-pick \(short) onto \(onto)?",
+                                  ok: revert ? "Revert" : "Cherry-pick")
+            sheet.note = (revert ? "Adds a commit that undoes it." : "Adds a copy of it.") + " You can Undo this."
+            if let drawing = preview?.drawing {
+                sheet.drawing = PickDrawingView(drawing, current: onto, revert: revert)
+            }
+            sheet.completion = { [self] choice, _ in
+                guard choice == .ok else { return }
+                perform([["op": revert ? "revert" : "cherryPick", "oids": [oid], "isMerge": isMerge]], failure: failure)
+            }
+            if let host { sheet.present(on: host) }
+        }
+    }
+
     /// 名前を 1 つ聞く（空なら何もしない）。
     private func askName(_ title: String, _ message: String, ok: String, then: @escaping (String) -> Void) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)

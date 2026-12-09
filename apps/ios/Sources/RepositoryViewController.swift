@@ -84,6 +84,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy.actions = actions
         reflog.actions = actions
         sidebar.actions = actions
+        history.actions = actions
         actions.onChanged = { [weak self] in
             self?.history.reload()
             self?.workingCopy.reload()

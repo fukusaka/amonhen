@@ -14,6 +14,8 @@ final class HistoryViewController: UITableViewController {
     var onLoaded: ((Refs) -> Void)?
     /// コミットを選んだとき（20 バイトの ID）。
     var onSelect: ((Data) -> Void)?
+    /// 行の長押しのメニューの操作。
+    weak var actions: RepositoryActions?
     private let renderer = GraphRenderer()
     private let graphLayer = CAMetalLayer()
     private var graphWidth: CGFloat = 32
@@ -120,6 +122,52 @@ final class HistoryViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard let commit = history?.commitID(row: indexPath.row) else { return }
         onSelect?(commit)
+    }
+
+    /// コミットの行の長押し（macOS の History の右クリックと同じ並び: コピー・作る・移る・取り込む）。
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
+        -> UIContextMenuConfiguration? {
+        let row = indexPath.row
+        guard let actions, let history, let id = history.commitID(row: row) else { return nil }
+        let hex = id.map { String(format: "%02x", $0) }.joined()
+        let short = String(hex.prefix(8))
+        let isMerge = history.withNodes { $0[row].flags & UInt16(AmonhenNode_MERGE) != 0 }
+        let names = (labels[row] ?? []).prefix(5)
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            var copies: [UIMenuElement] = [
+                UIAction(title: "Copy Commit ID", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = hex },
+            ]
+            for label in names {
+                let name = label.name
+                copies.append(UIAction(title: label.kind == .tag ? "Copy Tag Name “\(name)”" : "Copy Branch Name “\(name)”") { _ in
+                    UIPasteboard.general.string = name
+                })
+            }
+            return UIMenu(children: [
+                UIMenu(options: .displayInline, children: copies),
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "New Branch from \(short)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
+                        actions.newBranch(at: hex)
+                    },
+                    UIAction(title: "New Tag at \(short)…", image: UIImage(systemName: "tag")) { _ in actions.newTag(at: hex) },
+                ]),
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Checkout \(short) (Detached)…", image: UIImage(systemName: "arrow.uturn.right")) { _ in
+                        actions.checkoutDetached(hex)
+                    },
+                    UIAction(title: "Reset \(actions.currentBranch ?? "HEAD") to \(short)…",
+                             image: UIImage(systemName: "arrow.counterclockwise")) { _ in actions.reset(to: hex) },
+                ]),
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Cherry-pick \(short)…", image: UIImage(systemName: "arrow.right.doc.on.clipboard")) { _ in
+                        actions.pick(hex, isMerge: isMerge, revert: false)
+                    },
+                    UIAction(title: "Revert \(short)…", image: UIImage(systemName: "arrow.uturn.backward.circle")) { _ in
+                        actions.pick(hex, isMerge: isMerge, revert: true)
+                    },
+                ]),
+            ])
+        })
     }
 
     /// サイドバーで選んだコミットの行を選び、見える所へ動かす。

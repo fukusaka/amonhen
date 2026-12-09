@@ -584,3 +584,65 @@ final class RewriteDrawingView: GraphDrawingView {
         }
     }
 }
+
+/// cherry-pick・revert したときの見込み（エンジンの `pickPreview`。macOS の `IntegrateDrawing.swift` と同じ形）。
+nonisolated struct PickPreview: Decodable, Sendable {
+    struct Drawing: Decodable, Sendable {
+        /// 今の先端とその親。
+        let head: [DrawingCommit]
+        /// 作るコミット（新しい順、長ければ真ん中を省く）。
+        let picks: [DrawingCommit]
+        let picksMore: Int
+        let picksMoreAt: Int?
+        let labels: [DrawingLabel]
+    }
+
+    let drawing: Drawing?
+}
+
+/// cherry-pick・revert の確認の絵。今は今の先端、後はその上に、これから作るコミット（点線の丸。cherry-pick は件名に
+/// ′、revert は「Revert "…"」）が並び、今のブランチの札が一番上へ移る。
+final class PickDrawingView: GraphDrawingView {
+    private let preview: PickPreview.Drawing
+    private let current: String
+    private let revert: Bool
+
+    init(_ preview: PickPreview.Drawing, current: String, revert: Bool) {
+        self.preview = preview
+        self.current = current
+        self.revert = revert
+        super.init(afterTitle: revert ? "After the revert" : "After the cherry-pick")
+    }
+
+    override func column(after: Bool, width: CGFloat, measure: Bool) -> CGFloat {
+        let d = preview
+        let labels = Dictionary(grouping: d.labels, by: \.oid)
+        let tip = d.head.first?.oid
+        let firstNew = d.picks.first.map { "new:" + $0.oid }
+        var y = Self.top
+        var rows: [GraphRow] = []
+        var gaps: [Gap] = []
+        if after {
+            let at = d.picksMore > 0 ? (d.picksMoreAt ?? d.picks.count) : -1
+            for (i, c) in d.picks.enumerated() {
+                if i == at { gaps.append(Gap(lane: 0, y: y, count: d.picksMore)); y += Self.rowHeight }
+                var row = GraphRow(commit: DrawingCommit(oid: "new:" + c.oid, subject: revert ? c.subject : c.subject + "′"),
+                                   lane: 0, dim: false, y: y)
+                row.isNew = true
+                rows.append(row)
+                y += Self.rowHeight
+            }
+            if at == d.picks.count { gaps.append(Gap(lane: 0, y: y, count: d.picksMore)); y += Self.rowHeight }
+        }
+        for (i, c) in d.head.enumerated() {
+            rows.append(GraphRow(commit: c, lane: 0, dim: after || i > 0, y: y))
+            y += Self.rowHeight
+        }
+        return drawColumn(width: width, measure: measure, rows: rows, baseY: y, base: nil, gaps: gaps) { oid in
+            var out = (labels[oid] ?? []).filter { $0.name != self.current }.map { ($0.name, $0.kind, false) }
+            let here = after ? oid == firstNew : oid == tip
+            if here { out.insert((self.current, "local", true), at: 0) }
+            return out
+        }
+    }
+}
