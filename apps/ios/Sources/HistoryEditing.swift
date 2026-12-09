@@ -66,7 +66,7 @@ final class EditDrawingView: GraphDrawingView {
     }
 }
 
-/// History の行の長押しからのコミットの編集（Edit Message・Squash into Previous・Drop）。macOS では編集モードを開く
+/// History の行の長押しからのコミットの編集（Edit Message・Squash into Previous・Drop・Split）。macOS では編集モードを開く
 /// 近道だが、iPhone では 1 つの編集を、前と後の絵のシートで確かめてから行う（1 回の rebase、Undo 1 回で戻る）。
 extension RepositoryActions {
     /// HEAD から first-parent で辿ったコミット（新しい順、merge を越えて）と、merge かどうか。読めなければ nil。
@@ -113,6 +113,17 @@ extension RepositoryActions {
         ) { _ in ["kind": "drop", "oid": oid] }
     }
 
+    /// `oid` で止め、その変更を作業ツリーに戻す。分けてコミットしてから、窓の下の帯の Continue で続ける。
+    func split(_ oid: String) {
+        let short = String(oid.prefix(8))
+        editWithSheet(title: "Split \(short)?", ok: "Split", label: "Split \(short)", failure: "Couldn’t Split",
+                      lead: "Its changes go back to the working tree; commit them in parts, then Continue.",
+                      message: nil, subjectOID: nil,
+                      // 絵は出さない（いくつに分けるかは後で決まるので、後の絵が描けない。macOS も確かめだけ）。
+                      preview: { _ in nil }
+        ) { _ in ["kind": "split", "oid": oid] }
+    }
+
     /// 前と後の絵を読むための編集（エンジンは編集モードの `plan` のときだけ絵を返す）。`oldest` から HEAD までを古い順に
     /// 並べ、`oid` だけを `action` にする。
     nonisolated private static func plan(
@@ -133,7 +144,7 @@ extension RepositoryActions {
 
     /// メッセージ（あれば）と見込みを読んでシートを出し、押されたら書き換える。`edit` は書いたメッセージからの編集。
     private func editWithSheet(
-        title: String, ok: String, destructive: Bool = false, label: String, failure: String,
+        title: String, ok: String, destructive: Bool = false, label: String, failure: String, lead: String? = nil,
         message: ((Repository) throws -> String)?, subjectOID: String?, preview: @escaping (String?) -> [String: Any]?,
         edit: @escaping (String?) -> [String: Any]
     ) {
@@ -146,7 +157,7 @@ extension RepositoryActions {
         }) { [self] initial, preview in
             let sheet = SyncSheet(title: title, ok: ok, destructive: destructive)
             sheet.message = initial
-            var notes: [String] = []
+            var notes: [String] = lead.map { [$0] } ?? []
             if let moving = preview?.moving, !moving.isEmpty {
                 notes.append("Also moves \(moving.map(\.name).joined(separator: ", ")).")
             }

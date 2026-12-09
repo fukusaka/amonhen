@@ -111,7 +111,9 @@ final class SequenceBanner: UIView {
     func show(_ sequence: SequenceInfo, conflicts: Int) {
         title.text = Self.title(sequence)
         detail.text = Self.detail(sequence, conflicts: conflicts)
-        workingCopy.isHidden = conflicts == 0
+        // コンフリクトを解くときと、edit で止めたとき（Split で分けてコミットする）に。macOS はサイドバーに Working Copy が
+        // いつも見えるのでコンフリクトのときだけだが、iPhone では History から 1 段戻らないと見えない。
+        workingCopy.isHidden = conflicts == 0 && sequence.editing != true
         skip.isHidden = !["rebase", "cherry-pick", "am"].contains(sequence.kind)
         // コンフリクトが残っている間は Continue できない（git が断る）ので、強調しない。
         continueButton.configuration = conflicts == 0 ? .filled() : .gray()
