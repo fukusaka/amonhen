@@ -1803,11 +1803,22 @@ impl Repository {
                     if action == "exec" {
                         step["subject"] = line["exec".len()..].trim().into();
                     } else {
-                        if let Some(oid) = parts.next() {
+                        let oid = parts.next();
+                        if let Some(oid) = oid {
                             step["oid"] = oid.into();
                         }
-                        if let Some(subject) = parts.next() {
-                            step["subject"] = subject.trim_start_matches("# ").into();
+                        let subject = parts
+                            .next()
+                            .map(|s| s.trim_start_matches("# ").trim())
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        // アプリが書いた手順（Split・Edit Message など）は件名を付けないので、コミットから読む。
+                        let subject = subject.or_else(|| {
+                            oid.and_then(|h| Oid::from_hex(h.trim()))
+                                .and_then(|o| subject_of(&o))
+                        });
+                        if let Some(subject) = subject {
+                            step["subject"] = subject.into();
                         }
                     }
                     info["step"] = step;
@@ -8687,7 +8698,10 @@ mod tests {
         let r = rewrite(&repo, serde_json::json!({"kind": "split", "oid": xy}));
         assert_eq!(r["outcome"], "stopped", "{r}");
         // todo は edit・pick の 2 行で、edit で止まり、変更が作業ツリーに戻っている。
-        assert_eq!(run(&repo, r#"{"op":"sequence"}"#)["text"], "rebase (1/2)");
+        let sequence = run(&repo, r#"{"op":"sequence"}"#);
+        assert_eq!(sequence["text"], "rebase (1/2)");
+        // 手順に件名がなくても、止まっているコミットの件名を帯に出せる。
+        assert_eq!(sequence["info"]["step"]["subject"], "x and y", "{sequence}");
         assert_eq!(log(dir), ["first"]);
         assert_eq!(git(dir, &["status", "--porcelain"]), "?? x.txt\n?? y.txt");
         // 止まっている間は記録しない（保留）。

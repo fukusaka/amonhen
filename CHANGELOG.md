@@ -13,6 +13,7 @@ becomes the GitHub Release notes.
 
 - An upstream set after the repository was opened (by Publish or by `git config` in a terminal) is seen without
   reopening it, so Push no longer offers to publish the branch again.
+- While a Split or an Edit stops a rebase, the band names the commit it stopped at instead of leaving the subject blank.
 
 ### [0.3.6] - 2026-12-05
 
