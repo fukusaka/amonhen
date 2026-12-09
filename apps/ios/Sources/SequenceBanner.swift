@@ -1,0 +1,172 @@
+import AmonhenKit
+import UIKit
+
+/// merge・rebase・cherry-pick・revert の途中なら、窓の下に色の付いた帯を出す（macOS のツールバーの下の帯と同じ
+/// 中身）。1 行目に何をどこへしている途中か（何番目か）、2 行目にどこで・なぜ止まっていて次に何をすればよいか。
+/// コンフリクトが残っていれば Working Copy へのボタン、なければ Continue を強調する。どの画面でも見えるように、
+/// 分割の窓の下に置き、そのぶん中身の safe area を縮める。
+final class SequenceBanner: UIView {
+    private let title = UILabel()
+    private let detail = UILabel()
+    private let workingCopy = UIButton(configuration: .plain())
+    private let continueButton = UIButton(configuration: .filled())
+    private let skip = UIButton(configuration: .gray())
+    private let abort = UIButton(configuration: .gray())
+    /// 帯の中身（この下は home indicator の余白で、色だけ敷く）。
+    let content = UIStackView()
+    /// 中身の下の余白（窓の下の端の home indicator の分。窓の safe area から入れる）。
+    private var bottomSpace: NSLayoutConstraint!
+    /// 窓の safe area（下は home indicator、左右は横向きのノッチ）。帯自身の safe area は中身を縮めた分を含んで
+    /// 互いに決め合うので使わず、窓のものを入れてもらう。
+    var windowInsets: UIEdgeInsets = .zero {
+        didSet {
+            guard windowInsets != oldValue else { return }
+            bottomSpace.constant = windowInsets.bottom
+            content.directionalLayoutMargins = NSDirectionalEdgeInsets(
+                top: 10, leading: 16 + windowInsets.left, bottom: 10, trailing: 16 + windowInsets.right)
+        }
+    }
+
+    var onWorkingCopy: (() -> Void)?
+    var onContinue: (() -> Void)?
+    var onSkip: (() -> Void)?
+    var onAbort: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // 下の History などが透けないように、地の色の上に色を敷く。
+        backgroundColor = .systemBackground
+        let tint = UIView()
+        tint.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.14)
+        let separator = UIView()
+        separator.backgroundColor = .separator
+        let icon = UIImageView(image: UIImage(systemName: "arrow.triangle.merge"))
+        icon.tintColor = .systemOrange
+        icon.preferredSymbolConfiguration = .init(pointSize: 18)
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        title.font = .preferredFont(forTextStyle: .subheadline).bold
+        title.numberOfLines = 2
+        detail.font = .preferredFont(forTextStyle: .footnote)
+        detail.textColor = .secondaryLabel
+        detail.numberOfLines = 0
+        let texts = UIStackView(arrangedSubviews: [title, detail])
+        texts.axis = .vertical
+        texts.spacing = 2
+        let top = UIStackView(arrangedSubviews: [icon, texts])
+        top.alignment = .top
+        top.spacing = 10
+        for (button, name, action) in [
+            (workingCopy, "Working Copy", #selector(openWorkingCopy)), (continueButton, "Continue", #selector(continueSequence)),
+            (skip, "Skip", #selector(skipStep)), (abort, "Abort", #selector(abortSequence)),
+        ] {
+            button.configuration?.title = name
+            button.configuration?.buttonSize = .small
+            button.addTarget(self, action: action, for: .touchUpInside)
+            button.titleLabel?.numberOfLines = 1
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        abort.configuration?.baseForegroundColor = .systemRed
+        let buttons = UIStackView(arrangedSubviews: [workingCopy, UIView(), continueButton, skip, abort])
+        buttons.spacing = 8
+        content.axis = .vertical
+        // 帯の高さは中身で決める（中身を伸ばさない）。
+        content.setContentHuggingPriority(.required, for: .vertical)
+        content.spacing = 8
+        content.addArrangedSubview(top)
+        content.addArrangedSubview(buttons)
+        content.isLayoutMarginsRelativeArrangement = true
+        // 帯は中身の safe area の外（下の端）にあるので、safe area を余白に足すと、中身を縮めるたびに帯が伸びる。
+        content.insetsLayoutMarginsFromSafeArea = false
+        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+        for view in [tint, separator, content] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        bottomSpace = bottomAnchor.constraint(equalTo: content.bottomAnchor)
+        NSLayoutConstraint.activate([
+            tint.topAnchor.constraint(equalTo: topAnchor),
+            tint.bottomAnchor.constraint(equalTo: bottomAnchor),
+            tint.leadingAnchor.constraint(equalTo: leadingAnchor),
+            tint.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bottomSpace,
+            separator.topAnchor.constraint(equalTo: topAnchor),
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func openWorkingCopy() { onWorkingCopy?() }
+    @objc private func continueSequence() { onContinue?() }
+    @objc private func skipStep() { onSkip?() }
+    @objc private func abortSequence() { onAbort?() }
+
+    /// 中身を `sequence` と残っているコンフリクトの数にする。
+    func show(_ sequence: SequenceInfo, conflicts: Int) {
+        title.text = Self.title(sequence)
+        detail.text = Self.detail(sequence, conflicts: conflicts)
+        workingCopy.isHidden = conflicts == 0
+        skip.isHidden = !["rebase", "cherry-pick", "am"].contains(sequence.kind)
+        // コンフリクトが残っている間は Continue できない（git が断る）ので、強調しない。
+        continueButton.configuration = conflicts == 0 ? .filled() : .gray()
+        continueButton.configuration?.title = "Continue"
+        continueButton.configuration?.buttonSize = .small
+    }
+
+    /// 1 行目: 何をどこへしている途中か。
+    static func title(_ s: SequenceInfo) -> String {
+        let from = s.merging.map { ListFormatter.localizedString(byJoining: $0) } ?? s.from
+        let title = switch (s.kind, s.branch, s.onto ?? from) {
+        case let ("rebase", branch?, onto?): "Rebasing \(branch) onto \(onto)"
+        case let ("merge", branch?, from?): "Merging \(from) into \(branch)"
+        case let ("cherry-pick", branch?, _): "Cherry-picking into \(branch)"
+        case let ("squash", branch?, from?): "Squashing \(from) into \(branch)"
+        case ("squash", _, _): "Squash in progress"
+        case let ("revert", branch?, _): "Reverting in \(branch)"
+        case let ("am", branch?, _): "Applying patches to \(branch)"
+        case ("am", _, _): "Applying patches"
+        case ("rebase", _, _): "Rebase in progress"
+        case ("merge", _, _): "Merge in progress"
+        case ("cherry-pick", _, _): "Cherry-pick in progress"
+        default: "Revert in progress"
+        }
+        guard let current = s.current, let total = s.total else { return title }
+        return "\(title) · step \(current) of \(total)"
+    }
+
+    /// 2 行目: どこで・なぜ止まっていて、次に何をすればよいか。
+    static func detail(_ s: SequenceInfo, conflicts: Int) -> String {
+        let subject = s.step?.subject.map { "“\($0)”" }
+        if s.step?.action == "exec", conflicts == 0 {
+            return "The command \(subject ?? "") failed. Fix the problem, then Continue."
+        }
+        if conflicts > 0 {
+            let files = conflicts == 1 ? "1 file has conflicts" : "\(conflicts) files have conflicts"
+            return "\(files)\(subject.map { " at \($0)" } ?? ""). Resolve them in Working Copy, then Continue."
+        }
+        if s.editing == true {
+            return "Stopped to edit \(subject ?? ""). Change files or amend the commit, then Continue."
+        }
+        if s.kind == "am", s.retried != true {
+            if s.empty == true { return "\(subject ?? "") has no changes (a cover letter?). Skip it." }
+            return "\(subject ?? "") doesn’t apply. Apply it by hand and Continue, or Skip it."
+        }
+        return "Conflicts resolved. Continue to finish, or Abort to go back to where you started."
+    }
+}
+
+private extension UIFont {
+    var bold: UIFont { fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: 0) } ?? self }
+}
+
+extension RepositoryActions {
+    func continueSequence() { perform([["op": "continue"]], failure: "Couldn’t Continue") }
+    func skipStep() { perform([["op": "skip"]], failure: "Couldn’t Skip") }
+    func abortSequence() { perform([["op": "abort"]], failure: "Couldn’t Abort") }
+}

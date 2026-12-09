@@ -17,6 +17,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let right: UINavigationController
     /// バーのボタン（ブランチの切り替え・Fetch・Pull・Push）。
     private let actions: RepositoryActions
+    /// merge・rebase などの途中の帯（途中でなければ隠す）。
+    private let banner = SequenceBanner()
 
     init(repository: Repository, location: String, connected: TimeInterval, close: @escaping () -> Void) {
         self.repository = repository
@@ -70,6 +72,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy.onRefresh = { [weak self] page in self?.replaceRight(page) }
         workingCopy.onChange = { [weak self] committed, count in
             self?.sidebar.show(changes: count)
+            // stage してコンフリクトを解いたかもしれない（帯の中身を変える）。
+            if !committed { self?.actions.refreshSequence() }
             if committed {
                 self?.history.reload()
                 self?.actions.refresh()
@@ -89,6 +93,11 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.history.reload()
             self?.workingCopy.reload()
         }
+        actions.onSequence = { [weak self] sequence, conflicts in self?.showSequence(sequence, conflicts: conflicts) }
+        banner.onWorkingCopy = { [weak self] in self?.showMiddle(.workingCopy) }
+        banner.onContinue = { [weak self] in self?.actions.continueSequence() }
+        banner.onSkip = { [weak self] in self?.actions.skipStep() }
+        banner.onAbort = { [weak self] in self?.actions.abortSequence() }
         actions.refresh()
         // 変更の数をサイドバーに出すため、最初に一度読む。
         workingCopy.loadViewIfNeeded()
@@ -96,6 +105,45 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        banner.isHidden = true
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(banner)
+        // 帯は窓の下の端に置き、高さは中身で決まる。中身はそのぶん `additionalSafeAreaInsets` で縮める（帯の
+        // 位置は safe area によらないので、互いに決め合わない）。
+        NSLayoutConstraint.activate([
+            banner.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.fitBanner() }
+    }
+
+    /// 帯の高さだけ中身の safe area を縮める。出し入れと回転のときに測る（配置のたびに測ると、safe area を変える
+    /// たびに配置し直して回り続ける）。
+    private func fitBanner() {
+        let window = view.window?.safeAreaInsets ?? .zero
+        banner.windowInsets = window
+        // 帯の位置と高さは safe area によらないので、配置してから中身の高さを読める（複数行のラベルは幅が決まら
+        // ないと高さを測れない）。
+        view.layoutIfNeeded()
+        let height = banner.isHidden ? 0 : ceil(banner.content.frame.height)
+        if additionalSafeAreaInsets.bottom != height { additionalSafeAreaInsets.bottom = height }
+    }
+
+    /// 途中の操作の帯を出す・隠す。
+    private func showSequence(_ sequence: SequenceInfo?, conflicts: Int) {
+        if let sequence { banner.show(sequence, conflicts: conflicts) }
+        banner.isHidden = sequence == nil
+        view.bringSubviewToFront(banner)
+        fitBanner()
+    }
 
     private func select(_ commit: Data) {
         details.show(commit: commit)

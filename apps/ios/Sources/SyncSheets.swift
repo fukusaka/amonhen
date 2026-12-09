@@ -296,6 +296,8 @@ final class RepositoryActions {
     weak var host: UIViewController?
     /// 操作でリポジトリが変わったとき（History・Working Copy・サイドバーを読み直す）。
     var onChanged: (() -> Void)?
+    /// merge・rebase などの途中かどうかと、残っているコンフリクトの数が変わったかもしれない（窓の下の帯に出す）。
+    var onSequence: ((_ sequence: SequenceInfo?, _ conflicts: Int) -> Void)?
     private var running = 0
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
@@ -323,6 +325,7 @@ final class RepositoryActions {
     func refresh() {
         DispatchQueue.global(qos: .utility).async { [repository] in
             let status = try? repository.loadStatus()
+            let sequence = (try? repository.sequence()) ?? nil
             let undo = (try? repository.undoPeek())??.label
             var counts = (0, 0)
             if let upstream = status?.upstream {
@@ -336,6 +339,18 @@ final class RepositoryActions {
                 undoLabel = undo
                 (outgoing, incoming) = counts
                 bars.compactMap(\.item).forEach(layout)
+                onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0)
+            }
+        }
+    }
+
+    /// 途中の操作だけを読み直す（Working Copy で stage してコンフリクトを解いたときなど）。
+    func refreshSequence() {
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            let status = try? repository.loadStatus()
+            let sequence = (try? repository.sequence()) ?? nil
+            DispatchQueue.main.async { [self] in
+                onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0)
             }
         }
     }

@@ -344,7 +344,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Resolve a file with Current / Incoming | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: Via `amonhen run`.<br>TUI: `o` `t` in the list. |
 | Open in an external merge tool | — | — | — | n/a | n/a | — | — |  |
 | Pop out the editor into a window | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: A new window opens the same file; unsaved edits go with it. |
-| Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: On the sidebar's in-progress row; Skip and Abort don't ask first, as in the app.<br>CLI: Via `amonhen run`.<br>TUI: `C` `K` `A`. |
+| Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: On the sidebar's in-progress row; Skip and Abort don't ask first, as in the app.<br>CLI: Via `amonhen run`.<br>TUI: `C` `K` `A`.<br>iOS: In the band at the bottom of the window; Skip and Abort don't ask first, as in the app. |
 
 ## 9. AI
 
@@ -399,7 +399,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Operation in progress with Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: A sidebar row; with the engine it says, as the app's band, what is being done where and the step, and why it stopped (the commit, conflicts, an exec, a stop to edit) with what to do next. No Skip for a revert, as in the app. With conflicted files that have no markers left, it says how many and a button marks them all resolved.<br>TUI: On the bottom line, with `C` `K` `A`. |
+| Operation in progress with Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: A sidebar row; with the engine it says, as the app's band, what is being done where and the step, and why it stopped (the commit, conflicts, an exec, a stop to edit) with what to do next. No Skip for a revert, as in the app. With conflicted files that have no markers left, it says how many and a button marks them all resolved.<br>TUI: On the bottom line, with `C` `K` `A`.<br>iOS: A band at the bottom of the window, below every page, with the app's words (what is being done where, why it stopped and what to do next), Working Copy while conflicts remain, and Continue (highlighted once they are resolved), Skip, Abort. No button for conflicted files without markers. It is read again after an operation in the app or a stage, not when the repository changes outside. |
 | Failure with its cause and Details | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: The notification says a known failure (sign-in, host key, network, rejected, diverged, local changes, a lock, no upstream, a worktree) in plain words with the app's next steps (Pull…, Open Working Copy, Set Upstream…, Open Worktree, Open in Terminal, Try Again), and otherwise git's fatal: and error: lines; Details shows the advice, the whole output and the git command in an output panel.<br>TUI: The cause on the bottom line, and `!` shows the git command and all of git's answer. |
 | Lost connection with Reconnect | ✓ | ✓ | ✓ | n/a | n/a | ✓ | — | TUI: The bottom line; `R` opens the same location again. |
 | What a finished operation did, for a few seconds | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: A status bar message or a notification with Undo.<br>TUI: On the bottom line. |
