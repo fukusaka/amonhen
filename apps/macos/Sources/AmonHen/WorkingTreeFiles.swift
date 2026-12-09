@@ -96,9 +96,7 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
                     .append(((folder as NSString).lastPathComponent, true))
             }
             if let head, tree?.head != head { loadTree(head) }
-            if layout == .tree, let head, builtHead == head, anyFolderExpanded {
-                refreshInPlace()
-            } else {
+            if !(layout == .tree && head != nil && builtHead == head && anyFolderExpanded && refreshInPlace()) {
                 reloadKeepingState()
             }
         }
@@ -238,12 +236,16 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
     /// 足し引きして、印の変わった行だけを描き直す。作り直すと開いていたフォルダをすべて開き直し、行と開閉ボタンを
     /// すべて作り直すので、変化の続くリポジトリではメインスレッドを占め（History のスクロールが引っかかる）、
     /// macOS 27 では作り直した開閉ボタンが解放されずにメモリが膨らみ続けた。
-    private func refreshInPlace() {
-        var redraw: [Node] = []
-        var collapsed: [Node] = []
-        outline.beginUpdates()
-        var stack = [root]
-        while let node = stack.popLast() {
+    /// 表の知っている並びが前の木と食い違っていれば、何も変えずに false（呼ぶ側で作り直す）。
+    private func refreshInPlace() -> Bool {
+        var steps: [(node: Node, old: [Node], fresh: [Node], removed: IndexSet, inserted: IndexSet)] = []
+        // 中が変わった、見えていないフォルダ（子を捨てて、見えたときに読み直す）と、読み直す畳んだフォルダ。
+        var dropped: [Node] = []
+        var reload: [Node] = []
+        var decorated: [(node: Node, reused: Bool)] = []
+        // `hidden`: 畳んである、いちばん外のフォルダ（その中の行は見えていない）。
+        var stack: [(node: Node, hidden: Node?)] = [(root, nil)]
+        while let (node, hidden) = stack.popLast() {
             guard let old = node.children else { continue }
             let byPath = Dictionary(old.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
             let fresh = childEntries(of: node).map { entry in
@@ -254,32 +256,48 @@ final class WorkingTreeFiles: NSObject, NSOutlineViewDataSource, NSOutlineViewDe
             let freshIDs = Set(fresh.map(ObjectIdentifier.init))
             let removed = IndexSet(old.indices.filter { !freshIDs.contains(ObjectIdentifier(old[$0])) })
             let inserted = IndexSet(fresh.indices.filter { !oldIDs.contains(ObjectIdentifier(fresh[$0])) })
-            if node !== root, !outline.isItemExpanded(node) {
-                // 畳んであるフォルダは、中が変わったら捨てて、開いたときに読み直す（見えている行はない）。
+            let hiddenHere = hidden ?? (node !== root && !outline.isItemExpanded(node) ? node : nil)
+            if let hiddenHere {
+                // 畳んであるフォルダの中は、変わったら子を捨て、いちばん外の畳んだフォルダごと読み直す。
+                // 畳んだフォルダの中で開いたままのフォルダも、見えていないので足し引きしない。
                 if !removed.isEmpty || !inserted.isEmpty {
-                    node.children = nil
-                    collapsed.append(node)
+                    dropped.append(node)
+                    reload.append(hiddenHere)
                     continue
                 }
-            } else {
-                node.children = fresh
-                let parent: Node? = node === root ? nil : node
-                if !removed.isEmpty { outline.removeItems(at: removed, inParent: parent, withAnimation: []) }
-                if !inserted.isEmpty { outline.insertItems(at: inserted, inParent: parent, withAnimation: []) }
+            } else if !removed.isEmpty || !inserted.isEmpty {
+                steps.append((node, old, fresh, removed, inserted))
             }
             for child in fresh {
-                let before = (child.mark?.0, child.deleted, child.containsChanges)
-                decorate(child)
-                if oldIDs.contains(ObjectIdentifier(child)), before != (child.mark?.0, child.deleted, child.containsChanges) {
-                    redraw.append(child)
-                }
-                if child.isDirectory { stack.append(child) }
+                decorated.append((child, oldIDs.contains(ObjectIdentifier(child))))
+                if child.isDirectory { stack.append((child, hiddenHere)) }
             }
         }
+        let expected = steps.map { ($0.node === root ? nil : $0.node as AnyObject?, $0.old as [AnyObject]) }
+        guard outline.showsChildren(expected, in: "All Files", describe: { ($0 as? Node)?.path ?? "?" }) else { return false }
+
+        var redraw: [Node] = []
+        for (node, reused) in decorated {
+            let before = (node.mark?.0, node.deleted, node.containsChanges)
+            decorate(node)
+            if reused, before != (node.mark?.0, node.deleted, node.containsChanges) { redraw.append(node) }
+        }
+        for node in dropped { node.children = nil }
+        outline.beginUpdates()
+        for step in steps {
+            step.node.children = step.fresh
+            let parent: Node? = step.node === root ? nil : step.node
+            if !step.removed.isEmpty { outline.removeItems(at: step.removed, inParent: parent, withAnimation: []) }
+            if !step.inserted.isEmpty { outline.insertItems(at: step.inserted, inParent: parent, withAnimation: []) }
+        }
         outline.endUpdates()
-        for node in collapsed { outline.reloadItem(node, reloadChildren: true) }
+        var reloaded = Set<ObjectIdentifier>()
+        for node in reload where reloaded.insert(ObjectIdentifier(node)).inserted {
+            outline.reloadItem(node, reloadChildren: true)
+        }
         let rows = IndexSet(redraw.map { outline.row(forItem: $0) }.filter { $0 >= 0 })
         if !rows.isEmpty { outline.reloadData(forRowIndexes: rows, columnIndexes: [0]) }
+        return true
     }
 
     /// リストのために、すべてのフォルダを読む。

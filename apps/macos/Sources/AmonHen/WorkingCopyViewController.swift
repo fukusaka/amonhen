@@ -1056,6 +1056,16 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
 
     private static func sideKey(_ section: Section) -> Int { section.side?.rawValue ?? -1 }
 
+    /// ログに出す行の名前。
+    private static func describe(_ item: AnyObject) -> String {
+        switch item {
+        case let section as Section: section.title
+        case let dir as Dir: dir.path + "/"
+        case let entry as Entry: entry.item.path
+        default: "?"
+        }
+    }
+
     private func snapshotList() -> ListSnapshot {
         var snapshot = ListSnapshot(root: listChildren(of: nil), sections: sections ?? [], tree: tree)
         for entry in entries { snapshot.entries[Self.listKey(entry)] = entry }
@@ -1137,6 +1147,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             for child in kept where child is Dir || child is Section { queue.append((child, hiddenHere)) }
         }
 
+        // 表の知っている並びが前の一覧と食い違っていれば、足し引きせずに作り直す（例外で落ちないように）。
+        let expected = steps.map { ($0.parent, $0.parent.map { old.children[ObjectIdentifier($0)] ?? [] } ?? old.root) }
+        guard files.showsChildren(expected, in: "Working Copy", describe: Self.describe) else { return false }
         files.beginUpdates()
         for step in steps {
             if !step.removed.isEmpty { files.removeItems(at: step.removed, inParent: step.parent, withAnimation: []) }
