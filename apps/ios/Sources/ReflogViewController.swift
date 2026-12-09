@@ -177,7 +177,7 @@ extension RepositoryActions {
         read("Couldn’t Checkout", { [repository] in
             (try? repository.loadStatus())?.items.filter { $0.kind != .untracked }.count ?? 0
         }) { [self] changed in
-            let lines = ["HEAD is detached (on no branch)."] + (changed > 0 ? ["\(changed) files with uncommitted changes come along."] : [])
+            let lines = ["HEAD is detached (on no branch)."] + [carryNote(changed)].compactMap { $0 }
             ask("Checkout \(String(oid.prefix(8)))?", lines.joined(separator: " "), actions: [
                 ("Checkout", .default, { [self] in perform([["op": "detach", "oid": oid]], failure: "Couldn’t Checkout") }),
             ])

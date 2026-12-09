@@ -454,13 +454,17 @@ final class MoveDrawingView: GraphDrawingView {
     private let movingKind: String
     private let lostNote: String
     private let lostColor: UIColor?
+    /// 後では動かす ref の札を出さない（ブランチを消すとき）。
+    private let removes: Bool
 
-    init(_ preview: MovePreview.Drawing, moving: String, kind: String, afterTitle: String, lostNote: String, lostColor: UIColor?) {
+    init(_ preview: MovePreview.Drawing, moving: String, kind: String, afterTitle: String, lostNote: String, lostColor: UIColor?,
+         removes: Bool = false) {
         self.preview = preview
         self.moving = moving
         movingKind = kind
         self.lostNote = lostNote
         self.lostColor = lostColor
+        self.removes = removes
         super.init(afterTitle: afterTitle)
     }
 
@@ -502,7 +506,7 @@ final class MoveDrawingView: GraphDrawingView {
         return drawColumn(width: width, measure: measure, rows: rows, baseY: y, base: d.base, gaps: gaps,
                           highlightTop: after ? d.gained.count : 0, baseNote: split) { oid in
             var out = (labels[oid] ?? []).filter { $0.name != self.moving }.map { ($0.name, $0.kind, false) }
-            let here = after ? oid == destination : labels[oid]?.contains { $0.name == self.moving } == true
+            let here = after ? oid == destination && !self.removes : labels[oid]?.contains { $0.name == self.moving } == true
             if here { out.insert((self.moving, self.movingKind, true), at: 0) }
             return out
         }

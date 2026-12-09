@@ -234,6 +234,8 @@ final class SidebarViewController: UICollectionViewController {
     enum Page { case workingCopy, history, stashes, reflog }
     private let close: () -> Void
     private var data: UICollectionViewDiffableDataSource<Section, Item>!
+    /// 最後に出した ref（ブランチの長押しのメニューで、今のブランチと手元のブランチを見る）。
+    private var refs: Refs?
 
     init(close: @escaping () -> Void) {
         self.close = close
@@ -351,6 +353,7 @@ final class SidebarViewController: UICollectionViewController {
     }
 
     func show(refs: Refs) {
+        self.refs = refs
         func items(_ kind: RefKind, _ section: Section) -> [Item] {
             refs.items.filter { $0.kind == kind }.map { ref in
                 var detail: String?
@@ -377,8 +380,8 @@ final class SidebarViewController: UICollectionViewController {
     /// Working Copy・Stashes の行の長押し（macOS のサイドバーの Working Copy の行の右クリックと、メニューバーの Stash・Pop）。
     override func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
                                  point: CGPoint) -> UIContextMenuConfiguration? {
-        guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]), item.section == .workspace,
-              indexPaths[0].item > 0 else { return nil }
+        guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]), indexPaths[0].item > 0 else { return nil }
+        guard item.section == .workspace else { return refMenu(item) }
         let page = Self.page(of: item)
         guard page == .workingCopy || page == .stashes else { return nil }
         let hasStashes = (stashCount ?? 0) > 0
@@ -392,6 +395,50 @@ final class SidebarViewController: UICollectionViewController {
             }
             return UIMenu(children: children)
         })
+    }
+
+    /// ブランチ・リモートブランチ・タグの長押し（macOS のサイドバーの右クリックの Checkout・Rename…・Delete…）。
+    private func refMenu(_ item: Item) -> UIContextMenuConfiguration? {
+        guard let actions, let refs else { return nil }
+        let name = item.name
+        let head = refs.headBranch
+        let locals = Set(refs.items.filter { $0.kind == .local }.map(\.name))
+        var children: [UIMenuElement] = []
+        func checkout(_ target: RepositoryActions.CheckoutTarget) {
+            children.append(UIAction(title: "Checkout \(name)", image: UIImage(systemName: "arrow.right.circle")) { _ in
+                actions.checkout(target)
+            })
+        }
+        switch item.section {
+        case .branches:
+            if name != head { checkout(.branch(name)) }
+            children.append(UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in actions.renameBranch(name) })
+            if name != head {
+                children.append(UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Delete \(name)…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                        actions.deleteBranch(name)
+                    },
+                ]))
+            }
+        case .remotes:
+            guard !name.hasSuffix("/HEAD") else { return nil }
+            // 同じ名前の手元のブランチがあれば git は作るのを断るので、そのブランチへ移る（今のブランチなら移る先がない）。
+            let local = String(name.split(separator: "/", maxSplits: 1).last ?? "")
+            if locals.contains(local) {
+                guard local != head else { return nil }
+                children.append(UIAction(title: "Checkout \(local)", image: UIImage(systemName: "arrow.right.circle")) { _ in
+                    actions.checkout(.branch(local))
+                })
+            } else {
+                checkout(.track(name))
+            }
+        case .tags:
+            guard let target = item.target else { return nil }
+            checkout(.detach(oid: target.map { String(format: "%02x", $0) }.joined(), name: name))
+        case .workspace:
+            return nil
+        }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: children) })
     }
 
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {

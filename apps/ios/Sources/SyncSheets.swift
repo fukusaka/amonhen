@@ -712,7 +712,7 @@ final class RepositoryActions {
             let picker = BranchPicker(refs: refs)
             picker.onPick = { [self] target in
                 let changed = status.items.filter { $0.kind != .untracked }.count
-                let carry = changed > 0 ? "\(changed) files with uncommitted changes come along." : nil
+                let carry = carryNote(changed)
                 switch target {
                 case let .local(name):
                     ask("Checkout \(name)?", carry, actions: [("Checkout", .default, { [self] in
