@@ -7,7 +7,7 @@ import UIKit
 final class DiffViewController: UITableViewController {
     private let path: String
     private let label: String
-    private let load: () throws -> FileDiff
+    private var load: () throws -> FileDiff
     private var diff: FileDiff?
     private var highlights: [Int: [Range<Int>]] = [:]
     private var syntax: [Int: [(range: Range<Int>, kind: UInt8)]] = [:]
@@ -15,6 +15,19 @@ final class DiffViewController: UITableViewController {
     /// 行の番号の欄の幅（いちばん大きな番号の桁で決める）。
     private var gutterDigits = 1
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+
+    /// Working Copy の差分の、hunk・行の操作（長押し）。`staged` なら Staged の側で Unstage だけ、そうでなければ
+    /// Stage と Discard。`perform` は読んだ差分と行（変更の行）と、捨てるか。nil なら出さない（コミットの差分など）。
+    struct RowActions {
+        let staged: Bool
+        let perform: (_ diff: WorkingFileDiff, _ rows: [Int], _ discard: Bool) -> Void
+    }
+
+    var rowActions: RowActions?
+    /// 長押しのメニューを出している間（閉じ終わる前に表を読み直すと、UIKit が隠した元のセルが空白のまま
+    /// 別の行に使われる）。その間に届いた差分は、閉じ終わってから出す。
+    private var menuShown = false
+    private var pending: (() -> Void)?
 
     /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
@@ -42,6 +55,29 @@ final class DiffViewController: UITableViewController {
         tableView.allowsSelection = false
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
+        start()
+    }
+
+    /// 差分を読み直す（Working Copy で stage・破棄した後に、このページのまま）。
+    func reload(_ load: @escaping () throws -> FileDiff) {
+        self.load = load
+        guard isViewLoaded else { return }
+        start()
+    }
+
+    /// 差分の代わりに `text` を出す（このファイルの、この側の変更がなくなった）。
+    func clear(_ text: String) {
+        if menuShown {
+            pending = { [weak self] in self?.clear(text) }
+            return
+        }
+        diff = nil
+        message = text
+        navigationItem.prompt = label
+        if isViewLoaded { tableView.reloadData() }
+    }
+
+    private func start() {
         let started = CACurrentMediaTime()
         DispatchQueue.global(qos: .userInitiated).async { [load] in
             let result = Result { try load() }
@@ -61,7 +97,13 @@ final class DiffViewController: UITableViewController {
     }
 
     private func show(_ diff: FileDiff) {
+        if menuShown {
+            pending = { [weak self] in self?.show(diff) }
+            return
+        }
         self.diff = diff
+        message = nil
+        syntax = [:]
         if diff.isBinary { message = "Binary file" }
         var byRow: [Int: [Range<Int>]] = [:]
         diff.withHighlights { all in
@@ -107,6 +149,83 @@ final class DiffViewController: UITableViewController {
         }
         configure(cell, row: indexPath.row)
         return cell
+    }
+
+    // MARK: - hunk・行の操作
+
+    override func tableView(
+        _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard let rowActions, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
+        let row = indexPath.row
+        // macOS の右クリックと同じ並び: その hunk、その行。
+        func items(_ rows: [Int], _ noun: String) -> UIMenu {
+            let run = { (discard: Bool) in rowActions.perform(diff, rows, discard) }
+            if rowActions.staged {
+                return UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Unstage \(noun)", image: UIImage(systemName: "minus.circle")) { _ in run(false) },
+                ])
+            }
+            // 捨てるのは、macOS と同じく確かめない（Undo で戻せる）。
+            return UIMenu(options: .displayInline, children: [
+                UIAction(title: "Stage \(noun)", image: UIImage(systemName: "plus.circle")) { _ in run(false) },
+                UIAction(title: "Discard \(noun)", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in run(true) },
+            ])
+        }
+        var menus: [UIMenu] = []
+        if let header = hunkHeader(of: row) {
+            let changes = hunkChanges(below: header)
+            if !changes.isEmpty { menus.append(items(changes, "Hunk")) }
+        }
+        if diff.withRows({ Self.isChange($0[row]) }) { menus.append(items([row], "This Line")) }
+        guard !menus.isEmpty else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menus) })
+    }
+
+    override func tableView(
+        _ tableView: UITableView, willDisplayContextMenu configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        menuShown = true
+    }
+
+    override func tableView(
+        _ tableView: UITableView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
+        animator: (any UIContextMenuInteractionAnimating)?
+    ) {
+        let done = { [self] in
+            menuShown = false
+            let pending = self.pending
+            self.pending = nil
+            pending?()
+        }
+        if let animator { animator.addCompletion(done) } else { done() }
+    }
+
+    private static func isChange(_ row: AmonhenDiffRow) -> Bool {
+        row.kind == UInt8(AmonhenDiffRow_ADDED) || row.kind == UInt8(AmonhenDiffRow_REMOVED)
+    }
+
+    /// `row` 行目を含む hunk の見出し。なければ nil。
+    private func hunkHeader(of row: Int) -> Int? {
+        diff?.withRows { all in
+            var i = row
+            while i >= 0, all[i].kind != UInt8(AmonhenDiffRow_HUNK) { i -= 1 }
+            return i >= 0 ? i : nil
+        }
+    }
+
+    /// `header` の hunk の変更の行。
+    private func hunkChanges(below header: Int) -> [Int] {
+        diff?.withRows { all in
+            var out: [Int] = []
+            var i = header + 1
+            while i < all.count, all[i].kind != UInt8(AmonhenDiffRow_HUNK) {
+                if Self.isChange(all[i]) { out.append(i) }
+                i += 1
+            }
+            return out
+        } ?? []
     }
 
     private func configure(_ cell: DiffCell, row: Int) {

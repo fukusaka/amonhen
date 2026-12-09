@@ -17,6 +17,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private let placeholder = UILabel()
     /// 差分を出しているファイル（stage した側か）。読み直したら差分も出し直す。
     private var opened: (path: String, staged: Bool)?
+    /// 出している差分のページ。iPhone では Working Copy が隠れているので、hunk・行の操作の後はこのページを読み直す。
+    private weak var openedPage: DiffViewController?
     /// ファイルを選んだとき（差分を出す）。
     var onOpen: ((UIViewController) -> Void)?
     /// 読み直した後に、出している差分を新しい中身に替える（前には出さない）。
@@ -116,7 +118,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     // MARK: - 操作
 
     /// `work` を裏で行い、終わったら状態を読み直す。失敗はアラートで知らせる。
-    private func perform(_ work: @escaping @Sendable () throws -> Void, committed: Bool = false) {
+    private func perform(
+        _ work: @escaping @Sendable () throws -> Void, committed: Bool = false, then: (() -> Void)? = nil
+    ) {
         busy = true
         updateCommitButton()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -126,13 +130,16 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 if case let .failure(error) = result {
                     let alert = UIAlertController(title: "Failed", message: Self.describe(error), preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
-                    present(alert, animated: true)
+                    // 差分のページからの操作なら、見えているそのページに出す（iPhone では Working Copy は隠れている）。
+                    let host: UIViewController = view.window == nil ? (openedPage ?? self) : self
+                    host.present(alert, animated: true)
                 } else if committed {
                     message.text = ""
                     placeholder.isHidden = false
                     onChange?(true, 0)
                 }
                 reload()
+                if case .success = result { then?() }
             }
         }
     }
@@ -263,17 +270,48 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     private func open(_ item: StatusItem, staged isStaged: Bool, in status: WorkingStatus) {
         opened = (item.path, isStaged)
-        let label = (isStaged ? "Staged: " : "") + item.path
-        onOpen?(DiffViewController(path: item.path, label: label) { try status.diff(of: item, staged: isStaged) })
+        onOpen?(diffPage(item, staged: isStaged, in: status))
+    }
+
+    private func diffPage(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> DiffViewController {
+        let label = (staged ? "Staged: " : "") + item.path
+        let page = DiffViewController(path: item.path, label: label) { try status.diff(of: item, staged: staged) }
+        page.rowActions = rowActions(for: item, staged: staged)
+        openedPage = page
+        return page
+    }
+
+    /// 差分の hunk・行の Stage・Unstage・Discard。コンフリクトのファイルは行ごとに扱わない（macOS と同じ）。
+    private func rowActions(for item: StatusItem, staged: Bool) -> DiffViewController.RowActions? {
+        guard item.kind != .unmerged else { return nil }
+        return .init(staged: staged) { [weak self] diff, rows, discard in
+            self?.perform {
+                if discard { try diff.discard(rows: rows) } else { try diff.stage(rows: rows) }
+            } then: { [weak self] in
+                // 捨てたら Undo の記録が増えるので、ツールバーの Undo も読み直す。
+                if discard { self?.actions?.refresh() }
+            }
+        }
     }
 
     /// 読み直した後、出している差分を新しい状態で出し直す。そのファイルがその側になくなっていれば空にする。
     private func reopen() {
-        guard let opened, let status, view.window != nil else { return }
+        guard let opened, let status else { return }
         let items = opened.staged ? staged : unstaged
-        if let item = items.first(where: { $0.path == opened.path }) {
-            let label = (opened.staged ? "Staged: " : "") + item.path
-            onRefresh?(DiffViewController(path: item.path, label: label) { try status.diff(of: item, staged: opened.staged) })
+        let item = items.first(where: { $0.path == opened.path })
+        // 差分のページが見えていれば（iPhone で差分を開いている・iPad の右の列）、そのページのまま読み直す。
+        if let page = openedPage, page.view.window != nil {
+            if let item {
+                page.rowActions = rowActions(for: item, staged: opened.staged)
+                page.reload { try status.diff(of: item, staged: opened.staged) }
+            } else {
+                page.clear(opened.staged ? "No staged changes" : "No changes")
+            }
+            return
+        }
+        guard view.window != nil else { return }
+        if let item {
+            onRefresh?(diffPage(item, staged: opened.staged, in: status))
         } else {
             self.opened = nil
             onRefresh?(placeholderPage("No File Selected"))
