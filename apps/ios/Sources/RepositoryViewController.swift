@@ -83,6 +83,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         stashes.actions = actions
         workingCopy.actions = actions
         reflog.actions = actions
+        sidebar.actions = actions
         actions.onChanged = { [weak self] in
             self?.history.reload()
             self?.workingCopy.reload()
@@ -178,6 +179,8 @@ final class SidebarViewController: UICollectionViewController {
     var onSelect: ((Data) -> Void)?
     /// Workspace の行を選んだとき。
     var onWorkspace: ((Page) -> Void)?
+    /// Workspace の行の長押しのメニューの操作。
+    weak var actions: RepositoryActions?
 
     enum Page { case workingCopy, history, stashes, reflog }
     private let close: () -> Void
@@ -320,6 +323,26 @@ final class SidebarViewController: UICollectionViewController {
         snapshot.append(items, to: header)
         if expanded || section == .workspace { snapshot.expand([header]) }
         data.apply(snapshot, to: section, animatingDifferences: false)
+    }
+
+    /// Working Copy・Stashes の行の長押し（macOS のサイドバーの Working Copy の行の右クリックと、メニューバーの Stash・Pop）。
+    override func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+                                 point: CGPoint) -> UIContextMenuConfiguration? {
+        guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]), item.section == .workspace,
+              indexPaths[0].item > 0 else { return nil }
+        let page = Self.page(of: item)
+        guard page == .workingCopy || page == .stashes else { return nil }
+        let hasStashes = (stashCount ?? 0) > 0
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            var children: [UIMenuElement] = [
+                UIAction(title: "Stash Changes…", image: UIImage(systemName: "archivebox")) { _ in self?.actions?.stash() },
+            ]
+            if page == .stashes {
+                children.append(UIAction(title: "Pop Latest Stash…", image: UIImage(systemName: "tray.and.arrow.up"),
+                                         attributes: hasStashes ? [] : .disabled) { _ in self?.actions?.popLatestStash() })
+            }
+            return UIMenu(children: children)
+        })
     }
 
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {

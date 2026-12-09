@@ -310,6 +310,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     ? UIAction(title: "Unstage", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage([item]) }
                     : UIAction(title: "Stage", image: UIImage(systemName: "plus.circle")) { _ in self?.stage([item]) },
             ]
+            if item.kind != .unmerged {
+                first.append(UIAction(title: "Stash…", image: UIImage(systemName: "archivebox")) { _ in
+                    self?.actions?.stash(paths: [item.path], untrackedChosen: item.kind == .untracked)
+                })
+            }
             if !isStaged, item.kind != .unmerged {
                 let untracked = item.kind == .untracked
                 first.append(UIAction(title: untracked ? "Delete…" : "Discard Changes…",
