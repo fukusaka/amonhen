@@ -3,7 +3,8 @@ import UIKit
 
 /// Working Copy。上にコミットのメッセージと Commit、その下に stage したファイルと、していないファイル
 /// （untracked を含む）。ファイルを押すと右の列（iPhone では次のページ）に差分を出し、左へのスワイプか
-/// 見出しのボタンで stage・unstage する。状態は SSH 先から読むので、操作はどれも裏のスレッドで行う。
+/// 見出しのボタンで stage・unstage する。右へのスワイプと長押しで変更を捨てる（Undo できる。untracked は
+/// 消すので戻せない）。状態は SSH 先から読むので、操作はどれも裏のスレッドで行う。
 final class WorkingCopyViewController: UITableViewController, UITextViewDelegate {
     private let repository: Repository
     private var status: WorkingStatus?
@@ -22,6 +23,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     var onRefresh: ((UIViewController) -> Void)?
     /// コミットした・stage を変えたとき（History・サイドバー・数を読み直す）。
     var onChange: ((_ committed: Bool, _ count: Int) -> Void)?
+    /// 変更を捨てる（Undo の記録が残るので、ツールバーの Undo も読み直す）。
+    weak var actions: RepositoryActions?
 
     private enum Section: Int, CaseIterable { case commit, staged, unstaged }
 
@@ -281,5 +284,59 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
         action.backgroundColor = isStaged ? .systemOrange : .systemGreen
         return UISwipeActionsConfiguration(actions: [action])
+    }
+
+    /// 右へのスワイプで変更を捨てる（stage していない側だけ。コンフリクトは捨てない）。
+    override func tableView(_ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
+        -> UISwipeActionsConfiguration? {
+        guard let (item, isStaged) = item(at: indexPath), !isStaged, item.kind != .unmerged else { return nil }
+        let untracked = item.kind == .untracked
+        let action = UIContextualAction(style: .destructive, title: untracked ? "Delete" : "Discard") { [weak self] _, _, done in
+            self?.discard(item)
+            done(false)
+        }
+        action.image = UIImage(systemName: untracked ? "trash" : "arrow.uturn.backward")
+        let configuration = UISwipeActionsConfiguration(actions: [action])
+        configuration.performsFirstActionWithFullSwipe = false
+        return configuration
+    }
+
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
+        -> UIContextMenuConfiguration? {
+        guard let (item, isStaged) = item(at: indexPath) else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            var first: [UIMenuElement] = [
+                isStaged
+                    ? UIAction(title: "Unstage", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage([item]) }
+                    : UIAction(title: "Stage", image: UIImage(systemName: "plus.circle")) { _ in self?.stage([item]) },
+            ]
+            if !isStaged, item.kind != .unmerged {
+                let untracked = item.kind == .untracked
+                first.append(UIAction(title: untracked ? "Delete…" : "Discard Changes…",
+                                      image: UIImage(systemName: untracked ? "trash" : "arrow.uturn.backward"),
+                                      attributes: .destructive) { _ in self?.discard(item) })
+            }
+            return UIMenu(children: [
+                UIMenu(options: .displayInline, children: first),
+                UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.string = item.path
+                },
+            ])
+        })
+    }
+
+    /// 1 ファイルの変更を捨てる前に確かめる。作業ツリーを index の内容に戻すので、stage した分は残る。
+    /// untracked のファイルは消す（git の記録にないので Undo では戻せない）。
+    private func discard(_ item: StatusItem) {
+        guard let actions else { return }
+        if item.kind == .untracked {
+            actions.ask("Delete \(item.path)?", "It’s untracked. This can’t be undone.", actions: [
+                ("Delete", .destructive, { actions.perform([["op": "deleteUntracked", "paths": [item.path]]], failure: "Couldn’t Delete") }),
+            ])
+        } else {
+            actions.ask("Discard changes to \(item.path)?", "You can Undo this.", actions: [
+                ("Discard", .destructive, { actions.perform([["op": "discard", "paths": [item.path]]], failure: "Couldn’t Discard") }),
+            ])
+        }
     }
 }

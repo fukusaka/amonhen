@@ -81,6 +81,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.install(on: stashes.navigationItem)
         actions.install(on: reflog.navigationItem)
         stashes.actions = actions
+        workingCopy.actions = actions
         reflog.actions = actions
         actions.onChanged = { [weak self] in
             self?.history.reload()
