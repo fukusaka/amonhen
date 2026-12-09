@@ -46,6 +46,8 @@ final class SyncSheet: UITableViewController {
     var pickers: [Picker] = []
     /// 名前を入れる欄（Publish の「Name there」）。
     var field: (title: String, text: String)?
+    /// コミットのメッセージの欄（複数行。Edit Message・Squash）。
+    var message: String?
     /// 説明（選んだものに合わせて `update` で書き直す）。
     var note = ""
     /// 押せない理由。あれば右上のボタンを押せなくする。
@@ -62,6 +64,7 @@ final class SyncSheet: UITableViewController {
     private let other: String?
     private var answered = false
     private let textField = UITextField()
+    private let messageView = UITextView()
 
     init(title: String, ok: String, destructive: Bool = false, other: String? = nil) {
         self.ok = ok
@@ -75,6 +78,7 @@ final class SyncSheet: UITableViewController {
     required init?(coder: NSCoder) { fatalError() }
 
     var fieldText: String { textField.text?.trimmingCharacters(in: .whitespaces) ?? "" }
+    var messageText: String { messageView.text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -105,6 +109,11 @@ final class SyncSheet: UITableViewController {
         textField.autocapitalizationType = .none
         textField.autocorrectionType = .no
         textField.addAction(UIAction { [weak self] _ in self?.changed() }, for: .editingChanged)
+        messageView.text = message
+        messageView.font = .preferredFont(forTextStyle: .body)
+        messageView.backgroundColor = .clear
+        messageView.autocorrectionType = .no
+        messageView.delegate = self
         changed()
     }
 
@@ -116,6 +125,7 @@ final class SyncSheet: UITableViewController {
         }
         shownDrawing = drawing
         navigationItem.rightBarButtonItem?.isEnabled = blocked == nil && (field == nil || !fieldText.isEmpty)
+            && (message == nil || !messageText.isEmpty)
         // 説明の段（最初の節の脚注）だけを書き直す（選ぶものの行は作り直さない）。
         if let footer = tableView.footerView(forSection: 0) {
             var content = footer.defaultContentConfiguration()
@@ -138,7 +148,7 @@ final class SyncSheet: UITableViewController {
     override func numberOfSections(in tableView: UITableView) -> Int { 2 + lists.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if section == 0 { return pickers.count + (field == nil ? 0 : 1) }
+        if section == 0 { return pickers.count + (field == nil ? 0 : 1) + (message == nil ? 0 : 1) }
         if section == 1 { return drawing == nil ? 0 : 1 }
         let range = lists[section - 2].range
         return max(range.commits.count, 1) + (range.count > range.commits.count ? 1 : 0)
@@ -171,6 +181,7 @@ final class SyncSheet: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        if indexPath.section == 0, isMessageRow(indexPath.row) { return 150 }
         guard indexPath.section == 1, let drawing else { return UITableView.automaticDimension }
         return drawing.height(for: drawingWidth) + 20
     }
@@ -186,6 +197,13 @@ final class SyncSheet: UITableViewController {
         cell.selectionStyle = .none
         if indexPath.section == 0 {
             var content = UIListContentConfiguration.valueCell()
+            if isMessageRow(indexPath.row) {
+                messageView.removeFromSuperview()
+                messageView.frame = cell.contentView.bounds.insetBy(dx: 12, dy: 4)
+                messageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                cell.contentView.addSubview(messageView)
+                return cell
+            }
             if indexPath.row < pickers.count {
                 let index = indexPath.row
                 content.text = pickers[index].title
@@ -240,6 +258,11 @@ final class SyncSheet: UITableViewController {
         return cell
     }
 
+    /// 最初の節の最後の行がメッセージの欄。
+    private func isMessageRow(_ row: Int) -> Bool {
+        message != nil && row == pickers.count + (field == nil ? 0 : 1)
+    }
+
     /// `host` の上にシートとして出す。
     func present(on host: UIViewController) {
         let navigation = UINavigationController(rootViewController: self)
@@ -250,6 +273,10 @@ final class SyncSheet: UITableViewController {
         navigation.presentationController?.delegate = self
         host.present(navigation, animated: true)
     }
+}
+
+extension SyncSheet: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) { changed() }
 }
 
 extension SyncSheet: UIAdaptivePresentationControllerDelegate {

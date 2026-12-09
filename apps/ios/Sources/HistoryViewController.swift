@@ -158,6 +158,26 @@ final class HistoryViewController: UITableViewController {
                     UIAction(title: "Reset \(actions.currentBranch ?? "HEAD") to \(short)…",
                              image: UIImage(systemName: "arrow.counterclockwise")) { _ in actions.reset(to: hex) },
                 ]),
+                // 書き換え（HEAD から first-parent で辿れる、merge でないコミットだけ。並びは開いたときに読む）。
+                UIMenu(options: .displayInline, children: isMerge ? [] : [UIDeferredMenuElement.uncached { provide in
+                    actions.editableLine { line in
+                        let index = line?.firstIndex { $0.oid == hex }
+                        guard line == nil || index != nil else { return provide([]) }
+                        var items: [UIMenuElement] = [
+                            UIAction(title: "Edit Message…", image: UIImage(systemName: "pencil")) { _ in actions.editMessage(hex, line: line) },
+                        ]
+                        if let line, let index, index + 1 < line.count, !line[index + 1].merge {
+                            let parent = line[index + 1].oid
+                            items.append(UIAction(title: "Squash into Previous…", image: UIImage(systemName: "arrow.down.to.line")) { _ in
+                                actions.squashIntoPrevious(hex, parent: parent, line: line)
+                            })
+                        }
+                        items.append(UIAction(title: "Drop…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                            actions.drop(hex, line: line)
+                        })
+                        provide(items)
+                    }
+                }]),
                 UIMenu(options: .displayInline, children: [
                     UIAction(title: "Cherry-pick \(short)…", image: UIImage(systemName: "arrow.right.doc.on.clipboard")) { _ in
                         actions.pick(hex, isMerge: isMerge, revert: false)

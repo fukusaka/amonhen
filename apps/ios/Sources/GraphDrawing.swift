@@ -77,9 +77,34 @@ nonisolated struct RewritePreview: Decodable, Sendable {
         let labels: [DrawingLabel]
     }
 
+    /// History の編集の前と後（macOS の `RewritePreview.EditDrawing` と同じ形）。`before` は書き換わるコミット、
+    /// `after` はできるコミット（どちらも新しい順、長ければ真ん中を省く）。
+    struct EditDrawing: Decodable, Sendable {
+        struct Step: Decodable, Sendable {
+            let oid: String
+            let subject: String
+            /// git の命令（`pick`・`reword`・`squash`・`fixup`・`drop`・`edit`）。
+            let action: String
+            /// `after` だけ: まとめたコミットの数。
+            var combined: Int? = nil
+        }
+
+        let before: [Step]
+        let beforeMore: Int
+        let beforeMoreAt: Int?
+        let after: [Step]
+        let afterMore: Int
+        let afterMoreAt: Int?
+        let base: DrawingCommit?
+        let labels: [DrawingLabel]
+    }
+
     let moving: [Branch]
     let current: String?
     let drawing: Drawing?
+    /// 今のブランチの上流が書き換えるコミットを持っている（後の push には Force Push が要る）。
+    var currentPushed: Bool? = nil
+    var editDrawing: EditDrawing? = nil
 }
 
 /// 確認のシートに埋め込む、コミットグラフの前と後の絵（macOS の `GraphDrawingView` を UIKit に移したもの）。
