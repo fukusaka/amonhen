@@ -185,8 +185,9 @@ extension RepositoryActions {
     }
 
     /// 今のブランチ（detached なら HEAD）を `target` に動かす。動かし方（soft・mixed・hard）はシートで選び、前と後の絵と、
-    /// 今との違いがどこへ行くか、上流が外れるコミットを持つなら Push に Force Push が要ることを出す。
-    func reset(to target: String) {
+    /// 今との違いがどこへ行くか、上流が外れるコミットを持つなら Push に Force Push が要ることを出す。`label` は題に出す
+    /// 名前（ブランチ・タグ。なければ短い ID）。
+    func reset(to target: String, label: String? = nil) {
         read("Couldn’t Reset", { [repository] in
             let branch = try repository.loadStatus().branch
             var command: [String: Any] = ["op": "movePreview", "from": "HEAD", "to": target]
@@ -195,7 +196,7 @@ extension RepositoryActions {
             return (branch, try? repository.info(command, as: MovePreview.self))
         }) { [self] branch, preview in
             let name = branch ?? "HEAD"
-            let sheet = SyncSheet(title: "Reset \(name) to \(String(target.prefix(8)))?", ok: "Reset")
+            let sheet = SyncSheet(title: "Reset \(name) to \(label ?? String(target.prefix(8)))?", ok: "Reset")
             let modes = ["soft", "mixed", "hard"]
             sheet.pickers = [SyncSheet.Picker(title: "Mode", options: [
                 "Soft: keep the changes staged",

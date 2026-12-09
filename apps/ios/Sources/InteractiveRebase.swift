@@ -386,7 +386,7 @@ final class InteractiveRebaseViewController: UITableViewController {
             let answer = try? repository.info(["op": "rewritePreview", "edit": edit], as: RewritePreview.self)
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == previewGeneration else { return }
-                previewLines = answer.map(Self.lines) ?? []
+                previewLines = answer.map { $0.lines() } ?? []
                 let marks = Dictionary((answer?.conflicts ?? []).map { ($0.oid, $0.files) }, uniquingKeysWith: { a, _ in a })
                 if marks.keys.sorted() != conflicting.keys.sorted() {
                     conflicting = marks
@@ -405,27 +405,6 @@ final class InteractiveRebaseViewController: UITableViewController {
             tableView.beginUpdates()
             tableView.endUpdates()
         }
-    }
-
-    /// 見込みの文（macOS の `RewritePreview.lines()` の、iOS で読むところ）。
-    private static func lines(_ preview: RewritePreview) -> [String] {
-        var out: [String] = []
-        if !preview.moving.isEmpty {
-            out.append("Also moves \(preview.moving.map(\.name).joined(separator: ", ")).")
-        }
-        if preview.currentPushed == true, let current = preview.current {
-            out.append("\(current) is pushed, so pushing afterwards needs Force Push.")
-        }
-        if let conflicts = preview.conflicts {
-            if let first = conflicts.first {
-                let files = first.files.prefix(3).joined(separator: ", ") + (first.files.count > 3 ? ", …" : "")
-                out.append(conflicts.count == 1 ? "⚠︎ Conflicts expected at \(first.oid.prefix(8)): \(files)"
-                    : "⚠︎ Conflicts expected at \(conflicts.count) commits, first at \(first.oid.prefix(8)): \(files)")
-            } else {
-                out.append("No conflicts expected.")
-            }
-        }
-        return out
     }
 
     /// コアに渡す並び（古い順）。まとまり（squash を含む）の最後の squash に、まとめたメッセージを付ける。
@@ -462,7 +441,7 @@ final class InteractiveRebaseViewController: UITableViewController {
         }) { [weak self] preview in
             guard let self else { return }
             let sheet = SyncSheet(title: "Apply These Changes?", ok: "Apply Changes")
-            sheet.note = ((preview.map(Self.lines) ?? []) + ["You can Undo this."]).joined(separator: " ")
+            sheet.note = ((preview.map { $0.lines() } ?? []) + ["You can Undo this."]).joined(separator: " ")
             if let drawing = preview?.editDrawing { sheet.drawing = EditDrawingView(drawing, current: preview?.current) }
             sheet.completion = { [weak self] choice, _ in
                 guard let self else { return }

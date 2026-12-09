@@ -62,7 +62,19 @@ nonisolated struct MergePreview: Decodable, Sendable {
 
 /// rebase したときの見込み（Pull の Rebase）。
 nonisolated struct RewritePreview: Decodable, Sendable {
-    struct Branch: Decodable, Sendable { let name: String }
+    struct Branch: Decodable, Sendable {
+        let name: String
+        /// 上流が書き換えるコミットを持っている（`moving` だけ）。
+        var pushed: Bool? = nil
+        /// 残る理由（`staying` だけ。`setting`・`git`・`checkedOut`・`off`）。
+        var reason: String? = nil
+    }
+
+    /// 積み重ねたブランチを動かす git の設定（`configured`）と、git がそれをできるか（`available`、2.38 から）。
+    struct UpdateRefs: Decodable, Sendable {
+        let configured: Bool
+        let available: Bool
+    }
 
     struct Drawing: Decodable, Sendable {
         /// 載せ直すコミット（古い順）。
@@ -100,8 +112,10 @@ nonisolated struct RewritePreview: Decodable, Sendable {
     }
 
     let moving: [Branch]
+    var staying: [Branch]? = nil
     let current: String?
     let drawing: Drawing?
+    var updateRefs: UpdateRefs? = nil
     /// 今のブランチの上流が書き換えるコミットを持っている（後の push には Force Push が要る）。
     var currentPushed: Bool? = nil
     var editDrawing: EditDrawing? = nil
@@ -111,6 +125,39 @@ nonisolated struct RewritePreview: Decodable, Sendable {
     struct Conflict: Decodable, Sendable {
         let oid: String
         let files: [String]
+    }
+
+    /// 積み重ねたブランチを動かすかを、この書き換えで選べる（動くもの・設定で残るものがあり、git ができる）。
+    var offersStacked: Bool {
+        updateRefs?.available == true
+            && (!moving.isEmpty || (staying ?? []).contains { $0.reason == "setting" || $0.reason == "off" })
+    }
+
+    /// 確認に出す行（macOS の `RewritePreview.lines()`）: 動く・残るブランチ、push 済み、コンフリクト。
+    func lines() -> [String] {
+        let names = { (list: [Branch]) in list.map(\.name).joined(separator: ", ") }
+        var out: [String] = []
+        if !moving.isEmpty { out.append("Also moves \(names(moving)).") }
+        let stay = { (reason: String) in (staying ?? []).filter { $0.reason == reason } }
+        if !stay("setting").isEmpty { out.append("\(names(stay("setting"))) stays where it is (rebase.updateRefs is off).") }
+        if !stay("git").isEmpty { out.append("\(names(stay("git"))) stays where it is (moving it needs git 2.38).") }
+        if !stay("checkedOut").isEmpty { out.append("\(names(stay("checkedOut"))) stays where it is (checked out in another worktree).") }
+        if !stay("off").isEmpty { out.append("\(names(stay("off"))) stays where it is (not moved this time).") }
+        let pushed = ((currentPushed == true ? [current ?? ""] : []) + moving.filter { $0.pushed == true }.map(\.name))
+            .filter { !$0.isEmpty }
+        if !pushed.isEmpty {
+            out.append("\(pushed.joined(separator: ", ")) \(pushed.count == 1 ? "is" : "are") pushed, so pushing afterwards needs Force Push.")
+        }
+        if let conflicts {
+            if let first = conflicts.first {
+                let files = first.files.prefix(3).joined(separator: ", ") + (first.files.count > 3 ? ", …" : "")
+                out.append(conflicts.count == 1 ? "⚠︎ Conflicts expected at \(first.oid.prefix(8)): \(files)"
+                    : "⚠︎ Conflicts expected at \(conflicts.count) commits, first at \(first.oid.prefix(8)): \(files)")
+            } else {
+                out.append("No conflicts expected.")
+            }
+        }
+        return out
     }
 }
 

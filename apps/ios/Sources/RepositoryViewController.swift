@@ -422,13 +422,12 @@ final class SidebarViewController: UICollectionViewController {
             }
         case .remotes:
             guard !name.hasSuffix("/HEAD") else { return nil }
-            // 同じ名前の手元のブランチがあれば git は作るのを断るので、そのブランチへ移る（今のブランチなら移る先がない）。
+            // 同じ名前の手元のブランチがあれば git は作るのを断るので、そのブランチへ移る（今のブランチなら Checkout はない）。
             let local = String(name.split(separator: "/", maxSplits: 1).last ?? "")
             if locals.contains(local) {
-                guard local != head else { return nil }
-                children.append(UIAction(title: "Checkout \(local)", image: UIImage(systemName: "arrow.right.circle")) { _ in
+                if local != head { children.append(UIAction(title: "Checkout \(local)", image: UIImage(systemName: "arrow.right.circle")) { _ in
                     actions.checkout(.branch(local))
-                })
+                }) }
             } else {
                 checkout(.track(name))
             }
@@ -437,6 +436,26 @@ final class SidebarViewController: UICollectionViewController {
             checkout(.detach(oid: target.map { String(format: "%02x", $0) }.joined(), name: name))
         case .workspace:
             return nil
+        }
+        // 今のブランチに: この ref で今のブランチを書き換える（macOS の「Current Branch」の節）。
+        if item.section != .branches || name != head {
+            let current = head ?? "HEAD"
+            var rewrite: [UIMenuElement] = [
+                UIAction(title: "Merge \(name) into \(current)…", image: UIImage(systemName: "arrow.triangle.merge")) { _ in
+                    actions.merge(name, into: current)
+                },
+                UIAction(title: "Rebase \(current) onto \(name)…", image: UIImage(systemName: "arrow.up.and.down.text.horizontal")) { _ in
+                    actions.rebase(current, onto: name)
+                },
+            ]
+            if let target = item.target {
+                let hex = target.map { String(format: "%02x", $0) }.joined()
+                rewrite.append(UIAction(title: "Reset \(current) to \(name)…", image: UIImage(systemName: "arrow.counterclockwise")) { _ in
+                    actions.reset(to: hex, label: name)
+                })
+            }
+            children.insert(UIMenu(title: "Current Branch (\(current))", options: .displayInline, children: rewrite),
+                            at: min(children.count, 1))
         }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: children) })
     }
