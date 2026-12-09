@@ -104,8 +104,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     func textViewDidChange(_ textView: UITextView) {
         placeholder.isHidden = !message.text.isEmpty
         updateCommitButton()
-        // 行が増えたら欄を伸ばす。
-        tableView.performBatchUpdates(nil)
+        // 行が増えたら欄を伸ばす。stage のスワイプの直後は、表の読み直しが UIKit に待たされていて行の数がずれている
+        // ことがあり、そのまま batch updates をすると落ちる。ずれている間は伸ばさない（待たされた読み直しで伸びる。
+        // ここで読み直すと、文字の欄が作り直されてカーソルが先頭に戻る）。
+        let consistent = (0..<tableView.numberOfSections).allSatisfy {
+            tableView.numberOfRows(inSection: $0) == self.tableView(tableView, numberOfRowsInSection: $0)
+        }
+        if consistent { tableView.performBatchUpdates(nil) }
     }
 
     // MARK: - 操作
