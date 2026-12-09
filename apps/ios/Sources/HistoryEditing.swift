@@ -74,7 +74,7 @@ extension RepositoryActions {
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
             let text = try? repository.run(["op": "editableCommits", "throughMerges": true]).text
             let line = text.map { text in
-                (text ?? "").split(separator: "\n").map { line in
+                text.split(separator: "\n").map { line in
                     let parts = line.split(separator: " ")
                     return (oid: String(parts[0]), merge: parts.count > 1)
                 }
