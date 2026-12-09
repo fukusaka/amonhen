@@ -105,6 +105,13 @@ nonisolated struct RewritePreview: Decodable, Sendable {
     /// 今のブランチの上流が書き換えるコミットを持っている（後の push には Force Push が要る）。
     var currentPushed: Bool? = nil
     var editDrawing: EditDrawing? = nil
+    /// コンフリクトしそうなコミットとファイル（History の編集のとき。空ならないと見込む、nil なら読めなかった）。
+    var conflicts: [Conflict]? = nil
+
+    struct Conflict: Decodable, Sendable {
+        let oid: String
+        let files: [String]
+    }
 }
 
 /// 確認のシートに埋め込む、コミットグラフの前と後の絵（macOS の `GraphDrawingView` を UIKit に移したもの）。

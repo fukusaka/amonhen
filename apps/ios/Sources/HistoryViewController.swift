@@ -175,6 +175,9 @@ final class HistoryViewController: UITableViewController {
                         items.append(UIAction(title: "Drop…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                             actions.drop(hex, line: line)
                         })
+                        items.append(UIAction(title: "Interactive Rebase from Here…", image: UIImage(systemName: "list.bullet.indent")) { _ in
+                            InteractiveRebaseViewController.open(from: hex, actions: actions, line: line)
+                        })
                         // 分ける（止めてから Working Copy で分けてコミットする）。上に merge があると止められない。
                         if let line, let index, index + 1 < line.count, !line[..<index].contains(where: \.merge) {
                             items.append(UIAction(title: "Split…", image: UIImage(systemName: "scissors")) { _ in
