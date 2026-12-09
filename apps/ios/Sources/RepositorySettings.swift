@@ -50,7 +50,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// iOS にまだないページ（一覧に出さない）。
-    static let available: [SettingsPage] = [.author, .operations, .branches, .workingCopy, .config]
+    static let available: [SettingsPage] = [.author, .operations, .branches, .workingCopy, .remotes, .hooks, .config]
 }
 
 @Observable
@@ -73,6 +73,14 @@ final class RepositorySettingsModel {
     private(set) var exclude = ""
     /// git が知っている設定の変数の名前。
     private(set) var knownKeys: [String] = []
+    private(set) var remotes: [RemoteEntry] = []
+    private(set) var hooks: [HookEntry] = []
+    /// `core.hooksPath`（なければ `.git/hooks`）。
+    private(set) var hooksPath: String?
+    /// git-lfs が入っているか（`filter.lfs` があるか）、LFS にあるファイルの数、`.gitattributes` の追跡パターン。
+    private(set) var lfs = false
+    private(set) var lfsFiles: Int?
+    private(set) var lfsPatterns: [String] = []
     private(set) var loaded = false
     var error: String?
     /// 書き込み中（書き込みは 1 つずつ、頼んだ順に）。
@@ -102,6 +110,14 @@ final class RepositorySettingsModel {
     private struct Groups: Decodable { struct Branch: Decodable { let name: String }; let branches: [Branch]?; let base: String? }
     private struct Ignore: Decodable { let exclude: String? }
     private struct Keys: Decodable { let keys: [String] }
+    private struct Remotes: Decodable { let remotes: [RemoteEntry] }
+    private struct Hooks: Decodable {
+        let hooks: [HookEntry]
+        let hooksPath: String?
+        let lfs: Bool
+        let lfsFiles: Int?
+        let lfsPatterns: [String]
+    }
 
     func load() {
         generation += 1
@@ -114,6 +130,8 @@ final class RepositorySettingsModel {
             let groups = try? repository.info(["op": "branchGroups"], as: Groups.self)
             let ignore = try? repository.info(["op": "ignoreFiles"], as: Ignore.self)
             let keys = try? repository.info(["op": "configKeys"], as: Keys.self)
+            let remotes = try? repository.info(["op": "remotes"], as: Remotes.self)
+            let hooks = try? repository.info(["op": "hooksAndLfs"], as: Hooks.self)
             DispatchQueue.main.async { [self] in
                 guard generation == self.generation else { return }
                 loaded = true
@@ -129,6 +147,12 @@ final class RepositorySettingsModel {
                 detectedBase = groups?.base
                 exclude = ignore?.exclude ?? ""
                 knownKeys = keys?.keys ?? []
+                self.remotes = remotes?.remotes ?? []
+                self.hooks = hooks?.hooks ?? []
+                hooksPath = hooks?.hooksPath
+                lfs = hooks?.lfs ?? false
+                lfsFiles = hooks?.lfsFiles
+                lfsPatterns = hooks?.lfsPatterns ?? []
             }
         }
     }
@@ -288,7 +312,7 @@ struct SettingsPagesView: View {
                         HStack {
                             Label(page.title, systemImage: page.symbol).foregroundStyle(Color.primary)
                             Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
                         }
                     }
                 }
@@ -323,6 +347,8 @@ struct SettingsPageView: View {
             case .branches: BranchesPage(model: model)
             case .workingCopy: WorkingCopyPage(model: model)
             case .config: KeysAndValuesPage(model: model)
+            case .remotes: RemotesPage(model: model)
+            case .hooks: HooksLFSPage(model: model)
             default: Form { Text("Not on iPhone and iPad yet.").foregroundStyle(.secondary) }
             }
         }
