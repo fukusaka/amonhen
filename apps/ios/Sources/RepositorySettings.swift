@@ -1,0 +1,832 @@
+import AmonhenKit
+import Observation
+import SwiftUI
+import UIKit
+
+/// リポジトリの設定（サイドバーの Workspace の Settings。macOS の Repository Settings と同じページ・質問・説明）。
+/// 読み書きはコアの命令（`configList`・`configSet` など）を裏のスレッドで呼ぶ。書くのはこのリポジトリの段だけ。
+
+/// git の設定の 1 項目と、どこで決まっているか（コアの `configList`）。
+struct ConfigEntry: Decodable, Hashable {
+    let key: String
+    let value: String
+    /// `local`・`global`・`system`・`worktree`・`command` など。
+    let scope: String
+    /// `file:<path>` など。
+    let origin: String
+}
+
+/// 設定のページ（macOS のこのリポジトリの段と同じ並び）。
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case author, commits, operations, branches, workingCopy, fetching, remotes, hooks, config
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .author: "Author and Signing"
+        case .commits: "Commits"
+        case .operations: "Operations"
+        case .branches: "Branches"
+        case .workingCopy: "Working Copy"
+        case .fetching: "Fetching and Folders"
+        case .remotes: "Remotes"
+        case .hooks: "Hooks · LFS"
+        case .config: "Keys and Values"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .author: "person.crop.circle"
+        case .commits: "text.alignleft"
+        case .operations: "arrow.triangle.pull"
+        case .branches: "arrow.triangle.branch"
+        case .workingCopy: "square.and.pencil"
+        case .fetching: "square.and.arrow.down"
+        case .remotes: "network"
+        case .hooks: "link"
+        case .config: "list.bullet.rectangle"
+        }
+    }
+
+    /// iOS にまだないページ（一覧に出さない）。
+    static let available: [SettingsPage] = [.author, .operations, .branches, .workingCopy, .config]
+}
+
+@Observable
+final class RepositorySettingsModel {
+    @ObservationIgnored let repository: Repository
+    /// SSH 先の名前（git の行に出す）。
+    let host: String?
+    private(set) var entries: [ConfigEntry] = []
+    private(set) var gitVersion: String?
+    /// rebase で積み重ねたブランチを一緒に動かせるか（git 2.38 から）。
+    private(set) var updateRefsSupported = true
+    /// `rr-cache` があるか（`rerere.enabled` が書かれていなければ、git はこれがあるとき rerere を使う）。
+    private(set) var rerereCache = false
+    /// リポジトリの形の一言（shallow clone など）と、その説明。
+    private(set) var form: [(title: String, help: String)] = []
+    private(set) var branches: [String] = []
+    /// 判定した既定のブランチ（`amonhen.defaultBranch` も効いた後）。
+    private(set) var detectedBase: String?
+    /// `.git/info/exclude` の中身。
+    private(set) var exclude = ""
+    /// git が知っている設定の変数の名前。
+    private(set) var knownKeys: [String] = []
+    private(set) var loaded = false
+    var error: String?
+    /// 書き込み中（書き込みは 1 つずつ、頼んだ順に）。
+    private(set) var writing = 0
+    /// 設定を変えた（History などを読み直してもらう）。
+    @ObservationIgnored var onChanged: (() -> Void)?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private let queue = DispatchQueue(label: "settings.write", qos: .userInitiated)
+
+    init(repository: Repository, host: String?) {
+        self.repository = repository
+        self.host = host
+    }
+
+    // MARK: 読む
+
+    private struct List: Decodable { let entries: [ConfigEntry] }
+    private struct Version: Decodable { let version: String?; let updateRefs: Bool?; let rerereCache: Bool? }
+    private struct Form: Decodable {
+        struct Partial: Decodable { let remote: String; let filter: String? }
+        struct Sparse: Decodable { let cone: Bool; let folders: [String] }
+        let shallow: Bool?
+        let partial: Partial?
+        let sparse: Sparse?
+        let maintenance: Bool?
+    }
+    private struct Groups: Decodable { struct Branch: Decodable { let name: String }; let branches: [Branch]?; let base: String? }
+    private struct Ignore: Decodable { let exclude: String? }
+    private struct Keys: Decodable { let keys: [String] }
+
+    func load() {
+        generation += 1
+        let generation = generation
+        let repository = repository
+        DispatchQueue.global(qos: .userInitiated).async {
+            let list = Result { try repository.info(["op": "configList"], as: List.self) }
+            let version = try? repository.info(["op": "gitVersion"], as: Version.self)
+            let form = try? repository.info(["op": "repositoryForm"], as: Form.self)
+            let groups = try? repository.info(["op": "branchGroups"], as: Groups.self)
+            let ignore = try? repository.info(["op": "ignoreFiles"], as: Ignore.self)
+            let keys = try? repository.info(["op": "configKeys"], as: Keys.self)
+            DispatchQueue.main.async { [self] in
+                guard generation == self.generation else { return }
+                loaded = true
+                switch list {
+                case let .success(list): entries = list.entries; error = nil
+                case let .failure(failure): error = "\(failure)"
+                }
+                gitVersion = version?.version
+                updateRefsSupported = version?.updateRefs ?? true
+                rerereCache = version?.rerereCache ?? false
+                self.form = Self.items(form)
+                branches = (groups?.branches ?? []).map(\.name).sorted()
+                detectedBase = groups?.base
+                exclude = ignore?.exclude ?? ""
+                knownKeys = keys?.keys ?? []
+            }
+        }
+    }
+
+    private static func items(_ form: Form?) -> [(title: String, help: String)] {
+        guard let form else { return [] }
+        var items: [(String, String)] = []
+        if form.shallow == true { items.append(("Shallow clone", "Older history isn’t fetched. Fetch More History… fetches it.")) }
+        if let partial = form.partial {
+            items.append(("Partial clone (\(partial.filter ?? "?"))",
+                          "Contents are fetched from \(partial.remote) when needed. Fetch All Contents… fetches all of them."))
+        }
+        if let sparse = form.sparse {
+            items.append(("Sparse checkout (\(sparse.folders.count) \(sparse.cone ? "folders" : "patterns"))",
+                          sparse.folders.joined(separator: "\n")))
+        }
+        if form.maintenance == true { items.append(("git maintenance on", "git maintenance runs for this repository in the background.")) }
+        return items
+    }
+
+    // MARK: 値
+
+    /// 今効いている値（後に出るものほど優先）。どこにもなければ nil（git の既定）。
+    func effective(_ key: String) -> ConfigEntry? {
+        let k = key.lowercased()
+        return entries.last { $0.key.lowercased() == k }
+    }
+
+    /// このリポジトリの上書き（`.git/config`）。
+    func local(_ key: String) -> String? {
+        let k = key.lowercased()
+        return entries.last { $0.key.lowercased() == k && $0.scope == "local" }?.value
+    }
+
+    /// 上書きしなければ効く値。
+    func inherited(_ key: String) -> ConfigEntry? {
+        let k = key.lowercased()
+        return entries.last { $0.key.lowercased() == k && $0.scope != "local" && $0.scope != "worktree" }
+    }
+
+    /// 設定元の言い方とファイル。どこにも書かれていなければ「git の既定」。
+    func origin(of key: String) -> (label: String, file: String?) {
+        guard let e = effective(key) else { return ("git’s default", nil) }
+        let file = e.origin.hasPrefix("file:") ? String(e.origin.dropFirst(5)) : e.origin
+        return (scopeLabel(e.scope), file)
+    }
+
+    func scopeLabel(_ scope: String) -> String {
+        switch scope {
+        case "local": "this repository"
+        case "global": host.map { "all repositories on \($0)" } ?? "all repositories"
+        case "worktree": "this worktree"
+        case "system": "system-wide"
+        default: scope
+        }
+    }
+
+    // MARK: 書く
+
+    /// このリポジトリの値を書く（nil なら消す。上の値に戻る）。1 つの選択で変える 2 つのキーは順に書く。
+    func set(_ writes: [(key: String, value: String?)]) {
+        let commands: [[String: Any]] = writes.map { write in
+            var command: [String: Any] = ["op": "configSet", "key": write.key]
+            command["value"] = write.value ?? NSNull()
+            return command
+        }
+        run(commands, failure: "Couldn’t Change the Setting")
+    }
+
+    func set(_ key: String, _ value: String?) { set([(key, value)]) }
+
+    /// local の値を消す（上の値に戻る）。
+    func revert(_ keys: [String]) {
+        set(keys.filter { local($0) != nil }.map { ($0, nil) })
+    }
+
+    /// 命令を順に実行して読み直す。失敗したらそこで止めて、`then` に失敗を渡す。
+    func run(_ commands: [[String: Any]], failure: String, then: ((Result<CommandResult?, Error>) -> Void)? = nil) {
+        guard !commands.isEmpty, let json = try? commands.map(Repository.json) else { return }
+        writing += 1
+        let repository = repository
+        queue.async {
+            let result = Result<CommandResult?, Error> {
+                var last: CommandResult?
+                for command in json { last = try repository.run(json: command) }
+                return last
+            }
+            DispatchQueue.main.async { [self] in
+                writing -= 1
+                if case let .failure(failure2) = result { error = "\(failure): \(failure2)" } else { error = nil }
+                then?(result)
+                load()
+                onChanged?()
+            }
+        }
+    }
+
+    /// `.git/info/exclude` を書く（コアは `.gitignore` も一緒に書くので、今の中身を読んでそのまま渡す）。
+    func saveExclude(_ text: String) {
+        struct Files: Decodable { let gitignore: String? }
+        let repository = repository
+        writing += 1
+        queue.async {
+            let result = Result {
+                let files = try repository.info(["op": "ignoreFiles"], as: Files.self)
+                try repository.run(["op": "saveIgnoreFiles", "gitignore": files.gitignore ?? "", "exclude": text])
+            }
+            DispatchQueue.main.async { [self] in
+                writing -= 1
+                if case let .failure(failure) = result { error = "Couldn’t Save .git/info/exclude: \(failure)" }
+                load()
+            }
+        }
+    }
+
+    /// rerere が覚えた解決をすべて忘れる。忘れた数を `then` に。
+    func forgetAllResolutions(then: @escaping (Int) -> Void) {
+        struct Count: Decodable { let count: Int? }
+        let repository = repository
+        writing += 1
+        queue.async {
+            let result = Result { try repository.info(["op": "forgetAllResolutions"], as: Count.self) }
+            DispatchQueue.main.async { [self] in
+                writing -= 1
+                switch result {
+                case let .success(count): then(count.count ?? 0)
+                case let .failure(failure): error = "Couldn’t Forget the Resolutions: \(failure)"
+                }
+                load()
+            }
+        }
+    }
+}
+
+/// git の真偽値の書き方を true・false にそろえる（それ以外は nil）。
+func normalizedBool(_ value: String) -> String? {
+    switch value.lowercased() {
+    case "true", "yes", "on", "1", "": "true"
+    case "false", "no", "off", "0": "false"
+    default: nil
+    }
+}
+
+// MARK: - 画面
+
+/// サイドバーの Settings で真ん中に出す、ページの一覧（上に、このリポジトリを動かす git と、リポジトリの形）。
+struct SettingsPagesView: View {
+    let model: RepositorySettingsModel
+    let open: (SettingsPage) -> Void
+    @State private var showingForm: String?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(SettingsPage.available) { page in
+                    Button { open(page) } label: {
+                        HStack {
+                            Label(page.title, systemImage: page.symbol).foregroundStyle(Color.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("git \(model.gitVersion ?? "?") · \(model.host ?? "This Device")")
+                    ForEach(model.form, id: \.title) { item in Text(item.title) }
+                }
+                .textCase(nil)
+            } footer: {
+                if let host = model.host {
+                    Text("The git on \(host) runs this repository. Every repository on that host uses it.")
+                }
+            }
+            if let error = model.error {
+                Section { Text(error).foregroundStyle(.red) }
+            }
+        }
+    }
+}
+
+/// 1 つのページ。
+struct SettingsPageView: View {
+    let model: RepositorySettingsModel
+    let page: SettingsPage
+
+    var body: some View {
+        Group {
+            switch page {
+            case .author: AuthorPage(model: model)
+            case .operations: OperationsPage(model: model)
+            case .branches: BranchesPage(model: model)
+            case .workingCopy: WorkingCopyPage(model: model)
+            case .config: KeysAndValuesPage(model: model)
+            default: Form { Text("Not on iPhone and iPad yet.").foregroundStyle(.secondary) }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let error = model.error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.bar)
+            }
+        }
+    }
+}
+
+/// 行の共通の形: 欄（質問と値）、その下に設定元・このリポジトリが上書きしている間だけ「↩︎」・ⓘ、説明。
+/// ⓘ で、キーと値とファイル、上書きしなければ効く値が吹き出しに出る（macOS の SettingRow と同じ）。
+struct SettingRow<Control: View>: View {
+    let model: RepositorySettingsModel
+    let help: String
+    /// この行が読み書きするキー。設定元は先頭のキーのもの。↩︎ はすべての local を消す。
+    let keys: [String]
+    var describe: (String) -> String = { $0 }
+    var disabledReason: String?
+    @ViewBuilder let control: () -> Control
+    @State private var showingDetails = false
+
+    private var overriding: Bool { keys.contains { model.local($0) != nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            control().disabled(disabledReason != nil || model.writing > 0)
+            HStack(spacing: 12) {
+                Text(model.origin(of: keys[0]).label)
+                Spacer()
+                if overriding {
+                    Button { model.revert(keys) } label: { Image(systemName: "arrow.uturn.backward") }
+                        .accessibilityLabel("Stop overriding here")
+                }
+                Button { showingDetails = true } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel("Where the value comes from")
+                    .popover(isPresented: $showingDetails) {
+                        details.presentationCompactAdaptation(.popover)
+                    }
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if !help.isEmpty {
+                Text(help).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let disabledReason {
+                Text("⚠ " + disabledReason).font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(keys, id: \.self) { key in
+                VStack(alignment: .leading, spacing: 2) {
+                    if let e = model.effective(key) {
+                        Text("\(key) = \(e.value)").font(.system(.body, design: .monospaced))
+                        let o = model.origin(of: key)
+                        Text(o.file.map { "\(o.label) (\($0))" } ?? o.label).foregroundStyle(.secondary)
+                    } else {
+                        Text("\(key) is not set").font(.system(.body, design: .monospaced))
+                        Text("git’s default").foregroundStyle(.secondary)
+                    }
+                    if model.local(key) != nil, let above = model.inherited(key) {
+                        Text("Without the override here: \(describe(above.value))").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .font(.callout)
+        .textSelection(.enabled)
+        .padding(14)
+        .frame(minWidth: 260, alignment: .leading)
+    }
+}
+
+/// はい／いいえの設定。`defaultOn` は git の既定。
+struct SwitchRow: View {
+    let model: RepositorySettingsModel
+    let question: String
+    var help = ""
+    let key: String
+    let defaultOn: Bool
+
+    var body: some View {
+        let value = model.effective(key)?.value
+        let on = value.map { normalizedBool($0) == "true" } ?? defaultOn
+        SettingRow(model: model, help: help, keys: [key], describe: { normalizedBool($0) == "true" ? "On" : "Off" }) {
+            Toggle(question, isOn: Binding(get: { on }, set: { model.set(key, $0 ? "true" : "false") }))
+        }
+    }
+}
+
+/// 選ぶ設定。欄には効いている値（なければ git の既定）を出す。
+struct ChoiceRow: View {
+    let model: RepositorySettingsModel
+    let question: String
+    var help = ""
+    let key: String
+    /// 生の値と、その言い方。
+    let options: [(value: String, label: String)]
+    let defaultValue: String
+    /// 真偽値のキー（yes・on なども true として選ぶ）。
+    var bool = false
+    var disabledReason: String?
+
+    var body: some View {
+        let raw = model.effective(key)?.value ?? defaultValue
+        let value = bool ? (normalizedBool(raw) ?? raw) : raw.lowercased()
+        let known = options.contains { $0.value == value }
+        SettingRow(model: model, help: help, keys: [key],
+                   describe: { v in options.first { $0.value == (bool ? normalizedBool(v) ?? v : v.lowercased()) }?.label ?? v },
+                   disabledReason: disabledReason) {
+            Picker(question, selection: Binding(get: { value }, set: { model.set(key, $0) })) {
+                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                if !known { Text(raw).tag(value) }
+            }
+            .pickerStyle(.menu)
+        }
+    }
+}
+
+/// 文字の設定。Return か欄から離れたときに書く。空にすると上書きを消す。
+struct TextRow: View {
+    let model: RepositorySettingsModel
+    let question: String
+    var help = ""
+    let key: String
+    var placeholder = ""
+    var keyboard: UIKeyboardType = .default
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        SettingRow(model: model, help: help, keys: [key]) {
+            LabeledContent(question) {
+                TextField(placeholder.isEmpty ? question : placeholder, text: $text)
+                    .keyboardType(keyboard)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focused)
+                    .onSubmit(commit)
+            }
+        }
+        .onAppear { text = model.effective(key)?.value ?? "" }
+        .onChange(of: model.effective(key)?.value) { _, new in if !focused { text = new ?? "" } }
+        .onChange(of: focused) { _, now in if !now { commit() } }
+    }
+
+    private func commit() {
+        let value = text.trimmingCharacters(in: .whitespaces)
+        guard value != (model.effective(key)?.value ?? "") else { return }
+        model.set(key, value.isEmpty ? nil : value)
+    }
+}
+
+// MARK: - ページ
+
+private struct AuthorPage: View {
+    let model: RepositorySettingsModel
+    var body: some View {
+        Form {
+            Section("Author") {
+                TextRow(model: model, question: "Name", key: "user.name")
+                TextRow(model: model, question: "Email", key: "user.email", keyboard: .emailAddress)
+            }
+            Section("mailmap") {
+                SwitchRow(model: model, question: "Use the mailmap",
+                          help: "History, the details, File History and search show people by the mailmap’s names and emails, as git log does. Blame always does.",
+                          key: "log.mailmap", defaultOn: true)
+            }
+        }
+    }
+}
+
+private struct OperationsPage: View {
+    let model: RepositorySettingsModel
+    @State private var confirmingForget = false
+    @State private var forgot: Int?
+
+    private enum Pull: String, CaseIterable { case merge, rebase, ffOnly }
+
+    private var pull: Pull {
+        if model.effective("pull.ff")?.value.lowercased() == "only" { return .ffOnly }
+        let r = model.effective("pull.rebase")?.value.lowercased()
+        if let r, ["true", "yes", "on", "1", "merges", "interactive"].contains(r) { return .rebase }
+        return .merge
+    }
+
+    /// 取り込み方を選んだときに書く値（fast-forward だけなら pull.ff=only。pull.rebase=true が残っているとどちらが
+    /// 勝つかが git の版で変わるので false も書く）。それ以外は pull.ff の only を消してから pull.rebase。
+    private func writes(_ method: Pull) -> [(key: String, value: String?)] {
+        var writes: [(key: String, value: String?)] = []
+        if model.local("pull.ff")?.lowercased() == "only" { writes.append(("pull.ff", nil)) }
+        switch method {
+        case .merge: writes.append(("pull.rebase", "false"))
+        case .rebase: writes.append(("pull.rebase", "true"))
+        case .ffOnly: writes = [("pull.rebase", "false"), ("pull.ff", "only")]
+        }
+        return writes
+    }
+
+    var body: some View {
+        let deciding = pull == .ffOnly ? "pull.ff" : "pull.rebase"
+        Form {
+            Section("Pull") {
+                SettingRow(model: model, help: "", keys: [deciding, deciding == "pull.ff" ? "pull.rebase" : "pull.ff"]) {
+                    Picker("When pulling, how are the changes brought in?",
+                           selection: Binding(get: { pull }, set: { model.set(writes($0)) })) {
+                        Text("Merge").tag(Pull.merge)
+                        Text("Rebase").tag(Pull.rebase)
+                        Text("Fast-forward").tag(Pull.ffOnly)
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+            Section("Fetch") {
+                SwitchRow(model: model, question: "Remove remote-tracking branches deleted on the remote", key: "fetch.prune", defaultOn: false)
+            }
+            Section("Rebase") {
+                SwitchRow(model: model, question: "Stash changes before rebasing", help: "History edits always stash, whatever this says.",
+                          key: "rebase.autoStash", defaultOn: false)
+                ChoiceRow(model: model, question: "Move stacked branches along when rebasing or editing History",
+                          help: "Branches whose tips are among the rewritten commits. Undo puts them back.",
+                          key: "rebase.updateRefs", options: [("false", "Leave them"), ("true", "Move them along")],
+                          defaultValue: "false", bool: true,
+                          disabledReason: model.updateRefsSupported ? nil
+                              : "Needs git 2.38 or later. This repository’s git is \(model.gitVersion ?? "?")\(model.host.map { " (\($0))" } ?? "").")
+            }
+            Section("Merge") {
+                ChoiceRow(model: model, question: "How conflicts are written in files",
+                          help: "With the base (diff3, zdiff3), the merge editor resolves one-sided conflicts by itself.",
+                          key: "merge.conflictStyle",
+                          options: [("merge", "Both sides"), ("diff3", "Both sides and the common base"), ("zdiff3", "Both sides and the base, shortened")],
+                          defaultValue: "merge")
+                SwitchRow(model: model, question: "Reuse how conflicts were resolved before",
+                          help: "When the same conflict comes back, git puts the earlier resolution in the file (rerere).",
+                          key: "rerere.enabled", defaultOn: model.rerereCache)
+                SwitchRow(model: model, question: "Stage files resolved that way", help: "Only while the switch above is on.",
+                          key: "rerere.autoUpdate", defaultOn: false)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(model.rerereCache ? "Resolutions remembered" : "No resolutions remembered")
+                        Spacer()
+                        if model.rerereCache {
+                            Button("Forget All…") { confirmingForget = true }.buttonStyle(.borderless)
+                        }
+                    }
+                    Text("Forget All makes git forget every resolution it remembered (.git/rr-cache). Undo can’t bring them back.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .confirmationDialog("Forget every remembered conflict resolution?", isPresented: $confirmingForget, titleVisibility: .visible) {
+                    Button("Forget All", role: .destructive) { model.forgetAllResolutions { forgot = $0 } }
+                } message: {
+                    Text("git forgets the resolutions in .git/rr-cache. Undo can’t bring them back.")
+                }
+                .alert(forgot.map { "Forgot \($0) resolution\($0 == 1 ? "" : "s")" } ?? "", isPresented: Binding(get: { forgot != nil }, set: { if !$0 { forgot = nil } })) {
+                    Button("OK") {}
+                }
+            }
+        }
+    }
+}
+
+private struct BranchesPage: View {
+    let model: RepositorySettingsModel
+    private let key = "amonhen.defaultBranch"
+
+    var body: some View {
+        let chosen = model.local(key)
+        Form {
+            Section("Default branch") {
+                SettingRow(model: model,
+                           help: "Branches measures the others against it. Detected from origin/HEAD, main or master; choose one when there is none.",
+                           keys: [key],
+                           disabledReason: nil) {
+                    Picker("Default branch", selection: Binding(get: { chosen ?? "" }, set: { model.set(key, $0.isEmpty ? nil : $0) })) {
+                        Text(chosen == nil ? (model.detectedBase.map { "Detected (\($0))" } ?? "Detected (none)") : "Detected").tag("")
+                        ForEach(model.branches, id: \.self) { Text($0).tag($0) }
+                        if let chosen, !model.branches.contains(chosen) { Text(chosen).tag(chosen) }
+                    }
+                    .pickerStyle(.menu)
+                }
+                if let chosen, model.loaded, !model.branches.contains(chosen) {
+                    Text("⚠ There is no branch named \(chosen), so the detected branch is used.").font(.caption).foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkingCopyPage: View {
+    let model: RepositorySettingsModel
+    @State private var draft: String?
+
+    var body: some View {
+        Form {
+            Section("Files") {
+                ChoiceRow(model: model, question: "Line endings", key: "core.autocrlf",
+                          options: [("false", "Keep as committed"), ("true", "CRLF in the working tree, LF in commits"), ("input", "LF in commits, no change on checkout")],
+                          defaultValue: "false")
+                SwitchRow(model: model, question: "Track changes to the executable bit", key: "core.fileMode", defaultOn: true)
+            }
+            Section {
+                TextEditor(text: Binding(get: { draft ?? model.exclude }, set: { draft = $0 }))
+                    .font(.system(.footnote, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .frame(minHeight: 180)
+                HStack {
+                    Button("Revert") { draft = nil }.disabled(draft == nil || draft == model.exclude)
+                    Spacer()
+                    Button("Save") {
+                        if let draft { model.saveExclude(draft) }
+                        draft = nil
+                    }
+                    .disabled(draft == nil || draft == model.exclude || model.writing > 0)
+                }
+                .buttonStyle(.borderless)
+            } header: {
+                Text("Ignore in this repository only")
+            } footer: {
+                Text(".git/info/exclude, one pattern per line. Shared patterns go in .gitignore.")
+            }
+        }
+    }
+}
+
+/// Keys and Values（macOS の git の設定の表）。Basic はページ群が尋ねるキー（設定してあってもなくても）、Customized は
+/// このリポジトリ（と worktree）で決めているキー、All は git が読むキーすべて。行は効いている値と設定元（macOS の
+/// Combined）。押すとこのリポジトリの値を書き、スワイプでこのリポジトリの値を消す。組はキーの最初の部分。
+private struct KeysAndValuesPage: View {
+    let model: RepositorySettingsModel
+    @AppStorage("settings.config.mode") private var mode = "customized"
+    @State private var filter = ""
+    @State private var editing: String?
+    @State private var adding = false
+    @State private var newKey = ""
+    @State private var newValue = ""
+
+    private static let basicKeys = [
+        "user.name", "user.email", "commit.gpgsign", "gpg.format", "user.signingkey", "gpg.ssh.allowedsignersfile",
+        "commit.template", "amonhen.defaultbranch", "pull.rebase", "pull.ff", "fetch.prune", "rebase.autostash",
+        "rebase.updaterefs", "merge.conflictstyle", "rerere.enabled", "rerere.autoupdate", "core.autocrlf", "core.filemode",
+        "log.mailmap", "mailmap.file",
+    ]
+
+    private struct Row: Identifiable {
+        let key: String
+        /// 効いている値（複数あれば改行で）と、その段。設定されていなければ空。
+        let value: String
+        let scope: String
+        let local: Bool
+        var id: String { key.lowercased() }
+        var group: String { String(key.split(separator: ".").first ?? "") }
+    }
+
+    private var rows: [Row] {
+        var byKey: [String: (key: String, scope: String, values: [String], local: Bool)] = [:]
+        var order: [String] = []
+        let canonical = Dictionary(model.knownKeys.map { ($0.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+        for e in model.entries {
+            let k = e.key.lowercased()
+            if byKey[k] == nil { order.append(k); byKey[k] = (canonical[k] ?? e.key, e.scope, [], false) }
+            // 効いている段は最後のもの。その段の値をすべて並べる。
+            if byKey[k]!.scope != e.scope { byKey[k]!.values = [] }
+            byKey[k]!.scope = e.scope
+            byKey[k]!.values.append(e.value)
+            if e.scope == "local" || e.scope == "worktree" { byKey[k]!.local = true }
+        }
+        func blank(_ k: String) -> Row { Row(key: canonical[k] ?? k, value: "", scope: "", local: false) }
+        func row(_ k: String) -> Row? {
+            byKey[k].map { Row(key: $0.key, value: $0.values.joined(separator: "\n"), scope: $0.scope, local: $0.local) }
+        }
+        var rows: [Row]
+        switch mode {
+        case "basic": rows = Self.basicKeys.map { row($0) ?? blank($0) }
+        case "all":
+            rows = order.compactMap(row)
+            let present = Set(order)
+            rows += model.knownKeys.map { $0.lowercased() }.filter { !present.contains($0) }.map(blank)
+        default: rows = order.compactMap(row).filter(\.local)
+        }
+        let f = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        if !f.isEmpty { rows = rows.filter { $0.key.lowercased().contains(f) || $0.value.lowercased().contains(f) } }
+        return rows.sorted { $0.key.lowercased() < $1.key.lowercased() }
+    }
+
+    var body: some View {
+        let rows = rows
+        let groups = Dictionary(grouping: rows, by: \.group).sorted { $0.key.lowercased() < $1.key.lowercased() }
+        List {
+            Picker("Keys", selection: $mode) {
+                Text("Basic").tag("basic")
+                Text("Customized").tag("customized")
+                Text("All").tag("all")
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            ForEach(groups, id: \.key) { group in
+                Section(group.key) {
+                    ForEach(group.value) { row in
+                        Button { editing = row.key; newValue = model.local(row.key) ?? "" } label: { cell(row) }
+                            .foregroundStyle(Color.primary)
+                            .swipeActions {
+                                if model.local(row.key) != nil {
+                                    Button("Remove", role: .destructive) { model.set(row.key, nil) }
+                                }
+                            }
+                    }
+                }
+            }
+            if rows.isEmpty {
+                Text(mode == "customized" ? "Nothing is set in this repository." : "No keys.").foregroundStyle(.secondary)
+            }
+        }
+        .searchable(text: $filter, prompt: "Search by key or value")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { newKey = ""; newValue = ""; adding = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add a key to this repository")
+            }
+        }
+        .alert(editing ?? "", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("Value in this repository", text: $newValue)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Cancel", role: .cancel) {}
+            Button("Set") { if let editing { model.set(editing, newValue.isEmpty ? nil : newValue) } }
+        } message: {
+            Text("Leave it empty to remove it from this repository.")
+        }
+        .alert("Add a Key", isPresented: $adding) {
+            TextField("Key (section.name)", text: $newKey)
+                .keyboardType(.asciiCapable)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            TextField("Value", text: $newValue)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Cancel", role: .cancel) {}
+            Button("Add") {
+                let key = newKey.trimmingCharacters(in: .whitespaces)
+                if !key.isEmpty { model.set(key, newValue) }
+            }
+        } message: {
+            Text("Written to this repository’s .git/config.")
+        }
+    }
+
+    private func cell(_ row: Row) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(row.key.split(separator: ".").dropFirst().joined(separator: "."))
+                .font(.system(.body, design: .monospaced).weight(.semibold))
+            if row.scope.isEmpty {
+                Text("git’s default").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(row.value.isEmpty ? "(empty)" : row.value)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(row.value.isEmpty ? .secondary : .primary)
+                Text(model.scopeLabel(row.scope)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// サイドバーの Settings で真ん中に出す画面（ページの一覧）。ページは右の列に出す。
+final class RepositorySettingsViewController: UIHostingController<SettingsPagesView> {
+    let model: RepositorySettingsModel
+    /// ページを開く（右の列に出してもらう）。
+    var onOpen: ((UIViewController) -> Void)?
+
+    init(repository: Repository, host: String?) {
+        let model = RepositorySettingsModel(repository: repository, host: host)
+        self.model = model
+        var open: (SettingsPage) -> Void = { _ in }
+        super.init(rootView: SettingsPagesView(model: model, open: { open($0) }))
+        open = { [weak self] page in self.map { $0.onOpen?($0.page(page)) } }
+        rootView = SettingsPagesView(model: model, open: open)
+        title = "Settings"
+    }
+
+    @available(*, unavailable)
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        model.load()
+    }
+
+    /// `page` の画面。
+    func page(_ page: SettingsPage) -> UIViewController {
+        let controller = UIHostingController(rootView: SettingsPageView(model: model, page: page))
+        controller.title = page.title
+        return controller
+    }
+}
