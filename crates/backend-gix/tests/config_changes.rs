@@ -40,7 +40,10 @@ fn sees_an_upstream_set_after_opening() {
     let dir = tmp.path();
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["commit", "-q", "--allow-empty", "-m", "first"]);
-    git(dir, &["remote", "add", "origin", "https://example.com/repo.git"]);
+    git(
+        dir,
+        &["remote", "add", "origin", "https://example.com/repo.git"],
+    );
     git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     let backend = GixBackend::open(dir).unwrap();
     assert_eq!(upstream(&backend, "main"), None);
