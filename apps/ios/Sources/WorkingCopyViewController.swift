@@ -632,6 +632,30 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         perform { [repository] in try repository.stage(paths: paths) }
     }
 
+    /// 片側のファイルを取る（git checkout --ours・--theirs と add）。マーカーが残っていなければ、解決した内容
+    /// （rerere・ほかのエディタ）を片側で上書きしてしまうので確かめる（macOS と同じ）。
+    private func takeSide(_ path: String, ours: Bool) {
+        let repository = self.repository
+        let title = ours ? "Take Current File" : "Take Incoming File"
+        let take: () -> Void = { [weak self] in
+            self?.perform { _ = try repository.run(["op": "takeSide", "path": path, "ours": ours]) } then: { self?.actions?.refresh() }
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            struct State: Decodable { let path: String; let markers: Int }
+            struct Files: Decodable { let files: [State] }
+            let markers = (try? repository.info(["op": "conflictFiles"], as: Files.self))?.files.first { $0.path == path }?.markers
+            DispatchQueue.main.async { [weak self] in
+                guard let self, markers == 0 else { return take() }
+                let ask = UIAlertController(title: "Replace the resolved content of \(path)?",
+                                            message: "No conflict markers are left, so it may already be resolved. It becomes one side’s whole file.",
+                                            preferredStyle: .alert)
+                ask.addAction(UIAlertAction(title: title, style: .destructive) { _ in take() })
+                ask.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                present(ask, animated: true)
+            }
+        }
+    }
+
     private func unstage(_ items: [StatusItem]) {
         let paths = items.map(\.path)
         perform { [repository] in try repository.unstage(paths: paths) }
@@ -977,6 +1001,17 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     ? UIAction(title: "Unstage", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage([item]) }
                     : UIAction(title: "Stage", image: UIImage(systemName: "plus.circle")) { _ in self?.stage([item]) },
             ]
+            // コンフリクトのファイルは、マージエディタを開かずに片側のファイルを取れる（macOS の右クリックと同じ）。
+            if item.kind == .unmerged, let repository = self?.actions?.repository {
+                first = [
+                    UIAction(title: "Open in Merge Editor", image: UIImage(systemName: "arrow.triangle.merge")) { _ in
+                        self?.openMergeEditor(item.path, repository: repository)
+                    },
+                    UIAction(title: "Take Current File") { _ in self?.takeSide(item.path, ours: true) },
+                    UIAction(title: "Take Incoming File") { _ in self?.takeSide(item.path, ours: false) },
+                    UIAction(title: "Mark Resolved", image: UIImage(systemName: "checkmark.circle")) { _ in self?.stage([item]) },
+                ]
+            }
             if item.kind != .unmerged {
                 first.append(UIAction(title: "Stash…", image: UIImage(systemName: "archivebox")) { _ in
                     self?.actions?.stash(paths: [item.path], untrackedChosen: item.kind == .untracked)

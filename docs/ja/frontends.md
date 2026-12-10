@@ -341,7 +341,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Show Base | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `merge.conflictStyle` が `diff3` か `zdiff3` なら、マーカーの中に共通の祖先が出る。<br>iOS: ⋯ のメニューの Show Base Column（diff3 か zdiff3 のとき）。 |
 | Magic Merge（ファイルを開いたときの確かな規則も） | ✓ | ✓ | ✓ | n/a | ✓ | △ | ✓ | VSCode: コンフリクトは VSCode 標準の 3-way マージエディターで開く。<br>CLI: `merge-file`（git の mergetool にも）。<br>TUI: コンフリクトのファイルで `m`。開いたときには当てない（決めたこと: TUI には後で保存するマージエディタがなく、開いただけでファイルを書き換えることになるため）。<br>iOS: 下のバーの ✨ でファイル全体、Resolve の Magic Merge This Conflict で 1 つ。 |
 | 直せる Result とコンフリクトごとの Undo | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `e` でファイルを git のエディタで開く。<br>iOS: Result はコンフリクトのマーカーごと見せる。Resolve の選択は 1 つずつ Undo できる（Undo の長押しで Redo）。 |
-| ファイルを Current / Incoming で解く | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `amonhen run` から。<br>TUI: 一覧で `o` `t`。 |
+| ファイルを Current / Incoming で解く | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `amonhen run` から。<br>TUI: 一覧で `o` `t`。<br>iOS: コンフリクトのファイルの長押し（Open in Merge Editor・Mark Resolved も）と、マージエディタの ⋯。マーカーが残っていなければ先に確かめる。 |
 | 外のマージツールで開く | — | — | — | n/a | n/a | — | — |  |
 | エディターを別の窓に出す | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 新しい窓で同じファイルを開く。保存していない編集も持って行く。 |
 | Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: サイドバーの進行中の行に出る。Skip と Abort は、アプリと同じく先に尋ねない。<br>CLI: `amonhen run` から。<br>TUI: `C` `K` `A`。<br>iOS: 窓の下の帯に出る。Skip と Abort は、アプリと同じく先に尋ねない。 |
