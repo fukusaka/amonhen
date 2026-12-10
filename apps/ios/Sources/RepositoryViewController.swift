@@ -1815,7 +1815,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 }
 
 /// 右の列。コミットの見出し（件名・作者・日時・ID・親）、メッセージ、変わったファイル。
-final class CommitDetailViewController: UITableViewController, UISearchResultsUpdating {
+final class CommitDetailViewController: UITableViewController, UISearchResultsUpdating, UISearchBarDelegate {
     var repository: Repository?
     /// ファイルの長押しの File History・Blame・別の版に戻す。
     var fileTools: FileToolHost?
@@ -1860,8 +1860,67 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         search.obscuresBackgroundDuringPresentation = false
         search.searchBar.placeholder = "Find in Details"
         search.searchBar.autocapitalizationType = .none
+        search.searchBar.delegate = self
+        // 探している間も帯（次・前のボタン）を出したままにする。
+        search.hidesNavigationBarDuringPresentation = false
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = true
+    }
+
+    /// 今の一致の行（macOS の Find の次・前）。その行の一致は濃い色で出す。
+    private var currentFind: IndexPath?
+
+    /// 一致する行（上から順）。
+    private func findMatches() -> [IndexPath] {
+        guard !findText.isEmpty, info != nil else { return [] }
+        var result: [IndexPath] = []
+        for section in 0..<tableView.numberOfSections {
+            for row in 0..<tableView.numberOfRows(inSection: section) {
+                let path = IndexPath(row: row, section: section)
+                if texts(at: path).contains(where: { $0.localizedCaseInsensitiveContains(findText) }) { result.append(path) }
+            }
+        }
+        return result
+    }
+
+    /// 次（`forward`）か前の一致の行へ送る。端では反対の端へ回る。
+    private func stepFind(forward: Bool) {
+        let matches = findMatches()
+        guard !matches.isEmpty else { return updateFindButtons() }
+        let next: IndexPath
+        if let current = currentFind {
+            next = forward ? (matches.first { $0 > current } ?? matches[0]) : (matches.last { $0 < current } ?? matches[matches.count - 1])
+        } else {
+            next = forward ? matches[0] : matches[matches.count - 1]
+        }
+        let old = currentFind
+        currentFind = next
+        tableView.reloadRows(at: [old, next].compactMap { $0 }.filter { $0.section < tableView.numberOfSections
+            && $0.row < tableView.numberOfRows(inSection: $0.section) }, with: .none)
+        tableView.scrollToRow(at: next, at: .middle, animated: true)
+        updateFindButtons()
+    }
+
+    /// 探している間の帯のボタン: 何件目か・前・次。
+    private func updateFindButtons() {
+        guard isViewLoaded else { return }
+        let matches = findMatches()
+        guard !findText.isEmpty else { navigationItem.rightBarButtonItems = nil; return }
+        let up = UIBarButtonItem(image: UIImage(systemName: "chevron.up"), primaryAction: UIAction { [weak self] _ in self?.stepFind(forward: false) })
+        up.accessibilityLabel = "Previous Match"
+        let down = UIBarButtonItem(image: UIImage(systemName: "chevron.down"), primaryAction: UIAction { [weak self] _ in self?.stepFind(forward: true) })
+        down.accessibilityLabel = "Next Match"
+        up.isEnabled = !matches.isEmpty
+        down.isEnabled = !matches.isEmpty
+        let position = currentFind.flatMap { matches.firstIndex(of: $0) }
+        let count = UIBarButtonItem(title: matches.isEmpty ? "Not Found" : position.map { "\($0 + 1) of \(matches.count)" } ?? "\(matches.count) Found")
+        count.isEnabled = false
+        navigationItem.rightBarButtonItems = [down, up, count]
+    }
+
+    /// Return で次の一致へ。
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+        stepFind(forward: true)
     }
 
     /// 探している語（空なら探していない）。
@@ -1871,17 +1930,10 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         let text = searchController.searchBar.text ?? ""
         guard text != findText else { return }
         findText = text
+        currentFind = findMatches().first
         tableView.reloadData()
-        guard !text.isEmpty, info != nil else { return }
-        for section in 0..<tableView.numberOfSections {
-            for row in 0..<tableView.numberOfRows(inSection: section) {
-                let path = IndexPath(row: row, section: section)
-                if texts(at: path).contains(where: { $0.localizedCaseInsensitiveContains(text) }) {
-                    tableView.scrollToRow(at: path, at: .middle, animated: true)
-                    return
-                }
-            }
-        }
+        updateFindButtons()
+        if let currentFind { tableView.scrollToRow(at: currentFind, at: .middle, animated: true) }
     }
 
     /// 行に出す文字（探す対象）。
@@ -1905,12 +1957,13 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     }
 
     /// 一致する所に色を付けた文字。
-    private func marked(_ text: String, font: UIFont) -> NSAttributedString {
+    private func marked(_ text: String, font: UIFont, current: Bool = false) -> NSAttributedString {
         let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
         guard !findText.isEmpty else { return result }
         var range = text.startIndex..<text.endIndex
         while let found = text.range(of: findText, options: [.caseInsensitive, .diacriticInsensitive], range: range) {
-            result.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.5), range: NSRange(found, in: text))
+            result.addAttribute(.backgroundColor, value: current ? UIColor.systemOrange : UIColor.systemYellow.withAlphaComponent(0.5),
+                                range: NSRange(found, in: text))
             range = found.upperBound..<text.endIndex
         }
         return result
@@ -1942,6 +1995,9 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 if case let .failure(error) = info { failure = "\(error)" }
                 updateTitle()
                 tableView.reloadData()
+                currentFind = findMatches().first
+                if currentFind != nil { tableView.reloadData() }
+                updateFindButtons()
             }
         }
     }
@@ -2039,6 +2095,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             UserDefaults.standard.set(asTree, forKey: "historyFileTree")
             buildFileRows()
             tableView.reloadSections([Section.files.rawValue], with: .automatic)
+            updateFindButtons()
         }, for: .valueChanged)
         let stack = UIStackView(arrangedSubviews: [header, control])
         stack.alignment = .center
@@ -2131,11 +2188,12 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             }
         }
         if !findText.isEmpty {
+            let current = indexPath == currentFind
             if let text = content.text {
-                content.attributedText = marked(text, font: content.textProperties.font)
+                content.attributedText = marked(text, font: content.textProperties.font, current: current)
             }
             if let text = content.secondaryText {
-                let attributed = NSMutableAttributedString(attributedString: marked(text, font: content.secondaryTextProperties.font))
+                let attributed = NSMutableAttributedString(attributedString: marked(text, font: content.secondaryTextProperties.font, current: current))
                 attributed.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: NSRange(location: 0, length: attributed.length))
                 content.secondaryAttributedText = attributed
             }
@@ -2157,7 +2215,8 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         if case let .folder(path, _, _, _) = fileRows[indexPath.row] {
             if folded.remove(path) == nil { folded.insert(path) }
             buildFileRows()
-            return tableView.reloadSections([Section.files.rawValue], with: .automatic)
+            tableView.reloadSections([Section.files.rawValue], with: .automatic)
+            return updateFindButtons()
         }
         guard let index = fileIndex(indexPath.row) else { return }
         let page = DiffViewController(changes: changes, index: index)
