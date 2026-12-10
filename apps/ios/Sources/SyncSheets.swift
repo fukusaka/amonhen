@@ -407,6 +407,12 @@ final class RepositoryActions {
                         self?.fetchFromBundle()
                     },
                 ]),
+                // パッチ（macOS の Repository › Apply Patch…）。
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Apply Patch…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in
+                        self?.chooseAndApplyPatches()
+                    },
+                ]),
             ]))
         let pull = UIBarButtonItem(
             title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.pull() })

@@ -1,5 +1,6 @@
 import AmonhenKit
 import UIKit
+import UniformTypeIdentifiers
 
 /// パッチ: コミットを git format-patch の形で書き出す（macOS の Save as Patch）。コアがこの端末に書いたファイルを、
 /// ファイル App の保存のシートで置き場所を選んでもらう。番号・宛先・sign-off は git の format.* の設定に従う。
@@ -152,5 +153,236 @@ extension RepositoryActions {
         }
         let trimmed = String(out.trimmingCharacters(in: CharacterSet(charactersIn: "-.")).prefix(52))
         return trimmed.isEmpty ? "patches" : trimmed
+    }
+}
+
+/// パッチを当てる前の確認（macOS の Apply Patch の確認と同じ中身）: パッチごとの件名・作者・ファイル、当たるか、
+/// 当て方（3-way、作業ツリーへ当てるときは --index も）。git am ならコミットが並ぶ前と後の絵も。
+final class ApplyPatchSheet: UITableViewController, UIAdaptivePresentationControllerDelegate {
+    /// 当てるなら当て方、やめたら nil。
+    var completion: (((threeWay: Bool, index: Bool)?) -> Void)?
+    private let summary: PatchSummary
+    private let note: String
+    private let drawing: GraphDrawingView?
+    private let patches: [PatchSummary.Patch]
+    private var threeWay: Bool
+    private var index = false
+    private var answered = false
+
+    init(title: String, summary: PatchSummary, note: String, drawing: GraphDrawingView?) {
+        self.summary = summary
+        self.note = note
+        self.drawing = drawing
+        patches = summary.patches.filter { !($0.subject.isEmpty && $0.files.isEmpty) }
+        // 初期値は git の am.threeWay（git の既定はオフ）。
+        threeWay = summary.isMailbox && summary.threeWay
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(false) })
+        let button = UIBarButtonItem(title: "Apply", primaryAction: UIAction { [weak self] _ in self?.finish(true) })
+        button.style = .done
+        navigationItem.rightBarButtonItem = button
+        let heading = UILabel()
+        heading.text = title
+        heading.font = .preferredFont(forTextStyle: .headline)
+        heading.numberOfLines = 2
+        heading.textAlignment = .center
+        heading.adjustsFontSizeToFitWidth = true
+        heading.minimumScaleFactor = 0.8
+        navigationItem.titleView = heading
+    }
+
+    private func finish(_ apply: Bool) {
+        guard !answered else { return }
+        answered = true
+        dismiss(animated: true) { [self] in completion?(apply ? (threeWay, index) : nil) }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard !answered else { return }
+        answered = true
+        completion?(nil)
+    }
+
+    func present(on host: UIViewController) {
+        let navigation = UINavigationController(rootViewController: self)
+        navigation.modalPresentationStyle = .formSheet
+        navigation.sheetPresentationController?.detents = [.medium(), .large()]
+        navigation.sheetPresentationController?.prefersGrabberVisible = true
+        navigation.presentationController?.delegate = self
+        host.present(navigation, animated: true)
+    }
+
+    /// 節: 0 説明と絵、1…n パッチ、最後に当て方。
+    private var optionsSection: Int { patches.count + 1 }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { patches.count + 2 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if section == 0 { return drawing == nil ? 0 : 1 }
+        if section == optionsSection { return summary.isMailbox ? 1 : 2 }
+        return patches[section - 1].files.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard section > 0, section < optionsSection else { return nil }
+        let patch = patches[section - 1]
+        guard !patch.subject.isEmpty else { return nil }
+        return [patch.subject, patch.author ?? patch.authorEmail].compactMap { $0 }.joined(separator: " — ")
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if section == 0 { return note }
+        if section == optionsSection {
+            return summary.applies ? "Applies cleanly." : "Doesn’t apply cleanly: \(Self.firstLine(summary.error ?? ""))"
+        }
+        return nil
+    }
+
+    override func tableView(_ tableView: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
+        guard section == optionsSection, !summary.applies, let footer = view as? UITableViewHeaderFooterView else { return }
+        var content = footer.defaultContentConfiguration()
+        content.text = self.tableView(tableView, titleForFooterInSection: section)
+        content.textProperties.color = .systemOrange
+        content.textProperties.font = .preferredFont(forTextStyle: .footnote)
+        footer.contentConfiguration = content
+    }
+
+    private var drawingWidth: CGFloat {
+        tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right - 24
+    }
+
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        guard indexPath.section == 0, let drawing else { return UITableView.automaticDimension }
+        return drawing.height(for: drawingWidth) + 20
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        if indexPath.section == 0, let drawing {
+            drawing.removeFromSuperview()
+            drawing.frame = cell.contentView.bounds.insetBy(dx: 12, dy: 10)
+            drawing.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cell.contentView.addSubview(drawing)
+            return cell
+        }
+        var content = UIListContentConfiguration.valueCell()
+        if indexPath.section == optionsSection {
+            let toggle = UISwitch()
+            if indexPath.row == 0 {
+                content.text = "3-way merge where it doesn’t apply"
+                content.secondaryText = nil
+                toggle.isOn = threeWay
+                toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.threeWay = toggle?.isOn ?? false }, for: .valueChanged)
+            } else {
+                content.text = "Stage the changes too (--index)"
+                toggle.isOn = index
+                toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.index = toggle?.isOn ?? false }, for: .valueChanged)
+            }
+            content.textProperties.numberOfLines = 0
+            cell.accessoryView = toggle
+            cell.contentConfiguration = content
+            return cell
+        }
+        let file = patches[indexPath.section - 1].files[indexPath.row]
+        let mark = switch file.status {
+        case "added": "A"
+        case "deleted": "D"
+        case "renamed": "R"
+        case "copied": "C"
+        default: "M"
+        }
+        content.text = "\(mark)  " + (file.oldPath.map { "\($0) → \(file.path)" } ?? file.path)
+        content.textProperties.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
+        content.textProperties.numberOfLines = 1
+        content.textProperties.lineBreakMode = .byTruncatingMiddle
+        content.secondaryText = file.binary ? "bin" : "+\(file.added) −\(file.removed)"
+        content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    /// git の答えの最初の `error:` の行（なければ最初の行）。
+    static func firstLine(_ text: String) -> String {
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return lines.first { $0.hasPrefix("error:") }.map { String($0.dropFirst("error:".count)).trimmingCharacters(in: .whitespaces) }
+            ?? lines.first ?? ""
+    }
+}
+
+extension RepositoryActions {
+    /// Apply Patch…（macOS の Repository › Apply Patch…）: ファイル App でパッチのファイル（.patch・.diff・.mbox・.eml）を
+    /// 選び、何を変えるかと当たるかを見せてから当てる。名前の順につなぐ（0001-… から）。選んだファイルはこのアプリの
+    /// 一時の場所に写してから読み（SSH 先のリポジトリにも、コアが中身を送る）、終わったら消す。
+    func chooseAndApplyPatches() {
+        guard let host else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        // .mbox・.eml・.patch は型が決まらないことがある（.data にならず選べない）ので、Mac と同じくどのファイルでも。
+        picker.allowsMultipleSelection = true
+        let delegate = FilesPick { [weak self] urls in self?.applyPatches(copied: urls) }
+        picker.delegate = delegate
+        objc_setAssociatedObject(picker, &FilesPick.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        host.present(picker, animated: true)
+    }
+
+    private func applyPatches(copied urls: [URL]) {
+        let paths = urls.map(\.path).sorted { ($0 as NSString).lastPathComponent.localizedStandardCompare(($1 as NSString).lastPathComponent) == .orderedAscending }
+        let discard = { for url in urls { _ = try? FileManager.default.removeItem(at: url) } }
+        let repository = self.repository
+        read("Couldn’t Apply the Patch", {
+            let summary = try repository.info(["op": "readPatch", "paths": paths], as: PatchSummary.self)
+            let preview = summary.isMailbox
+                ? try? repository.info(["op": "pickPreview", "oids": [String](), "revert": false,
+                                        "subjects": summary.patches.map(\.subject)], as: PickPreview.self)
+                : nil
+            return (summary, preview, try? repository.loadStatus().branch)
+        }) { [self] summary, preview, branch in
+            if summary.patches.allSatisfy(\.files.isEmpty) {
+                discard()
+                return inform("Couldn’t Apply the Patch", "There are no changes in the patch.")
+            }
+            let names = urls.map(\.lastPathComponent)
+            let onto = branch ?? "HEAD"
+            let title: String
+            let note: String
+            if summary.isMailbox {
+                title = summary.patches.count == 1 ? "Apply “\(summary.patches[0].subject)”?" : "Apply \(summary.patches.count) Patches?"
+                note = "Each patch becomes a commit on \(onto) (git am). You can Undo this."
+            } else {
+                title = names.count == 1 ? "Apply \(names[0])?" : "Apply \(names.count) Patches?"
+                note = "The changes go into the working tree (git apply). You can Undo this."
+            }
+            let drawing = preview?.drawing.map { PickDrawingView(patches: $0, current: onto) }
+            let sheet = ApplyPatchSheet(title: title, summary: summary, note: note, drawing: drawing)
+            sheet.completion = { [weak self] choice in
+                // 当てずに閉じたら、写したファイルを消す。
+                guard let (threeWay, index) = choice else { return discard() }
+                let command: [String: Any] = summary.isMailbox
+                    ? ["op": "am", "paths": paths, "threeWay": threeWay]
+                    : ["op": "applyPatch", "paths": paths, "index": index, "threeWay": threeWay]
+                guard let self else { return discard() }
+                self.perform([command], failure: "Couldn’t Apply the Patch", done: { discard() })
+            }
+            if let host { sheet.present(on: host) } else { discard() }
+        }
+    }
+}
+
+/// 開くための選択（写したファイルを受け取る）。選ばずに閉じたら何もしない。
+final class FilesPick: NSObject, UIDocumentPickerDelegate {
+    nonisolated(unsafe) static var key = 0
+    let picked: ([URL]) -> Void
+    init(picked: @escaping ([URL]) -> Void) { self.picked = picked }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if !urls.isEmpty { picked(urls) }
     }
 }

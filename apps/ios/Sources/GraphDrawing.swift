@@ -785,12 +785,24 @@ final class PickDrawingView: GraphDrawingView {
     private let preview: PickPreview.Drawing
     private let current: String
     private let revert: Bool
+    /// 作るコミットの件名に ′ を付けるか（cherry-pick だけ。パッチは件名そのまま）。
+    private let prime: Bool
 
     init(_ preview: PickPreview.Drawing, current: String, revert: Bool) {
         self.preview = preview
         self.current = current
         self.revert = revert
+        prime = !revert
         super.init(afterTitle: revert ? "After the revert" : "After the cherry-pick")
+    }
+
+    /// パッチを当てる（git am）ときの絵。パッチごとのコミットが今の先端の上に並ぶ。
+    init(patches preview: PickPreview.Drawing, current: String) {
+        self.preview = preview
+        self.current = current
+        revert = false
+        prime = false
+        super.init(afterTitle: "After applying the patches")
     }
 
     override func column(after: Bool, width: CGFloat, measure: Bool) -> CGFloat {
@@ -805,7 +817,7 @@ final class PickDrawingView: GraphDrawingView {
             let at = d.picksMore > 0 ? (d.picksMoreAt ?? d.picks.count) : -1
             for (i, c) in d.picks.enumerated() {
                 if i == at { gaps.append(Gap(lane: 0, y: y, count: d.picksMore)); y += Self.rowHeight }
-                var row = GraphRow(commit: DrawingCommit(oid: "new:" + c.oid, subject: revert ? c.subject : c.subject + "′"),
+                var row = GraphRow(commit: DrawingCommit(oid: "new:" + c.oid, subject: prime ? c.subject + "′" : c.subject),
                                    lane: 0, dim: false, y: y)
                 row.isNew = true
                 rows.append(row)
