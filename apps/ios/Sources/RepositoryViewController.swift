@@ -1368,7 +1368,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 }
 
 /// 右の列。コミットの見出し（件名・作者・日時・ID・親）、メッセージ、変わったファイル。
-final class CommitDetailViewController: UITableViewController {
+final class CommitDetailViewController: UITableViewController, UISearchResultsUpdating {
     var repository: Repository?
     /// ファイルの長押しの File History・Blame・別の版に戻す。
     var fileTools: FileToolHost?
@@ -1400,6 +1400,62 @@ final class CommitDetailViewController: UITableViewController {
         super.viewDidLoad()
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         updateTitle()
+        // Find inside the details（macOS の ⌘F）: 件名・作者・本文・ファイル名の一致に色を付け、最初の一致へ送る。
+        let search = UISearchController(searchResultsController: nil)
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = "Find in Details"
+        search.searchBar.autocapitalizationType = .none
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = true
+    }
+
+    /// 探している語（空なら探していない）。
+    private var findText = ""
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let text = searchController.searchBar.text ?? ""
+        guard text != findText else { return }
+        findText = text
+        tableView.reloadData()
+        guard !text.isEmpty, info != nil else { return }
+        for section in 0..<tableView.numberOfSections {
+            for row in 0..<tableView.numberOfRows(inSection: section) {
+                let path = IndexPath(row: row, section: section)
+                if texts(at: path).contains(where: { $0.localizedCaseInsensitiveContains(text) }) {
+                    tableView.scrollToRow(at: path, at: .middle, animated: true)
+                    return
+                }
+            }
+        }
+    }
+
+    /// 行に出す文字（探す対象）。
+    private func texts(at path: IndexPath) -> [String] {
+        guard let info else { return [] }
+        switch Section(rawValue: path.section)! {
+        case .header:
+            switch path.row {
+            case 0: return [subject]
+            case 1: return [info.author, info.authorEmail]
+            case 2: return [info.oid]
+            default: return []
+            }
+        case .message: return [body ?? ""]
+        case .files: return [changes?.items[path.row].label ?? ""]
+        }
+    }
+
+    /// 一致する所に色を付けた文字。
+    private func marked(_ text: String, font: UIFont) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
+        guard !findText.isEmpty else { return result }
+        var range = text.startIndex..<text.endIndex
+        while let found = text.range(of: findText, options: [.caseInsensitive, .diacriticInsensitive], range: range) {
+            result.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.5), range: NSRange(found, in: text))
+            range = found.upperBound..<text.endIndex
+        }
+        return result
     }
 
     func show(commit: Data, stash: Bool = false) {
@@ -1522,6 +1578,16 @@ final class CommitDetailViewController: UITableViewController {
             let (symbol, color) = Self.mark(item.kind)
             content.image = UIImage(systemName: symbol)
             content.imageProperties.tintColor = color
+        }
+        if !findText.isEmpty {
+            if let text = content.text {
+                content.attributedText = marked(text, font: content.textProperties.font)
+            }
+            if let text = content.secondaryText {
+                let attributed = NSMutableAttributedString(attributedString: marked(text, font: content.secondaryTextProperties.font))
+                attributed.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: NSRange(location: 0, length: attributed.length))
+                content.secondaryAttributedText = attributed
+            }
         }
         cell.contentConfiguration = content
         return cell
