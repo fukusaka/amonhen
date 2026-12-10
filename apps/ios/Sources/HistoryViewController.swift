@@ -25,6 +25,8 @@ final class HistoryViewController: UITableViewController {
     private var lastGraphDraw: CFTimeInterval = 0
     /// 行ごとのブランチ・タグの札（今のブランチ、ローカル、リモート、タグの順）。
     var labels: [Int: [RefLabel]] = [:]
+    /// 各 worktree の HEAD の札（ref の札の前に出す。macOS と同じ）。
+    private var worktreeLabels: [Data: [RefLabel]] = [:]
     var chunks: [Int: HistoryChunk] = [:]
     var loadingChunks: Set<Int> = []
     private static let chunkRows = 256
@@ -197,14 +199,14 @@ final class HistoryViewController: UITableViewController {
             // まだ読んでいない（裏で読み、読めたら描き直す）。
             cell.subject.text = nil
             cell.detail.text = nil
-            cell.show(labels: labels[row] ?? [])
+            cell.show(labels: allLabels(row: row))
             cell.show(signature: nil)
             cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
             return cell
         }
         cell.subject.text = chunk.subject(row: row)
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
-        cell.show(labels: labels[row] ?? [])
+        cell.show(labels: allLabels(row: row))
         cell.show(signature: signature(row: row, chunk: chunk))
         cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
         cell.onSeal = { [weak self, weak tableView, weak cell] view in
@@ -502,6 +504,25 @@ final class HistoryViewController: UITableViewController {
         })
     }
 
+    /// worktree ごとの HEAD と札の文字。書き込む先（このリポジトリ）は `editing`。2 つ以上のときだけ出す。
+    func show(worktreeHeads: [(head: Data, name: String, editing: Bool)]) {
+        var labels: [Data: [RefLabel]] = [:]
+        for w in worktreeHeads {
+            labels[w.head, default: []].append(RefLabel(name: w.name, kind: .local, isHead: w.editing, worktree: true))
+        }
+        guard labels.mapValues({ $0.map(\.name) }) != worktreeLabels.mapValues({ $0.map(\.name) }) else { return }
+        worktreeLabels = labels
+        guard isViewLoaded else { return }
+        for path in tableView.indexPathsForVisibleRows ?? [] {
+            (tableView.cellForRow(at: path) as? CommitCell)?.show(labels: allLabels(row: path.row))
+        }
+    }
+
+    private func allLabels(row: Int) -> [RefLabel] {
+        let worktree = worktreeLabels.isEmpty ? [] : history?.commitID(row: row).flatMap { worktreeLabels[$0] } ?? []
+        return worktree + (labels[row] ?? [])
+    }
+
     /// HEAD のコミットの行を選ぶ（macOS の Go to HEAD）。
     func selectHead() {
         if let head = lastRefs?.head { select(commit: head) }
@@ -631,13 +652,18 @@ struct RefLabel {
     let kind: RefKind
     /// 今のブランチ。
     let isHead: Bool
+    /// worktree の HEAD の札（名前と変更の数）。
+    var worktree = false
 
     /// 札の色（macOS と同じ。ローカルは青、リモートは紫、タグは橙、今のブランチは濃く）。
     var colors: (fill: UIColor, ink: UIColor) {
-        let base: UIColor = switch kind {
-        case .local: .systemBlue
-        case .remote: .systemPurple
-        default: .systemOrange
+        // worktree の札は緑（macOS と同じ）。
+        let base: UIColor = if worktree { .systemGreen } else {
+            switch kind {
+            case .local: .systemBlue
+            case .remote: .systemPurple
+            default: .systemOrange
+            }
         }
         return isHead ? (base.withAlphaComponent(0.85), .white) : (base.withAlphaComponent(0.22), .label)
     }

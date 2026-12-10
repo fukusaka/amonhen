@@ -196,6 +196,12 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 guard let self, let read else { return }
                 actions.worktrees = read.list
                 sidebar.show(worktrees: read.list, changes: read.changes)
+                // History に、各 worktree の HEAD の札（✎ は開いているもの、数は変更のあるファイル）。
+                history.show(worktreeHeads: read.list.count < 2 ? [] : read.list.compactMap { w in
+                    guard let hex = w.head, let head = Data(hex: hex) else { return nil }
+                    let changes = read.changes[w.path] ?? 0
+                    return (head, "\(w.mark) \(w.name)" + (changes > 0 ? " · \(changes)" : ""), w.current)
+                })
             }
         }
     }

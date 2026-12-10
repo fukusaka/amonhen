@@ -273,7 +273,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Avatars | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Signature marks on commits | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: With the engine.<br>CLI: In `show`.<br>TUI: The mark before the subject; no popover.<br>iOS: Checked with the SSH host's keys; the mark sits after the author and date. |
 | CI status per commit with a checks popover | ✓ | ✓ | ✓ | — | — | — | — |  |
-| Worktree HEAD labels (✎ ⌂ ⑂, change counts) | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | TUI: When there are two or more worktrees. |
+| Worktree HEAD labels (✎ ⌂ ⑂, change counts) | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | TUI: When there are two or more worktrees.<br>iOS: When there are two or more worktrees; the open repository's worktree has no change count. |
 | Go to HEAD, Parent, Child | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: The HEAD button above History, Go to Parent and Go to Child on a commit's menu, and parent and child links in the details (with the engine).<br>TUI: `@`, `]` and `[`.<br>iOS: Go to HEAD on the branch name's long press; Parent and Child rows in the details go to that commit. |
 | Go to Ref | — | — | — | — | n/a | — | — |  |
 | Several commits selected (range, two, scattered) | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: With the engine.<br>CLI: `diff <rev> <rev>` for two.<br>TUI: `m`, Shift-↑↓, or Ctrl- or Alt-click.<br>iOS: Select in a History row's long press, or a two-finger drag down the rows, then tap rows; no diff of the selection. |
