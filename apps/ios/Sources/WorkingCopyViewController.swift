@@ -14,6 +14,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var unstaged: [StatusItem] = []
     /// コンフリクトのファイル（Unmerged の節）。
     private var conflicts: [StatusItem] = []
+    /// 節ごとの行数（パス → 足した・消した行。バイナリは両方 nil）。裏で読み、読めたら描き直す。
+    private var stagedStats: [String: (added: Int?, removed: Int?)] = [:]
+    private var unstagedStats: [String: (added: Int?, removed: Int?)] = [:]
     /// パスの絞り込み（macOS の Filter by path。小文字で、部分一致）。
     private var query = ""
     /// 絞り込む前にステージしてあるものがあるか（Commit を押せるかは絞り込みによらない）。
@@ -136,6 +139,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     self.status = status
                     // コンフリクトのファイルは git が index 側にも数えるので、Unmerged の節にだけ出す。
                     applyFilter()
+                    loadStats()
                     failure = nil
                     onChange?(false, status.items.count)
                     reopen()
@@ -151,6 +155,47 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 }
             }
         }
+    }
+
+    /// 節ごとの行数を裏で読む（macOS の一覧の +/− と同じ `workingStatsSplit`）。
+    private func loadStats() {
+        struct Split: Decodable {
+            struct Stat: Decodable { let path: String; let added: Int?; let removed: Int? }
+            let staged: [Stat]
+            let unstaged: [Stat]
+        }
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            guard let read = try? repository.info(["op": "workingStatsSplit"], as: Split.self) else { return }
+            let map = { (list: [Split.Stat]) in
+                Dictionary(list.map { ($0.path, ($0.added, $0.removed)) }, uniquingKeysWith: { a, _ in a })
+            }
+            DispatchQueue.main.async { [self] in
+                stagedStats = map(read.staged)
+                unstagedStats = map(read.unstaged)
+                for cell in tableView.visibleCells {
+                    guard let indexPath = tableView.indexPath(for: cell), indexPath.section > 0 else { continue }
+                    tableView.reconfigureRows(at: [indexPath])
+                }
+            }
+        }
+    }
+
+    /// 行の右の +n −n（バイナリは bin）。
+    private static func statText(_ stat: (added: Int?, removed: Int?)?) -> NSAttributedString? {
+        guard let stat else { return nil }
+        let font = UIFont.monospacedDigitSystemFont(ofSize: UIFont.smallSystemFontSize, weight: .regular)
+        let text = NSMutableAttributedString()
+        if stat.added == nil, stat.removed == nil {
+            return NSAttributedString(string: "bin", attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel])
+        }
+        if let a = stat.added, a > 0 {
+            text.append(NSAttributedString(string: "+\(a)", attributes: [.font: font, .foregroundColor: UIColor.systemGreen]))
+        }
+        if let r = stat.removed, r > 0 {
+            text.append(NSAttributedString(string: (text.length > 0 ? " " : "") + "−\(r)",
+                                           attributes: [.font: font, .foregroundColor: UIColor.systemRed]))
+        }
+        return text.length > 0 ? text : nil
     }
 
     /// 状態を、パスの絞り込みに合わせて節に分ける。
@@ -492,6 +537,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             cell.contentConfiguration = content
             cell.selectionStyle = .none
             cell.accessoryType = .none
+            cell.accessoryView = nil
             return cell
         }
         let item = items[indexPath.row]
@@ -506,6 +552,22 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         cell.contentConfiguration = content
         cell.selectionStyle = .default
         cell.accessoryType = .disclosureIndicator
+        let stat = section == .staged ? stagedStats[item.path] : section == .unstaged ? unstagedStats[item.path] : nil
+        if let text = Self.statText(stat) {
+            // 数の右に、ほかの行と同じ ›（accessoryView は › を置き換えるので、自分で並べる）。
+            let label = UILabel()
+            label.attributedText = text
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.forward",
+                                                     withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small)))
+            chevron.tintColor = .tertiaryLabel
+            let stack = UIStackView(arrangedSubviews: [label, chevron])
+            stack.spacing = 8
+            stack.alignment = .center
+            stack.frame.size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            cell.accessoryView = stack
+        } else {
+            cell.accessoryView = nil
+        }
         return cell
     }
 
