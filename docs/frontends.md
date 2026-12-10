@@ -52,7 +52,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Range Diff row while a range diff is open | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: Until another file's Blame or File History takes its place. |
 | Filter field over Branches, Remotes and Tags | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: The filter button on the sidebar's title asks for the words; the matching branches, remote branches and tags are listed flat with their full names.<br>TUI: `/` in the sidebar.<br>iOS: The sidebar's search field. |
 | Several branches or tags selected at once | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: Copy Names, Merge into Current Branch, Delete Branch, favorites and Archive act on all of them, and with tags only, Push, Replace, Delete and Delete from a remote.<br>TUI: `v` marks refs in the sidebar; `m` merges them in one commit, `D` deletes the marked branches, and `*` `z` add them to Favorites or archive them. |
-| Pull Requests and Worktrees shown only when not empty | ✓ | ✓ | ✓ | △ | n/a | △ | — | VSCode: Worktrees only (GitHub is left out).<br>Windows: Worktrees are listed under Working Copy.<br>TUI: Worktrees only, when there are two or more. |
+| Pull Requests and Worktrees shown only when not empty | ✓ | ✓ | ✓ | △ | n/a | △ | △ | VSCode: Worktrees only (GitHub is left out).<br>Windows: Worktrees are listed under Working Copy.<br>TUI: Worktrees only, when there are two or more.<br>iOS: Worktrees are listed under Working Copy when there are two or more (GitHub is left out). |
 
 ## Sidebar
 
