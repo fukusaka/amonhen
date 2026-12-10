@@ -304,6 +304,12 @@ final class RepositoryActions {
     var onRefresh: (() -> Void)?
     var onRebuildHistory: (() -> Void)?
     var onVerifySignaturesAgain: (() -> Void)?
+    /// 開いたリポジトリの SSH 先の上のパス（New Worktree のフォルダの既定に使う）。
+    var repositoryPath = ""
+    /// 最後に読んだ worktree の一覧（サイドバーに出す）。
+    var worktrees: [WorktreeInfo] = []
+    /// worktree をリポジトリとして開く（SSH 先の上のパス）。
+    var onOpenWorktree: ((String) -> Void)?
     private var running = 0
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。

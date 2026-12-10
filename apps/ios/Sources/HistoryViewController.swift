@@ -449,6 +449,9 @@ final class HistoryViewController: UITableViewController {
                     UIAction(title: "New Branch from \(short)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
                         actions.newBranch(at: hex)
                     },
+                    UIAction(title: "New Worktree from \(short)…", image: UIImage(systemName: "folder.badge.plus")) { _ in
+                        actions.newWorktree(from: hex)
+                    },
                     UIAction(title: "New Tag at \(short)…", image: UIImage(systemName: "tag")) { _ in actions.newTag(at: hex) },
                 ]),
                 UIMenu(options: .displayInline, children: [

@@ -21,9 +21,13 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let actions: RepositoryActions
     /// merge・rebase などの途中の帯（途中でなければ隠す）。
     private let banner = SequenceBanner()
+    private let location: String
+    private let close: () -> Void
 
     init(repository: Repository, location: String, connected: TimeInterval, close: @escaping () -> Void) {
         self.repository = repository
+        self.location = location
+        self.close = close
         sidebar = SidebarViewController(close: close)
         history = HistoryViewController(repository: repository, location: location, connected: connected)
         workingCopy = WorkingCopyViewController(repository: repository)
@@ -49,6 +53,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         sidebar.title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
         history.onLoaded = { [weak self] refs in
             self?.loadForm()
+            self?.loadWorktrees()
             self?.sidebar.show(refs: refs)
             self?.stashes.show(refs: refs)
             self?.reflog.reload()
@@ -96,6 +101,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
         actions.host = self
         actions.settings = settings.model
+        actions.repositoryPath = RepositoryLocation.path(location)
+        actions.onOpenWorktree = { [weak self] path in self?.openWorktree(path) }
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
         actions.install(on: stashes.navigationItem)
@@ -150,6 +157,46 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         DispatchQueue.global(qos: .utility).async { [repository] in
             let form = try? repository.info(["op": "repositoryForm"], as: RepositoryShape.self)
             DispatchQueue.main.async { [weak self] in self?.sidebar.show(form: form) }
+        }
+    }
+
+    /// worktree の一覧と変更の数を読み直してサイドバーに出す（History を読み直すたびに）。
+    private func loadWorktrees() {
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            let read = RepositoryActions.readWorktrees(repository)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let read else { return }
+                actions.worktrees = read.list
+                sidebar.show(worktrees: read.list, changes: read.changes)
+            }
+        }
+    }
+
+    /// 別の worktree をリポジトリとして開き、この画面と替える（閉じると同じく接続の画面に戻る）。macOS は同じ窓の中で
+    /// 書き込む先を替えるが、iOS ではその worktree のリポジトリを開き直す。
+    private func openWorktree(_ path: String) {
+        let rest = location.dropFirst("ssh://".count)
+        guard location.hasPrefix("ssh://"), let slash = rest.firstIndex(of: "/") else { return }
+        let target = "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path)
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        let waiting = UIAlertController(title: "Opening “\(name)”…", message: nil, preferredStyle: .alert)
+        present(waiting, animated: true)
+        let started = Date()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try Session.shared.open(target) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                waiting.dismiss(animated: true) { [self] in
+                    switch result {
+                    case let .success(opened):
+                        guard let window = self.view.window else { return }
+                        window.rootViewController = RepositoryViewController(
+                            repository: opened, location: target, connected: Date().timeIntervalSince(started), close: self.close)
+                    case let .failure(error):
+                        self.actions.inform("Couldn’t Open the Worktree", "\(error)")
+                    }
+                }
+            }
         }
     }
 
@@ -293,6 +340,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         var stackedOn: String?
         /// お気に入りのブランチ（★）。
         var isPinned = false
+        /// Working Copy の下の worktree の行。
+        var worktree: WorktreeInfo?
     }
 
     struct Mark: Hashable {
@@ -433,6 +482,30 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     private var changes: Int?
     private var stashCount: Int?
+    /// worktree（2 つ以上あるときだけ Working Copy の下に並べる）と、ほかの worktree の変更の数。
+    private var worktrees: [WorktreeInfo] = []
+    private var worktreeChanges: [String: Int] = [:]
+
+    func show(worktrees: [WorktreeInfo], changes: [String: Int]) {
+        guard isViewLoaded, worktrees != self.worktrees || changes != worktreeChanges else { return }
+        self.worktrees = worktrees
+        worktreeChanges = changes
+        applyWorkspace()
+    }
+
+    /// worktree の行: 印（✎ ⌂ ⑂）と名前、ブランチと変更の数（macOS のサイドバーと同じ）。
+    private func worktreeItem(_ w: WorktreeInfo) -> Item {
+        var detail = w.bare ? "bare" : w.branch ?? (w.head.map { "detached at \($0.prefix(8))" } ?? "detached")
+        if w.prunable != nil {
+            detail = "Folder missing"
+        } else if !w.current, let count = worktreeChanges[w.path], count > 0 {
+            detail += " · \(count) changed"
+        }
+        var marks: [Mark] = []
+        if let reason = w.locked { marks.append(Mark(symbol: "lock", help: reason.isEmpty ? "Locked" : "Locked: \(reason)")) }
+        return Item(section: .workspace, name: w.path, target: nil, isHead: w.current, detail: detail, marks: marks,
+                    title: "\(w.mark) \(w.name)", worktree: w)
+    }
     /// コンフリクトのファイルの数（0 なら Conflicts の行を出さない）。
     private var conflicts = 0
 
@@ -509,8 +582,16 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
         let wasWorkspace = selected.map { $0.section == .workspace } ?? false
         // macOS と同じく、Conflicts はあるときだけ History の下に出す。
-        apply(section: .workspace, [workspaceItem(.workingCopy), workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
+        let workingCopy = workspaceItem(.workingCopy)
+        apply(section: .workspace, [workingCopy, workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
             + [workspaceItem(.stashes), workspaceItem(.reflog), workspaceItem(.settings)])
+        // worktree が 2 つ以上なら、Working Copy の下に並べる（macOS と同じ）。
+        if worktrees.count > 1 {
+            var snapshot = data.snapshot(for: .workspace)
+            snapshot.append(worktrees.map(worktreeItem), to: workingCopy)
+            snapshot.expand([workingCopy])
+            data.apply(snapshot, to: .workspace, animatingDifferences: false)
+        }
         if wasWorkspace { select(page) }
     }
 
@@ -526,6 +607,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     private static func symbol(_ item: Item) -> String {
         switch item.section {
         case .workspace:
+            if let w = item.worktree { return w.prunable != nil ? "questionmark.folder" : "folder" }
             if item.name == "Conflicts" { return "exclamationmark.triangle" }
             return switch page(of: item) {
             case .history: "clock"
@@ -966,6 +1048,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         if item.isRemote { return remoteMenu(item.name) }
         if item.section == .branches, item.target == nil { return nil }
         guard item.section == .workspace else { return refMenu(item) }
+        if let w = item.worktree { return worktreeMenu(w) }
         guard item.name != "Conflicts" else { return nil }
         let page = Self.page(of: item)
         guard page == .workingCopy || page == .stashes else { return nil }
@@ -987,12 +1070,51 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         })
     }
 
+    /// worktree の行の長押し（macOS のサイドバーの worktree の右クリック）。
+    private func worktreeMenu(_ w: WorktreeInfo) -> UIContextMenuConfiguration? {
+        guard let actions else { return nil }
+        let anyMissing = worktrees.contains { $0.prunable != nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            var children: [UIMenuElement] = []
+            if !w.current, w.prunable == nil {
+                children.append(UIAction(title: "Open", image: UIImage(systemName: "arrow.right.circle")) { _ in
+                    actions.onOpenWorktree?(w.path)
+                })
+            }
+            var manage: [UIMenuElement] = []
+            if w.locked != nil {
+                manage.append(UIAction(title: "Unlock", image: UIImage(systemName: "lock.open")) { _ in actions.unlockWorktree(w) })
+            } else if !w.main {
+                manage.append(UIAction(title: "Lock…", image: UIImage(systemName: "lock")) { _ in actions.lockWorktree(w) })
+            }
+            if w.prunable != nil {
+                manage.append(UIAction(title: "Locate…", image: UIImage(systemName: "magnifyingglass")) { _ in actions.locateWorktree(w) })
+            } else if !w.main, !w.current {
+                manage.append(UIAction(title: "Move…", image: UIImage(systemName: "folder")) { _ in actions.moveWorktree(w) })
+            }
+            children.append(UIMenu(options: .displayInline, children: manage))
+            if anyMissing {
+                children.append(UIAction(title: "Prune Worktrees", image: UIImage(systemName: "scissors")) { _ in actions.pruneWorktrees() })
+            }
+            if !w.main, !w.current {
+                children.append(UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Remove Worktree…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                        actions.removeWorktree(w)
+                    },
+                ]))
+            }
+            return UIMenu(children: children)
+        })
+    }
+
     /// Branches の見出しの長押し（macOS のサイドバーの Branches の右クリック）。
     private func branchesMenu() -> UIContextMenuConfiguration? {
         guard let actions else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
             UIAction(title: "New Branch…", image: UIImage(systemName: "plus")) { _ in actions.newBranch() },
             UIAction(title: "New Orphan Branch…", image: UIImage(systemName: "leaf")) { _ in actions.newOrphanBranch() },
+            UIAction(title: "New Worktree…", image: UIImage(systemName: "folder.badge.plus")) { _ in actions.newWorktree() },
+            UIAction(title: "Prune Worktrees", image: UIImage(systemName: "scissors")) { _ in actions.pruneWorktrees() },
             UIAction(title: "Clean Up Branches…", image: UIImage(systemName: "wand.and.sparkles")) { _ in actions.cleanUpBranches() },
         ]) })
     }
@@ -1071,6 +1193,16 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             if let upstream = upstreamItems(name, actions: actions) { children.append(upstream) }
             children.append(UIMenu(options: .displayInline, children: manageItems(name, actions: actions)))
             children.append(UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in actions.renameBranch(name) })
+            // ほかの worktree が checkout しているブランチは、そこを開く。していなければ新しい worktree で checkout できる。
+            if let other = worktrees.first(where: { $0.branch == name && !$0.current }) {
+                children.append(UIAction(title: "Open Worktree “\(other.name)”", image: UIImage(systemName: "folder")) { _ in
+                    actions.onOpenWorktree?(other.path)
+                })
+            } else if name != head {
+                children.append(UIAction(title: "Check Out in New Worktree…", image: UIImage(systemName: "folder.badge.plus")) { _ in
+                    actions.newWorktree(from: name, existingBranch: true)
+                })
+            }
             if name != head {
                 children.append(UIMenu(options: .displayInline, children: [
                     UIAction(title: "Delete \(name)…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
@@ -1121,7 +1253,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = data.itemIdentifier(for: indexPath) else { return }
-        if item.section == .workspace, item.name == "Conflicts" {
+        if let w = item.worktree {
+            // 開いている worktree は Working Copy を出す。ほかはその worktree をリポジトリとして開く。
+            if w.current { return onWorkspace?(.workingCopy) ?? () }
+            collectionView.deselectItem(at: indexPath, animated: true)
+            if w.prunable == nil { actions?.onOpenWorktree?(w.path) }
+        } else if item.section == .workspace, item.name == "Conflicts" {
             onConflicts?()
         } else if item.section == .workspace {
             onWorkspace?(Self.page(of: item))
