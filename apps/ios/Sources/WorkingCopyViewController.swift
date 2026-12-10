@@ -142,6 +142,12 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         commitButton.isEnabled = !busy && !staged.isEmpty && !text.isEmpty
         var configuration = commitButton.configuration
         configuration?.showsActivityIndicator = busy
+        // 押せない理由をボタンの下の行に（macOS はツールチップ）。
+        var reasons: [String] = []
+        if !busy, staged.isEmpty { reasons.append("No files are staged") }
+        if !busy, text.isEmpty { reasons.append("Write a commit message") }
+        configuration?.subtitle = reasons.isEmpty ? nil : reasons.joined(separator: " · ")
+        configuration?.titleAlignment = .center
         commitButton.configuration = configuration
     }
 

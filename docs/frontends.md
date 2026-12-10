@@ -246,7 +246,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Commit and Push, Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`.<br>TUI: `Ctrl-p` commits and then asks to push; `a` turns amend on.<br>iOS: Commit only. |
 | Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: `F` in the Working Copy; Tab switches to squash!. |
 | Hooks output sheet | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: The first line on the bottom line, and `!` shows all of it in a box. |
-| Reason shown when Commit is disabled | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | In the button's tooltip.<br>TUI: On the bottom line. |
+| Reason shown when Commit is disabled | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | In the button's tooltip.<br>TUI: On the bottom line.<br>iOS: Under the button's title. |
 | Combined HEAD → working tree diff with line and hunk checks | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | macOS: The All side; a staged line has a filled bar instead of a check.<br>VSCode: The All side, with the engine, with the same bars; without it, line staging on separate unstaged and staged diffs.<br>CLI: `diff --combined`, `stage --rows`. |
 | Unstaged, Staged and All, one side for the Working Copy | ✓ | ✓ | ✓ | ✓ | ✓ | △ | △ | VSCode: With the engine; without it, the Staged and Unstaged sections each show their own side.<br>CLI: `diff`, `diff --staged`, `diff --combined`.<br>TUI: `s` in the diff switches sides.<br>iOS: The Staged and Unstaged sections each show their own side; no All. |
 | Unchanged lines folded, opened 20 lines at a time or all | ✓ | ✓ | ✓ | ✓ | n/a | — | — | VSCode: With the engine; the menus are VSCode's context menu, and Show Whole File is a button in the diff's band. |
