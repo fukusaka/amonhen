@@ -260,7 +260,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Add to .gitignore | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: With the engine.<br>TUI: `i` on an untracked file, then `p` for its path or `e` for its extension.<br>iOS: An untracked file's long press, for its path or its extension. |
 | Conflicted files open the merge editor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | macOS, GTK4: A file that isn't UTF-8 doesn't open in it; take one side.<br>VSCode: Opens VSCode's merge editor. When an operation stops on conflicts, the main view switches to Working Copy and opens the first one.<br>TUI: The file's diff shows the markers, and `o` `t` `b` `a` resolve the conflict under the line.<br>iOS: From the file's row and from Conflicts in the sidebar, full screen. A file that isn't UTF-8 doesn't open in it; take one side. |
 | Previews: changed Markdown formatted with its added, changed and removed blocks marked, SVG and VectorDrawable before and after, SVG mobile check, a changed diagram compared before and after; unchanged files in All Files as in History | ✓ | ✓ | ✓ | ✓ | n/a | — | — | Diff and Preview switch in the diff bar, remembered per kind. Staged shows the index's version.<br>VSCode: With the engine.<br>Windows: The removed blocks' strikethrough is in the text color (WinUI can't color the line alone). |
-| Note above the list when only some folders are checked out | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `status` notes a sparse checkout. |
+| Note above the list when only some folders are checked out | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `status` notes a sparse checkout.<br>iOS: Under the message; a tap opens Settings > Fetching and Folders. |
 
 ## History
 

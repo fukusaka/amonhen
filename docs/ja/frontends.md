@@ -260,7 +260,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Add to .gitignore | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: エンジンがあれば。<br>TUI: untracked のファイルで `i`、続けて `p` でそのパス、`e` で拡張子。<br>iOS: untracked のファイルの長押しで、そのパスか拡張子を。 |
 | コンフリクトのファイルからマージエディターを開く | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | macOS, GTK4: UTF-8 でないファイルは開かない。片側を選ぶ。<br>VSCode: VSCode のマージエディターを開く。操作がコンフリクトで止まると、メインビューを Working Copy に切り替えて最初のファイルを開く。<br>TUI: ファイルの差分にマーカーを出し、`o` `t` `b` `a` で選んでいる行のコンフリクトを解く。<br>iOS: ファイルの行とサイドバーの Conflicts から全画面で開く。UTF-8 でないファイルは開かない。片側を選ぶ。 |
 | プレビュー: 変えた Markdown を整形して足した・変えた・消したブロックに印・SVG と VectorDrawable の前後・SVG のモバイル向けの確認・変えた図の前後の比較。すべてのファイルの変えていないファイルは History と同じ | ✓ | ✓ | ✓ | ✓ | n/a | — | — | 差分とプレビューは差分の帯で切り替え、種類ごとに覚える。Staged では index の中身。<br>VSCode: エンジンがあるとき。<br>Windows: 消したブロックの取り消し線は文字の色（WinUI は線だけに色を付けられない）。 |
-| 一部のフォルダだけを取り出しているとき、一覧の上に知らせる | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `status` が sparse checkout を添える。 |
+| 一部のフォルダだけを取り出しているとき、一覧の上に知らせる | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `status` が sparse checkout を添える。<br>iOS: メッセージの欄の下。押すと Settings の Fetching and Folders。 |
 
 ## History
 

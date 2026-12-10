@@ -774,6 +774,38 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         return stack
     }
 
+    /// sparse checkout なら、一覧の上（メッセージの節の下）にそう出す。取り出していないフォルダのファイルは変更に
+    /// 出ない。押すと Settings の Fetching and Folders（macOS と同じ）。
+    private var sparse: RepositoryShape.Sparse?
+    var onShowFolders: (() -> Void)?
+
+    func setSparse(_ sparse: RepositoryShape.Sparse?) {
+        guard sparse != self.sparse else { return }
+        self.sparse = sparse
+        guard isViewLoaded else { return }
+        tableView.reloadData()
+    }
+
+    override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        guard sections[section] == .commit, let sparse else { return nil }
+        var config = UIButton.Configuration.plain()
+        config.title = sparse.cone ? "Only some folders are checked out (\(sparse.folders.count))" : "Only some files are checked out"
+        config.image = UIImage(systemName: "folder.badge.minus")
+        config.imagePadding = 6
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var attributes = $0
+            attributes.font = .preferredFont(forTextStyle: .footnote)
+            return attributes
+        }
+        config.baseForegroundColor = .secondaryLabel
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 20)
+        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.onShowFolders?() })
+        button.contentHorizontalAlignment = .leading
+        button.accessibilityHint = "Change them in Settings > Fetching and Folders."
+        return button
+    }
+
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let section = sections[indexPath.section]
         if section == .commit {

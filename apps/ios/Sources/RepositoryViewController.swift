@@ -108,6 +108,11 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.actions.refresh()
         }
         workingCopy.onRefresh = { [weak self] page in self?.replaceRight(page) }
+        workingCopy.onShowFolders = { [weak self] in
+            guard let self else { return }
+            showMiddle(.settings)
+            showRight(settings.page(.fetching))
+        }
         actions.onTracking = { [weak self] ahead, behind in
             self?.tracking = (ahead, behind)
             self?.updateTitle()
@@ -256,7 +261,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private func loadForm() {
         DispatchQueue.global(qos: .utility).async { [repository] in
             let form = try? repository.info(["op": "repositoryForm"], as: RepositoryShape.self)
-            DispatchQueue.main.async { [weak self] in self?.sidebar.show(form: form) }
+            DispatchQueue.main.async { [weak self] in
+                self?.sidebar.show(form: form)
+                self?.workingCopy.setSparse(form?.sparse)
+            }
         }
     }
 
