@@ -370,7 +370,29 @@ final class HistoryViewController: UITableViewController {
                 actions.pick(commits.map { ($0.hex, $0.isMerge) }, revert: true)
             },
         ])
-        return UIMenu(children: [copies, UIMenu(options: .displayInline, children: combine), picks])
+        // 今のコミット以外を、上の行から順に 1 つのコミットで merge する（octopus）。ブランチ・タグがあればその名前で
+        // （merge のメッセージが git と同じになる）。
+        var merges: [UIMenuElement] = []
+        let sources: [MergeSource] = commits.compactMap { commit in
+            let isHead = history?.withNodes { $0[commit.row].flags & UInt16(AmonhenNode_HEAD) != 0 } ?? false
+            guard !isHead else { return nil }
+            guard let label = (labels[commit.row] ?? []).first(where: { !$0.isHead }) else { return MergeSource(rev: commit.hex, kind: .commit) }
+            return switch label.kind {
+            case .local: MergeSource(rev: label.name, kind: .branch)
+            case .remote: MergeSource(rev: label.name, kind: .remoteBranch)
+            case .tag: MergeSource(rev: label.name, kind: .tag)
+            default: MergeSource(rev: commit.hex, kind: .commit)
+            }
+        }
+        if sources.count > 1 {
+            let current = actions.currentBranch
+            merges = [UIAction(title: "Merge \(sources.count) into \(current ?? "HEAD")…",
+                               image: UIImage(systemName: "arrow.triangle.merge")) { _ in
+                actions.mergeSeveral(sources, into: current)
+            }]
+        }
+        return UIMenu(children: [copies, UIMenu(options: .displayInline, children: combine), picks,
+                                 UIMenu(options: .displayInline, children: merges)])
     }
 
     /// コミットの行の長押し（macOS の History の右クリックと同じ並び: コピー・作る・移る・取り込む）。

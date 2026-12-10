@@ -411,17 +411,26 @@ final class RepositoryActions {
 
     /// 命令を順に実行し、終わったら読み直す。失敗すれば `failure` を題にして知らせる。
     /// `succeeded` は成功したときだけ（続けて読み直してから聞くときなど）。
-    func perform(_ commands: [[String: Any]], failure: String, done: (() -> Void)? = nil, succeeded: (() -> Void)? = nil) {
+    /// `recover` は失敗を引き受けたら true を返す（知らせない）。`finished` は成功したときの最後の命令の答え。
+    func perform(_ commands: [[String: Any]], failure: String, done: (() -> Void)? = nil, succeeded: (() -> Void)? = nil,
+                 recover: ((Error) -> Bool)? = nil, finished: ((CommandResult) -> Void)? = nil) {
         guard let json = try? commands.map(Repository.json) else { return }
         running += 1
         bars.compactMap(\.item).forEach(layout)
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
-            let result = Result { for command in json { try repository.run(json: command) } }
+            let result = Result { () -> CommandResult? in
+                var last: CommandResult?
+                for command in json { last = try repository.run(json: command) }
+                return last
+            }
             DispatchQueue.main.async { [self] in
                 running -= 1
-                if case let .failure(error) = result { inform(failure, "\(error)") }
+                if case let .failure(error) = result, recover?(error) != true { inform(failure, "\(error)") }
                 done?()
-                if case .success = result { succeeded?() }
+                if case let .success(last) = result {
+                    succeeded?()
+                    if let last { finished?(last) }
+                }
                 onChanged?()
                 refresh()
             }

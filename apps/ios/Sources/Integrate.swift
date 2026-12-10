@@ -29,7 +29,14 @@ enum MergeMode: String, CaseIterable {
 
 /// `predictMerge` の答え: マージしたらコンフリクトするファイル（調べられなければ nil）。
 nonisolated struct MergeForecast: Decodable, Sendable {
+    /// 取り込むもの 1 つずつの見込み（いくつも取り込むときは、前のものまでを合わせた結果に重ねたもの）。
+    struct Step: Decodable, Sendable {
+        let rev: String
+        let conflicts: [String]
+    }
+
     let conflicts: [String]?
+    let steps: [Step]?
 
     var text: String {
         guard let conflicts else { return "Can’t check for conflicts ahead (needs git 2.38 or newer)." }

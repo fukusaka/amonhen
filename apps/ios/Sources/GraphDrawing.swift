@@ -183,6 +183,8 @@ class GraphDrawingView: UIView {
         let lane: Int
         let y: CGFloat
         let count: Int
+        /// 「ほか n コミット」の代わりに書く文（octopus の「ほか n 本」）。
+        var text: String?
     }
 
     static let rowHeight: CGFloat = 24
@@ -354,7 +356,7 @@ class GraphDrawingView: UIView {
             moved.isNew = row.isNew
             return moved
         }
-        let gaps = gaps.map { Gap(lane: $0.lane, y: shift($0.y), count: $0.count) }
+        let gaps = gaps.map { Gap(lane: $0.lane, y: shift($0.y), count: $0.count, text: $0.text) }
         let baseY = shift(baseY)
         let lane1JoinsAt = lane1JoinsAt.map(shift)
 
@@ -406,7 +408,7 @@ class GraphDrawingView: UIView {
                     noteColor: row.noteColor, isNew: row.isNew)
         }
         for gap in gaps {
-            NSString(string: "and \(gap.count) more").draw(at: CGPoint(x: textX, y: gap.y + 4), withAttributes: [
+            NSString(string: gap.text ?? "and \(gap.count) more").draw(at: CGPoint(x: textX, y: gap.y + 4), withAttributes: [
                 .font: Self.font, .foregroundColor: UIColor.tertiaryLabel,
             ])
         }
@@ -603,6 +605,100 @@ final class MergeDrawingView: GraphDrawingView {
         return drawColumn(width: width, measure: measure, rows: rows, baseY: y, base: d.base, gaps: gaps,
                           baseNote: after ? nil : Self.splitNote(d.base), lane1JoinsAt: after ? mergeY : nil) { oid in
             var out = (labels[oid] ?? []).filter { $0.name != self.current }.map { ($0.name, $0.kind, false) }
+            let here = after ? oid.isEmpty : oid == oursTip
+            if here { out.insert((self.current, "local", true), at: 0) }
+            return out
+        }
+    }
+}
+
+/// いくつものものを 1 つのコミットで merge したとき（octopus）の見込み（エンジンの `octopusPreview`）。
+nonisolated struct OctopusPreview: Decodable, Sendable {
+    struct Side: Decodable, Sendable {
+        let rev: String
+        /// 先端（今のブランチにもうあれば nil）と、それだけにあるコミットのうち先端のほかの数。
+        let tip: DrawingCommit?
+        let more: Int
+    }
+
+    struct Drawing: Decodable, Sendable {
+        let ours: [DrawingCommit]
+        let oursMore: Int
+        let oursMoreAt: Int?
+        let sides: [Side]
+        let base: DrawingCommit?
+        let labels: [DrawingLabel]
+    }
+
+    let upToDate: Bool?
+    let drawing: Drawing?
+}
+
+/// octopus merge の確認の絵（macOS の `OctopusDrawingView`）。今: 今のブランチ（左の線）と、取り込むもの（並べた順に
+/// 右の線。先端と、ほかにいくつあるか）が、すべてが分かれたところで合流する。後: 一番上の merge コミット（点線の丸）が
+/// すべての先端を親に持ち、今のブランチの札がそこへ移る。線は 4 本まで、残りは「ほか n 本」。
+final class OctopusDrawingView: GraphDrawingView {
+    static let maxLanes = 4
+    private let preview: OctopusPreview.Drawing
+    private let current: String
+    /// 取り込む順と、merge コミットの件名。
+    var order: [String] { didSet { setNeedsDisplay() } }
+    var subject: String { didSet { setNeedsDisplay() } }
+
+    init(_ preview: OctopusPreview.Drawing, current: String, order: [String], subject: String) {
+        self.preview = preview
+        self.current = current
+        self.order = order
+        self.subject = subject
+        super.init(afterTitle: "After the merge")
+    }
+
+    /// 描く取り込む側（並べた順、もう取り込んであるものは除く）と、描かないものの数。
+    private func sides() -> ([OctopusPreview.Side], Int) {
+        let byRev = Dictionary(preview.sides.map { ($0.rev, $0) }, uniquingKeysWith: { a, _ in a })
+        let all = order.compactMap { byRev[$0] }.filter { $0.tip != nil }
+        return (Array(all.prefix(Self.maxLanes)), max(0, all.count - Self.maxLanes))
+    }
+
+    override func column(after: Bool, width: CGFloat, measure: Bool) -> CGFloat {
+        let d = preview
+        let labels = Dictionary(grouping: d.labels, by: \.oid)
+        let oursTip = d.ours.first?.oid ?? d.base?.oid
+        let (shown, rest) = sides()
+        let tips = Dictionary(shown.compactMap { side in side.tip.map { ($0.oid, side.rev) } }, uniquingKeysWith: { a, _ in a })
+        var y = Self.top
+        var rows: [GraphRow] = []
+        var gaps: [Gap] = []
+        let mergeY = y
+        if after {
+            var row = GraphRow(commit: DrawingCommit(oid: "", subject: subject), lane: 0, dim: false, y: y)
+            row.isNew = true
+            rows.append(row)
+            y += Self.rowHeight
+        }
+        let oursAt = d.oursMore > 0 ? (d.oursMoreAt ?? d.ours.count) : -1
+        for (i, c) in d.ours.enumerated() {
+            if i == oursAt { gaps.append(Gap(lane: 0, y: y, count: d.oursMore)); y += Self.rowHeight }
+            rows.append(GraphRow(commit: c, lane: 0, dim: false, y: y))
+            y += Self.rowHeight
+        }
+        if oursAt == d.ours.count { gaps.append(Gap(lane: 0, y: y, count: d.oursMore)); y += Self.rowHeight }
+        for (i, side) in shown.enumerated() {
+            guard let tip = side.tip else { continue }
+            rows.append(GraphRow(commit: tip, lane: i + 1, dim: false, y: y))
+            y += Self.rowHeight
+            if side.more > 0 { gaps.append(Gap(lane: i + 1, y: y, count: side.more)); y += Self.rowHeight }
+        }
+        if rest > 0 {
+            // 線は引かず、文だけ。
+            gaps.append(Gap(lane: -1, y: y, count: rest, text: "and \(rest) more branches"))
+            y += Self.rowHeight
+        }
+        return drawColumn(width: width, measure: measure, rows: rows, baseY: y, base: d.base, gaps: gaps,
+                          baseNote: after ? nil : Self.splitNote(d.base), lane1JoinsAt: after ? mergeY : nil) { oid in
+            var out = (labels[oid] ?? []).filter { $0.name != self.current }.map { ($0.name, $0.kind, false) }
+            // タグ・コミットを取り込むときは、その名前を札に。
+            if let rev = tips[oid], !out.contains(where: { $0.0 == rev }) { out.append((rev, "local", false)) }
             let here = after ? oid.isEmpty : oid == oursTip
             if here { out.insert((self.current, "local", true), at: 0) }
             return out
