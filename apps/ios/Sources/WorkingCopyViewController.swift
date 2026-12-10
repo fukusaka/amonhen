@@ -10,6 +10,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var status: WorkingStatus?
     private var staged: [StatusItem] = []
     private var unstaged: [StatusItem] = []
+    /// コンフリクトのファイル（Unmerged の節）。
+    private var conflicts: [StatusItem] = []
     private var failure: String?
     private var busy = false
     private let message = UITextView()
@@ -28,7 +30,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// 変更を捨てる（Undo の記録が残るので、ツールバーの Undo も読み直す）。
     weak var actions: RepositoryActions?
 
-    private enum Section: Int, CaseIterable { case commit, staged, unstaged }
+    /// git status と同じ節: Unmerged（あるときだけ）、Staged、Changes（macOS と同じ）。
+    private enum Section: CaseIterable { case commit, conflicts, staged, unstaged }
 
     init(repository: Repository) {
         self.repository = repository
@@ -107,20 +110,23 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 switch result {
                 case let .success(status):
                     self.status = status
-                    staged = status.items.filter(\.isStaged)
-                    unstaged = status.items.filter(\.isUnstaged)
+                    // コンフリクトのファイルは git が index 側にも数えるので、Unmerged の節にだけ出す。
+                    conflicts = status.items.filter { $0.kind == .unmerged }
+                    staged = status.items.filter { $0.kind != .unmerged && $0.isStaged }
+                    unstaged = status.items.filter { $0.kind != .unmerged && $0.isUnstaged }
                     failure = nil
                     onChange?(false, status.items.count)
                     reopen()
-                    if wantsFirstConflict {
-                        wantsFirstConflict = false
-                        selectFirstConflict()
-                    }
                 case let .failure(error):
                     failure = Self.describe(error)
                 }
                 updateCommitButton()
                 tableView.reloadData()
+                // 節の数が変わるので、選ぶのは表を読み直した後。
+                if wantsFirstConflict, status != nil {
+                    wantsFirstConflict = false
+                    selectFirstConflict()
+                }
             }
         }
     }
@@ -198,20 +204,25 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     // MARK: - 表
 
-    override func numberOfSections(in tableView: UITableView) -> Int { Section.allCases.count }
+    /// 見せている節。Unmerged はコンフリクトがあるときだけ（空の節を残すと隙間が空く）。
+    private var sections: [Section] { conflicts.isEmpty ? [.commit, .staged, .unstaged] : Section.allCases }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch Section(rawValue: section)! {
+        switch sections[section] {
         case .commit: 2
+        case .conflicts: conflicts.count
         case .staged: staged.count
-        case .unstaged: max(unstaged.count, status == nil || failure != nil || staged.isEmpty ? 1 : 0)
+        case .unstaged: max(unstaged.count, status == nil || failure != nil || staged.isEmpty && conflicts.isEmpty ? 1 : 0)
         }
     }
 
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        let section = Section(rawValue: section)!
+        let section = sections[section]
         let (title, action): (String, String?) = switch section {
         case .commit: ("Message", nil)
+        case .conflicts: ("Unmerged (\(conflicts.count))", nil)
         case .staged: ("Staged (\(staged.count))", staged.isEmpty ? nil : "Unstage All")
         case .unstaged: ("Changes (\(unstaged.count))", unstaged.isEmpty ? nil : "Stage All")
         }
@@ -234,7 +245,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let section = Section(rawValue: indexPath.section)!
+        let section = sections[indexPath.section]
         if section == .commit {
             let cell = tableView.dequeueReusableCell(withIdentifier: "commit", for: indexPath)
             cell.selectionStyle = .none
@@ -254,7 +265,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
         let cell = tableView.dequeueReusableCell(withIdentifier: "file", for: indexPath)
         var content = UIListContentConfiguration.subtitleCell()
-        let items = section == .staged ? staged : unstaged
+        let items = switch section {
+        case .conflicts: conflicts
+        case .staged: staged
+        default: unstaged
+        }
         guard indexPath.row < items.count else {
             content.text = failure ?? (status == nil ? "Loading…" : "No changes")
             content.textProperties.color = .secondaryLabel
@@ -291,8 +306,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     private func item(at indexPath: IndexPath) -> (StatusItem, Bool)? {
-        switch Section(rawValue: indexPath.section)! {
+        switch sections[indexPath.section] {
         case .commit: nil
+        case .conflicts: indexPath.row < conflicts.count ? (conflicts[indexPath.row], false) : nil
         case .staged: indexPath.row < staged.count ? (staged[indexPath.row], true) : nil
         case .unstaged: indexPath.row < unstaged.count ? (unstaged[indexPath.row], false) : nil
         }
@@ -313,9 +329,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             wantsFirstConflict = true
             return
         }
-        guard let row = unstaged.firstIndex(where: { $0.kind == .unmerged }) else { return }
-        tableView.selectRow(at: IndexPath(row: row, section: Section.unstaged.rawValue), animated: false, scrollPosition: .middle)
-        open(unstaged[row], staged: false, in: status)
+        guard let first = conflicts.first else { return }
+        tableView.selectRow(at: IndexPath(row: 0, section: sections.firstIndex(of: .conflicts)!), animated: false, scrollPosition: .middle)
+        open(first, staged: false, in: status)
     }
 
     private func open(_ item: StatusItem, staged isStaged: Bool, in status: WorkingStatus) {
@@ -347,7 +363,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// 読み直した後、出している差分を新しい状態で出し直す。そのファイルがその側になくなっていれば空にする。
     private func reopen() {
         guard let opened, let status else { return }
-        let items = opened.staged ? staged : unstaged
+        let items = opened.staged ? staged : conflicts + unstaged
         let item = items.first(where: { $0.path == opened.path })
         // 差分のページが見えていれば（iPhone で差分を開いている・iPad の右の列）、そのページのまま読み直す。
         if let page = openedPage, page.view.window != nil {
