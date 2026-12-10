@@ -232,7 +232,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | One checkbox list (☑ ▣ ☐, header and folder checks) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: With the engine; without it, the Staged and Unstaged sections, whose rows and folders have the checks too.<br>TUI: `[x]` `[-]` `[ ]` per file; `+` stages every file (no folders). |
-| List / Tree / File Name | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: `v` in the list cycles them; a folder row stages what is under it, Enter folds it. |
+| List / Tree / File Name | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `v` in the list cycles them; a folder row stages what is under it, Enter folds it.<br>iOS: The ☰ button in the first file section's heading; a folder folds with a tap, and its long press stages or unstages what is under it. |
 | Staged and Unstaged sections in the list, switched with one list | ✓ | ✓ | ✓ | ✓ | n/a | — | △ | VSCode: ⊟ switches them with the engine; without it, always the sections.<br>iOS: Always the sections; a swipe on a row stages or unstages it, and each section's header has Stage All or Unstage All. Conflicted files sit only in an Unmerged section above them, as on the Mac. |
 | Changes or every file of the working tree (All Files) | ✓ | ✓ | ✓ | ✓ | n/a | — | — | VSCode: With the engine. A changed file shows its whole HEAD → working tree diff with line staging, an unchanged one its contents with syntax colors, an image as one picture. |
 | Filter on paths | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `/` in the list.<br>iOS: The search field of the Working Copy page; Stage All and Unstage All act on the files shown. |

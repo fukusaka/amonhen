@@ -232,7 +232,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | 1 つのチェックボックスの一覧（☑ ▣ ☐、見出し・フォルダーのチェック） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: エンジンがあれば。なければ Staged と Unstaged の節で、節の行とフォルダにもチェック。<br>TUI: ファイルごとに `[x]` `[-]` `[ ]`。`+` ですべて stage（フォルダはない）。 |
-| List / Tree / File Name | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: 一覧の `v` で順に切り替える。フォルダの行で中をまとめて stage し、Enter で畳む。 |
+| List / Tree / File Name | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: 一覧の `v` で順に切り替える。フォルダの行で中をまとめて stage し、Enter で畳む。<br>iOS: ファイルの最初の節の見出しの ☰ で選ぶ。フォルダは押すと畳み、長押しで下のファイルを stage・unstage する。 |
 | 一覧の Staged と Unstaged の節（1 つの一覧と切り替え） | ✓ | ✓ | ✓ | ✓ | n/a | — | △ | VSCode: エンジンがあれば ⊟ で切り替える。なければいつも節。<br>iOS: いつも節。行のスワイプで stage・unstage し、節の見出しに Stage All・Unstage All。コンフリクトのファイルはその上の Unmerged の節にだけ出す（Mac と同じ）。 |
 | 変更のあるファイルか、作業ツリーのすべてのファイルか | ✓ | ✓ | ✓ | ✓ | n/a | — | — | VSCode: エンジンがあるとき。変えたファイルは HEAD → 作業ツリーのファイル全体の差分（行も stage できる）、変えていないファイルは構文の色つきの中身、画像は 1 枚の絵。 |
 | パスで絞り込む | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: 一覧の `/`。<br>iOS: Working Copy のページの検索欄。Stage All・Unstage All は出ているファイルだけ。 |

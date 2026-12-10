@@ -64,6 +64,99 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// git status と同じ節: Unmerged（あるときだけ）、Staged、Changes（macOS と同じ）。
     private enum Section: CaseIterable { case commit, conflicts, staged, unstaged }
 
+    /// ファイルの見せ方（macOS の List / Tree / File Name）。アプリで 1 つ覚える。
+    enum Layout: Int, CaseIterable {
+        case list, tree, fileName
+        static let key = "workingCopyLayout"
+        var title: String { switch self { case .list: "List"; case .tree: "Tree"; case .fileName: "File Name" } }
+        var symbol: String { switch self { case .list: "list.bullet"; case .tree: "list.bullet.indent"; case .fileName: "doc.text" } }
+        var help: String {
+            switch self {
+            case .list: "Show files as a list of paths"
+            case .tree: "Show files as a directory tree"
+            case .fileName: "Show the file name first and the parent directory dimmed"
+            }
+        }
+    }
+
+    private var layout = Layout(rawValue: UserDefaults.standard.object(forKey: Layout.key) as? Int ?? Layout.fileName.rawValue) ?? .fileName
+
+    /// 節の行。木ではフォルダの行が入る（押すと畳む・開く）。
+    private enum Row {
+        case file(StatusItem, depth: Int)
+        case folder(name: String, path: String, depth: Int)
+    }
+
+    private var rows: [Section: [Row]] = [:]
+    /// 畳んだフォルダ（節ごと）。
+    private var collapsed: Set<String> = []
+
+    private func folderKey(_ section: Section, _ path: String) -> String { "\(section)\u{0}\(path)" }
+
+    /// 節の行を作り直す（状態・絞り込み・見せ方・畳み方が変わったとき）。
+    private func rebuildRows() {
+        for (section, items) in [(Section.conflicts, conflicts), (.staged, staged), (.unstaged, unstaged)] {
+            guard layout == .tree else {
+                rows[section] = items.map { .file($0, depth: 0) }
+                continue
+            }
+            var result: [Row] = []
+            var open: [String] = []
+            for item in items.sorted(by: { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) {
+                let parts = item.path.split(separator: "/").map(String.init)
+                let folders = Array(parts.dropLast())
+                var common = 0
+                while common < min(open.count, folders.count), open[common] == folders[common] { common += 1 }
+                open = Array(open.prefix(common))
+                for (depth, name) in folders.enumerated().dropFirst(common) {
+                    open.append(name)
+                    let path = open.joined(separator: "/")
+                    if !isHidden(path, depth: depth, section) { result.append(.folder(name: name, path: path, depth: depth)) }
+                }
+                let parent = folders.joined(separator: "/")
+                if folders.isEmpty || !isHidden(parent, depth: folders.count, section, including: true) {
+                    result.append(.file(item, depth: folders.count))
+                }
+            }
+            rows[section] = result
+        }
+    }
+
+    /// `path` の上のフォルダ（`including` ならそれ自身も）が畳んであるか。
+    private func isHidden(_ path: String, depth: Int, _ section: Section, including: Bool = false) -> Bool {
+        let parts = path.split(separator: "/")
+        let upTo = including ? parts.count : parts.count - 1
+        guard upTo > 0 else { return false }
+        return (1...upTo).contains { collapsed.contains(folderKey(section, parts.prefix($0).joined(separator: "/"))) }
+    }
+
+    private func setLayout(_ next: Layout) {
+        guard next != layout else { return }
+        layout = next
+        UserDefaults.standard.set(next.rawValue, forKey: Layout.key)
+        rebuildRows()
+        reloadKeepingSelection()
+    }
+
+    /// 見せ方を選ぶメニュー（ファイルの最初の節の見出しに置く）。
+    private func layoutButton() -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: layout.symbol), for: .normal)
+        button.accessibilityLabel = "View As"
+        button.showsMenuAsPrimaryAction = true
+        button.menu = UIMenu(title: "View As", options: .singleSelection, children: Layout.allCases.map { option in
+            UIAction(title: option.title, subtitle: option.help, image: UIImage(systemName: option.symbol),
+                     state: option == layout ? .on : .off) { [weak self] _ in self?.setLayout(option) }
+        })
+        return button
+    }
+
+    /// 木のフォルダの行の下にあるファイル。
+    private func files(under path: String, in section: Section) -> [StatusItem] {
+        let items = switch section { case .conflicts: conflicts; case .staged: staged; default: unstaged }
+        return items.filter { $0.path.hasPrefix(path + "/") }
+    }
+
     init(repository: Repository, location: String) {
         self.repository = repository
         draftKey = "commitDraft." + location
@@ -241,6 +334,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         conflicts = items.filter { $0.kind == .unmerged }
         staged = items.filter { $0.kind != .unmerged && $0.isStaged }
         unstaged = items.filter { $0.kind != .unmerged && $0.isUnstaged }
+        rebuildRows()
     }
 
     func updateSearchResults(for searchController: UISearchController) {
@@ -721,9 +815,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch sections[section] {
         case .commit: 2
-        case .conflicts: conflicts.count
-        case .staged: staged.count
-        case .unstaged: max(unstaged.count, status == nil || failure != nil || staged.isEmpty && conflicts.isEmpty ? 1 : 0)
+        case .conflicts: rows[.conflicts]?.count ?? 0
+        case .staged: rows[.staged]?.count ?? 0
+        case .unstaged: max(rows[.unstaged]?.count ?? 0, status == nil || failure != nil || staged.isEmpty && conflicts.isEmpty ? 1 : 0)
         }
     }
 
@@ -759,7 +853,15 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
             return stack
         }
-        guard let action else { return header }
+        let firstFiles = sections.first { $0 != .commit } == section
+        guard let action else {
+            guard firstFiles else { return header }
+            let stack = UIStackView(arrangedSubviews: [header, layoutButton()])
+            stack.alignment = .center
+            stack.isLayoutMarginsRelativeArrangement = true
+            stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
+            return stack
+        }
         let button = UIButton(type: .system)
         button.setTitle(action, for: .normal)
         button.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
@@ -767,7 +869,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             guard let self else { return }
             section == .staged ? unstage(staged) : stage(unstaged)
         }, for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [header, button])
+        let stack = UIStackView(arrangedSubviews: firstFiles ? [header, layoutButton(), button] : [header, button])
+        stack.spacing = 16
         stack.alignment = .center
         stack.isLayoutMarginsRelativeArrangement = true
         stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
@@ -827,12 +930,25 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
         let cell = tableView.dequeueReusableCell(withIdentifier: "file", for: indexPath)
         var content = UIListContentConfiguration.subtitleCell()
-        let items = switch section {
-        case .conflicts: conflicts
-        case .staged: staged
-        default: unstaged
+        cell.indentationLevel = 0
+        if case let .folder(name, path, depth) = row(at: indexPath) {
+            var folder = UIListContentConfiguration.cell()
+            folder.text = name + "/"
+            folder.textProperties.color = .secondaryLabel
+            folder.image = UIImage(systemName: "folder")
+            folder.imageProperties.tintColor = .secondaryLabel
+            folder.directionalLayoutMargins.leading += CGFloat(depth) * 16
+            cell.contentConfiguration = folder
+            cell.selectionStyle = .default
+            cell.accessoryType = .none
+            let open = !collapsed.contains(folderKey(section, path))
+            let chevron = UIImageView(image: UIImage(systemName: open ? "chevron.down" : "chevron.forward",
+                                                     withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small)))
+            chevron.tintColor = .tertiaryLabel
+            cell.accessoryView = chevron
+            return cell
         }
-        guard indexPath.row < items.count else {
+        guard case let .file(item, depth) = row(at: indexPath) else {
             content.text = failure ?? (status == nil ? "Loading…" : query.isEmpty ? "No changes" : "No changed files match “\(query)”")
             content.textProperties.color = .secondaryLabel
             cell.contentConfiguration = content
@@ -841,11 +957,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             cell.accessoryView = nil
             return cell
         }
-        let item = items[indexPath.row]
         let name = (item.path as NSString).lastPathComponent
         let folder = (item.path as NSString).deletingLastPathComponent
-        content.text = name
-        content.secondaryText = folder.isEmpty ? nil : folder
+        content.text = layout == .list ? item.path : name
+        content.secondaryText = layout == .fileName && !folder.isEmpty ? folder : nil
+        content.directionalLayoutMargins.leading += CGFloat(depth) * 16
         content.secondaryTextProperties.color = .secondaryLabel
         let (symbol, color) = Self.mark(item, staged: section == .staged)
         content.image = UIImage(systemName: symbol)
@@ -887,13 +1003,24 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private func item(at indexPath: IndexPath) -> (StatusItem, Bool)? {
         switch sections[indexPath.section] {
         case .commit: nil
-        case .conflicts: indexPath.row < conflicts.count ? (conflicts[indexPath.row], false) : nil
-        case .staged: indexPath.row < staged.count ? (staged[indexPath.row], true) : nil
-        case .unstaged: indexPath.row < unstaged.count ? (unstaged[indexPath.row], false) : nil
+        case let section:
+            if case let .file(item, _) = row(at: indexPath) { (item, section == .staged) } else { nil }
         }
     }
 
+    private func row(at indexPath: IndexPath) -> Row? {
+        let list = rows[sections[indexPath.section]] ?? []
+        return indexPath.row < list.count ? list[indexPath.row] : nil
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if case let .folder(_, path, _) = row(at: indexPath) {
+            tableView.deselectRow(at: indexPath, animated: true)
+            let key = folderKey(sections[indexPath.section], path)
+            if collapsed.remove(key) == nil { collapsed.insert(key) }
+            rebuildRows()
+            return reloadKeepingSelection()
+        }
         if isEditing { return updateSelectionBar() }
         guard let (item, isStaged) = item(at: indexPath), let status else { return }
         open(item, staged: isStaged, in: status)
@@ -909,8 +1036,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             wantsFirstConflict = true
             return
         }
-        guard let first = conflicts.first else { return }
-        tableView.selectRow(at: IndexPath(row: 0, section: sections.firstIndex(of: .conflicts)!), animated: false, scrollPosition: .middle)
+        // 木ではフォルダの行が先に来る。最初のファイルの行を選ぶ（畳んであれば選ばずに開く）。
+        guard let section = sections.firstIndex(of: .conflicts),
+              let first = (rows[.conflicts] ?? []).lazy.compactMap({ if case let .file(item, _) = $0 { item } else { nil } }).first
+                ?? conflicts.first else { return }
+        if let row = rows[.conflicts]?.firstIndex(where: { if case let .file(item, _) = $0 { item.path == first.path } else { false } }) {
+            tableView.selectRow(at: IndexPath(row: row, section: section), animated: false, scrollPosition: .middle)
+        }
         open(first, staged: false, in: status)
     }
 
@@ -1018,6 +1150,19 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
+        if case let .folder(_, path, _) = row(at: indexPath), !isEditing {
+            let section = sections[indexPath.section]
+            let under = files(under: path, in: section)
+            guard section != .conflicts, !under.isEmpty else { return nil }
+            return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+                UIMenu(children: [
+                    section == .staged
+                        ? UIAction(title: "Unstage \(under.count) Files", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage(under) }
+                        : UIAction(title: "Stage \(under.count) Files", image: UIImage(systemName: "plus.circle")) { _ in self?.stage(under) },
+                    UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path },
+                ])
+            })
+        }
         guard let (item, isStaged) = item(at: indexPath) else { return nil }
         // 選んでいる間の長押しは、選んだファイルの操作（選んでいない行なら、まずそれも選ぶ）。
         if isEditing {
