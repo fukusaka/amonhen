@@ -237,7 +237,7 @@ extension RepositoryActions {
                 guard need.count > 0 else { return write() }
                 self.ask("Fetch File Contents First?",
                     "This is a partial clone: the contents of \(need.more ? "\(need.count)+" : "\(need.count)") files in the archive aren’t here yet. They are fetched from the remote in one go before the archive is written.",
-                    actions: [("Fetch and Export", .default, write), ("Cancel", .cancel, {})])
+                    actions: [("Fetch and Export", .default, write)])
             }
         }
         sheet.present(on: host)
