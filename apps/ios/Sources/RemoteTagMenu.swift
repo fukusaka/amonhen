@@ -2,8 +2,10 @@ import AmonhenKit
 import SwiftUI
 import UIKit
 
-/// サイドバーのリモートの長押しのメニューの操作（macOS のサイドバーの Remotes の右クリックと同じ項目と文言）。
+/// サイドバーのリモート・タグの長押しのメニューの操作（macOS のサイドバーの Remotes の右クリック・タグの右クリックと
+/// 同じ項目と文言）。
 extension RepositoryActions {
+    private static let canUndo = "You can Undo this."
     private static let cantUndo = "This can’t be undone."
 
     // MARK: - リモート
@@ -71,5 +73,69 @@ extension RepositoryActions {
             actions: [("Remove Remote", .destructive, { [self] in
                 perform([["op": "changeRemote", "change": ["kind": "remove", "name": name]]], failure: "Couldn’t Remove the Remote")
             })])
+    }
+
+    // MARK: - タグ
+
+    /// タグの push と削除の項目。fetch のときに読んだリモートの様子に合わせて、まだないリモートにだけ Push、同じ名前の
+    /// 別のタグがあるリモートには Replace、あるリモートにだけ「… から削除」を出す。まだ読んでいないリモートには全部出し、
+    /// そう断る。手元の削除は Undo できる。リモートでの置き換え・削除は戻せない。
+    func tagMenu(_ name: String, remotes: [String], tagRemotes: TagRemotes?) -> [UIMenuElement] {
+        var pushes: [UIMenuElement] = []
+        var deletes: [UIMenuElement] = [
+            UIAction(title: "Delete \(name)…", image: UIImage(systemName: "trash")) { [weak self] _ in self?.deleteTag(name) },
+        ]
+        for remote in remotes {
+            let checked = tagRemotes?.checked(remote) != nil
+            let state = tagRemotes?.state(of: name, on: remote)
+            if !checked || state == .missing {
+                pushes.append(UIAction(title: "Push \(name) to \(remote)…", image: UIImage(systemName: "arrow.up")) { [weak self] _ in
+                    self?.pushTag(name, to: remote)
+                })
+            }
+            if checked, state == .different {
+                pushes.append(UIAction(title: "Replace \(name) on \(remote)…", image: UIImage(systemName: "arrow.up.square")) { [weak self] _ in
+                    self?.replaceTag(name, on: remote)
+                })
+            }
+            if !checked || state != .missing {
+                deletes.append(UIAction(title: "Delete \(name) from \(remote)…", image: UIImage(systemName: "icloud.slash"),
+                                        attributes: .destructive) { [weak self] _ in
+                    self?.deleteTag(name, from: remote, unchecked: !checked)
+                })
+            }
+        }
+        var menu: [UIMenuElement] = []
+        if !pushes.isEmpty { menu.append(UIMenu(options: .displayInline, children: pushes)) }
+        menu.append(UIMenu(options: .displayInline, children: deletes))
+        return menu
+    }
+
+    private func pushTag(_ name: String, to remote: String) {
+        ask("Push \(name) to \(remote)?", "Everyone who fetches from \(remote) gets it. \(Self.cantUndo)", actions: [("Push", .default, { [self] in
+            perform([["op": "pushTags", "remote": remote, "names": [name]]], failure: "Couldn’t Push")
+        })])
+    }
+
+    private func replaceTag(_ name: String, on remote: String) {
+        ask("Replace \(name) on \(remote)?",
+            "\(remote) has a different tag with this name; yours replaces it for everyone who fetches. \(Self.cantUndo)",
+            actions: [("Replace", .destructive, { [self] in
+                perform([["op": "pushTags", "remote": remote, "names": [name], "force": true]], failure: "Couldn’t Push")
+            })])
+    }
+
+    private func deleteTag(_ name: String) {
+        ask("Delete tag \(name)?", "The remotes keep theirs. \(Self.canUndo)", actions: [("Delete", .default, { [self] in
+            perform([["op": "deleteTag", "name": name]], failure: "Couldn’t Delete the Tag")
+        })])
+    }
+
+    private func deleteTag(_ name: String, from remote: String, unchecked: Bool) {
+        var message = "Everyone who fetches from \(remote) loses it; yours stays. \(Self.cantUndo)"
+        if unchecked { message += " Whether \(remote) has it hasn’t been checked yet (Fetch reads it)." }
+        ask("Delete \(name) from \(remote)?", message, actions: [("Delete", .destructive, { [self] in
+            perform([["op": "pushTags", "remote": remote, "names": [name], "delete": true]], failure: "Couldn’t Push")
+        })])
     }
 }

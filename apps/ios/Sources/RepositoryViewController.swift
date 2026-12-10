@@ -617,6 +617,7 @@ final class SidebarViewController: UICollectionViewController {
         case .tags:
             guard let target = item.target else { return nil }
             checkout(.detach(oid: target.map { String(format: "%02x", $0) }.joined(), name: name))
+            children += actions.tagMenu(name, remotes: remoteNames, tagRemotes: tagRemotes)
         case .workspace:
             return nil
         }
