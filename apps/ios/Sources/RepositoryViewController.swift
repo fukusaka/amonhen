@@ -11,6 +11,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let workingCopy: WorkingCopyViewController
     private let stashes: StashesViewController
     private let reflog: ReflogViewController
+    /// 開いている Range Diff（閉じたら nil）。
+    private var rangeDiff: RangeDiffViewController?
     private let settings: RepositorySettingsViewController
     private let details = CommitDetailViewController()
     /// 真ん中の列（History と Working Copy を入れ替える）。
@@ -135,20 +137,26 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             })
         details.fileTools = tools
         actions.onShowWorkingCopy = { [weak self] in self?.showMiddle(.workingCopy) }
+        // Range Diff は macOS と同じく真ん中の画面にし、開いている間はサイドバーに行を出す。コミットと差分の差分は右の列に。
         actions.onRangeDiff = { [weak self] ranges, branch in
             guard let self else { return }
-            let page = RangeDiffViewController(repository: repository)
-            page.openCommit = { [weak page, weak self] id in
-                guard let self, let page else { return }
-                let detail = CommitDetailViewController()
-                detail.repository = repository
-                detail.fileTools = details.fileTools
-                detail.show(commit: id)
-                page.navigationController?.pushViewController(detail, animated: true)
+            let page = rangeDiff ?? RangeDiffViewController(repository: repository)
+            if rangeDiff == nil {
+                rangeDiff = page
+                page.openCommit = { [weak self] id in
+                    guard let self else { return }
+                    let detail = CommitDetailViewController()
+                    detail.repository = repository
+                    detail.fileTools = details.fileTools
+                    detail.show(commit: id)
+                    showRight(detail)
+                }
+                page.openPage = { [weak self] page in self?.showRight(page) }
+                page.onClose = { [weak self] in self?.closeRangeDiff() }
             }
             if let ranges { page.open(ranges: ranges) } else { page.open(previousOf: branch) }
-            right.pushViewController(page, animated: true)
-            show(.secondary)
+            sidebar.setRangeDiffShown(true)
+            showMiddle(.rangeDiff)
         }
         actions.onGoToHead = { [weak self] in
             self?.showMiddle(.history)
@@ -314,8 +322,17 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     }
 
     /// 真ん中の列を History か Working Copy にする。
+    /// Range Diff を閉じて History に戻る。
+    private func closeRangeDiff() {
+        let showing = middle.viewControllers.first === rangeDiff
+        rangeDiff = nil
+        sidebar.setRangeDiffShown(false)
+        if showing { showMiddle(.history) }
+    }
+
     private func showMiddle(_ page: SidebarViewController.Page) {
         let target: UIViewController = switch page {
+        case .rangeDiff: rangeDiff ?? history
         case .history: history
         case .workingCopy: workingCopy
         case .stashes: stashes
@@ -327,6 +344,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             // 右の列は、その画面で選んだもの（まだなら空）にする。
             let first: UIViewController = switch page {
             case .history: details
+            case .rangeDiff: placeholderPage("No Commit Selected")
             case .workingCopy: placeholderPage("No File Selected")
             case .stashes: placeholderPage("No Stash Selected")
             case .reflog: placeholderPage("No Entry Selected")
@@ -416,7 +434,15 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     /// Workspace の行の長押しのメニューの操作。
     weak var actions: RepositoryActions?
 
-    enum Page { case workingCopy, history, stashes, reflog, settings }
+    enum Page { case workingCopy, history, stashes, rangeDiff, reflog, settings }
+    /// Range Diff を開いている（Workspace に行を出す。macOS と同じ）。
+    private var showsRangeDiff = false
+
+    func setRangeDiffShown(_ shown: Bool) {
+        guard shown != showsRangeDiff else { return }
+        showsRangeDiff = shown
+        if isViewLoaded { applyWorkspace() }
+    }
     private let close: () -> Void
     private var data: UICollectionViewDiffableDataSource<Section, Item>!
     /// 最後に出した ref（ブランチの長押しのメニューで、今のブランチと手元のブランチを見る）。
@@ -536,6 +562,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil, marks: formMarks(.history))
         case .stashes:
             Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
+        case .rangeDiff: Item(section: .workspace, name: "Range Diff", target: nil, isHead: false, detail: nil)
         case .reflog: Item(section: .workspace, name: "Reflog", target: nil, isHead: false, detail: nil)
         case .settings: Item(section: .workspace, name: "Settings", target: nil, isHead: false, detail: nil)
         }
@@ -546,6 +573,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         case "History": .history
         case "Stashes": .stashes
         case "Reflog": .reflog
+        case "Range Diff": .rangeDiff
         case "Settings": .settings
         default: .workingCopy
         }
@@ -655,7 +683,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         // macOS と同じく、Conflicts はあるときだけ History の下に出す。
         let workingCopy = workspaceItem(.workingCopy)
         apply(section: .workspace, [workingCopy, workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
-            + [workspaceItem(.stashes), workspaceItem(.reflog), workspaceItem(.settings)])
+            + [workspaceItem(.stashes)] + (showsRangeDiff ? [workspaceItem(.rangeDiff)] : [])
+            + [workspaceItem(.reflog), workspaceItem(.settings)])
         // worktree が 2 つ以上なら、Working Copy の下に並べる（macOS と同じ）。
         if worktrees.count > 1 {
             var snapshot = data.snapshot(for: .workspace)
@@ -685,6 +714,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             case .workingCopy: "square.and.pencil"
             case .stashes: "archivebox"
             case .reflog: "clock.arrow.circlepath"
+            case .rangeDiff: "arrow.left.arrow.right"
             case .settings: "gearshape"
             }
         case .branches:

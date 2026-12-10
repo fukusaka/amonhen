@@ -7,6 +7,10 @@ final class RangeDiffViewController: UITableViewController {
     private let repository: Repository
     /// コミットの詳細を開く（同じ列に重ねる）。
     var openCommit: ((Data) -> Void)?
+    /// 差分の差分を開く（右の列に出す。macOS と同じく Range Diff は真ん中の画面）。
+    var openPage: ((UIViewController) -> Void)?
+    /// 閉じる（サイドバーの Range Diff の行を消す。macOS の Close Range Diff）。
+    var onClose: (() -> Void)?
     private var ranges: [String] = []
     private var summary = ""
     private var pairs: [RangePair] = []
@@ -42,8 +46,9 @@ final class RangeDiffViewController: UITableViewController {
             updateBar()
         }
         let edit = UIAction(title: "Edit Ranges…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.editRanges() }
+        let close = UIAction(title: "Close Range Diff", image: UIImage(systemName: "xmark")) { [weak self] _ in self?.onClose?() }
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"),
-                                                            menu: UIMenu(children: [filter, edit]))
+                                                            menu: UIMenu(children: [filter, edit, UIMenu(options: .displayInline, children: [close])]))
     }
 
     // MARK: - 比べる
@@ -203,7 +208,7 @@ final class RangeDiffViewController: UITableViewController {
             guard let view = repository.rangeDiffView(pair) else { throw RangeDiffError() }
             return view
         }
-        navigationController?.pushViewController(diff, animated: true)
+        if let openPage { openPage(diff) } else { navigationController?.pushViewController(diff, animated: true) }
     }
 
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
