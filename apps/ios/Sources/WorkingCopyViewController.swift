@@ -78,6 +78,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         search.searchBar.autocorrectionType = .no
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = true
+        tableView.allowsMultipleSelectionDuringEditing = true
         refreshControl = UIRefreshControl()
         refreshControl?.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
         message.font = .preferredFont(forTextStyle: .body)
@@ -173,7 +174,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     failure = Self.describe(error)
                 }
                 updateCommitButton()
-                tableView.reloadData()
+                reloadKeepingSelection()
                 // 節の数が変わるので、選ぶのは表を読み直した後。
                 if wantsFirstConflict, status != nil {
                     wantsFirstConflict = false
@@ -238,7 +239,109 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         guard next != query else { return }
         query = next
         applyFilter()
+        reloadKeepingSelection()
+    }
+
+    // MARK: - 複数のファイルを選ぶ
+
+    /// 表を読み直す。選んでいる間は、同じファイル（同じ側）を選び直す。
+    private func reloadKeepingSelection() {
+        let kept = Set(selectedItems.map { "\($0.1 ? "S" : "W")\($0.0.path)" })
         tableView.reloadData()
+        guard isEditing else { return }
+        for section in 0..<tableView.numberOfSections {
+            for row in 0..<tableView.numberOfRows(inSection: section) {
+                let indexPath = IndexPath(row: row, section: section)
+                if let (item, staged) = item(at: indexPath), kept.contains("\(staged ? "S" : "W")\(item.path)") {
+                    tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+                }
+            }
+        }
+        updateSelectionBar()
+    }
+
+    /// 選んだファイルと、stage した側か。
+    private var selectedItems: [(StatusItem, Bool)] {
+        (tableView.indexPathsForSelectedRows ?? []).sorted().compactMap(item(at:))
+    }
+
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        item(at: indexPath) != nil
+    }
+
+    override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        isEditing && item(at: indexPath) == nil ? nil : indexPath
+    }
+
+    override func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
+        if isEditing { updateSelectionBar() }
+    }
+
+    override func tableView(_ tableView: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
+        item(at: indexPath) != nil
+    }
+
+    override func tableView(_ tableView: UITableView, didBeginMultipleSelectionInteractionAt indexPath: IndexPath) {
+        if !isEditing { setEditing(true, animated: true) }
+    }
+
+    override func setEditing(_ editing: Bool, animated: Bool) {
+        super.setEditing(editing, animated: animated)
+        navigationController?.setToolbarHidden(!editing, animated: animated)
+        if editing { updateSelectionBar() } else { toolbarItems = nil }
+    }
+
+    /// 行の長押しの Select: 選ぶ状態にして、その行を選ぶ。
+    private func startSelecting(at indexPath: IndexPath) {
+        setEditing(true, animated: true)
+        tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+        updateSelectionBar()
+    }
+
+    /// 下の帯: Done・選んだ数・選んだファイルの操作（History の複数選択と同じ形）。
+    private func updateSelectionBar() {
+        guard isEditing else { return }
+        let count = selectedItems.count
+        let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.setEditing(false, animated: true) })
+        let label = UIBarButtonItem(title: count == 0 ? "Select Files" : "\(count) Selected")
+        label.isEnabled = false
+        let menu = UIBarButtonItem(title: "Actions", image: UIImage(systemName: "ellipsis.circle"),
+                                   menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] provide in
+                                       provide(self?.selectionMenu() ?? [])
+                                   }]))
+        menu.isEnabled = count > 0
+        toolbarItems = [done, .flexibleSpace(), label, .flexibleSpace(), menu]
+    }
+
+    /// 選んだファイルの操作: Stage・Unstage と、選んだファイルだけの Stash（macOS の複数選択の右クリックと同じ）。
+    private func selectionMenu() -> [UIMenuElement] {
+        let chosen = selectedItems
+        let unstaged = chosen.filter { !$0.1 && $0.0.kind != .unmerged }.map(\.0)
+        let stagedItems = chosen.filter(\.1).map(\.0)
+        let stashable = chosen.map(\.0).filter { $0.kind != .unmerged }
+        var paths: [String] = []
+        for item in stashable where !paths.contains(item.path) { paths.append(item.path) }
+        var menu: [UIMenuElement] = []
+        if !unstaged.isEmpty {
+            menu.append(UIAction(title: unstaged.count == 1 ? "Stage" : "Stage \(unstaged.count) Files", image: UIImage(systemName: "plus.circle")) { [weak self] _ in
+                self?.setEditing(false, animated: true)
+                self?.stage(unstaged)
+            })
+        }
+        if !stagedItems.isEmpty {
+            menu.append(UIAction(title: stagedItems.count == 1 ? "Unstage" : "Unstage \(stagedItems.count) Files", image: UIImage(systemName: "minus.circle")) { [weak self] _ in
+                self?.setEditing(false, animated: true)
+                self?.unstage(stagedItems)
+            })
+        }
+        if !paths.isEmpty {
+            let untracked = stashable.contains { $0.kind == .untracked }
+            menu.append(UIAction(title: paths.count == 1 ? "Stash…" : "Stash \(paths.count) Files…", image: UIImage(systemName: "archivebox")) { [weak self] _ in
+                self?.setEditing(false, animated: true)
+                self?.actions?.stash(paths: paths, untrackedChosen: untracked)
+            })
+        }
+        return menu
     }
 
     private static func describe(_ error: Error) -> String {
@@ -697,6 +800,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if isEditing { return updateSelectionBar() }
         guard let (item, isStaged) = item(at: indexPath), let status else { return }
         open(item, staged: isStaged, in: status)
     }
@@ -798,6 +902,14 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
         guard let (item, isStaged) = item(at: indexPath) else { return nil }
+        // 選んでいる間の長押しは、選んだファイルの操作（選んでいない行なら、まずそれも選ぶ）。
+        if isEditing {
+            if !(tableView.indexPathsForSelectedRows ?? []).contains(indexPath) {
+                tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+                updateSelectionBar()
+            }
+            return UIContextMenuConfiguration(actionProvider: { [weak self] _ in UIMenu(children: self?.selectionMenu() ?? []) })
+        }
         return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
             var first: [UIMenuElement] = [
                 isStaged
@@ -843,6 +955,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 UIMenu(options: .displayInline, children: look),
                 UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = item.path
+                },
+                UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { _ in
+                    self?.startSelecting(at: indexPath)
                 },
             ])
         })
