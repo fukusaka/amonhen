@@ -85,7 +85,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | 窓の中のリポジトリのタブ | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 後ろのタブもリポジトリを開いたまま。戻ると、離れたときの画面を描き直す。<br>TUI: タブも窓もない。ほかの worktree で Enter、Quick Open で、TUI をそこで開き直す。 |
 | 別の窓（New Window） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: New Window は今のリポジトリの窓を開き、Repositories を出す。タブは引いてほかの窓へ移すか、外へ引き出して新しい窓にする。Window のメニューに窓が並ぶ。 |
-| 起動時に窓とタブを戻す | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| 起動時に窓とタブを戻す | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: 開いたまま終えたリポジトリを開き直す（1 つだけ。閉じると忘れる）。 |
 | SSH・daemon のリポジトリのつなぎ中のタブ（Cancel・Try Again） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | 題に未コミットの ● と ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: タブの名前に出る。<br>Windows: 窓のタイトルとそれぞれのタブの名前に。<br>TUI: 一番上の行にブランチと ahead/behind。 |
 | 最後の窓を閉じてもアプリは終わらない | ✓ | — | — | n/a | n/a | n/a | — | GTK4: GTK のアプリの既定と同じく終わる。<br>Windows: Windows のアプリと同じく終わる。 |

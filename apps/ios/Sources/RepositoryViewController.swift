@@ -28,6 +28,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         self.repository = repository
         self.location = location
         self.close = close
+        // 開いているリポジトリを覚え、次の起動で開き直す（macOS の窓・タブの復元。閉じると忘れる）。
+        UserDefaults.standard.set(location, forKey: "openLocation")
         sidebar = SidebarViewController(close: close)
         history = HistoryViewController(repository: repository, location: location, connected: connected)
         workingCopy = WorkingCopyViewController(repository: repository, location: location)

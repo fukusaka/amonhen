@@ -36,6 +36,10 @@ final class ConnectViewController: UIViewController {
         ])
         if ProcessInfo.processInfo.environment["AMONHEN_LOCATION"] != nil {
             connect()
+        } else if let open = UserDefaults.standard.string(forKey: "openLocation") {
+            // 前に開いたまま終えたリポジトリを開き直す。つなげなければこの画面に残る（Open でやり直せる）。
+            location.text = open
+            connect()
         }
     }
 
@@ -56,7 +60,10 @@ final class ConnectViewController: UIViewController {
                     let connect = window.rootViewController
                     window.rootViewController = RepositoryViewController(
                         repository: repository, location: text, connected: connected,
-                        close: { [weak window] in window?.rootViewController = connect })
+                        close: { [weak window] in
+                            UserDefaults.standard.removeObject(forKey: "openLocation")
+                            window?.rootViewController = connect
+                        })
                 case let .failure(error):
                     failed(error, location: text)
                 }
