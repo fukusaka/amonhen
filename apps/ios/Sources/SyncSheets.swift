@@ -568,15 +568,39 @@ final class RepositoryActions {
 
     /// どこから取るかを確かめてから取る（リモートがいくつもあれば、すべてか 1 つかを選ぶ）。
     func fetch() {
-        read("Couldn’t Fetch", remotes) { [self] remotes in
+        struct Entries: Decodable { struct Entry: Decodable { let key: String; let value: String }; let entries: [Entry] }
+        read("Couldn’t Fetch", { [repository] in
+            (try self.remotes(), (try? repository.info(["op": "configList"], as: Entries.self))?.entries ?? [])
+        }) { [self] remotes, entries in
             guard !remotes.isEmpty else { return inform("Can’t Fetch", "This repository has no remotes.") }
+            // 片づけるかは git と同じく、リモートの remote.<name>.prune、なければ fetch.prune（macOS と同じ）。
+            let value = { (key: String) in entries.last { $0.key.lowercased() == key.lowercased() }?.value.lowercased() }
+            let pruneKey = { (remote: String) -> String? in
+                let key = value("remote.\(remote).prune") != nil ? "remote.\(remote).prune" : "fetch.prune"
+                return value(key) == "true" ? key : nil
+            }
+            let pruneLine = { (chosen: [String]) -> String in
+                let names = chosen.filter { pruneKey($0) != nil }
+                guard !names.isEmpty else { return "" }
+                var keys: [String] = []
+                for key in names.compactMap(pruneKey) where !keys.contains(key) { keys.append(key) }
+                let settings = ListFormatter.localizedString(byJoining: keys)
+                return names.count == chosen.count ? "Remote branches deleted there are removed here too (\(settings))."
+                    : "Remote branches deleted on \(ListFormatter.localizedString(byJoining: names)) are removed here too (\(settings))."
+            }
             if remotes.count == 1 {
-                return ask("Fetch from \(remotes[0])?", nil, actions: [("Fetch", .default, { [self] in
+                let line = pruneLine(remotes)
+                return ask("Fetch from \(remotes[0])?", line.isEmpty ? nil : line, actions: [("Fetch", .default, { [self] in
                     perform([["op": "fetch"]], failure: "Couldn’t Fetch")
                 })])
             }
             let sheet = SyncSheet(title: "Fetch?", ok: "Fetch")
             sheet.pickers = [.init(title: "From", options: ["All Remotes (\(remotes.joined(separator: ", ")))"] + remotes)]
+            sheet.note = pruneLine(remotes)
+            sheet.update = { sheet in
+                let picked = sheet.pickers[0].selected
+                sheet.note = pruneLine(picked > 0 ? [remotes[picked - 1]] : remotes)
+            }
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok else { return }
                 var command: [String: Any] = ["op": "fetch"]
