@@ -62,11 +62,16 @@ final class SequenceBanner: UIView {
             button.configuration?.title = name
             button.configuration?.buttonSize = .small
             button.addTarget(self, action: action, for: .touchUpInside)
-            button.titleLabel?.numberOfLines = 1
+            // 構成のボタンは題を折り返すので、1 行に（空きは間の伸びる部品が取る）。
+            button.configuration?.titleLineBreakMode = .byClipping
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.setContentHuggingPriority(.required, for: .horizontal)
         }
         abort.configuration?.baseForegroundColor = .systemRed
-        let buttons = UIStackView(arrangedSubviews: [workingCopy, UIView(), continueButton, skip, abort])
+        let gap = UIView()
+        gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        gap.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let buttons = UIStackView(arrangedSubviews: [workingCopy, gap, continueButton, skip, abort])
         buttons.spacing = 8
         content.axis = .vertical
         // 帯の高さは中身で決める（中身を伸ばさない）。
@@ -119,6 +124,7 @@ final class SequenceBanner: UIView {
         continueButton.configuration = conflicts == 0 ? .filled() : .gray()
         continueButton.configuration?.title = "Continue"
         continueButton.configuration?.buttonSize = .small
+        continueButton.configuration?.titleLineBreakMode = .byClipping
     }
 
     /// 1 行目: 何をどこへしている途中か。
