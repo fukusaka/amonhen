@@ -216,12 +216,33 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         banner.onRetryThreeWay = { [weak self] in self?.actions.retryThreeWay() }
         banner.onAbort = { [weak self] in self?.actions.abortSequence() }
         actions.refresh()
+        scheduleAutoFetch()
+        NotificationCenter.default.addObserver(forName: AutoFetch.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleAutoFetch() }
+        }
         // 変更の数をサイドバーに出すため、最初に一度読む。
         workingCopy.loadViewIfNeeded()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    private var autoFetchTimer: Timer?
+
+    /// Settings の「Fetch automatically」の間隔で、開いている間 fetch する（macOS と同じ。アプリが裏にある間は
+    /// タイマーが止まる）。閉じたリポジトリのタイマーは、次に鳴ったときに止める。
+    private func scheduleAutoFetch() {
+        autoFetchTimer?.invalidate()
+        autoFetchTimer = nil
+        let minutes = AutoFetch.minutes
+        guard minutes > 0 else { return }
+        autoFetchTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.view.window != nil else { return timer.invalidate() }
+                self.actions.autoFetch()
+            }
+        }
+    }
 
     /// Refresh（History を下に引く・Fetch の長押し）: History・サイドバー・Working Copy・バーを読み直す。
     private func refreshAll() {

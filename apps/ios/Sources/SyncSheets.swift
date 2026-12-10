@@ -584,6 +584,22 @@ final class RepositoryActions {
 
     // MARK: - Fetch
 
+    /// Settings の「Fetch automatically」の間隔で、開いている間に裏で fetch する（macOS と同じ。成功は知らせず、
+    /// 失敗だけ知らせる）。ほかの操作の途中なら、この回は飛ばす。
+    func autoFetch() {
+        guard running == 0 else { return }
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            let result = Result { try repository.run(json: #"{"op":"fetch"}"#) }
+            DispatchQueue.main.async { [self] in
+                if case let .failure(error) = result {
+                    showFailure(OperationFailure(error, command: ["op": "fetch"]), title: "Couldn’t Fetch Automatically")
+                }
+                onChanged?()
+                refresh()
+            }
+        }
+    }
+
     /// どこから取るかを確かめてから取る（リモートがいくつもあれば、すべてか 1 つかを選ぶ）。
     func fetch() {
         struct Entries: Decodable { struct Entry: Decodable { let key: String; let value: String }; let entries: [Entry] }

@@ -334,8 +334,29 @@ struct SettingsPagesView: View {
             if let error = model.error {
                 Section { Text(error).foregroundStyle(.red) }
             }
+            Section {
+                Picker("Fetch automatically", selection: $autoFetch) {
+                    Text("Never").tag(0)
+                    ForEach(AutoFetch.choices, id: \.self) { Text("Every \($0) minutes").tag($0) }
+                }
+                .onChange(of: autoFetch) { NotificationCenter.default.post(name: AutoFetch.changed, object: nil) }
+            } header: {
+                Text("This App")
+            } footer: {
+                Text("Every repository you open in this app fetches at this interval while it’s open.")
+            }
         }
     }
+
+    @AppStorage(AutoFetch.key) private var autoFetch = 0
+}
+
+/// アプリの設定の「Fetch automatically」（分。0 なら取らない。macOS の Settings > General と同じ）。
+enum AutoFetch {
+    static let key = "autoFetchMinutes"
+    static let choices = [5, 15, 30, 60]
+    static let changed = Notification.Name("autoFetchChanged")
+    static var minutes: Int { UserDefaults.standard.integer(forKey: key) }
 }
 
 /// 1 つのページ。
