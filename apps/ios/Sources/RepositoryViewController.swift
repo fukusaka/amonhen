@@ -974,6 +974,11 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             var children: [UIMenuElement] = [
                 UIAction(title: "Stash Changes…", image: UIImage(systemName: "archivebox")) { _ in self?.actions?.stash() },
             ]
+            if page == .workingCopy {
+                children.append(UIAction(title: "Delete Ignored Files…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    self?.actions?.deleteIgnoredFiles()
+                })
+            }
             if page == .stashes {
                 children.append(UIAction(title: "Pop Latest Stash…", image: UIImage(systemName: "tray.and.arrow.up"),
                                          attributes: hasStashes ? [] : .disabled) { _ in self?.actions?.popLatestStash() })
