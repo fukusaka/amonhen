@@ -1536,6 +1536,15 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                             at: min(children.count, 1))
         }
         // 上の方に置く（iPhone では長いメニューの下が隠れる）。Checkout と Current Branch の節のすぐ下。
+        // 書き出す（macOS の ref の右クリックの Export Archive…）。
+        if kind != nil, let target = item.target {
+            let hex = target.map { String(format: "%02x", $0) }.joined()
+            children.append(UIMenu(options: .displayInline, children: [
+                UIAction(title: "Export Archive…", image: UIImage(systemName: "archivebox")) { _ in
+                    actions.exportArchive(commit: hex, label: name)
+                },
+            ]))
+        }
         if let scopeMenu {
             let index = children.firstIndex { ($0 as? UIMenu)?.title.hasPrefix("Current Branch") == true }.map { $0 + 1 }
                 ?? min(children.count, 1)

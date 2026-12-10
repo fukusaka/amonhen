@@ -523,6 +523,13 @@ final class HistoryViewController: UITableViewController {
                         actions.pick(hex, isMerge: isMerge, revert: true)
                     },
                 ]),
+                // 既定の名前はタグ、なければローカルのブランチ、なければ短い ID（macOS と同じ）。
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Export Archive…", image: UIImage(systemName: "archivebox")) { _ in
+                        let label = names.first { $0.kind == .tag } ?? names.first { $0.kind == .local && !$0.worktree }
+                        actions.exportArchive(commit: hex, label: label?.name ?? short)
+                    },
+                ]),
             ])
         })
     }
