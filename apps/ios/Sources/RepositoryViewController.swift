@@ -1012,6 +1012,30 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     }
 
     /// ブランチ・リモートブランチ・タグの長押し（macOS のサイドバーの右クリックの Checkout・Rename…・Delete…）。
+    /// ブランチの上流との行き来（macOS のサイドバーの Upstream の節）。Pull と Push はどのブランチでも同じシートで、
+    /// checkout していないブランチも動かせる。上流がなければ Publish（リモートがなければ先がないので出さない）。
+    private func upstreamItems(_ name: String, actions: RepositoryActions) -> UIMenu? {
+        guard let ref = refs?.items.first(where: { $0.kind == .local && $0.name == name }) else { return nil }
+        var items: [UIMenuElement] = []
+        if let upstream = ref.detail, !ref.gone {
+            if ref.behind > 0 {
+                items.append(UIAction(title: "Pull \(name) from \(upstream)…", image: UIImage(systemName: "arrow.down")) { _ in
+                    actions.pullBranch(name)
+                })
+            }
+            if ref.ahead > 0 {
+                items.append(UIAction(title: "Push \(name) to \(upstream)…", image: UIImage(systemName: "arrow.up")) { _ in
+                    actions.push(branch: name)
+                })
+            }
+        } else if !remoteNames.isEmpty {
+            items.append(UIAction(title: "Publish \(name)…", image: UIImage(systemName: "icloud.and.arrow.up")) { _ in
+                actions.publish(branch: name)
+            })
+        }
+        return items.isEmpty ? nil : UIMenu(title: "Upstream", options: .displayInline, children: items)
+    }
+
     private func refMenu(_ item: Item) -> UIContextMenuConfiguration? {
         guard let actions, let refs else { return nil }
         let name = item.name
@@ -1026,6 +1050,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         switch item.section {
         case .branches:
             if name != head { checkout(.branch(name)) }
+            // 上流の節は Current Branch の節のすぐ下（macOS と同じ並び。下に置くと iPhone ではメニューの外に隠れる）。
+            if let upstream = upstreamItems(name, actions: actions) { children.append(upstream) }
             children.append(UIMenu(options: .displayInline, children: manageItems(name, actions: actions)))
             children.append(UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in actions.renameBranch(name) })
             if name != head {

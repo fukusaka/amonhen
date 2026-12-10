@@ -410,7 +410,8 @@ final class RepositoryActions {
     // MARK: - 実行
 
     /// 命令を順に実行し、終わったら読み直す。失敗すれば `failure` を題にして知らせる。
-    func perform(_ commands: [[String: Any]], failure: String, done: (() -> Void)? = nil) {
+    /// `succeeded` は成功したときだけ（続けて読み直してから聞くときなど）。
+    func perform(_ commands: [[String: Any]], failure: String, done: (() -> Void)? = nil, succeeded: (() -> Void)? = nil) {
         guard let json = try? commands.map(Repository.json) else { return }
         running += 1
         bars.compactMap(\.item).forEach(layout)
@@ -420,6 +421,7 @@ final class RepositoryActions {
                 running -= 1
                 if case let .failure(error) = result { inform(failure, "\(error)") }
                 done?()
+                if case .success = result { succeeded?() }
                 onChanged?()
                 refresh()
             }
@@ -484,6 +486,8 @@ final class RepositoryActions {
 
     nonisolated private struct SyncState {
         let status: WorkingStatus
+        /// 送る・取り込むブランチ（今のブランチか、サイドバーで選んだほかのブランチ。detached HEAD なら nil）。
+        let branch: String?
         let refs: Refs
         /// 上流（消えていれば nil）。
         let upstream: String?
@@ -495,22 +499,26 @@ final class RepositoryActions {
         let upstreamTarget: String?
     }
 
-    nonisolated private func syncState() throws -> SyncState {
+    /// `branch` を渡せば、checkout していないそのブランチについて（macOS のサイドバーの Upstream の節）。
+    nonisolated private func syncState(branch: String? = nil) throws -> SyncState {
         let status = try repository.loadStatus()
         let refs = try repository.loadRefs()
+        let name = branch ?? status.branch
+        let current = name == status.branch
         // 上流が消えた（gone）ブランチは上流なしとして扱う（Publish・Pull で取り込み元を選ぶ）。
-        let entry = status.branch.flatMap { name in refs.items.first { $0.kind == .local && $0.name == name } }
-        let upstream = entry.map { $0.gone ? nil : $0.detail } ?? status.upstream
+        let entry = name.flatMap { name in refs.items.first { $0.kind == .local && $0.name == name } }
+        let upstream = entry.map { $0.gone ? nil : $0.detail } ?? (current ? status.upstream : nil)
         guard let upstream else {
-            return SyncState(status: status, refs: refs, upstream: nil, outgoing: .empty, incoming: .empty, upstreamTarget: nil)
+            return SyncState(status: status, branch: name, refs: refs, upstream: nil, outgoing: .empty, incoming: .empty, upstreamTarget: nil)
         }
+        let tip = current ? "HEAD" : name ?? "HEAD"
         func range(_ base: String, _ tip: String) throws -> CommitRange {
             try repository.info(["op": "between", "base": base, "tip": tip, "limit": 500], as: CommitRange.self)
         }
         let target = refs.items.first { $0.kind == .remote && $0.name == upstream }?.target
         return SyncState(
-            status: status, refs: refs, upstream: upstream, outgoing: try range(upstream, "HEAD"),
-            incoming: try range("HEAD", upstream), upstreamTarget: target.map { $0.map { String(format: "%02x", $0) }.joined() })
+            status: status, branch: name, refs: refs, upstream: upstream, outgoing: try range(upstream, tip),
+            incoming: try range(tip, upstream), upstreamTarget: target.map { $0.map { String(format: "%02x", $0) }.joined() })
     }
 
     // MARK: - Pull
@@ -613,18 +621,19 @@ final class RepositoryActions {
 
     /// 送るコミットを見せてから送る。上流が先に進んでいれば、消えるコミットを見せて Pull… か Force Push を選ばせる。
     /// 上流がなければ Publish（リモートと名前を選ぶ）。
-    func push(force: Bool = false) {
+    /// `branch` を渡せば、checkout していないそのブランチを送る（サイドバーのブランチのメニュー）。
+    func push(branch: String? = nil, force: Bool = false) {
         read("Couldn’t Push", { [repository] in
-            let state = try self.syncState()
+            let state = try self.syncState(branch: branch)
             // 送った後の形（上流の札が手元の先端へ。上流から消えるコミットは赤で）。
             let preview = state.upstream.flatMap { upstream in
-                state.status.branch.flatMap { branch in
+                state.branch.flatMap { branch in
                     try? repository.info(["op": "movePreview", "from": upstream, "to": branch], as: MovePreview.self)
                 }
             }
             return (state, preview)
         }) { [self] state, preview in
-            guard let branch = state.status.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
+            guard let branch = state.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
             guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
             let (outgoing, incoming) = (state.outgoing, state.incoming)
             let diverged = !force && incoming.count > 0
@@ -664,11 +673,57 @@ final class RepositoryActions {
                     ]
                     if replacing, let expect = state.upstreamTarget { command["expect"] = expect }
                     perform([command], failure: "Couldn’t Push")
-                case .other: pull()
+                case .other: pullBranch(branch)
                 case .cancel: break
                 }
             }
             if let host { sheet.present(on: host) }
+        }
+    }
+
+    /// サイドバーのブランチのメニューの Publish（上流のないブランチ）。
+    func publish(branch: String) {
+        read("Couldn’t Publish", { try self.syncState(branch: branch) }) { [self] state in publish(branch: branch, state: state) }
+    }
+
+    /// ローカルブランチ `name` に上流を Pull する（macOS と同じ）。今のブランチなら Pull のシート。ほかのブランチは、先に
+    /// Fetch して、進めるだけで済めば checkout せずに進める（作業ツリーがないので merge・rebase はできない）。両方に新しい
+    /// コミットがあれば、checkout してから Pull のシートで取り込み方を選ぶ（そう断ってから）。
+    func pullBranch(_ name: String) {
+        guard name != currentBranch else { return pull() }
+        read("Couldn’t Pull", { try self.syncState(branch: name) }) { [self] before in
+            guard let upstream = before.upstream, let slash = upstream.firstIndex(of: "/") else {
+                return inform("Can’t Pull", "\(name) has no upstream. Set one, or Publish it.")
+            }
+            perform([["op": "fetch", "remote": String(upstream[..<slash])]], failure: "Couldn’t Fetch", succeeded: { [self] in
+                read("Couldn’t Pull", { [repository] in
+                    let state = try self.syncState(branch: name)
+                    let preview = try? repository.info(["op": "movePreview", "from": name, "to": upstream, "branch": name], as: MovePreview.self)
+                    return (state, preview)
+                }) { [self] state, preview in
+                    let (outgoing, incoming) = (state.outgoing, state.incoming)
+                    if incoming.count == 0 { return inform("\(name) is up to date with \(upstream)", "") }
+                    if outgoing.count == 0 {
+                        let sheet = SyncSheet(title: "Pull \(name) from \(upstream)?", ok: "Pull")
+                        sheet.note = "Moves \(name) forward (fast-forward). You can undo this."
+                        if let drawing = preview?.drawing {
+                            sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: "After the pull",
+                                                            lostNote: "", lostColor: nil)
+                        }
+                        sheet.lists = [("Commits to pull", incoming)]
+                        sheet.completion = { [self] choice, _ in
+                            if choice == .ok { perform([["op": "fastForward", "branch": name]], failure: "Couldn’t Pull") }
+                        }
+                        if let host { sheet.present(on: host) }
+                        return
+                    }
+                    ask("Checkout \(name) to Pull?",
+                        "\(name) and \(upstream) both have new commits. Merging or rebasing them needs \(name) checked out; Pull then asks how.",
+                        actions: [("Checkout", .default, { [self] in
+                            perform([["op": "checkout", "branch": name]], failure: "Couldn’t Checkout", succeeded: { [self] in pull() })
+                        })])
+                }
+            })
         }
     }
 
