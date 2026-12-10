@@ -7,10 +7,10 @@ import UIKit
 /// History の 1 画面。行は表示するときに 256 行ずつコアから受け取る（文字列はコアのメモリを指したまま）。
 /// グラフは macOS と同じ `GraphRenderer`（Metal）で、表の左に重ねた層に描く。
 final class HistoryViewController: UITableViewController {
-    private let repository: Repository
+    let repository: Repository
     private let location: String
     private let connected: TimeInterval
-    private var history: History?
+    var history: History?
     /// History とブランチを読んだとき（サイドバーに出す）。
     var onLoaded: ((Refs) -> Void)?
     /// コミットを選んだとき（20 バイトの ID）。
@@ -24,9 +24,9 @@ final class HistoryViewController: UITableViewController {
     /// 最後にグラフを描いた時刻（スクロールで描いたフレームに、レーンの動きでもう一度描かない）。
     private var lastGraphDraw: CFTimeInterval = 0
     /// 行ごとのブランチ・タグの札（今のブランチ、ローカル、リモート、タグの順）。
-    private var labels: [Int: [RefLabel]] = [:]
-    private var chunks: [Int: HistoryChunk] = [:]
-    private var loadingChunks: Set<Int> = []
+    var labels: [Int: [RefLabel]] = [:]
+    var chunks: [Int: HistoryChunk] = [:]
+    var loadingChunks: Set<Int> = []
     private static let chunkRows = 256
     /// 持っておくチャンクの数（見えている所から遠いものは捨てる）。
     private static let maxChunks = 16
@@ -46,6 +46,21 @@ final class HistoryViewController: UITableViewController {
     private var signatureEpoch = 0
     /// 下に引いたとき（Refresh。History だけでなくサイドバー・Working Copy・バーも読み直す）。
     var onRefresh: (() -> Void)?
+    // MARK: 検索（macOS の History の検索欄と同じ構文: author: committer: commit: subject: message: path: contents: after: before:）
+    let searchController = UISearchController(searchResultsController: nil)
+    /// 一致だけを出しているときの、元の History。
+    var baseHistory: History?
+    /// 最後に読んだブランチ（一致だけの History の札を付け直す）。
+    var lastRefs: Refs?
+    var searchQuery: String?
+    var searchRows: [Int] = []
+    var searchRowSet: Set<Int> = []
+    var searchIndex: Int?
+    var searchRunning = false
+    var searchGeneration = 0
+    var searchProgress: String?
+    /// 一致したコミットだけを出す。
+    var matchingOnly = false
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .short
@@ -81,6 +96,7 @@ final class HistoryViewController: UITableViewController {
         // 下に引いて読み直す（macOS の Refresh）。
         refreshControl = UIRefreshControl()
         refreshControl?.addAction(UIAction { [weak self] _ in self?.onRefresh?() }, for: .valueChanged)
+        setUpSearch()
         load()
     }
 
@@ -114,6 +130,9 @@ final class HistoryViewController: UITableViewController {
                 switch result {
                 case let .success((history, refs)):
                     let loaded = Date().timeIntervalSince(started)
+                    // 読み直したら検索の結果は捨てる（問い合わせは欄に残り、Search で探し直せる）。
+                    discardSearchResults()
+                    lastRefs = refs
                     self.history = history
                     chunks = [:]
                     loadingChunks = []
@@ -180,12 +199,14 @@ final class HistoryViewController: UITableViewController {
             cell.detail.text = nil
             cell.show(labels: labels[row] ?? [])
             cell.show(signature: nil)
+            cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
             return cell
         }
         cell.subject.text = chunk.subject(row: row)
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
         cell.show(labels: labels[row] ?? [])
         cell.show(signature: signature(row: row, chunk: chunk))
+        cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
         cell.onSeal = { [weak self, weak tableView, weak cell] view in
             guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row,
                   let id = self.history?.commitID(row: row) else { return }
@@ -292,8 +313,8 @@ final class HistoryViewController: UITableViewController {
 
     override func setEditing(_ editing: Bool, animated: Bool) {
         super.setEditing(editing, animated: animated)
-        navigationController?.setToolbarHidden(!editing, animated: animated)
-        updateSelectionBar()
+        navigationController?.setToolbarHidden(!editing && searchQuery == nil, animated: animated)
+        if editing { updateSelectionBar() } else { updateSearchBar() }
         // 選ぶ印の分だけ行の中身が右へ動くので、グラフも合わせて描き直す（動き終えてから）。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.redrawGraph() }
     }
@@ -486,7 +507,7 @@ final class HistoryViewController: UITableViewController {
         onSelect?(commit)
     }
 
-    private static func labels(refs: Refs, history: History) -> [Int: [RefLabel]] {
+    static func labels(refs: Refs, history: History) -> [Int: [RefLabel]] {
         var byRow: [Int: [RefLabel]] = [:]
         for item in refs.items {
             guard let target = item.target, [.local, .remote, .tag].contains(item.kind),
@@ -508,7 +529,7 @@ final class HistoryViewController: UITableViewController {
     }
 
     /// 見えている範囲のグラフを描く。レーンの位置が動いている間は、止まるまで毎フレーム描き直す。
-    private func redrawGraph() {
+    func redrawGraph() {
         guard let renderer, let history else { return }
         // ナビゲーションバーの下から描く（バーの下に透けて重ならないように）。
         let top = tableView.adjustedContentInset.top
