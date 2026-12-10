@@ -36,6 +36,8 @@ final class HistoryViewController: UITableViewController {
         rootView: ShallowHistoryBand(state: bandState) { [weak self] command in self?.fetchMore(command) })
     /// 検証した署名（コミットの ID ごと）。署名は ref が変わっても変わらないので、読み直しても覚えておく。
     private var verifiedSignatures: [Data: SignatureStatus] = [:]
+    /// 検証の中身（印を押したときの吹き出し用）。
+    private var signatureChecks: [Data: SignatureCheck] = [:]
     private var verifyingSignatures: Set<Data> = []
     /// 見えている行のうち、まだ検証していない署名（落ち着いてから裏で検証する）。
     private var signaturesToVerify: [Data] = []
@@ -158,6 +160,11 @@ final class HistoryViewController: UITableViewController {
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
         cell.show(labels: labels[row] ?? [])
         cell.show(signature: signature(row: row, chunk: chunk))
+        cell.onSeal = { [weak self, weak tableView, weak cell] view in
+            guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row,
+                  let id = self.history?.commitID(row: row) else { return }
+            self.showSignature(of: id, from: view)
+        }
         return cell
     }
 
@@ -195,6 +202,7 @@ final class HistoryViewController: UITableViewController {
                     DispatchQueue.main.async {
                         guard let self else { return }
                         for (id, c) in zip(batch, checks) {
+                            self.signatureChecks[id] = c
                             self.verifiedSignatures[id] = SignatureStatus(
                                 status: c.status, trust: c.trust, emails: c.emails, committerEmail: c.committerEmail,
                                 kind: c.signer.contains("<") ? "gpg" : (c.key.hasPrefix("SHA256:") ? "ssh" : "gpg"))
@@ -208,6 +216,23 @@ final class HistoryViewController: UITableViewController {
         }
         verifyWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// 印を押したときの署名の吹き出し（macOS のコミットの詳しい情報の吹き出しと同じ中身）。
+    private func showSignature(of id: Data, from view: UIView) {
+        guard let status = verifiedSignatures[id], let check = signatureChecks[id] else { return }
+        let kind = check.signer.contains("<") ? "gpg" : (check.key.hasPrefix("SHA256:") ? "ssh" : "gpg")
+        let controller = UIHostingController(rootView: SignatureDetailView(
+            status: status, signature: check, kind: kind, committerEmail: check.committerEmail,
+            host: URL(string: location)?.host ?? ""))
+        // 折り返す行が多いので、幅を決めて高さを測る（preferredContentSize の自動では低く出て切れる）。
+        controller.preferredContentSize = controller.sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude))
+        controller.modalPresentationStyle = .popover
+        controller.popoverPresentationController?.sourceView = view
+        controller.popoverPresentationController?.delegate = self
+        // 横に出すと幅が足りず中身が切れるので、行の上か下に。
+        controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        present(controller, animated: true)
     }
 
     /// 見えている行の署名の印だけを替える（行を読み直すと選んだ行が外れるので）。
@@ -545,7 +570,9 @@ final class CommitCell: UITableViewCell {
     let subject = UILabel()
     let detail = UILabel()
     /// 署名の状態のアイコン（作者・日時の右。macOS と同じ形と色）。
-    private let seal = UIImageView()
+    private let seal = SealView()
+    /// 印を押したとき（吹き出しを開く）。
+    var onSeal: ((UIView) -> Void)?
     /// グラフの列の右に文字を置く（列の幅は見えているレーンで変わる）。
     private(set) var leading: NSLayoutConstraint!
     private let line = UIStackView()
@@ -566,6 +593,8 @@ final class CommitCell: UITableViewCell {
         seal.contentMode = .center
         seal.setContentCompressionResistancePriority(.required, for: .horizontal)
         seal.isHidden = true
+        seal.isUserInteractionEnabled = true
+        seal.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(sealTapped)))
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let meta = UIStackView(arrangedSubviews: [detail, seal])
         meta.axis = .horizontal
@@ -588,6 +617,8 @@ final class CommitCell: UITableViewCell {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func sealTapped() { onSeal?(seal) }
 
     func show(signature: SignatureStatus?) {
         seal.isHidden = signature == nil
@@ -688,5 +719,19 @@ final class ScrollMeasure: NSObject {
         let dropped = intervals.filter { $0 > frame * 1.5 }.count
         print(String(format: "scroll: %d frames in %.1f s, frame %.1f ms, p50 %.1f ms, p99 %.1f ms, max %.1f ms, over 1.5 frames %d",
                      intervals.count, duration, frame * 1000, ms(0.5), ms(0.99), (sorted.last ?? 0) * 1000, dropped))
+    }
+}
+
+/// 署名の印。小さいので、押せる範囲を周りに広げる。
+private final class SealView: UIImageView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -12, dy: -12).contains(point)
+    }
+}
+
+extension HistoryViewController: UIPopoverPresentationControllerDelegate {
+    /// iPhone でも吹き出しのまま（全画面のシートにしない）。
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
     }
 }

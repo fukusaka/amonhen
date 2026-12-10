@@ -135,6 +135,18 @@ enum CommitterMatch: Equatable {
     }
 }
 
+/// 吹き出しに出す署名の項目（コミットの詳しい情報とタグの署名、History の検証の結果のどれからでも）。
+protocol SignatureFields {
+    var signer: String { get }
+    var key: String { get }
+    var fingerprint: String { get }
+    var trust: String { get }
+    var emails: [SignerEmail] { get }
+}
+
+extension CommitExtras.Signature: SignatureFields {}
+extension SignatureCheck: SignatureFields {}
+
 /// 署名の詳細の吹き出し（macOS の SignaturePopover と同じ項目）。iOS では検証はいつも SSH 先で行う。
 struct SignatureDetailView: View {
     struct Tag {
@@ -143,7 +155,7 @@ struct SignatureDetailView: View {
     }
 
     let status: SignatureStatus
-    let signature: CommitExtras.Signature?
+    let signature: (any SignatureFields)?
     let kind: String
     let committerEmail: String
     /// 検証した SSH 先。
