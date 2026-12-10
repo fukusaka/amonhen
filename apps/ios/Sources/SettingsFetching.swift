@@ -63,81 +63,39 @@ private struct ActionRow<Controls: View>: View {
     }
 }
 
-/// 取得とフォルダ（macOS の FetchingPage と同じ）: shallow clone の履歴、partial clone の中身、sparse checkout の
-/// フォルダ。そのリポジトリにあるものだけを出す（フォルダは作業ツリーがあればいつも）。最後に git maintenance。
-struct FetchingPage: View {
-    let model: RepositorySettingsModel
+/// shallow clone の履歴を取り足すボタン（Fetch More のメニューと Fetch All）。Fetching and Folders と、History の
+/// 末尾の帯が使う。`run` に `deepen`・`unshallow` の命令を渡す。
+struct DeepenControls: View {
+    let run: ([String: Any]) -> Void
     @State private var askingCount = false
     @State private var count = "100"
     @State private var askingDate = false
     @State private var since = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
-    @State private var confirmingContents = false
-    @State private var confirmingAll = false
-    @State private var pickingFolder: [String]?
 
-    private static let moreChoices = [("100 Commits", 100), ("1,000 Commits", 1_000), ("10,000 Commits", 10_000)]
+    static let moreChoices = [("100 Commits", 100), ("1,000 Commits", 1_000), ("10,000 Commits", 10_000)]
 
     var body: some View {
-        Form {
-            if let form = model.shape {
-                if form.shallow { historySection }
-                if let partial = form.partial { contentsSection(form, partial) }
-                if form.workingTree { foldersSection(form) }
-                if !form.shallow, form.partial == nil, !form.workingTree {
-                    Text("This repository has all of its history and contents.").foregroundStyle(.secondary)
+        HStack(spacing: 20) {
+            Menu("Fetch More") {
+                ForEach(Self.moreChoices, id: \.1) { choice in
+                    Button(choice.0) { run(["op": "deepen", "commits": choice.1]) }
                 }
-                maintenanceSection(form)
-            } else {
-                ProgressView().frame(maxWidth: .infinity)
+                Button("Other…") { count = "100"; askingCount = true }
+                Divider()
+                Button("Up to a Date…") { askingDate = true }
             }
-        }
-        .disabled(model.writing > 0)
-        .overlay(alignment: .bottomTrailing) {
-            if model.writing > 0 { ProgressView().padding() }
+            Button("Fetch All") { run(["op": "unshallow"]) }
         }
         .alert("Fetch More History", isPresented: $askingCount) {
             TextField("Commits", text: $count).keyboardType(.numberPad)
             Button("Cancel", role: .cancel) {}
             Button("Fetch") {
-                if let n = Int(count), n >= 1 { deepen(["commits": n]) }
+                if let n = Int(count), n >= 1 { run(["op": "deepen", "commits": n]) }
             }
         } message: {
             Text("How many older commits to fetch (git fetch --deepen).")
         }
         .sheet(isPresented: $askingDate) { dateSheet }
-        .sheet(isPresented: Binding(get: { pickingFolder != nil }, set: { if !$0 { pickingFolder = nil } })) {
-            if let folders = pickingFolder {
-                TreeFolderPicker(repository: model.repository, first: folders.isEmpty) { folder in
-                    pickingFolder = nil
-                    guard let folder, !folders.contains(folder) else { return }
-                    setFolders(folders + [folder])
-                }
-            }
-        }
-    }
-
-    private func deepen(_ arguments: [String: Any]) {
-        model.runOperation(arguments.merging(["op": "deepen"]) { a, _ in a }, failure: "Couldn’t Fetch More History")
-    }
-
-    // MARK: History（shallow clone）
-
-    private var historySection: some View {
-        Section("History") {
-            ActionRow(title: "Older history isn’t fetched (shallow clone)",
-                      help: "Fetch more of it from the remote.") {
-                Menu("Fetch More") {
-                    ForEach(Self.moreChoices, id: \.1) { choice in
-                        Button(choice.0) { deepen(["commits": choice.1]) }
-                    }
-                    Button("Other…") { count = "100"; askingCount = true }
-                    Divider()
-                    Button("Up to a Date…") { askingDate = true }
-                }
-                Spacer()
-                Button("Fetch All") { model.runOperation(["op": "unshallow"], failure: "Couldn’t Fetch the History") }
-            }
-        }
     }
 
     private var dateSheet: some View {
@@ -161,12 +119,64 @@ struct FetchingPage: View {
                         f.calendar = Calendar(identifier: .gregorian)
                         f.locale = Locale(identifier: "en_US_POSIX")
                         f.dateFormat = "yyyy-MM-dd"
-                        deepen(["since": f.string(from: since)])
+                        run(["op": "deepen", "since": f.string(from: since)])
                     }
                 }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// 取得とフォルダ（macOS の FetchingPage と同じ）: shallow clone の履歴、partial clone の中身、sparse checkout の
+/// フォルダ。そのリポジトリにあるものだけを出す（フォルダは作業ツリーがあればいつも）。最後に git maintenance。
+struct FetchingPage: View {
+    let model: RepositorySettingsModel
+    @State private var confirmingContents = false
+    @State private var confirmingAll = false
+    @State private var pickingFolder: [String]?
+
+    var body: some View {
+        Form {
+            if let form = model.shape {
+                if form.shallow { historySection }
+                if let partial = form.partial { contentsSection(form, partial) }
+                if form.workingTree { foldersSection(form) }
+                if !form.shallow, form.partial == nil, !form.workingTree {
+                    Text("This repository has all of its history and contents.").foregroundStyle(.secondary)
+                }
+                maintenanceSection(form)
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .disabled(model.writing > 0)
+        .overlay(alignment: .bottomTrailing) {
+            if model.writing > 0 { ProgressView().padding() }
+        }
+        .sheet(isPresented: Binding(get: { pickingFolder != nil }, set: { if !$0 { pickingFolder = nil } })) {
+            if let folders = pickingFolder {
+                TreeFolderPicker(repository: model.repository, first: folders.isEmpty) { folder in
+                    pickingFolder = nil
+                    guard let folder, !folders.contains(folder) else { return }
+                    setFolders(folders + [folder])
+                }
+            }
+        }
+    }
+
+    // MARK: History（shallow clone）
+
+    private var historySection: some View {
+        Section("History") {
+            ActionRow(title: "Older history isn’t fetched (shallow clone)",
+                      help: "Fetch more of it from the remote.") {
+                DeepenControls { command in
+                    model.runOperation(command, failure: command["op"] as? String == "unshallow"
+                        ? "Couldn’t Fetch the History" : "Couldn’t Fetch More History")
+                }
+            }
+        }
     }
 
     // MARK: Contents（partial clone）

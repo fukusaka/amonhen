@@ -1,6 +1,7 @@
 import AmonhenKit
 import CAmonhen
 import QuartzCore
+import SwiftUI
 import UIKit
 
 /// History の 1 画面。行は表示するときに 256 行ずつコアから受け取る（文字列はコアのメモリを指したまま）。
@@ -29,6 +30,10 @@ final class HistoryViewController: UITableViewController {
     private static let chunkRows = 256
     /// 持っておくチャンクの数（見えている所から遠いものは捨てる）。
     private static let maxChunks = 16
+    /// shallow clone の History の末尾の帯（取り足すボタン）。
+    private let bandState = ShallowBandState()
+    private lazy var band: UIHostingController<ShallowHistoryBand> = UIHostingController(
+        rootView: ShallowHistoryBand(state: bandState) { [weak self] command in self?.fetchMore(command) })
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .short
@@ -90,6 +95,7 @@ final class HistoryViewController: UITableViewController {
                     }
                     print(String(format: "connected in %.2f s, history: %d commits in %.2f s", connected, history.rowCount, loaded))
                     tableView.reloadData()
+                    showBand(history.isShallow)
                     redrawGraph()
                     if ProcessInfo.processInfo.environment["AMONHEN_MEASURE_SCROLL"] == "1" {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ScrollMeasure(tableView: self.tableView).start() }
@@ -100,6 +106,30 @@ final class HistoryViewController: UITableViewController {
                 }
             }
         }
+    }
+
+    /// shallow clone なら、最後の行の下に取り足す帯を置く。
+    private func showBand(_ shown: Bool) {
+        guard shown else {
+            tableView.tableFooterView = nil
+            return
+        }
+        let view = band.view!
+        view.backgroundColor = .clear
+        view.frame = CGRect(x: 0, y: 0, width: tableView.bounds.width, height: ShallowHistoryBand.height)
+        if band.parent == nil {
+            addChild(band)
+            band.didMove(toParent: self)
+        }
+        tableView.tableFooterView = view
+    }
+
+    /// 帯のボタン: `deepen`・`unshallow` を Fetch と同じく実行し、終わったら History を読み直す。
+    private func fetchMore(_ command: [String: Any]) {
+        guard let actions, !bandState.running else { return }
+        bandState.running = true
+        let failure = command["op"] as? String == "unshallow" ? "Couldn’t Fetch the History" : "Couldn’t Fetch More History"
+        actions.perform([command], failure: failure) { [weak self] in self?.bandState.running = false }
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {

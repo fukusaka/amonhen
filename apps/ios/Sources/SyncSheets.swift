@@ -394,7 +394,7 @@ final class RepositoryActions {
     // MARK: - 実行
 
     /// 命令を順に実行し、終わったら読み直す。失敗すれば `failure` を題にして知らせる。
-    func perform(_ commands: [[String: Any]], failure: String) {
+    func perform(_ commands: [[String: Any]], failure: String, done: (() -> Void)? = nil) {
         guard let json = try? commands.map(Repository.json) else { return }
         running += 1
         bars.compactMap(\.item).forEach(layout)
@@ -403,6 +403,7 @@ final class RepositoryActions {
             DispatchQueue.main.async { [self] in
                 running -= 1
                 if case let .failure(error) = result { inform(failure, "\(error)") }
+                done?()
                 onChanged?()
                 refresh()
             }
