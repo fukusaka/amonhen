@@ -263,8 +263,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             let result = Result { try repository.loadStatus() }
             DispatchQueue.main.async { [self] in
                 refreshControl?.endRefreshing()
+                var kept: Set<String>?
                 switch result {
                 case let .success(status):
+                    kept = selectionKeys
                     self.status = status
                     // コンフリクトのファイルは git が index 側にも数えるので、Unmerged の節にだけ出す。
                     applyFilter()
@@ -276,7 +278,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     failure = Self.describe(error)
                 }
                 updateCommitButton()
-                reloadKeepingSelection()
+                reloadKeepingSelection(kept)
                 // 節の数が変わるので、選ぶのは表を読み直した後。
                 if wantsFirstConflict, status != nil {
                     wantsFirstConflict = false
@@ -348,16 +350,36 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     // MARK: - 複数のファイルを選ぶ
 
     /// 表を読み直す。選んでいる間は、同じファイル（同じ側）を選び直す。
-    private func reloadKeepingSelection() {
-        let kept = Set(selectedItems.map { "\($0.1 ? "S" : "W")\($0.0.path)" })
+    /// 選んでいるファイルの印（stage した側か・パス）。行を組み直す前に取る。
+    private var selectionKeys: Set<String> {
+        Set(selectedItems.map { "\($0.1 ? "S" : "W")\($0.0.path)" })
+    }
+
+    /// 表を読み直し、選んでいたファイルを選び直す。stage・unstage で節を移ったファイルは、パスで追う。
+    private func reloadKeepingSelection(_ keys: Set<String>? = nil) {
+        let kept = keys ?? selectionKeys
         tableView.reloadData()
         guard isEditing else { return }
+        var found = Set<String>()
+        var byPath: [String: IndexPath] = [:]
         for section in 0..<tableView.numberOfSections {
             for row in 0..<tableView.numberOfRows(inSection: section) {
                 let indexPath = IndexPath(row: row, section: section)
-                if let (item, staged) = item(at: indexPath), kept.contains("\(staged ? "S" : "W")\(item.path)") {
+                guard let (item, staged) = item(at: indexPath) else { continue }
+                let key = "\(staged ? "S" : "W")\(item.path)"
+                if kept.contains(key) {
                     tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+                    found.insert(item.path)
+                } else if byPath[item.path] == nil {
+                    byPath[item.path] = indexPath
                 }
+            }
+        }
+        for key in kept {
+            let path = String(key.dropFirst())
+            if !found.contains(path), let indexPath = byPath[path] {
+                tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+                found.insert(path)
             }
         }
         updateSelectionBar()
@@ -1254,6 +1276,54 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             actions.perform([["op": "saveIgnoreFiles", "gitignore": gitignore, "exclude": files.exclude]],
                             failure: "Couldn’t Change .gitignore")
         }
+    }
+
+    // MARK: - キーボード（macOS と同じく、Space で stage・unstage、⌫ で変更を捨てる）
+
+    override var keyCommands: [UIKeyCommand]? {
+        // 文字を打っている欄（メッセージ・絞り込み）では、Space と ⌫ はその欄のもの。
+        guard !message.isFirstResponder, navigationItem.searchController?.searchBar.searchTextField.isFirstResponder != true
+        else { return super.keyCommands }
+        let toggle = UIKeyCommand(title: "Stage or Unstage", action: #selector(toggleSelectedFiles), input: " ")
+        let discard = UIKeyCommand(title: "Discard Changes…", action: #selector(discardSelectedFile), input: "\u{8}")
+        toggle.wantsPriorityOverSystemBehavior = true
+        discard.wantsPriorityOverSystemBehavior = true
+        return (super.keyCommands ?? []) + [toggle, discard]
+    }
+
+    /// 選んでいるファイル（選んでいる間はそのすべて、そうでなければ開いている 1 つ）。
+    private var keyboardTargets: [(StatusItem, Bool)] {
+        if isEditing { return selectedItems }
+        return tableView.indexPathForSelectedRow.flatMap(item(at:)).map { [$0] } ?? []
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(toggleSelectedFiles) {
+            return !busy && keyboardTargets.contains { $0.0.kind != .unmerged || !$0.1 }
+        }
+        if action == #selector(discardSelectedFile) {
+            let targets = keyboardTargets
+            return !busy && targets.count == 1 && !targets[0].1 && targets[0].0.kind != .unmerged
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// stage したものは unstage、していないものは stage する（コンフリクトは stage で解決済みにする）。
+    @objc private func toggleSelectedFiles() {
+        let targets = keyboardTargets
+        let toUnstage = targets.filter { $0.1 }.map(\.0)
+        let toStage = targets.filter { !$0.1 }.map(\.0)
+        let unstagePaths = toUnstage.map(\.path)
+        let stagePaths = toStage.map(\.path)
+        perform { [repository] in
+            if !unstagePaths.isEmpty { try repository.unstage(paths: unstagePaths) }
+            if !stagePaths.isEmpty { try repository.stage(paths: stagePaths) }
+        }
+    }
+
+    @objc private func discardSelectedFile() {
+        guard let (item, _) = keyboardTargets.first else { return }
+        discard(item)
     }
 
     /// 1 ファイルの変更を捨てる前に確かめる。作業ツリーを index の内容に戻すので、stage した分は残る。
