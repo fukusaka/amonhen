@@ -245,7 +245,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | `#issue` の補完 | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Commit and Push・Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`。<br>TUI: `Ctrl-p` でコミットしてから push を尋ねる。`a` で amend。<br>iOS: Commit だけ。 |
 | Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: Working Copy の `F`。Tab で squash! に切り替える。<br>iOS: Message の見出しの ⊕ のメニュー。 |
-| hooks の出力のシート | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: 1 行目を一番下の行に出し、`!` で全部を枠に出す。 |
+| hooks の出力のシート | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: 1 行目を一番下の行に出し、`!` で全部を枠に出す。<br>iOS: SSH 先の活動の記録から、git が書いた出力を読む。コミットの失敗も同じシートで。 |
 | Commit が押せない理由を出す | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | ボタンのツールチップに。<br>TUI: 一番下の行に。<br>iOS: ボタンの題の下に。 |
 | HEAD → 作業ツリーの 1 つの差分と、行・hunk のチェック | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | macOS: All の側。stage 済みの行はチェックの代わりに塗った帯。<br>VSCode: All の側、エンジンがあれば（同じ帯）。なければ別々の未ステージ・ステージ済みの差分で行をステージ。<br>CLI: `diff --combined`・`stage --rows`。 |
 | Unstaged・Staged・All（見る側は Working Copy で 1 つ） | ✓ | ✓ | ✓ | ✓ | ✓ | △ | △ | VSCode: エンジンがあれば。なければ Staged と Unstaged の節が、それぞれの側を出す。<br>CLI: `diff`・`diff --staged`・`diff --combined`。<br>TUI: 差分の `s` で側を切り替える。<br>iOS: Staged と Unstaged の節が、それぞれの側を出す。All はない。 |

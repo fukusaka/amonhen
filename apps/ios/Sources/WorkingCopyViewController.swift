@@ -398,7 +398,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     /// `work` を裏で行い、終わったら状態を読み直す。失敗はアラートで知らせる。
     private func perform(
-        _ work: @escaping @Sendable () throws -> Void, committed: Bool = false, then: (() -> Void)? = nil
+        _ work: @escaping @Sendable () throws -> Void, committed: Bool = false, failureSheet: String? = nil,
+        then: (() -> Void)? = nil
     ) {
         busy = true
         updateCommitButton()
@@ -406,7 +407,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             let result = Result { try work() }
             DispatchQueue.main.async { [self] in
                 busy = false
-                if case let .failure(error) = result {
+                if case let .failure(error) = result, let failureSheet {
+                    // hooks で止まったときは出力が長いので、読めるシートで出す（macOS と同じ）。
+                    HookOutputSheet.show(title: failureSheet, text: Self.describe(error), on: view.window == nil ? (openedPage ?? self) : self)
+                } else if case let .failure(error) = result {
                     let alert = UIAlertController(title: "Failed", message: Self.describe(error), preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     // 差分のページからの操作なら、見えているそのページに出す（iPhone では Working Copy は隠れている）。
@@ -439,7 +443,22 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, hasStaged else { return }
         message.resignFirstResponder()
-        perform({ [repository] in try repository.commit(message: text, amend: false) }, committed: true)
+        // hooks（pre-commit・commit-msg など）が何か書いていれば見せる（macOS と同じ）。git は SSH 先で動くので、その
+        // 記録を読む。時計は SSH 先のものなので、コミットの前の最後の番号より後の記録から探す。
+        final class Output: @unchecked Sendable { var text: String? }
+        let output = Output()
+        perform({ [repository] in
+            struct Records: Decodable { let records: [ActivityRecord] }
+            let records = { (try? repository.info(["op": "remoteActivity"], as: Records.self).records) ?? [] }
+            let before = records().map(\.seq).max() ?? 0
+            try repository.commit(message: text, amend: false)
+            output.text = records().last(where: {
+                $0.seq > before && $0.kind == "git" && $0.label.hasPrefix("git commit") && $0.ok == true
+            })?.output
+        }, committed: true, failureSheet: "Couldn’t Commit") { [weak self] in
+            guard let self, let text = output.text, !text.isEmpty else { return }
+            HookOutputSheet.show(title: "Committed (hooks output)", text: text, on: view.window == nil ? (openedPage ?? self) : self)
+        }
     }
 
     // MARK: - 表
@@ -771,5 +790,27 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 ("Discard", .destructive, { actions.perform([["op": "discard", "paths": [item.path]]], failure: "Couldn’t Discard") }),
             ])
         }
+    }
+}
+
+/// hooks の出力（git が標準エラーに書いたもの）を等幅の字体で読めるシート（macOS の HookOutputSheet）。
+enum HookOutputSheet {
+    static func show(title: String, text: String, on host: UIViewController) {
+        let page = UIViewController()
+        page.title = title
+        let view = UITextView()
+        view.isEditable = false
+        view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        view.text = text
+        view.alwaysBounceVertical = true
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        page.view = view
+        let navigation = UINavigationController(rootViewController: page)
+        page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak navigation] _ in
+            navigation?.dismiss(animated: true)
+        })
+        navigation.sheetPresentationController?.detents = [.medium(), .large()]
+        navigation.sheetPresentationController?.prefersGrabberVisible = true
+        host.present(navigation, animated: true)
     }
 }
