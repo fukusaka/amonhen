@@ -5,7 +5,7 @@ import UIKit
 /// （untracked を含む）。ファイルを押すと右の列（iPhone では次のページ）に差分を出し、左へのスワイプか
 /// 見出しのボタンで stage・unstage する。右へのスワイプと長押しで変更を捨てる（Undo できる。untracked は
 /// 消すので戻せない）。状態は SSH 先から読むので、操作はどれも裏のスレッドで行う。
-final class WorkingCopyViewController: UITableViewController, UITextViewDelegate {
+final class WorkingCopyViewController: UITableViewController, UITextViewDelegate, UISearchResultsUpdating {
     private let repository: Repository
     /// 書きかけのメッセージを覚える鍵（場所ごと。macOS と同じく、コミットするまでアプリを終えても残る）。
     private let draftKey: String
@@ -14,6 +14,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var unstaged: [StatusItem] = []
     /// コンフリクトのファイル（Unmerged の節）。
     private var conflicts: [StatusItem] = []
+    /// パスの絞り込み（macOS の Filter by path。小文字で、部分一致）。
+    private var query = ""
+    /// 絞り込む前にステージしてあるものがあるか（Commit を押せるかは絞り込みによらない）。
+    private var hasStaged: Bool { status?.items.contains { $0.kind != .unmerged && $0.isStaged } ?? false }
     private var failure: String?
     private var busy = false
     private let message = UITextView()
@@ -51,6 +55,14 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         super.viewDidLoad()
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "file")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "commit")
+        let search = UISearchController(searchResultsController: nil)
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = "Filter by Path"
+        search.searchBar.autocapitalizationType = .none
+        search.searchBar.autocorrectionType = .no
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = true
         refreshControl = UIRefreshControl()
         refreshControl?.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
         message.font = .preferredFont(forTextStyle: .body)
@@ -123,9 +135,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 case let .success(status):
                     self.status = status
                     // コンフリクトのファイルは git が index 側にも数えるので、Unmerged の節にだけ出す。
-                    conflicts = status.items.filter { $0.kind == .unmerged }
-                    staged = status.items.filter { $0.kind != .unmerged && $0.isStaged }
-                    unstaged = status.items.filter { $0.kind != .unmerged && $0.isUnstaged }
+                    applyFilter()
                     failure = nil
                     onChange?(false, status.items.count)
                     reopen()
@@ -141,6 +151,23 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 }
             }
         }
+    }
+
+    /// 状態を、パスの絞り込みに合わせて節に分ける。
+    private func applyFilter() {
+        let items = (status?.items ?? []).filter { query.isEmpty || $0.path.lowercased().contains(query) }
+        // コンフリクトのファイルは git が index 側にも数えるので、Unmerged の節にだけ出す。
+        conflicts = items.filter { $0.kind == .unmerged }
+        staged = items.filter { $0.kind != .unmerged && $0.isStaged }
+        unstaged = items.filter { $0.kind != .unmerged && $0.isUnstaged }
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let next = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        guard next != query else { return }
+        query = next
+        applyFilter()
+        tableView.reloadData()
     }
 
     private static func describe(_ error: Error) -> String {
@@ -293,12 +320,12 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     private func updateCommitButton() {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        commitButton.isEnabled = !busy && !staged.isEmpty && !text.isEmpty
+        commitButton.isEnabled = !busy && hasStaged && !text.isEmpty
         var configuration = commitButton.configuration
         configuration?.showsActivityIndicator = busy
         // 押せない理由をボタンの下の行に（macOS はツールチップ）。
         var reasons: [String] = []
-        if !busy, staged.isEmpty { reasons.append("No files are staged") }
+        if !busy, !hasStaged { reasons.append("No files are staged") }
         if !busy, text.isEmpty { reasons.append("Write a commit message") }
         configuration?.subtitle = reasons.isEmpty ? nil : reasons.joined(separator: " · ")
         configuration?.titleAlignment = .center
@@ -365,7 +392,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     private func commit() {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !staged.isEmpty else { return }
+        guard !text.isEmpty, hasStaged else { return }
         message.resignFirstResponder()
         perform({ [repository] in try repository.commit(message: text, amend: false) }, committed: true)
     }
@@ -460,7 +487,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         default: unstaged
         }
         guard indexPath.row < items.count else {
-            content.text = failure ?? (status == nil ? "Loading…" : "No changes")
+            content.text = failure ?? (status == nil ? "Loading…" : query.isEmpty ? "No changes" : "No changed files match “\(query)”")
             content.textProperties.color = .secondaryLabel
             cell.contentConfiguration = content
             cell.selectionStyle = .none
