@@ -155,7 +155,7 @@ final class Session: @unchecked Sendable {
                     UserDefaults.standard.set(true, forKey: Self.pushKey(consent.host))
                     return try attempt(Self.hostOptions(for: location))
                 case .once:
-                    return try attempt(#"{"send_engine":"\#(consent.hash)"}"#)
+                    return try attempt(#"{"sendEngine":"\#(consent.hash)"}"#)
                 }
             }
         }
