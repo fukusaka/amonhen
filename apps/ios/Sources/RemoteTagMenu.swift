@@ -111,13 +111,13 @@ extension RepositoryActions {
         return menu
     }
 
-    private func pushTag(_ name: String, to remote: String) {
+    func pushTag(_ name: String, to remote: String) {
         ask("Push \(name) to \(remote)?", "Everyone who fetches from \(remote) gets it. \(Self.cantUndo)", actions: [("Push", .default, { [self] in
             perform([["op": "pushTags", "remote": remote, "names": [name]]], failure: "Couldn’t Push")
         })])
     }
 
-    private func replaceTag(_ name: String, on remote: String) {
+    func replaceTag(_ name: String, on remote: String) {
         ask("Replace \(name) on \(remote)?",
             "\(remote) has a different tag with this name; yours replaces it for everyone who fetches. \(Self.cantUndo)",
             actions: [("Replace", .destructive, { [self] in

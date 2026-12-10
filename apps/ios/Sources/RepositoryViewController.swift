@@ -1,4 +1,5 @@
 import AmonhenKit
+import SwiftUI
 import UIKit
 
 /// 1 つのリポジトリの窓。広い画面（iPad）では macOS と同じく、左にサイドバー、真ん中に History、
@@ -229,7 +230,7 @@ func placeholderPage(_ title: String) -> UIViewController {
 }
 
 /// 左の列。Workspace（History）と、ブランチ・リモート・タグ。押すとそのコミットを History で選ぶ。
-final class SidebarViewController: UICollectionViewController {
+final class SidebarViewController: UICollectionViewController, UIPopoverPresentationControllerDelegate {
     enum Section: Int, CaseIterable {
         case workspace, branches, remotes, tags
 
@@ -257,6 +258,8 @@ final class SidebarViewController: UICollectionViewController {
         var isRemote = false
         /// 下に行がある（開閉の印を出す）。
         var hasChildren = false
+        /// タグの、リモートでの様子の印（押すと吹き出し）。
+        var tagMark: TagMark?
     }
 
     struct Mark: Hashable {
@@ -320,8 +323,12 @@ final class SidebarViewController: UICollectionViewController {
                 content.textProperties.font = .preferredFont(forTextStyle: .headline)
             }
             cell.contentConfiguration = content
-            cell.accessories = item.hasChildren ? [.outlineDisclosure(options: .init(style: .cell))]
-                : item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
+            if let mark = item.tagMark {
+                cell.accessories = [.customView(configuration: self.tagMarkButton(mark, item: item))]
+            } else {
+                cell.accessories = item.hasChildren ? [.outlineDisclosure(options: .init(style: .cell))]
+                    : item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
+            }
         }
         data = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, path, item in
             path.item == 0
@@ -479,7 +486,7 @@ final class SidebarViewController: UICollectionViewController {
         }
         apply(section: .branches, items(.local, .branches))
         applyRemotes()
-        apply(section: .tags, items(.tag, .tags), expanded: false)
+        applyTags()
         show(stashes: refs.items.filter { $0.kind == .stash }.count)
         // リモートの一覧（ブランチのないリモートも）と、それぞれのタグの様子（最後の fetch のときに読んだもの）。
         guard let repository = actions?.repository else { return }
@@ -489,8 +496,54 @@ final class SidebarViewController: UICollectionViewController {
                 guard let self, tagRemotes != self.tagRemotes else { return }
                 self.tagRemotes = tagRemotes
                 self.applyRemotes()
+                self.applyTags()
             }
         }
+    }
+
+    /// タグ。リモートにない・別のタグがあるリモートがあれば、行の右端に印。
+    private func applyTags() {
+        let tags = (refs?.items ?? []).filter { $0.kind == .tag }.map {
+            Item(section: .tags, name: $0.name, target: $0.target, isHead: false, detail: nil, tagMark: TagMark($0.name, tagRemotes))
+        }
+        apply(section: .tags, tags, expanded: false)
+    }
+
+    private func tagMarkButton(_ mark: TagMark, item: Item) -> UICellAccessory.CustomViewConfiguration {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: mark.symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+        button.tintColor = mark.color
+        button.accessibilityLabel = mark.title
+        button.addAction(UIAction { [weak self, weak button] _ in
+            guard let self, let button else { return }
+            showTagStatus(item, mark: mark, from: button)
+        }, for: .primaryActionTriggered)
+        return .init(customView: button, placement: .trailing(), reservedLayoutWidth: .actual)
+    }
+
+    /// 印を押したときの吹き出し（iPhone でも吹き出しのまま）。
+    private func showTagStatus(_ item: Item, mark: TagMark, from button: UIView) {
+        guard let actions else { return }
+        let rows = remoteNames.map { remote in
+            TagStatusView.Row(remote: remote, state: tagRemotes?.state(of: item.name, on: remote),
+                              checked: tagRemotes?.checked(remote).map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) })
+        }
+        let commit = item.target.map { String($0.map { String(format: "%02x", $0) }.joined().prefix(12)) }
+        weak var popover: UIViewController?
+        let controller = UIHostingController(rootView: TagStatusView(
+            name: item.name, commit: commit, mark: mark, rows: rows,
+            onPush: { remote in popover?.dismiss(animated: true) { actions.pushTag(item.name, to: remote) } },
+            onReplace: { remote in popover?.dismiss(animated: true) { actions.replaceTag(item.name, on: remote) } }))
+        popover = controller
+        controller.sizingOptions = .preferredContentSize
+        controller.modalPresentationStyle = .popover
+        controller.popoverPresentationController?.sourceView = button
+        controller.popoverPresentationController?.delegate = self
+        present(controller, animated: true)
+    }
+
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
     }
 
     /// Remotes の下にリモート、その下にそのブランチ（macOS のサイドバーと同じ形）。
