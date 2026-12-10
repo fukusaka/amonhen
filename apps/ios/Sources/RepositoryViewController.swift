@@ -183,6 +183,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         banner.onWorkingCopy = { [weak self] in self?.showMiddle(.workingCopy) }
         banner.onContinue = { [weak self] in self?.actions.continueSequence() }
         banner.onSkip = { [weak self] in self?.actions.skipStep() }
+        banner.onRetryThreeWay = { [weak self] in self?.actions.retryThreeWay() }
         banner.onAbort = { [weak self] in self?.actions.abortSequence() }
         actions.refresh()
         // 変更の数をサイドバーに出すため、最初に一度読む。

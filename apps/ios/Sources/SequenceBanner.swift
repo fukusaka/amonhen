@@ -11,6 +11,8 @@ final class SequenceBanner: UIView {
     private let workingCopy = UIButton(configuration: .plain())
     private let continueButton = UIButton(configuration: .filled())
     private let skip = UIButton(configuration: .gray())
+    /// 当たらなかったパッチを 3-way で当て直す（git am で 3-way なしで止まったとき）。
+    private let retry = UIButton(configuration: .filled())
     private let abort = UIButton(configuration: .gray())
     /// 帯の中身（この下は home indicator の余白で、色だけ敷く）。
     let content = UIStackView()
@@ -30,6 +32,7 @@ final class SequenceBanner: UIView {
     var onWorkingCopy: (() -> Void)?
     var onContinue: (() -> Void)?
     var onSkip: (() -> Void)?
+    var onRetryThreeWay: (() -> Void)?
     var onAbort: (() -> Void)?
 
     override init(frame: CGRect) {
@@ -58,6 +61,7 @@ final class SequenceBanner: UIView {
         for (button, name, action) in [
             (workingCopy, "Working Copy", #selector(openWorkingCopy)), (continueButton, "Continue", #selector(continueSequence)),
             (skip, "Skip", #selector(skipStep)), (abort, "Abort", #selector(abortSequence)),
+            (retry, "Retry 3-Way", #selector(retryThreeWay)),
         ] {
             button.configuration?.title = name
             button.configuration?.buttonSize = .small
@@ -71,7 +75,7 @@ final class SequenceBanner: UIView {
         let gap = UIView()
         gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
         gap.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let buttons = UIStackView(arrangedSubviews: [workingCopy, gap, continueButton, skip, abort])
+        let buttons = UIStackView(arrangedSubviews: [workingCopy, retry, gap, continueButton, skip, abort])
         buttons.spacing = 8
         content.axis = .vertical
         // 帯の高さは中身で決める（中身を伸ばさない）。
@@ -110,6 +114,7 @@ final class SequenceBanner: UIView {
     @objc private func openWorkingCopy() { onWorkingCopy?() }
     @objc private func continueSequence() { onContinue?() }
     @objc private func skipStep() { onSkip?() }
+    @objc private func retryThreeWay() { onRetryThreeWay?() }
     @objc private func abortSequence() { onAbort?() }
 
     /// 中身を `sequence` と残っているコンフリクトの数にする。
@@ -120,8 +125,11 @@ final class SequenceBanner: UIView {
         // いつも見えるのでコンフリクトのときだけだが、iPhone では History から 1 段戻らないと見えない。
         workingCopy.isHidden = conflicts == 0 && sequence.editing != true
         skip.isHidden = !["rebase", "cherry-pick", "am"].contains(sequence.kind)
+        // macOS の Retry with 3-Way Merge（iPhone の幅に収まるよう短く）。出ているときはこれを強調する。
+        let canRetry = Self.canRetryThreeWay(sequence, conflicts: conflicts)
+        retry.isHidden = !canRetry
         // コンフリクトが残っている間は Continue できない（git が断る）ので、強調しない。
-        continueButton.configuration = conflicts == 0 ? .filled() : .gray()
+        continueButton.configuration = conflicts == 0 && !canRetry ? .filled() : .gray()
         continueButton.configuration?.title = "Continue"
         continueButton.configuration?.buttonSize = .small
         continueButton.configuration?.titleLineBreakMode = .byClipping
@@ -148,6 +156,10 @@ final class SequenceBanner: UIView {
         return "\(title) · step \(current) of \(total)"
     }
 
+    static func canRetryThreeWay(_ s: SequenceInfo, conflicts: Int) -> Bool {
+        s.kind == "am" && conflicts == 0 && s.threeWay != true && s.retried != true && s.empty != true
+    }
+
     /// 2 行目: どこで・なぜ止まっていて、次に何をすればよいか。
     static func detail(_ s: SequenceInfo, conflicts: Int) -> String {
         let subject = s.step?.subject.map { "“\($0)”" }
@@ -163,7 +175,9 @@ final class SequenceBanner: UIView {
         }
         if s.kind == "am", s.retried != true {
             if s.empty == true { return "\(subject ?? "") has no changes (a cover letter?). Skip it." }
-            return "\(subject ?? "") doesn’t apply. Apply it by hand and Continue, or Skip it."
+            return s.threeWay == true
+                ? "\(subject ?? "") doesn’t apply. Apply it by hand and Continue, or Skip it."
+                : "\(subject ?? "") doesn’t apply. Retry it with a 3-way merge to resolve conflicts, apply it by hand and Continue, or Skip it."
         }
         return "Conflicts resolved. Continue to finish, or Abort to go back to where you started."
     }
@@ -175,6 +189,7 @@ private extension UIFont {
 
 extension RepositoryActions {
     func continueSequence() { perform([["op": "continue"]], failure: "Couldn’t Continue") }
+    func retryThreeWay() { perform([["op": "amThreeWay"]], failure: "Couldn’t Retry") }
     func skipStep() { perform([["op": "skip"]], failure: "Couldn’t Skip") }
     func abortSequence() { perform([["op": "abort"]], failure: "Couldn’t Abort") }
 }
