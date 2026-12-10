@@ -987,6 +987,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         guard let actions else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
             UIAction(title: "New Branch…", image: UIImage(systemName: "plus")) { _ in actions.newBranch() },
+            UIAction(title: "New Orphan Branch…", image: UIImage(systemName: "leaf")) { _ in actions.newOrphanBranch() },
             UIAction(title: "Clean Up Branches…", image: UIImage(systemName: "wand.and.sparkles")) { _ in actions.cleanUpBranches() },
         ]) })
     }

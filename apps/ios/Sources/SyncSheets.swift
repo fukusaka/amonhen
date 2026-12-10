@@ -826,6 +826,30 @@ final class RepositoryActions {
     }
 }
 
+extension RepositoryActions {
+    /// 履歴のない新しいブランチに切り替える（gh-pages など）。macOS と同じく、既定は git switch --orphan と同じく空から。
+    /// 今のファイルを残せば（git checkout --orphan）、stage したまま最初のコミットの材料になる。
+    func newOrphanBranch() {
+        let alert = UIAlertController(title: "New Orphan Branch",
+                                      message: "A branch with no history. It is checked out, and is created by its first commit.",
+                                      preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "Name of the branch"
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        let create = { [self, weak alert] (keepFiles: Bool) in
+            let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard !name.isEmpty else { return }
+            perform([["op": "createOrphanBranch", "name": name, "keepFiles": keepFiles]], failure: "Couldn’t Create the Branch")
+        }
+        alert.addAction(UIAlertAction(title: "Create", style: .default) { _ in create(false) })
+        alert.addAction(UIAlertAction(title: "Create, Keeping the Files", style: .default) { _ in create(true) })
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        host?.present(alert, animated: true)
+    }
+}
+
 /// ブランチの一覧（今のブランチに ✓、手元のブランチ、手元にないリモートのブランチ）。上の欄で名前を絞り込む。
 final class BranchPicker: UITableViewController, UISearchResultsUpdating {
     enum Target { case local(String), remote(String), new }
