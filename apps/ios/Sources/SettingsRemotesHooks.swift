@@ -90,6 +90,13 @@ extension RepositorySettingsModel {
         run([["op": "createHook", "name": name]], failure: "Couldn’t Create the Hook") { if case .success = $0 { then() } }
     }
 
+    /// フックの中身を書き換える（実行の許可はそのまま）。
+    func saveHook(_ name: String, _ text: String, then: @escaping (_ saved: Bool) -> Void) {
+        run([["op": "saveHook", "name": name, "text": text]], failure: "Couldn’t Save the Hook") {
+            if case .success = $0 { then(true) } else { then(false) }
+        }
+    }
+
     /// `git lfs track`（`track` が false なら `untrack`）。
     func lfsTrack(_ pattern: String, _ track: Bool) {
         run([["op": "lfsTrack", "pattern": pattern, "track": track]], failure: track ? "Couldn’t Track the Pattern" : "Couldn’t Remove the Pattern")
@@ -377,8 +384,7 @@ struct HooksLFSPage: View {
         }
         .sheet(item: $showing) { hook in
             NavigationStack {
-                HookScriptView(model: model, name: hook.name)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showing = nil } } }
+                HookScriptView(model: model, name: hook.name) { showing = nil }
             }
         }
         .confirmationDialog("Create Hook", isPresented: $creating, titleVisibility: .visible) {
@@ -408,26 +414,61 @@ struct HooksLFSPage: View {
     }
 }
 
-/// フックの中身（読むだけ。SSH 先のファイルなので、ここでは書き換えない）。
+/// フックの中身を見て書き換える（macOS は外のエディタで開く。iOS では SSH 先のファイルをここで直す）。
+/// Save で書き、実行の許可（Enabled）はそのまま。書き換えた後は、閉じる前に捨てるか確かめる。
 private struct HookScriptView: View {
     let model: RepositorySettingsModel
     let name: String
-    @State private var text: String?
+    let close: () -> Void
+    @State private var original: String?
+    @State private var text = ""
     @State private var loaded = false
+    @State private var saving = false
+    @State private var confirmingDiscard = false
+
+    private var changed: Bool { original != nil && text != original }
 
     var body: some View {
-        ScrollView([.vertical, .horizontal]) {
-            Text(text ?? (loaded ? "Can’t read the hook." : ""))
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding()
+        Group {
+            if original != nil {
+                TextEditor(text: $text)
+                    .font(.system(.footnote, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal, 8)
+            } else {
+                Text(loaded ? "Can’t read the hook." : "")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveDismissDisabled(changed)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(changed ? "Cancel" : "Done") { changed ? (confirmingDiscard = true) : close() }
+            }
+            if original != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        model.saveHook(name, text) { saved in
+                            saving = false
+                            if saved { close() }
+                        }
+                    }
+                    .disabled(!changed || saving)
+                }
+            }
+        }
+        .confirmationDialog("Discard your changes to \(name)?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) { close() }
+        }
         .onAppear {
             model.hookText(name) {
-                text = $0
+                original = $0
+                text = $0 ?? ""
                 loaded = true
             }
         }
