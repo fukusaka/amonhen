@@ -133,7 +133,88 @@ final class Session: @unchecked Sendable {
         let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("history")
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        // 試作では送る前に聞かない（エンジンの承認の画面はまだない）。
-        return try Repository(location: location, ssh: ssh(), daemons: engines, cacheDirectory: cache, hostOptions: #"{"push":true}"#)
+        let attempt = { (options: String?) in
+            try Repository(location: location, ssh: self.ssh(), daemons: engines, cacheDirectory: cache, hostOptions: options)
+        }
+        // SSH 先にエンジンを送る前は聞く（macOS の EngineConsent と同じ）。「いつも送る」は SSH 先ごとに覚える。
+        do {
+            return try attempt(Self.hostOptions(for: location))
+        } catch {
+            guard let consent = EngineConsent.find(in: "\(error)") else { throw error }
+            // 同じ SSH 先を続けて開いても、聞くのは 1 回。
+            asking.lock()
+            defer { asking.unlock() }
+            do {
+                return try attempt(Self.hostOptions(for: location))
+            } catch {
+                guard let consent = EngineConsent.find(in: "\(error)") ?? Optional(consent) else { throw error }
+                switch EngineConsent.ask(consent) {
+                case .dontSend:
+                    throw AmonhenError(description: "Amon Hen didn’t send its engine to \(consent.host), so the repository can’t be opened. Open it again to be asked again, or install amonhen on the host’s PATH.")
+                case .always:
+                    UserDefaults.standard.set(true, forKey: Self.pushKey(consent.host))
+                    return try attempt(Self.hostOptions(for: location))
+                case .once:
+                    return try attempt(#"{"send_engine":"\#(consent.hash)"}"#)
+                }
+            }
+        }
+    }
+
+    private let asking = NSLock()
+
+    /// SSH 先ごとの「聞かずに送る」の鍵（`user@host:port`）。
+    static func pushKey(_ host: String) -> String { "sendEngineWithoutAsking." + host }
+
+    /// `location` の SSH 先の選択（JSON）。聞かずに送ると答えた SSH 先なら `push`、ほかは聞く（nil）。
+    static func hostOptions(for location: String) -> String? {
+        guard let url = URL(string: location), let host = url.host else { return nil }
+        let user = url.user ?? ProcessInfo.processInfo.environment["AMONHEN_USER"] ?? "git"
+        let authority = "\(user)@\(host)" + (url.port.map { ":\($0)" } ?? "")
+        if ProcessInfo.processInfo.environment["AMONHEN_PUSH"] == "1" { return #"{"push":true}"# }
+        return UserDefaults.standard.bool(forKey: pushKey(authority)) ? #"{"push":true}"# : nil
+    }
+}
+
+/// SSH 先にエンジンを送る前の、利用者の承認（コアの `EngineConsent`）。コアは送ってよいかを決めていない SSH 先には
+/// 送らず、エラーの文の終わりに `[amonhen:send-engine {JSON}]` を載せて返す。
+struct EngineConsent: Decodable {
+    let host: String
+    let platform: String
+    let size: UInt64
+    let hash: String
+    /// 前に送ったエンジンを新しい版に入れ替える。
+    let update: Bool
+
+    static func find(in message: String) -> EngineConsent? {
+        guard let start = message.range(of: "[amonhen:send-engine ")?.upperBound,
+              let end = message[start...].firstIndex(of: "}") else { return nil }
+        return try? JSONDecoder().decode(EngineConsent.self, from: Data(message[start...end].utf8))
+    }
+
+    enum Answer { case once, always, dontSend }
+
+    /// 利用者に聞く（いちばん上の画面に出す）。裏のスレッドから呼び、答えるまで待つ。
+    static func ask(_ consent: EngineConsent) -> Answer {
+        let done = DispatchSemaphore(value: 0)
+        var answer = Answer.dontSend
+        DispatchQueue.main.async {
+            let size = String(format: "%.1f", Double(consent.size) / 1e6)
+            let alert = UIAlertController(
+                title: consent.update ? "Send a new version of the engine to \(consent.host)?" : "Send the engine to \(consent.host)?",
+                message: "To open repositories on this host, Amon Hen puts its engine (amonhen, \(size) MB, \(consent.platform)) on the host and runs it there.",
+                preferredStyle: .alert)
+            let finish = { (chosen: Answer) in answer = chosen; done.signal() }
+            alert.addAction(UIAlertAction(title: "Send", style: .default) { _ in finish(.once) })
+            alert.addAction(UIAlertAction(title: "Always Send to This Host", style: .default) { _ in finish(.always) })
+            alert.addAction(UIAlertAction(title: "Don’t Send", style: .cancel) { _ in finish(.dontSend) })
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            var top = scene?.keyWindow?.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            guard let top else { return finish(.dontSend) }
+            top.present(alert, animated: true)
+        }
+        done.wait()
+        return answer
     }
 }
