@@ -36,6 +36,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// 直前のコミットを直している（macOS の Amend のチェック）。
     private var amending = false
     private let placeholder = UILabel()
+    /// 1 行目の長さ（macOS の欄の数。50 を超えたら黄、72 を超えたら橙）。
+    private let summaryCount = UILabel()
     /// 差分を出しているファイル（stage した側か）。読み直したら差分も出し直す。
     private var opened: (path: String, staged: Bool)?
     /// 出している差分のページ。iPhone では Working Copy が隠れているので、hunk・行の操作の後はこのページを読み直す。
@@ -83,6 +85,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         message.isScrollEnabled = false
         message.delegate = self
         placeholder.text = "Commit message"
+        summaryCount.font = .monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
+        summaryCount.accessibilityLabel = "Summary Length"
         placeholder.font = message.font
         placeholder.textColor = .placeholderText
         placeholder.translatesAutoresizingMaskIntoConstraints = false
@@ -385,6 +389,33 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         textViewDidChange(message)
     }
 
+    /// 1 行目の長さを数え、本文の 72 文字を超えた分に色を敷く（git の慣習。macOS は 72 桁の縦線だが、iPhone の幅では
+    /// 72 桁が欄に収まらないので、TUI と同じく超えた文字を目立たせる）。かな漢字の変換の途中は触らない。
+    private func updateLengthMarks() {
+        let text = message.text ?? ""
+        let lines = text.components(separatedBy: "\n")
+        let length = lines.first?.count ?? 0
+        summaryCount.text = length == 0 ? nil : "\(length)"
+        summaryCount.textColor = length > 72 ? .systemOrange : length > 50 ? .systemYellow : .tertiaryLabel
+        guard message.markedTextRange == nil else { return }
+        let storage = message.textStorage
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        storage.removeAttribute(.backgroundColor, range: whole)
+        var offset = 0
+        for (index, line) in lines.enumerated() {
+            let utf16 = line.utf16.count
+            if index > 0, line.count > 72 {
+                let start = line.index(line.startIndex, offsetBy: 72)
+                let skipped = line[..<start].utf16.count
+                storage.addAttribute(.backgroundColor, value: UIColor.systemOrange.withAlphaComponent(0.25),
+                                     range: NSRange(location: offset + skipped, length: utf16 - skipped))
+            }
+            offset += utf16 + 1
+        }
+        storage.endEditing()
+    }
+
     private func updateCommitButton() {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         commitButton.isEnabled = canCommit
@@ -403,6 +434,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     func textViewDidChange(_ textView: UITextView) {
         placeholder.isHidden = !message.text.isEmpty
+        updateLengthMarks()
         updateCommitButton()
         if message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             UserDefaults.standard.removeObject(forKey: draftKey)
@@ -444,6 +476,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     message.text = ""
                     UserDefaults.standard.removeObject(forKey: draftKey)
                     placeholder.isHidden = false
+                    updateLengthMarks()
                     onChange?(true, 0)
                     fillTemplate()
                 }
@@ -553,7 +586,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             recent.accessibilityLabel = "Recent Messages"
             recent.showsMenuAsPrimaryAction = true
             recent.menu = recentMenu()
-            let buttons = UIStackView(arrangedSubviews: [recent, insert])
+            let buttons = UIStackView(arrangedSubviews: [summaryCount, recent, insert])
             buttons.spacing = 16
             let stack = UIStackView(arrangedSubviews: [header, buttons])
             stack.alignment = .center
