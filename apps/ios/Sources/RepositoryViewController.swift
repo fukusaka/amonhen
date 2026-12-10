@@ -71,6 +71,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.history.select(commit: target)
         }
         sidebar.onWorkspace = { [weak self] page in self?.showMiddle(page) }
+        sidebar.onConflicts = { [weak self] in
+            self?.showMiddle(.workingCopy)
+            self?.workingCopy.selectFirstConflict()
+        }
         workingCopy.onOpen = { [weak self] page in self?.showRight(page) }
         settings.onOpen = { [weak self] page in self?.showRight(page) }
         settings.model.onChanged = { [weak self] in
@@ -80,6 +84,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy.onRefresh = { [weak self] page in self?.replaceRight(page) }
         workingCopy.onChange = { [weak self] committed, count in
             self?.sidebar.show(changes: count)
+            self?.sidebar.show(conflicts: self?.workingCopy.conflictCount ?? 0)
             // stage してコンフリクトを解いたかもしれない（帯の中身を変える）。
             if !committed { self?.actions.refreshSequence() }
             if committed {
@@ -156,6 +161,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     /// 途中の操作の帯を出す・隠す。
     private func showSequence(_ sequence: SequenceInfo?, conflicts: Int) {
+        sidebar.show(conflicts: conflicts)
         if let sequence { banner.show(sequence, conflicts: conflicts) }
         banner.isHidden = sequence == nil
         view.bringSubviewToFront(banner)
@@ -254,6 +260,8 @@ final class SidebarViewController: UICollectionViewController {
     var onSelect: ((Data) -> Void)?
     /// Workspace の行を選んだとき。
     var onWorkspace: ((Page) -> Void)?
+    /// Conflicts の行を選んだとき（Working Copy で最初のコンフリクトのファイルを開く）。
+    var onConflicts: (() -> Void)?
     /// Workspace の行の長押しのメニューの操作。
     weak var actions: RepositoryActions?
 
@@ -333,6 +341,19 @@ final class SidebarViewController: UICollectionViewController {
 
     private var changes: Int?
     private var stashCount: Int?
+    /// コンフリクトのファイルの数（0 なら Conflicts の行を出さない）。
+    private var conflicts = 0
+
+    /// Conflicts の行に数を出す（0 なら行を隠す）。
+    func show(conflicts: Int) {
+        guard isViewLoaded, conflicts != self.conflicts else { return }
+        self.conflicts = conflicts
+        applyWorkspace()
+    }
+
+    private var conflictsItem: Item {
+        Item(section: .workspace, name: "Conflicts", target: nil, isHead: false, detail: "\(conflicts)")
+    }
     /// リポジトリの形（History の行に shallow clone・partial clone、Working Copy の行に sparse checkout の印）。
     private var form: RepositoryShape?
 
@@ -395,7 +416,9 @@ final class SidebarViewController: UICollectionViewController {
     private func applyWorkspace() {
         let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
         let wasWorkspace = selected.map { $0.section == .workspace } ?? false
-        apply(section: .workspace, [workspaceItem(.workingCopy), workspaceItem(.history), workspaceItem(.stashes), workspaceItem(.reflog), workspaceItem(.settings)])
+        // macOS と同じく、Conflicts はあるときだけ History の下に出す。
+        apply(section: .workspace, [workspaceItem(.workingCopy), workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
+            + [workspaceItem(.stashes), workspaceItem(.reflog), workspaceItem(.settings)])
         if wasWorkspace { select(page) }
     }
 
@@ -411,16 +434,17 @@ final class SidebarViewController: UICollectionViewController {
     private static func symbol(_ item: Item) -> String {
         switch item.section {
         case .workspace:
-            switch page(of: item) {
+            if item.name == "Conflicts" { return "exclamationmark.triangle" }
+            return switch page(of: item) {
             case .history: "clock"
             case .workingCopy: "square.and.pencil"
             case .stashes: "archivebox"
             case .reflog: "clock.arrow.circlepath"
             case .settings: "gearshape"
             }
-        case .branches: item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
-        case .remotes: "network"
-        case .tags: "tag"
+        case .branches: return item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
+        case .remotes: return "network"
+        case .tags: return "tag"
         }
     }
 
@@ -454,6 +478,7 @@ final class SidebarViewController: UICollectionViewController {
                                  point: CGPoint) -> UIContextMenuConfiguration? {
         guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]), indexPaths[0].item > 0 else { return nil }
         guard item.section == .workspace else { return refMenu(item) }
+        guard item.name != "Conflicts" else { return nil }
         let page = Self.page(of: item)
         guard page == .workingCopy || page == .stashes else { return nil }
         let hasStashes = (stashCount ?? 0) > 0
@@ -534,7 +559,9 @@ final class SidebarViewController: UICollectionViewController {
 
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         guard let item = data.itemIdentifier(for: indexPath) else { return }
-        if item.section == .workspace {
+        if item.section == .workspace, item.name == "Conflicts" {
+            onConflicts?()
+        } else if item.section == .workspace {
             onWorkspace?(Self.page(of: item))
         } else if let target = item.target {
             onSelect?(target)

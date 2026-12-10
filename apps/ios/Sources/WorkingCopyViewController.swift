@@ -112,6 +112,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     failure = nil
                     onChange?(false, status.items.count)
                     reopen()
+                    if wantsFirstConflict {
+                        wantsFirstConflict = false
+                        selectFirstConflict()
+                    }
                 case let .failure(error):
                     failure = Self.describe(error)
                 }
@@ -297,6 +301,21 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard let (item, isStaged) = item(at: indexPath), let status else { return }
         open(item, staged: isStaged, in: status)
+    }
+
+    /// コンフリクトのファイルの数（サイドバーの Conflicts の行）。
+    var conflictCount: Int { status?.items.filter { $0.kind == .unmerged }.count ?? 0 }
+    private var wantsFirstConflict = false
+
+    /// 最初のコンフリクトのファイルを選んで開く（サイドバーの Conflicts。macOS と同じ）。まだ読んでいなければ読んだ後に。
+    func selectFirstConflict() {
+        guard let status else {
+            wantsFirstConflict = true
+            return
+        }
+        guard let row = unstaged.firstIndex(where: { $0.kind == .unmerged }) else { return }
+        tableView.selectRow(at: IndexPath(row: row, section: Section.unstaged.rawValue), animated: false, scrollPosition: .middle)
+        open(unstaged[row], staged: false, in: status)
     }
 
     private func open(_ item: StatusItem, staged isStaged: Bool, in status: WorkingStatus) {
