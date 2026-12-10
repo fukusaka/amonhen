@@ -29,6 +29,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     var onChange: ((_ committed: Bool, _ count: Int) -> Void)?
     /// 変更を捨てる（Undo の記録が残るので、ツールバーの Undo も読み直す）。
     weak var actions: RepositoryActions?
+    /// ファイルの長押しの Blame・File History。
+    var fileTools: FileToolHost?
 
     /// git status と同じ節: Unmerged（あるときだけ）、Staged、Changes（macOS と同じ）。
     private enum Section: CaseIterable { case commit, conflicts, staged, unstaged }
@@ -430,8 +432,22 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                                       image: UIImage(systemName: untracked ? "trash" : "arrow.uturn.backward"),
                                       attributes: .destructive) { _ in self?.discard(item) })
             }
+            // untracked のファイルにはまだ履歴がない。
+            var look: [UIMenuElement] = []
+            if let self, let tools = self.fileTools, item.kind != .untracked, !item.isSubmodule {
+                let repository = self.repository
+                if item.worktreeState != "D", item.indexState != "D" {
+                    look.append(UIAction(title: "Blame", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+                        tools.blame(item.path, rev: nil, repository: repository)
+                    })
+                }
+                look.append(UIAction(title: "File History", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in
+                    tools.fileHistory(item.path, repository: repository)
+                })
+            }
             return UIMenu(children: [
                 UIMenu(options: .displayInline, children: first),
+                UIMenu(options: .displayInline, children: look),
                 UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = item.path
                 },

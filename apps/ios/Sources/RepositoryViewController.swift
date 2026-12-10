@@ -109,6 +109,28 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.install(on: reflog.navigationItem)
         stashes.actions = actions
         workingCopy.actions = actions
+        let tools = FileToolHost(
+            showInHistory: { [weak self] id in
+                self?.showMiddle(.history)
+                self?.history.select(commit: id)
+            },
+            openCommit: { [weak self] id in
+                guard let self else { return }
+                let page = CommitDetailViewController()
+                page.repository = repository
+                page.fileTools = details.fileTools
+                page.show(commit: id)
+                right.pushViewController(page, animated: true)
+                show(.secondary)
+            },
+            restore: { [weak self] path, paths, rev, before in self?.actions.restore(path, paths: paths, rev: rev, before: before) },
+            push: { [weak self] page in
+                guard let self else { return }
+                right.pushViewController(page, animated: true)
+                show(.secondary)
+            })
+        details.fileTools = tools
+        workingCopy.fileTools = tools
         reflog.actions = actions
         sidebar.actions = actions
         history.actions = actions
@@ -1277,6 +1299,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 /// 右の列。コミットの見出し（件名・作者・日時・ID・親）、メッセージ、変わったファイル。
 final class CommitDetailViewController: UITableViewController {
     var repository: Repository?
+    /// ファイルの長押しの File History・Blame・別の版に戻す。
+    var fileTools: FileToolHost?
     private var commit: Data?
     /// stash を出している（中身は土台からの変更、未追跡のファイルも）。
     private var stash = false
@@ -1422,6 +1446,47 @@ final class CommitDetailViewController: UITableViewController {
         guard info != nil, Section(rawValue: indexPath.section) == .files, let changes else { return }
         tableView.deselectRow(at: indexPath, animated: true)
         navigationController?.pushViewController(DiffViewController(changes: changes, index: indexPath.row), animated: true)
+    }
+
+    /// ファイルの長押し: Blame（このコミットの版）・File History・このコミットの版かその前の版に戻す・パスのコピー。
+    /// 戻すのは stash ではないコミットだけ。このコミットで消したファイルには、このコミットの版はない。
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
+        -> UIContextMenuConfiguration? {
+        guard info != nil, Section(rawValue: indexPath.section) == .files, let changes, let repository,
+              let tools = fileTools, let oid = info?.oid else { return nil }
+        let item = changes.items[indexPath.row]
+        let short = String(oid.prefix(8))
+        let stash = self.stash
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            var look: [UIMenuElement] = []
+            if !item.isSubmodule {
+                if item.kind != .deleted {
+                    look.append(UIAction(title: "Blame at \(short)", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+                        tools.blame(item.path, rev: oid, repository: repository)
+                    })
+                }
+                look.append(UIAction(title: "File History", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in
+                    tools.fileHistory(item.path, repository: repository)
+                })
+            }
+            var restore: [UIMenuElement] = []
+            if !stash, !item.isSubmodule {
+                if item.kind != .deleted {
+                    restore.append(UIAction(title: "Restore This Version…", image: UIImage(systemName: "arrow.uturn.backward")) { _ in
+                        tools.restore(item.path, [item.path], oid, false)
+                    })
+                }
+                let paths = [item.oldPath, item.path].compactMap { $0 }
+                restore.append(UIAction(title: "Restore Version Before This Commit…") { _ in
+                    tools.restore(item.path, paths, oid + "^", true)
+                })
+            }
+            return UIMenu(children: [
+                UIMenu(options: .displayInline, children: look),
+                UIMenu(options: .displayInline, children: restore),
+                UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = item.path },
+            ])
+        })
     }
 
     /// 変わり方の印（macOS と同じ色: 足したら緑、消したら赤、変えたら橙、名前を変えたら青）。
