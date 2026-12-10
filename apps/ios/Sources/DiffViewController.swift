@@ -7,11 +7,18 @@ import UIKit
 final class DiffViewController: UITableViewController {
     private let path: String
     private let label: String
-    private var load: (DiffWhitespace) throws -> FileDiff
+    /// 差分の読み方（無視する空白と、変更の前後に出す行数。`.max` ならファイル全体）。
+    struct Options {
+        var whitespace: DiffWhitespace = .exact
+        var context: UInt32 = 3
+    }
+
+    private var load: (Options) throws -> FileDiff
     /// 空白を無視して読み直せるか（コミット・Working Copy の差分。Range Diff などはできない）。
     private var canIgnoreWhitespace: Bool
-    /// 行を比べるときに無視する空白（macOS と同じく覚えない。開くたびに「空白を区別」から）。
-    private var whitespace: DiffWhitespace = .exact
+    /// 無視する空白と前後の行数（macOS と同じく覚えない。開くたびに「空白を区別」・3 行から）。
+    private var options = Options()
+    private var whitespace: DiffWhitespace { options.whitespace }
     private var diff: FileDiff?
     private var highlights: [Int: [Range<Int>]] = [:]
     private var syntax: [Int: [(range: Range<Int>, kind: UInt8)]] = [:]
@@ -42,8 +49,8 @@ final class DiffViewController: UITableViewController {
         super.init(style: .plain)
     }
 
-    /// 空白を無視して読み直せる差分。`load` は無視する空白を受け取る。
-    init(path: String, label: String, ignoring load: @escaping (DiffWhitespace) throws -> FileDiff) {
+    /// 空白の無視・前後の行数を変えて読み直せる差分。
+    init(path: String, label: String, options load: @escaping (Options) throws -> FileDiff) {
         self.path = path
         self.label = label
         self.load = load
@@ -54,8 +61,9 @@ final class DiffViewController: UITableViewController {
     /// コミットの `index` 番目のファイル。
     convenience init(changes: CommitChanges, index: Int) {
         let item = changes.items[index]
-        self.init(path: item.path, label: item.label, ignoring: { whitespace in
-            whitespace == .exact ? try changes.diff(at: index) : try changes.diff(at: index, context: 3, whitespace: whitespace)
+        self.init(path: item.path, label: item.label, options: { options in
+            options.whitespace == .exact && options.context == 3
+                ? try changes.diff(at: index) : try changes.diff(at: index, context: options.context, whitespace: options.whitespace)
         })
     }
 
@@ -78,10 +86,10 @@ final class DiffViewController: UITableViewController {
     /// 無視する空白を選ぶボタン（macOS の差分の帯の WhitespacePopUp）。無視している間は色を付ける。
     private func updateWhitespaceButton() {
         guard canIgnoreWhitespace else { return }
-        let options = DiffWhitespace.allCases.map { mode in
+        let modes = DiffWhitespace.allCases.map { mode in
             UIAction(title: Self.title(mode), subtitle: Self.detail(mode), state: mode == whitespace ? .on : .off) { [weak self] _ in
                 guard let self, mode != whitespace else { return }
-                whitespace = mode
+                options.whitespace = mode
                 updateWhitespaceButton()
                 start()
             }
@@ -89,12 +97,30 @@ final class DiffViewController: UITableViewController {
         let note = rowActions == nil ? [] : [UIAction(title: "Lines can’t be staged or discarded while whitespace is ignored",
                                                        attributes: .disabled) { _ in }]
         let button = UIBarButtonItem(image: UIImage(systemName: "space"),
-                                     menu: UIMenu(title: "Whitespace", children: [UIMenu(options: .displayInline, children: options)] + note))
+                                     menu: UIMenu(title: "Whitespace", children: [UIMenu(options: .displayInline, children: modes)] + note))
         button.accessibilityLabel = "Whitespace: \(Self.title(whitespace))"
         if whitespace != .exact {
             if #available(iOS 26.0, *) { button.style = .prominent } else { button.image = UIImage(systemName: "space")?.withTintColor(.tintColor) }
         }
-        navigationItem.rightBarButtonItem = button
+        // 前後の行を広げる（20 行ずつ）・ファイル全体（macOS の hunk の見出しの ⇕ と Show Whole File）。
+        let whole = self.options.context == .max
+        let context = UIBarButtonItem(image: UIImage(systemName: "arrow.up.and.down.text.horizontal"), menu: UIMenu(children: [
+            UIAction(title: "Show 20 More Lines", subtitle: whole ? nil : "\(self.options.context) lines around each change now",
+                     image: UIImage(systemName: "arrow.up.and.down"), attributes: whole ? .disabled : []) { [weak self] _ in
+                self?.setContext(min(UInt32.max - 1, (self?.options.context ?? 3) + 20))
+            },
+            UIAction(title: "Show Whole File", image: UIImage(systemName: "doc.text"), state: whole ? .on : .off) { [weak self] _ in
+                self?.setContext(whole ? 3 : .max)
+            },
+        ]))
+        context.accessibilityLabel = "Context"
+        navigationItem.rightBarButtonItems = [button, context]
+    }
+
+    private func setContext(_ lines: UInt32) {
+        options.context = lines
+        updateWhitespaceButton()
+        start()
     }
 
     static func title(_ mode: DiffWhitespace) -> String {
@@ -123,7 +149,7 @@ final class DiffViewController: UITableViewController {
     }
 
     /// 空白を無視して読み直せる差分で読み直す（選んでいる空白の無視はそのまま）。
-    func reload(ignoring load: @escaping (DiffWhitespace) throws -> FileDiff) {
+    func reload(options load: @escaping (Options) throws -> FileDiff) {
         self.load = load
         guard isViewLoaded else { return }
         start()
@@ -143,8 +169,8 @@ final class DiffViewController: UITableViewController {
 
     private func start() {
         let started = CACurrentMediaTime()
-        DispatchQueue.global(qos: .userInitiated).async { [load, whitespace] in
-            let result = Result { try load(whitespace) }
+        DispatchQueue.global(qos: .userInitiated).async { [load, options] in
+            let result = Result { try load(options) }
             DispatchQueue.main.async { [self] in
                 switch result {
                 case let .success(diff):
