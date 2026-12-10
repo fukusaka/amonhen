@@ -432,8 +432,18 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                                       image: UIImage(systemName: untracked ? "trash" : "arrow.uturn.backward"),
                                       attributes: .destructive) { _ in self?.discard(item) })
             }
-            // untracked のファイルにはまだ履歴がない。
+            // untracked のファイルにはまだ履歴がない。代わりに .gitignore に足せる（そのパスか、拡張子のパターン）。
             var look: [UIMenuElement] = []
+            if let self, item.kind == .untracked {
+                var patterns = [item.path]
+                let ext = (item.path as NSString).pathExtension
+                if !ext.isEmpty { patterns.append("*." + ext) }
+                look += patterns.map { pattern in
+                    UIAction(title: "Add “\(pattern)” to .gitignore", image: UIImage(systemName: "eye.slash")) { [weak self] _ in
+                        self?.addToGitignore(pattern)
+                    }
+                }
+            }
             if let self, let tools = self.fileTools, item.kind != .untracked, !item.isSubmodule {
                 let repository = self.repository
                 if item.worktreeState != "D", item.indexState != "D" {
@@ -453,6 +463,20 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 },
             ])
         })
+    }
+
+    /// `.gitignore` の終わりに `pattern` を足す（もうあれば何もしない）。
+    private func addToGitignore(_ pattern: String) {
+        guard let actions else { return }
+        nonisolated struct Ignore: Decodable { let gitignore: String; let exclude: String }
+        actions.read("Couldn’t Read .gitignore", { [repository] in try repository.info(["op": "ignoreFiles"], as: Ignore.self) }) { files in
+            var gitignore = files.gitignore
+            if gitignore.split(separator: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces) == pattern }) { return }
+            if !gitignore.isEmpty, !gitignore.hasSuffix("\n") { gitignore += "\n" }
+            gitignore += pattern + "\n"
+            actions.perform([["op": "saveIgnoreFiles", "gitignore": gitignore, "exclude": files.exclude]],
+                            failure: "Couldn’t Change .gitignore")
+        }
     }
 
     /// 1 ファイルの変更を捨てる前に確かめる。作業ツリーを index の内容に戻すので、stage した分は残る。
