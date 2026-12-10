@@ -80,6 +80,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.history.select(commit: target)
         }
         sidebar.onWorkspace = { [weak self] page in self?.showMiddle(page) }
+        sidebar.history = history
+        actions.historyScopeMenu = { [weak history] in history?.scopeMenu() ?? [] }
         sidebar.onConflicts = { [weak self] in
             self?.showMiddle(.workingCopy)
             self?.workingCopy.selectFirstConflict()
@@ -404,6 +406,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     }
 
     var onSelect: ((Data) -> Void)?
+    /// History（ref の長押しで、History に出す範囲を変える）。
+    weak var history: HistoryViewController?
     /// Workspace の行を選んだとき。
     var onWorkspace: ((Page) -> Void)?
     /// Conflicts の行を選んだとき（Working Copy で最初のコンフリクトのファイルを開く）。
@@ -1500,6 +1504,17 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         case .workspace, .subtrees, .submodules:
             return nil
         }
+        // History に出す範囲（macOS のサイドバーで ref を選ぶ・⌘ で足す）。
+        let kind: RefKind? = switch item.section {
+        case .branches: .local
+        case .remotes: .remote
+        case .tags: .tag
+        default: nil
+        }
+        let scopeMenu = kind.flatMap { kind in
+            history.map { UIMenu(title: "History", options: .displayInline,
+                                 children: $0.scopeItems(for: .init(kind: kind, name: name), target: item.target)) }
+        }
         // 今のブランチに: この ref で今のブランチを書き換える（macOS の「Current Branch」の節）。
         if item.section != .branches || name != head {
             let current = head ?? "HEAD"
@@ -1519,6 +1534,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             }
             children.insert(UIMenu(title: "Current Branch (\(current))", options: .displayInline, children: rewrite),
                             at: min(children.count, 1))
+        }
+        // 上の方に置く（iPhone では長いメニューの下が隠れる）。Checkout と Current Branch の節のすぐ下。
+        if let scopeMenu {
+            let index = children.firstIndex { ($0 as? UIMenu)?.title.hasPrefix("Current Branch") == true }.map { $0 + 1 }
+                ?? min(children.count, 1)
+            children.insert(scopeMenu, at: index)
         }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: children) })
     }

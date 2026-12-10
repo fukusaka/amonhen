@@ -46,6 +46,10 @@ final class HistoryViewController: UITableViewController {
     private var verifyWork: DispatchWorkItem?
     /// Verify Signatures Again で増やす（その前に始めた検証の結果は捨てる）。
     private var signatureEpoch = 0
+    /// 出す範囲（全ブランチ・今のブランチ・選んだ ref）。
+    var scope: HistoryScope = .all
+    /// 範囲を変えて読み直した後に選ぶコミット。
+    var pendingSelection: Data?
     /// 下に引いたとき（Refresh。History だけでなくサイドバー・Working Copy・バーも読み直す）。
     var onRefresh: (() -> Void)?
     // MARK: 検索（macOS の History の検索欄と同じ構文: author: committer: commit: subject: message: path: contents: after: before:）
@@ -125,12 +129,20 @@ final class HistoryViewController: UITableViewController {
 
     private func load(rebuild: Bool = false, completion: ((Error?) -> Void)? = nil) {
         let started = Date()
-        DispatchQueue.global(qos: .userInitiated).async { [repository] in
-            let result = Result { (try rebuild ? repository.rebuildHistory() : repository.loadHistory(), try? repository.loadRefs()) }
+        DispatchQueue.global(qos: .userInitiated).async { [repository, scope] in
+            let result = Result { () -> (History, Refs?, Bool, Bool) in
+                let full = try rebuild ? repository.rebuildHistory() : repository.loadHistory()
+                let refs = try? repository.loadRefs()
+                // 絞り込んでいれば、その起点から辿れるコミットだけ。起点がすべてなくなっていたら全ブランチに戻す。
+                guard let tips = scope.tips(in: refs) else { return (full, refs, full.isShallow, false) }
+                guard !tips.isEmpty else { return (full, refs, full.isShallow, true) }
+                return (try repository.filteredHistory(tips: tips), refs, full.isShallow, false)
+            }
             DispatchQueue.main.async { [self] in
                 refreshControl?.endRefreshing()
                 switch result {
-                case let .success((history, refs)):
+                case let .success((history, refs, shallow, lost)):
+                    if lost { self.scope = .all }
                     let loaded = Date().timeIntervalSince(started)
                     // 読み直したら検索の結果は捨てる（問い合わせは欄に残り、Search で探し直せる）。
                     discardSearchResults()
@@ -147,8 +159,13 @@ final class HistoryViewController: UITableViewController {
                     }
                     print(String(format: "connected in %.2f s, history: %d commits in %.2f s", connected, history.rowCount, loaded))
                     tableView.reloadData()
-                    showBand(history.isShallow)
+                    showBand(shallow)
+                    showScopeBand()
                     redrawGraph()
+                    if let commit = pendingSelection {
+                        pendingSelection = nil
+                        select(commit: commit)
+                    }
                     if ProcessInfo.processInfo.environment["AMONHEN_MEASURE_SCROLL"] == "1" {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ScrollMeasure(tableView: self.tableView).start() }
                     }
@@ -570,7 +587,9 @@ final class HistoryViewController: UITableViewController {
         let top = tableView.adjustedContentInset.top
         let scrollY = tableView.contentOffset.y + top
         let height = tableView.bounds.height - top
-        let width = CGFloat(renderer.prepareLanes(history: history, scrollY: Float(scrollY), height: Float(height)))
+        // 行は表の頭（絞り込みの帯）の下から始まる。グラフの行の位置はそこから数える。
+        let rowsY = Float(scrollY - (tableView.tableHeaderView?.frame.height ?? 0))
+        let width = CGFloat(renderer.prepareLanes(history: history, scrollY: rowsY, height: Float(height)))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // 層の幅はグラフの列の最大の幅で決めておく（列の幅が動くたびに描き先を作り直さない）。
@@ -587,7 +606,7 @@ final class HistoryViewController: UITableViewController {
         let drawable = CGSize(width: layerWidth * graphLayer.contentsScale, height: height * graphLayer.contentsScale)
         if graphLayer.drawableSize != drawable { graphLayer.drawableSize = drawable }
         CATransaction.commit()
-        renderer.draw(history: history, layer: graphLayer, scrollY: Float(scrollY), onPresented: nil)
+        renderer.draw(history: history, layer: graphLayer, scrollY: rowsY, onPresented: nil)
         lastGraphDraw = CACurrentMediaTime()
         if abs(width - graphWidth) >= 0.5 {
             graphWidth = width
