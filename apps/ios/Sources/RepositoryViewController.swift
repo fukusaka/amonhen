@@ -334,7 +334,7 @@ func placeholderPage(_ title: String) -> UIViewController {
 }
 
 /// 左の列。Workspace（History）と、ブランチ・リモート・タグ。押すとそのコミットを History で選ぶ。
-final class SidebarViewController: UICollectionViewController, UIPopoverPresentationControllerDelegate {
+final class SidebarViewController: UICollectionViewController, UIPopoverPresentationControllerDelegate, UISearchResultsUpdating {
     enum Section: Int, CaseIterable {
         case workspace, branches, remotes, tags
 
@@ -411,6 +411,10 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     var signatureHost = ""
     /// ローカルブランチの分け方（まだ読んでいなければ nil。そのときは名前のフォルダだけ）。
     private var branchGroups: BranchGroups?
+    /// 絞り込みの語（空白で分けた、小文字）。どれも名前に含むブランチ・リモートブランチ・タグだけ出す（macOS と同じ）。
+    private var filterWords: [String] = []
+    /// 絞り込む前の開き方（絞り込みをやめたら戻す）。
+    private var unfiltered: [Section: NSDiffableDataSourceSectionSnapshot<Item>] = [:]
     /// 最後のコミットからこの日数より古いブランチは Inactive に（macOS と同じ）。
     private static let staleDays: Int64 = 90
     /// リモートの名前（読んだ様子になければ、リモートブランチの名前から）。
@@ -447,6 +451,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         clearsSelectionOnViewWillAppear = false
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.close() })
+        let search = UISearchController()
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = "Filter Branches"
+        search.searchBar.autocapitalizationType = .none
+        search.searchBar.autocorrectionType = .no
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
         let header = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { cell, _, item in
             var content = UIListContentConfiguration.sidebarHeader()
             content.text = item.name
@@ -660,6 +672,42 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         }
     }
 
+    func updateSearchResults(for searchController: UISearchController) {
+        let words = (searchController.searchBar.text ?? "").lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words != filterWords else { return }
+        if filterWords.isEmpty {
+            unfiltered = Dictionary(uniqueKeysWithValues: [Section.branches, .remotes, .tags].map { ($0, data.snapshot(for: $0)) })
+        }
+        filterWords = words
+        applyBranches()
+        applyRemotes()
+        applyTags()
+        if words.isEmpty { unfiltered = [:] }
+    }
+
+    /// 絞り込む前の開き方（絞り込みをやめた直後）か、今の開き方。
+    private func previous(_ section: Section) -> NSDiffableDataSourceSectionSnapshot<Item> {
+        unfiltered[section] ?? data.snapshot(for: section)
+    }
+
+    /// 絞り込み中は、合うものを名前のまま平らに（フォルダ・積み重ね・分け方にしない）、見出しを開いて出す。
+    /// 合うものがなければ見出しごと出さない。
+    private func applyFiltered(_ section: Section, _ items: [Item]) {
+        var snapshot = NSDiffableDataSourceSectionSnapshot<Item>()
+        if !items.isEmpty {
+            let header = Item(section: section, name: section.title, target: nil, isHead: false, detail: nil)
+            snapshot.append([header])
+            snapshot.append(items.sorted { $0.name < $1.name }, to: header)
+            snapshot.expand([header])
+        }
+        data.apply(snapshot, to: section, animatingDifferences: false)
+    }
+
+    private func matchesFilter(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return filterWords.allSatisfy { lower.contains($0) }
+    }
+
     func show(refs: Refs) {
         self.refs = refs
         if refs.generation != refsGeneration {
@@ -691,10 +739,11 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     /// タグ。リモートにない・別のタグがあるリモートがあれば、行の右端に印。
     private func applyTags() {
-        let tags = (refs?.items ?? []).filter { $0.kind == .tag }.map {
+        let tags = (refs?.items ?? []).filter { $0.kind == .tag && matchesFilter($0.name) }.map {
             Item(section: .tags, name: $0.name, target: $0.target, isHead: false, detail: nil,
                  tagMark: TagMark($0.name, tagRemotes), signature: tagSignatures[$0.name]?.status)
         }
+        if !filterWords.isEmpty { return applyFiltered(.tags, tags) }
         apply(section: .tags, tags, expanded: false)
     }
 
@@ -899,9 +948,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     /// ほかのブランチの上に積んだブランチは、土台のブランチの下に入れ子で出す（↳）。分け方をまだ読んでいなければ
     /// 名前のフォルダだけ。
     private func applyBranches() {
-        let old = data.snapshot(for: .branches)
+        let old = previous(.branches)
         let locals = refs?.items.filter { $0.kind == .local } ?? []
         let head = refs?.headBranch
+        if !filterWords.isEmpty {
+            return applyFiltered(.branches, locals.filter { matchesFilter($0.name) }.map {
+                Item(section: .branches, name: $0.name, target: $0.target, isHead: $0.name == head, detail: nil)
+            })
+        }
         let groups = branchGroups
         let facts = Dictionary((groups?.branches ?? []).map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
         let baseName = groups?.base.map { base in
@@ -1041,7 +1095,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     /// Remotes の下にリモート、その下にそのブランチ（macOS のサイドバーと同じ形）。
     private func applyRemotes() {
-        let old = data.snapshot(for: .remotes)
+        if !filterWords.isEmpty {
+            return applyFiltered(.remotes, (refs?.items ?? []).filter { $0.kind == .remote && matchesFilter($0.name) }.map {
+                Item(section: .remotes, name: $0.name, target: $0.target, isHead: false, detail: nil)
+            })
+        }
+        let old = previous(.remotes)
         var snapshot = NSDiffableDataSourceSectionSnapshot<Item>()
         let header = Item(section: .remotes, name: Section.remotes.title, target: nil, isHead: false, detail: nil)
         snapshot.append([header])
@@ -1062,7 +1121,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     }
 
     private func apply(section: Section, _ items: [Item], expanded: Bool = true) {
-        let old = data.snapshot(for: section)
+        let old = previous(section)
         var snapshot = NSDiffableDataSourceSectionSnapshot<Item>()
         let header = Item(section: section, name: section.title, target: nil, isHead: false, detail: nil)
         snapshot.append([header])
