@@ -244,7 +244,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Insert Conventional types, Co-authored-by, Signed-off-by | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `I` in the Working Copy.<br>iOS: ⊕ on the Message header. |
 | `#issue` completion | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Commit and Push, Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`.<br>TUI: `Ctrl-p` commits and then asks to push; `a` turns amend on.<br>iOS: Commit only. |
-| Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: `F` in the Working Copy; Tab switches to squash!. |
+| Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `F` in the Working Copy; Tab switches to squash!.<br>iOS: In the ⊕ menu on the Message header. |
 | Hooks output sheet | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: The first line on the bottom line, and `!` shows all of it in a box. |
 | Reason shown when Commit is disabled | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | In the button's tooltip.<br>TUI: On the bottom line.<br>iOS: Under the button's title. |
 | Combined HEAD → working tree diff with line and hunk checks | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | macOS: The All side; a staged line has a filled bar instead of a check.<br>VSCode: The All side, with the engine, with the same bars; without it, line staging on separate unstaged and staged diffs.<br>CLI: `diff --combined`, `stage --rows`. |

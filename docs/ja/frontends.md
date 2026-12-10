@@ -244,7 +244,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Conventional の種類・Co-authored-by・Signed-off-by を入れる | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: Working Copy の `I`。<br>iOS: Message の見出しの ⊕。 |
 | `#issue` の補完 | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Commit and Push・Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`。<br>TUI: `Ctrl-p` でコミットしてから push を尋ねる。`a` で amend。<br>iOS: Commit だけ。 |
-| Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: Working Copy の `F`。Tab で squash! に切り替える。 |
+| Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: Working Copy の `F`。Tab で squash! に切り替える。<br>iOS: Message の見出しの ⊕ のメニュー。 |
 | hooks の出力のシート | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: 1 行目を一番下の行に出し、`!` で全部を枠に出す。 |
 | Commit が押せない理由を出す | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | ボタンのツールチップに。<br>TUI: 一番下の行に。<br>iOS: ボタンの題の下に。 |
 | HEAD → 作業ツリーの 1 つの差分と、行・hunk のチェック | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | macOS: All の側。stage 済みの行はチェックの代わりに塗った帯。<br>VSCode: All の側、エンジンがあれば（同じ帯）。なければ別々の未ステージ・ステージ済みの差分で行をステージ。<br>CLI: `diff --combined`・`stage --rows`。 |

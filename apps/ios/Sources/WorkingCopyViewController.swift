@@ -165,6 +165,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             UIMenu(title: "Conventional Commits Type", image: UIImage(systemName: "tag"), children: types),
             UIMenu(title: "Co-authored-by", image: UIImage(systemName: "person.2"), children: [authors]),
             UIAction(title: "Signed-off-by (Me)", image: UIImage(systemName: "signature")) { [weak self] _ in self?.addSignOff() },
+            // Commit が押せないとき（メッセージが空）にも出せるよう、ここに置く（macOS は Commit ▾）。
+            fixupMenu(),
         ])
     }
 
@@ -194,6 +196,46 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 }
             }
         }])
+    }
+
+    /// 最近のコミットの件名（fixup!・squash! と同じものは除く、15 個まで）に向けた fixup! と squash!。
+    /// メッセージを入れるだけで、コミットは Commit で。
+    private func fixupMenu() -> UIMenu {
+        func submenu(_ title: String, _ prefix: String, keepBody: Bool) -> UIMenu {
+            UIMenu(title: title, image: UIImage(systemName: keepBody ? "square.stack" : "wrench.adjustable"), children: [
+                UIDeferredMenuElement.uncached { [repository] completion in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        var subjects: [String] = []
+                        for commit in Self.recentCommits(repository) {
+                            let subject = commit.message.components(separatedBy: "\n").first ?? ""
+                            // fixup! を重ねない（rebase --autosquash は元のコミットの件名で探す）。
+                            if subject.isEmpty || subject.hasPrefix("fixup! ") || subject.hasPrefix("squash! ")
+                                || subjects.contains(subject) { continue }
+                            subjects.append(subject)
+                            if subjects.count == 15 { break }
+                        }
+                        DispatchQueue.main.async {
+                            completion(subjects.isEmpty
+                                ? [UIAction(title: "No recent commits", attributes: .disabled) { _ in }]
+                                : subjects.map { subject in
+                                    UIAction(title: subject) { [weak self] _ in
+                                        guard let self else { return }
+                                        // fixup! は件名だけ（元のメッセージを残す）、squash! は本文に書き足せる。
+                                        var lines = message.text.components(separatedBy: "\n")
+                                        lines[0] = prefix + subject
+                                        replaceMessage(keepBody ? lines.joined(separator: "\n") : lines[0])
+                                        message.becomeFirstResponder()
+                                    }
+                                })
+                        }
+                    }
+                },
+            ])
+        }
+        return UIMenu(options: .displayInline, children: [
+            submenu("Fixup Commit For", "fixup! ", keepBody: false),
+            submenu("Squash Commit For", "squash! ", keepBody: true),
+        ])
     }
 
     /// 件名（1 行目）の先頭を `type: ` にする（もう型があれば置き換える）。
