@@ -147,14 +147,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         let authors = UIDeferredMenuElement.uncached { [repository] completion in
             DispatchQueue.global(qos: .userInitiated).async {
                 var seen = Set<String>()
-                var list: [(String, String)] = []
-                if let history = repository.latestHistory() {
-                    for row in 0..<min(30, history.rowCount) {
-                        guard let id = history.commitID(row: row),
-                              let info = try? repository.commitInfo(oid: id.map { String(format: "%02x", $0) }.joined()),
-                              !info.authorEmail.isEmpty, seen.insert(info.authorEmail.lowercased()).inserted else { continue }
-                        list.append((info.author, info.authorEmail))
-                    }
+                let list = Self.recentCommits(repository).compactMap { c -> (String, String)? in
+                    c.email.isEmpty || !seen.insert(c.email.lowercased()).inserted ? nil : (c.author, c.email)
                 }
                 DispatchQueue.main.async {
                     completion(list.isEmpty
@@ -172,6 +166,34 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             UIMenu(title: "Co-authored-by", image: UIImage(systemName: "person.2"), children: [authors]),
             UIAction(title: "Signed-off-by (Me)", image: UIImage(systemName: "signature")) { [weak self] _ in self?.addSignOff() },
         ])
+    }
+
+    /// 最近のコミット 30 個のメッセージと作者（新しい順）。
+    nonisolated private static func recentCommits(_ repository: Repository) -> [(message: String, author: String, email: String)] {
+        guard let history = repository.latestHistory() else { return [] }
+        return (0..<min(30, history.rowCount)).compactMap { row in
+            guard let id = history.commitID(row: row),
+                  let info = try? repository.commitInfo(oid: id.map { String(format: "%02x", $0) }.joined()) else { return nil }
+            return (info.message.trimmingCharacters(in: .whitespacesAndNewlines), info.author, info.authorEmail)
+        }
+    }
+
+    /// 最近のメッセージ（同じものは 1 つ）。選ぶと欄の中身を置き換える。
+    private func recentMenu() -> UIMenu {
+        UIMenu(children: [UIDeferredMenuElement.uncached { [repository] completion in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var seen = Set<String>()
+                let messages = Self.recentCommits(repository).map(\.message).filter { !$0.isEmpty && seen.insert($0).inserted }
+                DispatchQueue.main.async {
+                    completion(messages.isEmpty
+                        ? [UIAction(title: "No recent messages", attributes: .disabled) { _ in }]
+                        : messages.map { text in
+                            let subject = text.components(separatedBy: "\n").first ?? ""
+                            return UIAction(title: String(subject.prefix(80))) { [weak self] _ in self?.replaceMessage(text) }
+                        })
+                }
+            }
+        }])
     }
 
     /// 件名（1 行目）の先頭を `type: ` にする（もう型があれば置き換える）。
@@ -324,7 +346,15 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             insert.accessibilityLabel = "Insert"
             insert.showsMenuAsPrimaryAction = true
             insert.menu = insertMenu()
-            let stack = UIStackView(arrangedSubviews: [header, insert])
+            // 最近のメッセージを選んで入れる（macOS のメッセージの欄の時計）。
+            let recent = UIButton(type: .system)
+            recent.setImage(UIImage(systemName: "clock.arrow.circlepath"), for: .normal)
+            recent.accessibilityLabel = "Recent Messages"
+            recent.showsMenuAsPrimaryAction = true
+            recent.menu = recentMenu()
+            let buttons = UIStackView(arrangedSubviews: [recent, insert])
+            buttons.spacing = 16
+            let stack = UIStackView(arrangedSubviews: [header, buttons])
             stack.alignment = .center
             stack.isLayoutMarginsRelativeArrangement = true
             stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
