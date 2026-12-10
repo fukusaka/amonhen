@@ -154,7 +154,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| 設定のページ（ページの一覧・git の行・行ごとの出どころ・↩︎・ⓘ） | ✓ | ✓ | ✓ | ✓ | n/a | n/a | △ | VSCode: メインビューの Repository Settings（エンジンがあるとき）で、このリポジトリの設定だけ。<br>Windows: ページを左に並べる（一般・Git・表示・差分とマージ・パフォーマンス）。設定の行には設定元・↩︎・ⓘ（段ごとの値をツールチップで）。<br>TUI: 設定のページはない。アプリと `amonhen run` が変える。<br>iOS: サイドバーの Workspace の Settings にページを並べ、ページは右に開く（iPhone では進む）。行の下に出どころ、このリポジトリで上書きしている間は ↩︎、ⓘ は吹き出し。Fetching and Folders はまだない。 |
+| 設定のページ（ページの一覧・git の行・行ごとの出どころ・↩︎・ⓘ） | ✓ | ✓ | ✓ | ✓ | n/a | n/a | △ | VSCode: メインビューの Repository Settings（エンジンがあるとき）で、このリポジトリの設定だけ。<br>Windows: ページを左に並べる（一般・Git・表示・差分とマージ・パフォーマンス）。設定の行には設定元・↩︎・ⓘ（段ごとの値をツールチップで）。<br>TUI: 設定のページはない。アプリと `amonhen run` が変える。<br>iOS: サイドバーの Workspace の Settings にページを並べ、ページは右に開く（iPhone では進む）。行の下に出どころ、このリポジトリで上書きしている間は ↩︎、ⓘ は吹き出し。git の行から SSH 先の Programs のページは開かない（iPhone・iPad にそのページはない）。 |
 | Author and Signing（署名の選択・集めた鍵・mailmap） | ✓ | ✓ | ✓ | ✓ | △ | n/a | △ | VSCode: 鍵は今の形式のものだけを集める。<br>CLI: `amonhen run`（`signingKeys`・`configSet`）から。<br>iOS: 鍵は SSH 先で集める。Allowed signers と mailmap のファイルは SSH 先のパスをアラートに入れる（ファイルを選ぶ窓はない）。 |
 | Commits: メッセージのテンプレート（なし・共有・独自・ファイル） | ✓ | ✓ | ✓ | △ | △ | n/a | △ | VSCode: なし・このリポジトリ専用（その場で書く）・ファイル（行の下に最初の数行を出す）。共有のテンプレートはない。<br>CLI: `amonhen run` から。<br>iOS: なし・このリポジトリ専用（その場で書き、コミットのメッセージに入る）・ファイル（SSH 先のパスを入れる）。Mac で選んだ共有のテンプレートは出して外せるが、ここでは選べない。 |
 | Branches: 既定のブランチを選ぶ | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | CLI: `amonhen run` から。 |
@@ -167,10 +167,10 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Keys and Values（git config の表、Basic / Customized / All、Combined / Levels） | ✓ | ✓ | ✓ | ✓ | △ | n/a | △ | VSCode: Basic / Customized / All、Combined / Levels と検索。section ごとの組、列での並べ替え、いくつもある値はすべて出す。値は入力欄で変える。<br>CLI: `amonhen run`（`configList`・`configSet`）から。<br>iOS: Basic / Customized / All と検索、効いている値と出どころ（Levels はない）。行を押してこのリポジトリの値を書き、スワイプで消し、+ でキーを足す。 |
 | 要る git の版を添えて行を無効にする | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | Windows: 取得とフォルダの行（partial clone・sparse checkout・maintenance） |
 | git の行にリポジトリの形（shallow・partial・sparse・maintenance） | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | CLI: `status` が shallow・partial・sparse を添える。 |
-| 取得とフォルダ: shallow clone の履歴を取り足す（数・日付まで・すべて） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `amonhen run`（`deepen`・`unshallow`）から。<br>TUI: History の `+`。 |
-| 取得とフォルダ: partial clone の中身をすべて取る（git 2.36） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `amonhen run`（`fetchAllContents`）から。<br>TUI: History の `+` から `c`。 |
-| 取得とフォルダ: sparse checkout のフォルダを HEAD の木から選ぶ（git 2.25） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: フォルダは HEAD の木を一覧でたどって選ぶ。<br>CLI: `amonhen run`（`sparseCheckout`・`treeFolders`）から。<br>TUI: Working Copy の `W`。フォルダを打ち、Tab で HEAD の木から補う。空ならすべて取り出す。 |
-| 取得とフォルダ: git maintenance の切り替え（git 2.31） | ✓ | ✓ | ✓ | ✓ | △ | n/a | — | CLI: `amonhen run`（`maintenance`）から。 |
+| 取得とフォルダ: shallow clone の履歴を取り足す（数・日付まで・すべて） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `amonhen run`（`deepen`・`unshallow`）から。<br>TUI: History の `+`。 |
+| 取得とフォルダ: partial clone の中身をすべて取る（git 2.36） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `amonhen run`（`fetchAllContents`）から。<br>TUI: History の `+` から `c`。 |
+| 取得とフォルダ: sparse checkout のフォルダを HEAD の木から選ぶ（git 2.25） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: フォルダは HEAD の木を一覧でたどって選ぶ。<br>CLI: `amonhen run`（`sparseCheckout`・`treeFolders`）から。<br>TUI: Working Copy の `W`。フォルダを打ち、Tab で HEAD の木から補う。空ならすべて取り出す。<br>iOS: フォルダは HEAD の木をシートでたどって選ぶ。外すのはスワイプ。 |
+| 取得とフォルダ: git maintenance の切り替え（git 2.31） | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | CLI: `amonhen run`（`maintenance`）から。 |
 
 ## 5. ツールバー
 

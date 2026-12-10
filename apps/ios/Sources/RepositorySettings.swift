@@ -50,7 +50,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// iOS にまだないページ（一覧に出さない）。
-    static let available: [SettingsPage] = [.author, .commits, .operations, .branches, .workingCopy, .remotes, .hooks, .config]
+    static let available: [SettingsPage] = [.author, .commits, .operations, .branches, .workingCopy, .fetching, .remotes, .hooks, .config]
 }
 
 @Observable
@@ -66,6 +66,8 @@ final class RepositorySettingsModel {
     private(set) var rerereCache = false
     /// リポジトリの形の一言（shallow clone など）と、その説明。
     private(set) var form: [(title: String, help: String)] = []
+    /// リポジトリの形そのもの（Fetching and Folders のページ）。
+    private(set) var shape: RepositoryShape?
     private(set) var branches: [String] = []
     /// 判定した既定のブランチ（`amonhen.defaultBranch` も効いた後）。
     private(set) var detectedBase: String?
@@ -103,14 +105,6 @@ final class RepositorySettingsModel {
 
     private struct List: Decodable { let entries: [ConfigEntry] }
     private struct Version: Decodable { let version: String?; let updateRefs: Bool?; let rerereCache: Bool? }
-    private struct Form: Decodable {
-        struct Partial: Decodable { let remote: String; let filter: String? }
-        struct Sparse: Decodable { let cone: Bool; let folders: [String] }
-        let shallow: Bool?
-        let partial: Partial?
-        let sparse: Sparse?
-        let maintenance: Bool?
-    }
     private struct Groups: Decodable { struct Branch: Decodable { let name: String }; let branches: [Branch]?; let base: String? }
     private struct Ignore: Decodable { let exclude: String? }
     private struct Keys: Decodable { let keys: [String] }
@@ -131,7 +125,7 @@ final class RepositorySettingsModel {
         DispatchQueue.global(qos: .userInitiated).async {
             let list = Result { try repository.info(["op": "configList"], as: List.self) }
             let version = try? repository.info(["op": "gitVersion"], as: Version.self)
-            let form = try? repository.info(["op": "repositoryForm"], as: Form.self)
+            let form = try? repository.info(["op": "repositoryForm"], as: RepositoryShape.self)
             let groups = try? repository.info(["op": "branchGroups"], as: Groups.self)
             let ignore = try? repository.info(["op": "ignoreFiles"], as: Ignore.self)
             let keys = try? repository.info(["op": "configKeys"], as: Keys.self)
@@ -149,6 +143,7 @@ final class RepositorySettingsModel {
                 updateRefsSupported = version?.updateRefs ?? true
                 rerereCache = version?.rerereCache ?? false
                 self.form = Self.items(form)
+                shape = form
                 branches = (groups?.branches ?? []).map(\.name).sorted()
                 detectedBase = groups?.base
                 exclude = ignore?.exclude ?? ""
@@ -164,19 +159,19 @@ final class RepositorySettingsModel {
         }
     }
 
-    private static func items(_ form: Form?) -> [(title: String, help: String)] {
+    private static func items(_ form: RepositoryShape?) -> [(title: String, help: String)] {
         guard let form else { return [] }
         var items: [(String, String)] = []
-        if form.shallow == true { items.append(("Shallow clone", "Older history isn’t fetched. Fetch More History… fetches it.")) }
+        if form.shallow { items.append(("Shallow clone", "Older history isn’t fetched. Fetch more in Fetching and Folders.")) }
         if let partial = form.partial {
             items.append(("Partial clone (\(partial.filter ?? "?"))",
-                          "Contents are fetched from \(partial.remote) when needed. Fetch All Contents… fetches all of them."))
+                          "Contents are fetched from \(partial.remote) when needed. Fetch all of them in Fetching and Folders."))
         }
         if let sparse = form.sparse {
             items.append(("Sparse checkout (\(sparse.folders.count) \(sparse.cone ? "folders" : "patterns"))",
                           sparse.folders.joined(separator: "\n")))
         }
-        if form.maintenance == true { items.append(("git maintenance on", "git maintenance runs for this repository in the background.")) }
+        if form.maintenance { items.append(("git maintenance on", "git maintenance runs for this repository in the background.")) }
         return items
     }
 
@@ -326,7 +321,9 @@ struct SettingsPagesView: View {
             } header: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("git \(model.gitVersion ?? "?") · \(model.host ?? "This Device")")
-                    ForEach(model.form, id: \.title) { item in Text(item.title) }
+                    ForEach(model.form, id: \.title) { item in
+                        Button(item.title) { open(.fetching) }.buttonStyle(.borderless)
+                    }
                 }
                 .textCase(nil)
             } footer: {
@@ -357,7 +354,7 @@ struct SettingsPageView: View {
             case .remotes: RemotesPage(model: model)
             case .hooks: HooksLFSPage(model: model)
             case .commits: CommitsPage(model: model)
-            default: Form { Text("Not on iPhone and iPad yet.").foregroundStyle(.secondary) }
+            case .fetching: FetchingPage(model: model)
             }
         }
         .safeAreaInset(edge: .bottom) {
