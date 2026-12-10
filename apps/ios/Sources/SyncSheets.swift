@@ -300,6 +300,8 @@ final class RepositoryActions {
     var onChanged: (() -> Void)?
     /// merge・rebase などの途中かどうかと、残っているコンフリクトの数が変わったかもしれない（窓の下の帯に出す）。
     var onSequence: ((_ sequence: SequenceInfo?, _ conflicts: Int) -> Void)?
+    /// 上流より進んでいる・遅れているコミットの数が分かった（題に出す）。
+    var onTracking: ((_ ahead: Int, _ behind: Int) -> Void)?
     /// Fetch の長押しの Refresh・Rebuild History・Verify Signatures Again（macOS の Refresh の ▾）。
     var onRefresh: (() -> Void)?
     var onRebuildHistory: (() -> Void)?
@@ -361,6 +363,7 @@ final class RepositoryActions {
                 if let branch = status?.branch { rememberBranch(branch) }
                 undoLabel = undo
                 (outgoing, incoming) = counts
+                onTracking?(outgoing, incoming)
                 bars.compactMap(\.item).forEach(layout)
                 onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0)
             }

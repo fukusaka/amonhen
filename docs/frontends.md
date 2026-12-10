@@ -87,7 +87,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Separate windows (New Window) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: New Window opens one on the current repository showing Repositories; tabs are dragged between windows or out into a new one, and the Window menu lists the windows. |
 | Open windows and tabs restored at launch | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: The repository left open is opened again (one at a time; closing it forgets it). |
 | Connecting tab for SSH and daemon repositories (Cancel, Try Again) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
-| Title shows uncommitted ● and ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: On the tab names.<br>Windows: On the window title and each tab's name.<br>TUI: The top line shows the branch with ahead and behind. |
+| Title shows uncommitted ● and ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: On the tab names.<br>Windows: On the window title and each tab's name.<br>TUI: The top line shows the branch with ahead and behind.<br>iOS: On the sidebar's title and the scene's title (the repository name). |
 | App keeps running after its last window closes | ✓ | — | — | n/a | n/a | n/a | — | GTK4: Quits, as GTK apps do by default.<br>Windows: Quits, as Windows apps do. |
 
 ## 2. Bookmarks (the repository list)

@@ -24,6 +24,19 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     /// merge・rebase などの途中の帯（途中でなければ隠す）。
     private let banner = SequenceBanner()
     private let location: String
+    /// 題に出す、変更のあるファイルの数と、上流より進んでいる・遅れている数（macOS のタブの名前と同じ）。
+    private var changeCount = 0
+    private var tracking = (ahead: 0, behind: 0)
+
+    /// サイドバーの題と、窓（scene）の題: リポジトリの名前に ●（変更あり）・↑n・↓n。
+    private func updateTitle() {
+        var title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
+        if changeCount > 0 { title += " ●" }
+        if tracking.ahead > 0 { title += " ↑\(tracking.ahead)" }
+        if tracking.behind > 0 { title += " ↓\(tracking.behind)" }
+        sidebar.title = title
+        view.window?.windowScene?.title = title
+    }
     private let close: () -> Void
 
     init(repository: Repository, location: String, connected: TimeInterval, close: @escaping () -> Void) {
@@ -54,7 +67,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         setViewController(middle, for: .supplementary)
         setViewController(right, for: .secondary)
         delegate = self
-        sidebar.title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
+        updateTitle()
         history.onLoaded = { [weak self] refs in
             self?.loadForm()
             self?.loadWorktrees()
@@ -95,8 +108,16 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.actions.refresh()
         }
         workingCopy.onRefresh = { [weak self] page in self?.replaceRight(page) }
+        actions.onTracking = { [weak self] ahead, behind in
+            self?.tracking = (ahead, behind)
+            self?.updateTitle()
+        }
         workingCopy.onChange = { [weak self] committed, count in
             self?.sidebar.show(changes: count)
+            if !committed {
+                self?.changeCount = count
+                self?.updateTitle()
+            }
             self?.sidebar.show(conflicts: self?.workingCopy.conflictCount ?? 0)
             // stage してコンフリクトを解いたかもしれない（帯の中身を変える）。
             if !committed { self?.actions.refreshSequence() }
