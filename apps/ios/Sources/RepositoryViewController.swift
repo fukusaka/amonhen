@@ -663,6 +663,71 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         .none
     }
 
+    /// お気に入りのブランチ（上から順）。
+    private var pinnedOrder: [String] {
+        (branchGroups?.branches ?? []).filter { $0.pinned != nil }
+            .sorted { ($0.pinned ?? 0, $0.name) < ($1.pinned ?? 0, $1.name) }.map(\.name)
+    }
+
+    /// ブランチのメニューの管理の項目: お気に入り（と、その中の並べ替え）とアーカイブ。macOS と同じく git の設定に
+    /// 書く（ブランチを消せば一緒に消え、名前を変えればついていく）。macOS はドラッグで並べ替えるが、iOS は項目で。
+    private func manageItems(_ name: String, actions: RepositoryActions) -> [UIMenuElement] {
+        let order = pinnedOrder
+        let pinned = order.contains(name)
+        let archived = branchGroups?.branches.first { $0.name == name }?.archived ?? false
+        func run(_ commands: [[String: Any]], _ failure: String) {
+            actions.perform(commands, failure: failure) { [weak self] in self?.reloadBranchGroups() }
+        }
+        /// お気に入りの順を書き直す（1 から振り直す）。
+        func save(_ names: [String], removing: String? = nil) {
+            var commands = names.enumerated().map { i, name -> [String: Any] in
+                ["op": "configSet", "key": "branch.\(name).amonhenPinned", "value": "\(i + 1)"]
+            }
+            if let removing { commands.append(["op": "configSet", "key": "branch.\(removing).amonhenPinned", "value": NSNull()]) }
+            run(commands, "Couldn’t change Favorites")
+        }
+        var items: [UIMenuElement] = [
+            UIAction(title: pinned ? "Remove from Favorites" : "Add to Favorites",
+                     image: UIImage(systemName: pinned ? "star.slash" : "star")) { _ in
+                pinned ? save(order.filter { $0 != name }, removing: name) : save(order + [name])
+            },
+        ]
+        if pinned, let index = order.firstIndex(of: name), order.count > 1 {
+            var moved = order
+            if index > 0 {
+                items.append(UIAction(title: "Move Up", image: UIImage(systemName: "arrow.up")) { _ in
+                    moved.swapAt(index, index - 1)
+                    save(moved)
+                })
+            }
+            if index < order.count - 1 {
+                items.append(UIAction(title: "Move Down", image: UIImage(systemName: "arrow.down")) { _ in
+                    moved.swapAt(index, index + 1)
+                    save(moved)
+                })
+            }
+        }
+        items.append(UIAction(title: archived ? "Unarchive" : "Archive",
+                              image: UIImage(systemName: archived ? "tray.and.arrow.up" : "archivebox")) { _ in
+            run([["op": "configSet", "key": "branch.\(name).amonhenArchived", "value": archived ? NSNull() : "true"]],
+                archived ? "Couldn’t unarchive \(name)" : "Couldn’t archive \(name)")
+        })
+        return items
+    }
+
+    /// ブランチの分け方を読み直す（お気に入り・アーカイブは git の設定なので、ref が変わらなくても）。
+    private func reloadBranchGroups() {
+        guard let repository = actions?.repository else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let groups = try? repository.info(["op": "branchGroups"], as: BranchGroups.self)
+            DispatchQueue.main.async {
+                guard let self, let groups, groups != self.branchGroups else { return }
+                self.branchGroups = groups
+                self.applyBranches()
+            }
+        }
+    }
+
     /// ローカルブランチを macOS のサイドバーと同じ形に並べる:
     /// - お気に入り（★、決めた順）
     /// - 今のブランチ（積み重ねの根元ごと）と既定のブランチ
@@ -914,6 +979,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         switch item.section {
         case .branches:
             if name != head { checkout(.branch(name)) }
+            children.append(UIMenu(options: .displayInline, children: manageItems(name, actions: actions)))
             children.append(UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in actions.renameBranch(name) })
             if name != head {
                 children.append(UIMenu(options: .displayInline, children: [
