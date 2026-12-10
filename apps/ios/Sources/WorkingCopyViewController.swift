@@ -619,7 +619,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     private func diffPage(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> DiffViewController {
         let label = (staged ? "Staged: " : "") + item.path
-        let page = DiffViewController(path: item.path, label: label) { try status.diff(of: item, staged: staged) }
+        let page = DiffViewController(path: item.path, label: label, ignoring: { try status.diff(of: item, staged: staged, whitespace: $0) })
         page.rowActions = rowActions(for: item, staged: staged)
         openedPage = page
         return page
@@ -647,7 +647,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         if let page = openedPage, page.view.window != nil {
             if let item {
                 page.rowActions = rowActions(for: item, staged: opened.staged)
-                page.reload { try status.diff(of: item, staged: opened.staged) }
+                page.reload(ignoring: { try status.diff(of: item, staged: opened.staged, whitespace: $0) })
             } else {
                 page.clear(opened.staged ? "No staged changes" : "No changes")
             }

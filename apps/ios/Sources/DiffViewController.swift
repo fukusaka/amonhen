@@ -7,7 +7,11 @@ import UIKit
 final class DiffViewController: UITableViewController {
     private let path: String
     private let label: String
-    private var load: () throws -> FileDiff
+    private var load: (DiffWhitespace) throws -> FileDiff
+    /// 空白を無視して読み直せるか（コミット・Working Copy の差分。Range Diff などはできない）。
+    private var canIgnoreWhitespace: Bool
+    /// 行を比べるときに無視する空白（macOS と同じく覚えない。開くたびに「空白を区別」から）。
+    private var whitespace: DiffWhitespace = .exact
     private var diff: FileDiff?
     private var highlights: [Int: [Range<Int>]] = [:]
     private var syntax: [Int: [(range: Range<Int>, kind: UInt8)]] = [:]
@@ -33,14 +37,26 @@ final class DiffViewController: UITableViewController {
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
         self.path = path
         self.label = label
+        self.load = { _ in try load() }
+        canIgnoreWhitespace = false
+        super.init(style: .plain)
+    }
+
+    /// 空白を無視して読み直せる差分。`load` は無視する空白を受け取る。
+    init(path: String, label: String, ignoring load: @escaping (DiffWhitespace) throws -> FileDiff) {
+        self.path = path
+        self.label = label
         self.load = load
+        canIgnoreWhitespace = true
         super.init(style: .plain)
     }
 
     /// コミットの `index` 番目のファイル。
     convenience init(changes: CommitChanges, index: Int) {
         let item = changes.items[index]
-        self.init(path: item.path, label: item.label) { try changes.diff(at: index) }
+        self.init(path: item.path, label: item.label, ignoring: { whitespace in
+            whitespace == .exact ? try changes.diff(at: index) : try changes.diff(at: index, context: 3, whitespace: whitespace)
+        })
     }
 
     @available(*, unavailable)
@@ -55,11 +71,59 @@ final class DiffViewController: UITableViewController {
         tableView.allowsSelection = false
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
+        updateWhitespaceButton()
         start()
+    }
+
+    /// 無視する空白を選ぶボタン（macOS の差分の帯の WhitespacePopUp）。無視している間は色を付ける。
+    private func updateWhitespaceButton() {
+        guard canIgnoreWhitespace else { return }
+        let options = DiffWhitespace.allCases.map { mode in
+            UIAction(title: Self.title(mode), subtitle: Self.detail(mode), state: mode == whitespace ? .on : .off) { [weak self] _ in
+                guard let self, mode != whitespace else { return }
+                whitespace = mode
+                updateWhitespaceButton()
+                start()
+            }
+        }
+        let note = rowActions == nil ? [] : [UIAction(title: "Lines can’t be staged or discarded while whitespace is ignored",
+                                                       attributes: .disabled) { _ in }]
+        let button = UIBarButtonItem(image: UIImage(systemName: "space"),
+                                     menu: UIMenu(title: "Whitespace", children: [UIMenu(options: .displayInline, children: options)] + note))
+        button.accessibilityLabel = "Whitespace: \(Self.title(whitespace))"
+        if whitespace != .exact {
+            if #available(iOS 26.0, *) { button.style = .prominent } else { button.image = UIImage(systemName: "space")?.withTintColor(.tintColor) }
+        }
+        navigationItem.rightBarButtonItem = button
+    }
+
+    static func title(_ mode: DiffWhitespace) -> String {
+        switch mode {
+        case .exact: "Compare Whitespace"
+        case .atEol: "Ignore Whitespace at Line Ends"
+        case .change: "Ignore Changes in Whitespace"
+        case .all: "Ignore All Whitespace"
+        }
+    }
+
+    private static func detail(_ mode: DiffWhitespace) -> String {
+        switch mode {
+        case .exact: "Lines that differ only in whitespace are changes"
+        case .atEol: "git diff --ignore-space-at-eol"
+        case .change: "git diff -b"
+        case .all: "git diff -w"
+        }
     }
 
     /// 差分を読み直す（Working Copy で stage・破棄した後に、このページのまま）。
     func reload(_ load: @escaping () throws -> FileDiff) {
+        self.load = { _ in try load() }
+        guard isViewLoaded else { return }
+        start()
+    }
+
+    /// 空白を無視して読み直せる差分で読み直す（選んでいる空白の無視はそのまま）。
+    func reload(ignoring load: @escaping (DiffWhitespace) throws -> FileDiff) {
         self.load = load
         guard isViewLoaded else { return }
         start()
@@ -79,8 +143,8 @@ final class DiffViewController: UITableViewController {
 
     private func start() {
         let started = CACurrentMediaTime()
-        DispatchQueue.global(qos: .userInitiated).async { [load] in
-            let result = Result { try load() }
+        DispatchQueue.global(qos: .userInitiated).async { [load, whitespace] in
+            let result = Result { try load(whitespace) }
             DispatchQueue.main.async { [self] in
                 switch result {
                 case let .success(diff):
@@ -156,7 +220,8 @@ final class DiffViewController: UITableViewController {
     override func tableView(
         _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard let rowActions, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
+        // 空白を無視している間は、行ごとに stage・破棄しない（macOS と同じ。見えている行と index がずれる）。
+        guard let rowActions, whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
         let row = indexPath.row
         // macOS の右クリックと同じ並び: その hunk、その行。
         func items(_ rows: [Int], _ noun: String) -> UIMenu {
