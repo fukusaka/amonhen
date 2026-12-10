@@ -46,7 +46,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Workspace の行でメインの表示を切り替える（Working Copy・History・Stashes・Reflog…） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: Working Copy・History。エンジンがあれば Reflog・Repository Settings、開いている間は Range Diff。Conflicts はコンフリクトがあるときだけで、押すと最初のファイルをマージエディタで開く。Stashes はサイドバーの欄。<br>TUI: Changes・History・Reflog（`1` `2` `3` でも）。stash はサイドバーに並べる。<br>iOS: Working Copy・History・Stashes・Reflog・Settings。 |
+| Workspace の行でメインの表示を切り替える（Working Copy・History・Stashes・Reflog…） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: Working Copy・History。エンジンがあれば Reflog・Repository Settings、開いている間は Range Diff。Conflicts はコンフリクトがあるときだけで、押すと最初のファイルをマージエディタで開く。Stashes はサイドバーの欄。<br>TUI: Changes・History・Reflog（`1` `2` `3` でも）。stash はサイドバーに並べる。<br>iOS: Working Copy・History、コンフリクトがあれば Conflicts、stash があれば Stashes（数つき）、開いている間は Range Diff、Reflog・Settings。macOS と同じ（GitHub は対象外なので Pull Requests はない）。 |
 | コンフリクトがあるあいだ Conflicts の行と数 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: Working Copy の中の Conflicts のグループ。<br>TUI: サイドバーの Workspace の下。選ぶと Working Copy。<br>iOS: サイドバーの History の下。最初のコンフリクトのファイルを開く。 |
 | stash があるときだけ Stashes の行と数 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: Stashes の節。<br>TUI: stash があるあいだサイドバーに Stashes の節。見出しに数。 |
 | Range Diff を開いているあいだの Range Diff の行 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: ほかのファイルの Blame・File History に替わるまで。<br>iOS: Range Diff は真ん中の列の画面で、⋯ のメニューから閉じる。 |

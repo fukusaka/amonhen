@@ -699,13 +699,16 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         applyWorkspace()
     }
 
+    /// Stashes の行は stash があるときだけ（macOS と同じ）。最後の stash を消しても、開いている間は残す。
+    private var showsStashes: Bool { (stashCount ?? 0) > 0 || page == .stashes }
+
     private func applyWorkspace() {
         let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
         let wasWorkspace = selected.map { $0.section == .workspace } ?? false
         // macOS と同じく、Conflicts はあるときだけ History の下に出す。
         let workingCopy = workspaceItem(.workingCopy)
         apply(section: .workspace, [workingCopy, workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
-            + [workspaceItem(.stashes)] + (showsRangeDiff ? [workspaceItem(.rangeDiff)] : [])
+            + (showsStashes ? [workspaceItem(.stashes)] : []) + (showsRangeDiff ? [workspaceItem(.rangeDiff)] : [])
             + [workspaceItem(.reflog), workspaceItem(.settings)])
         // worktree が 2 つ以上なら、Working Copy の下に並べる（macOS と同じ）。
         if worktrees.count > 1 {
@@ -719,7 +722,10 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     /// Workspace の行を選んだ形にする。
     func select(_ page: Page) {
+        let leftEmptyStashes = self.page == .stashes && page != .stashes && (stashCount ?? 0) == 0
         self.page = page
+        // 空になった Stashes から離れたら、その行を消す。
+        if leftEmptyStashes { return applyWorkspace() }
         let item = workspaceItem(page)
         if let path = data.indexPath(for: item) {
             collectionView.selectItem(at: path, animated: false, scrollPosition: [])
