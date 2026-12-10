@@ -53,6 +53,17 @@ final class DiffViewController: UITableViewController {
         let changed: (Int) -> Void
     }
 
+    /// ⌥J・⌥K で次・前のファイルへ（Working Copy の一覧の並び）。nil なら何もしない。
+    var onMoveFile: ((Int) -> Void)?
+    /// 選べない差分で、前に J・K で出した変更のかたまり。
+    private var blockCursor: Int?
+    /// 読み直した後に、この行から後の最初の変更のかたまりを選ぶ（All で Space を押した後）。
+    private var selectAfterReload: Int?
+    /// 行の番号の欄のドラッグで選び始めた行。
+    private var dragAnchor: Int?
+    /// 行の番号の欄のドラッグで、指を置いた所。
+    fileprivate var touchDown: CGPoint?
+
     var sideSwitch: SideSwitch? {
         didSet { if isViewLoaded { updateSideSwitch() } }
     }
@@ -106,7 +117,13 @@ final class DiffViewController: UITableViewController {
         navigationItem.prompt = label
         tableView.register(DiffCell.self, forCellReuseIdentifier: "row")
         tableView.separatorStyle = .none
-        tableView.allowsSelection = false
+        // Working Copy の差分では、変更の行を押して選ぶ（いくつでも）。行の番号の欄のドラッグはその範囲を
+        // stage・unstage する（macOS と同じ）。
+        tableView.allowsMultipleSelection = true
+        let drag = UIPanGestureRecognizer(target: self, action: #selector(gutterDragged(_:)))
+        drag.delegate = self
+        tableView.addGestureRecognizer(drag)
+        tableView.panGestureRecognizer.require(toFail: drag)
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
         if foldsGaps, options.gaps == nil { options.gaps = [:] }
@@ -340,6 +357,10 @@ final class DiffViewController: UITableViewController {
         updateWhitespaceButton()
         navigationItem.prompt = "\(label)  +\(diff.added) −\(diff.removed)"
         tableView.reloadData()
+        if let from = selectAfterReload {
+            selectAfterReload = nil
+            if let next = changeBlocks.firstIndex(where: { $0.lowerBound >= from }) { selectBlock(next) }
+        }
         // ファイル全体の解析は時間がかかることがあるので、色なしで出した後に裏で求めて描き直す（macOS と同じ）。
         DispatchQueue.global(qos: .utility).async {
             let spans = diff.syntax()
@@ -379,6 +400,152 @@ final class DiffViewController: UITableViewController {
         return cell
     }
 
+    // MARK: - 行の選択・キー
+
+    /// 行を選んで stage・unstage できる差分か（Working Copy の差分で、空白を区別しているとき）。
+    private var selectsLines: Bool {
+        guard whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return false }
+        return diff.isCombined ? setStaged != nil : rowActions != nil
+    }
+
+    override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        guard selectsLines, let diff, diff.withRows({ Self.isChange($0[indexPath.row]) }) else { return nil }
+        return indexPath
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        becomeFirstResponder()
+    }
+
+    /// 選んでいる変更の行。
+    private var selectedChangeRows: [Int] {
+        (tableView.indexPathsForSelectedRows ?? []).map(\.row).sorted()
+    }
+
+    private func clearSelection() {
+        for path in tableView.indexPathsForSelectedRows ?? [] { tableView.deselectRow(at: path, animated: false) }
+    }
+
+    /// `rows` を stage・unstage する。All ではすべて入っていれば外し、そうでなければ入れる。Unstaged では入れ、
+    /// Staged では外す。`selectNext` なら（All で）読み直した後に次の変更のかたまりを選ぶ。
+    @discardableResult
+    private func stage(_ rows: [Int], selectNext: Bool) -> Bool {
+        guard !rows.isEmpty, selectsLines, let diff = diff as? WorkingFileDiff else { return false }
+        if diff.isCombined, let setStaged {
+            let staged = rows.allSatisfy { diff.isStaged(row: $0) }
+            selectAfterReload = selectNext ? (rows.last ?? 0) + 1 : nil
+            setStaged(diff, rows, !staged)
+        } else if let rowActions {
+            rowActions.perform(diff, rows, false)
+        }
+        return true
+    }
+
+    /// 続いた追加・削除の行のかたまり。
+    private var changeBlocks: [Range<Int>] {
+        diff?.withRows { all in
+            var blocks: [Range<Int>] = []
+            var i = 0
+            while i < all.count {
+                guard Self.isChange(all[i]) else { i += 1; continue }
+                let start = i
+                while i < all.count, Self.isChange(all[i]) { i += 1 }
+                blocks.append(start..<i)
+            }
+            return blocks
+        } ?? []
+    }
+
+    /// `index` 番目の変更のかたまりを（選べるなら）選び、見えるところへスクロールする。
+    private func selectBlock(_ index: Int) {
+        let blocks = changeBlocks
+        guard blocks.indices.contains(index) else { return }
+        blockCursor = index
+        let block = blocks[index]
+        tableView.scrollToRow(at: IndexPath(row: max(0, block.lowerBound - 1), section: 0), at: .top, animated: true)
+        guard selectsLines else { return }
+        clearSelection()
+        for row in block { tableView.selectRow(at: IndexPath(row: row, section: 0), animated: false, scrollPosition: .none) }
+    }
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 1 列（iPhone）では差分が前にあるので、キーは差分へ。iPad の 3 列では、押すまで一覧のまま。
+        if traitCollection.horizontalSizeClass == .compact { becomeFirstResponder() }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands = [
+            UIKeyCommand(title: "Next Change", action: #selector(nextBlock), input: "j"),
+            UIKeyCommand(title: "Previous Change", action: #selector(previousBlock), input: "k"),
+        ]
+        if onMoveFile != nil {
+            commands += [
+                UIKeyCommand(title: "Next File", action: #selector(nextFile), input: "j", modifierFlags: .alternate),
+                UIKeyCommand(title: "Previous File", action: #selector(previousFile), input: "k", modifierFlags: .alternate),
+            ]
+        }
+        let space = UIKeyCommand(title: "Stage or Unstage Lines", action: #selector(stageSelection), input: " ")
+        space.wantsPriorityOverSystemBehavior = true
+        return (super.keyCommands ?? []) + commands + [space]
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(stageSelection) { return selectsLines && !selectedChangeRows.isEmpty }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    @objc private func nextBlock() { moveBlock(by: 1) }
+    @objc private func previousBlock() { moveBlock(by: -1) }
+    @objc private func nextFile() { onMoveFile?(1) }
+    @objc private func previousFile() { onMoveFile?(-1) }
+
+    @objc private func stageSelection() { stage(selectedChangeRows, selectNext: true) }
+
+    /// J・K: 選んでいるかたまりの次・前。選んでいなければ、見えている一番上から（J はそこ以降、K はそれより前）。
+    private func moveBlock(by step: Int) {
+        let blocks = changeBlocks
+        guard !blocks.isEmpty else { return }
+        let target: Int
+        if let first = selectedChangeRows.first, let current = blocks.firstIndex(where: { $0.contains(first) }) {
+            target = current + step
+        } else if !selectsLines, let blockCursor {
+            target = blockCursor + step
+        } else {
+            let top = tableView.indexPathsForVisibleRows?.first?.row ?? 0
+            target = step > 0 ? (blocks.firstIndex { $0.lowerBound >= top } ?? blocks.count) : (blocks.lastIndex { $0.lowerBound < top } ?? -1)
+        }
+        selectBlock(target)
+    }
+
+    /// 行の番号の欄のドラッグ: なぞった範囲の変更の行を選び、離したら stage・unstage する。
+    @objc private func gutterDragged(_ gesture: UIPanGestureRecognizer) {
+        let row = tableView.indexPathForRow(at: gesture.location(in: tableView))?.row
+        switch gesture.state {
+        case .began:
+            // 動いたと分かるまでに少し進むので、指を置いた所から数える。
+            dragAnchor = touchDown.flatMap { tableView.indexPathForRow(at: $0)?.row } ?? row
+            becomeFirstResponder()
+            fallthrough
+        case .changed:
+            guard let anchor = dragAnchor, let row, let diff else { return }
+            let range = min(anchor, row)...max(anchor, row)
+            let rows = diff.withRows { all in range.filter { Self.isChange(all[$0]) } }
+            clearSelection()
+            for row in rows { tableView.selectRow(at: IndexPath(row: row, section: 0), animated: false, scrollPosition: .none) }
+        case .ended:
+            dragAnchor = nil
+            let rows = selectedChangeRows
+            clearSelection()
+            stage(rows, selectNext: false)
+        default:
+            dragAnchor = nil
+            clearSelection()
+        }
+    }
+
     // MARK: - hunk・行の操作
 
     override func tableView(
@@ -404,6 +571,8 @@ final class DiffViewController: UITableViewController {
             ])
         }
         var menus: [UIMenu] = []
+        let selected = selectedChangeRows
+        if selected.count > 1, selected.contains(row) { menus.append(items(selected, "\(selected.count) Lines")) }
         if let header = hunkHeader(of: row) {
             let changes = hunkChanges(below: header)
             if !changes.isEmpty { menus.append(items(changes, "Hunk")) }
@@ -442,6 +611,8 @@ final class DiffViewController: UITableViewController {
                             image: UIImage(systemName: staged ? "minus.circle" : "plus.circle")) { _ in setStaged(diff, rows, !staged) }
         }
         var items: [UIAction] = []
+        let selected = selectedChangeRows
+        if selected.count > 1, selected.contains(row) { items.append(item(selected, "\(selected.count) Lines")) }
         if let header = hunkHeader(of: row) {
             let changes = hunkChanges(below: header)
             if !changes.isEmpty { items.append(item(changes, "Hunk")) }
@@ -610,6 +781,9 @@ final class DiffCell: UITableViewCell {
         pill.isHidden = true
         pill.setContentHuggingPriority(.required, for: .horizontal)
         pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let selected = UIView()
+        selected.backgroundColor = UIColor.tintColor.withAlphaComponent(0.28)
+        selectedBackgroundView = selected
         gutter.isUserInteractionEnabled = true
         gutter.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(checkTapped)))
         let stack = UIStackView(arrangedSubviews: [gutter, line, pill])
@@ -627,4 +801,20 @@ final class DiffCell: UITableViewCell {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+}
+
+extension DiffViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touchDown = touch.location(in: tableView)
+        return true
+    }
+
+    /// 行の番号の欄で始めたドラッグだけを受け取る（ほかはスクロール）。
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard gesture !== tableView.panGestureRecognizer, selectsLines else { return false }
+        // hunk の見出しの欄は空なので、見えている行でいちばん広い欄まで。
+        let edge = tableView.visibleCells.compactMap { ($0 as? DiffCell).map { $0.gutter.convert($0.gutter.bounds, to: tableView).maxX } }.max()
+        guard let edge else { return false }
+        return gesture.location(in: tableView).x <= edge + 4
+    }
 }

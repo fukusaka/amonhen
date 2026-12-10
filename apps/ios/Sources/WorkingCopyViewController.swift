@@ -1098,6 +1098,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                                       options: diffLoader(item, staged: staged, in: status))
         page.foldsGaps = true
         configureSide(of: page, item: item, staged: staged)
+        page.onMoveFile = { [weak self] step in self?.moveFile(by: step) }
         page.fileMenu = { [weak self] in
             (self?.historyMenu(for: item) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = item.path
@@ -1157,6 +1158,24 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         page.setLabel(diffLabel(item.path, staged: staged))
         configureSide(of: page, item: item, staged: staged)
         page.reload(options: diffLoader(item, staged: staged, in: status))
+    }
+
+    /// ⌥J・⌥K: 一覧の並びで次・前のファイルの差分を出す（コンフリクトのファイルは飛ばす）。
+    private func moveFile(by step: Int) {
+        guard let opened, let status else { return }
+        var files: [(IndexPath, StatusItem, Bool)] = []
+        for section in 0..<tableView.numberOfSections {
+            for row in 0..<tableView.numberOfRows(inSection: section) {
+                let indexPath = IndexPath(row: row, section: section)
+                if let (item, staged) = item(at: indexPath), item.kind != .unmerged { files.append((indexPath, item, staged)) }
+            }
+        }
+        guard let current = files.firstIndex(where: { $0.1.path == opened.path && $0.2 == opened.staged })
+            ?? files.firstIndex(where: { $0.1.path == opened.path }),
+            files.indices.contains(current + step) else { return }
+        let (indexPath, item, staged) = files[current + step]
+        if !isEditing { tableView.selectRow(at: indexPath, animated: false, scrollPosition: .middle) }
+        open(item, staged: staged, in: status)
     }
 
     /// その側の節の、そのファイルの行。
