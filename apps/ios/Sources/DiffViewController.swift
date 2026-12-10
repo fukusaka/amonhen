@@ -5,6 +5,13 @@ import UIKit
 /// 1 つのファイルの差分。行の番号（前・後）、追加・削除・hunk の見出しの地の色、変わった単語の強調、構文の色を
 /// macOS と同じ色で付ける。差分は SSH 先から受け取るので裏で読み、構文の色は後から付ける。
 final class DiffViewController: UITableViewController {
+    /// 行の stage の仕方（macOS の Settings > Diff & Merge > Staging lines。Settings の This App）。
+    enum LineStaging: String { case select, bar }
+    static let lineStagingKey = "lineStageStyle"
+    static var lineStaging: LineStaging {
+        UserDefaults.standard.string(forKey: lineStagingKey).flatMap(LineStaging.init) ?? .select
+    }
+
     private let path: String
     private var label: String
     /// 差分の読み方（無視する空白と、変更の前後に出す行数。`.max` ならファイル全体）。
@@ -61,6 +68,8 @@ final class DiffViewController: UITableViewController {
     private var selectAfterReload: Int?
     /// 行の番号の欄のドラッグで選び始めた行。
     private var dragAnchor: Int?
+    /// 変更のバー（行の左端）を押した。
+    private weak var barTap: UITapGestureRecognizer?
     /// 行の番号の欄のドラッグで、指を置いた所。
     fileprivate var touchDown: CGPoint?
 
@@ -124,6 +133,10 @@ final class DiffViewController: UITableViewController {
         drag.delegate = self
         tableView.addGestureRecognizer(drag)
         tableView.panGestureRecognizer.require(toFail: drag)
+        let barTap = UITapGestureRecognizer(target: self, action: #selector(barTapped(_:)))
+        barTap.delegate = self
+        tableView.addGestureRecognizer(barTap)
+        self.barTap = barTap
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
         if foldsGaps, options.gaps == nil { options.gaps = [:] }
@@ -394,6 +407,8 @@ final class DiffViewController: UITableViewController {
             cell.backgroundColor = .clear
             cell.pill.isHidden = true
             cell.onCheck = nil
+            cell.bar.isHidden = true
+            cell.setHunkButtons(stage: nil, discard: nil)
             return cell
         }
         configure(cell, row: indexPath.row)
@@ -415,6 +430,43 @@ final class DiffViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         becomeFirstResponder()
+        refreshHunkRows()
+    }
+
+    override func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
+        refreshHunkRows()
+    }
+
+    /// 見えている hunk の見出しのボタンを、選んでいる行に合わせて付け直す（Stage Hunk ↔ Stage Lines）。
+    private func refreshHunkRows() {
+        guard let diff else { return }
+        for path in tableView.indexPathsForVisibleRows ?? [] where diff.withRows({ $0[path.row].kind == UInt8(AmonhenDiffRow_HUNK) }) {
+            (tableView.cellForRow(at: path) as? DiffCell).map { configure($0, row: path.row) }
+        }
+    }
+
+    /// hunk の見出しのボタン: その hunk の変更の行（選んでいればその行）を Stage・Unstage・Discard する。
+    private func hunkButtons(row: Int) -> (stage: (String, () -> Void), discard: (String, () -> Void)?)? {
+        guard Self.lineStaging == .select, selectsLines, let diff = diff as? WorkingFileDiff else { return nil }
+        let changes = hunkChanges(below: row)
+        guard !changes.isEmpty else { return nil }
+        let picked = selectedChangeRows.filter { changes.contains($0) }
+        let rows = picked.isEmpty ? changes : picked
+        let noun = picked.isEmpty ? "Hunk" : "Lines"
+        if diff.isCombined {
+            let staged = rows.allSatisfy { diff.isStaged(row: $0) }
+            return (("\(staged ? "Unstage" : "Stage") \(noun)", { [weak self] in self?.stage(rows, selectNext: false) }), nil)
+        }
+        guard let rowActions else { return nil }
+        let stage = ("\(rowActions.staged ? "Unstage" : "Stage") \(noun)", { rowActions.perform(diff, rows, false) })
+        return (stage, rowActions.staged ? nil : ("Discard \(noun)", { rowActions.perform(diff, rows, true) }))
+    }
+
+    /// 変更のバー（行の左端）を押した: その変更のかたまりを stage・unstage する。
+    @objc private func barTapped(_ gesture: UITapGestureRecognizer) {
+        guard let row = tableView.indexPathForRow(at: gesture.location(in: tableView))?.row,
+              let block = changeBlocks.first(where: { $0.contains(row) }) else { return }
+        stage(Array(block), selectNext: false)
     }
 
     /// 選んでいる変更の行。
@@ -535,6 +587,7 @@ final class DiffViewController: UITableViewController {
             let rows = diff.withRows { all in range.filter { Self.isChange(all[$0]) } }
             clearSelection()
             for row in rows { tableView.selectRow(at: IndexPath(row: row, section: 0), animated: false, scrollPosition: .none) }
+            refreshHunkRows()
         case .ended:
             dragAnchor = nil
             let rows = selectedChangeRows
@@ -639,6 +692,10 @@ final class DiffViewController: UITableViewController {
         return (image, rows, count == rows.count)
     }
 
+    private static func isChange(_ kind: UInt8) -> Bool {
+        kind == UInt8(AmonhenDiffRow_ADDED) || kind == UInt8(AmonhenDiffRow_REMOVED)
+    }
+
     private static func isChange(_ row: AmonhenDiffRow) -> Bool {
         row.kind == UInt8(AmonhenDiffRow_ADDED) || row.kind == UInt8(AmonhenDiffRow_REMOVED)
     }
@@ -689,8 +746,14 @@ final class DiffViewController: UITableViewController {
             } }
         } else {
             cell.gutter.text = isHunk ? nil : numbers
-            cell.onCheck = nil
+            // 変更のバーの仕方では、行の番号を押すとその行を stage・unstage する（macOS と同じ）。
+            cell.onCheck = Self.lineStaging == .bar && selectsLines && Self.isChange(kind) ? { [weak self] in
+                self?.stage([row], selectNext: false)
+            } : nil
         }
+        cell.bar.isHidden = !(Self.lineStaging == .bar && selectsLines && Self.isChange(kind))
+        let buttons = isHunk ? hunkButtons(row: row) : nil
+        cell.setHunkButtons(stage: buttons?.stage, discard: buttons?.discard)
         let attributed = NSMutableAttributedString(string: text, attributes: [
             .font: Self.font, .foregroundColor: isHunk ? UIColor.secondaryLabel : UIColor.label,
         ])
@@ -758,8 +821,31 @@ final class DiffCell: UITableViewCell {
     let pill = UIButton(configuration: .gray())
     /// All の差分の、行の番号の欄の頭のチェックを押した。
     var onCheck: (() -> Void)?
+    /// 変更のバー（行の左端の細い線）。
+    let bar = UIView()
+    private weak var checkTap: UITapGestureRecognizer?
+    /// hunk の見出しの Stage Hunk・Discard Hunk（行を選んでいれば Lines）。
+    private let hunkStage = UIButton(configuration: .borderless())
+    private let hunkDiscard = UIButton(configuration: .borderless())
+    private var stageAction: (() -> Void)?
+    private var discardAction: (() -> Void)?
 
     @objc private func checkTapped() { onCheck?() }
+
+    /// 行の番号の欄は、押して何かするとき（All のチェック・変更のバーの仕方）だけ受け取る。ほかは行を選ぶ。
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        if gesture === checkTap { return onCheck != nil }
+        return super.gestureRecognizerShouldBegin(gesture)
+    }
+
+    func setHunkButtons(stage: (String, () -> Void)?, discard: (String, () -> Void)?) {
+        hunkStage.configuration?.title = stage?.0
+        hunkStage.isHidden = stage == nil
+        stageAction = stage?.1
+        hunkDiscard.configuration?.title = discard?.0
+        hunkDiscard.isHidden = discard == nil
+        discardAction = discard?.1
+    }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -785,8 +871,36 @@ final class DiffCell: UITableViewCell {
         selected.backgroundColor = UIColor.tintColor.withAlphaComponent(0.28)
         selectedBackgroundView = selected
         gutter.isUserInteractionEnabled = true
-        gutter.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(checkTapped)))
-        let stack = UIStackView(arrangedSubviews: [gutter, line, pill])
+        let checkTap = UITapGestureRecognizer(target: self, action: #selector(checkTapped))
+        checkTap.delegate = self
+        self.checkTap = checkTap
+        gutter.addGestureRecognizer(checkTap)
+        for (button, discard) in [(hunkStage, false), (hunkDiscard, true)] {
+            button.configuration?.buttonSize = .mini
+            button.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+            button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+                var attributes = $0
+                attributes.font = .preferredFont(forTextStyle: .caption1)
+                return attributes
+            }
+            if discard { button.tintColor = .systemRed }
+            button.isHidden = true
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+            button.addAction(UIAction { [weak self] _ in (discard ? self?.discardAction : self?.stageAction)?() }, for: .primaryActionTriggered)
+        }
+        bar.backgroundColor = UIColor.tintColor.withAlphaComponent(0.7)
+        bar.layer.cornerRadius = 1.5
+        bar.isHidden = true
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+            bar.widthAnchor.constraint(equalToConstant: 3),
+            bar.topAnchor.constraint(equalTo: contentView.topAnchor),
+            bar.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+        let stack = UIStackView(arrangedSubviews: [gutter, line, hunkStage, hunkDiscard, pill])
         stack.spacing = 8
         stack.alignment = .firstBaseline
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -812,6 +926,13 @@ extension DiffViewController: UIGestureRecognizerDelegate {
     /// 行の番号の欄で始めたドラッグだけを受け取る（ほかはスクロール）。
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard gesture !== tableView.panGestureRecognizer, selectsLines else { return false }
+        if gesture === barTap {
+            // 変更のバーの仕方で、変更の行の左端（行の番号の手前）を押したときだけ。
+            let point = gesture.location(in: tableView)
+            guard Self.lineStaging == .bar, point.x < tableView.layoutMargins.left,
+                  let row = tableView.indexPathForRow(at: point)?.row, let diff else { return false }
+            return diff.withRows { Self.isChange($0[row]) }
+        }
         // hunk の見出しの欄は空なので、見えている行でいちばん広い欄まで。
         let edge = tableView.visibleCells.compactMap { ($0 as? DiffCell).map { $0.gutter.convert($0.gutter.bounds, to: tableView).maxX } }.max()
         guard let edge else { return false }

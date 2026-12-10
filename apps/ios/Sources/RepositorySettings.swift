@@ -341,16 +341,21 @@ struct SettingsPagesView: View {
                 }
                 .onChange(of: autoFetch) { NotificationCenter.default.post(name: AutoFetch.changed, object: nil) }
                 Toggle("Resolve unambiguous conflicts when the merge editor opens", isOn: $autoMagicMerge)
+                Picker("Staging lines", selection: $lineStaging) {
+                    Text("Select lines, then use the hunk header").tag(DiffViewController.LineStaging.select.rawValue)
+                    Text("Tap the change bar or line numbers").tag(DiffViewController.LineStaging.bar.rawValue)
+                }
             } header: {
                 Text("This App")
             } footer: {
-                Text("Every repository you open in this app fetches at this interval while it’s open.")
+                Text("Every repository you open in this app fetches at this interval while it’s open. Staging lines is how lines are staged and unstaged in the Working Copy diff; Space and the long press work either way.")
             }
         }
     }
 
     @AppStorage(AutoFetch.key) private var autoFetch = 0
     @AppStorage(MergeEditorViewController.autoMagicKey) private var autoMagicMerge = true
+    @AppStorage(DiffViewController.lineStagingKey) private var lineStaging = DiffViewController.LineStaging.select.rawValue
 }
 
 /// アプリの設定の「Fetch automatically」（分。0 なら取らない。macOS の Settings > General と同じ）。
