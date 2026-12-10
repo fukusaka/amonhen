@@ -30,7 +30,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         self.close = close
         sidebar = SidebarViewController(close: close)
         history = HistoryViewController(repository: repository, location: location, connected: connected)
-        workingCopy = WorkingCopyViewController(repository: repository)
+        workingCopy = WorkingCopyViewController(repository: repository, location: location)
         stashes = StashesViewController(repository: repository)
         reflog = ReflogViewController(repository: repository)
         settings = RepositorySettingsViewController(repository: repository, host: URL(string: location)?.host)

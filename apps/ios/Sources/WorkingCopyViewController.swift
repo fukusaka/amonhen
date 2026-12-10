@@ -7,6 +7,8 @@ import UIKit
 /// 消すので戻せない）。状態は SSH 先から読むので、操作はどれも裏のスレッドで行う。
 final class WorkingCopyViewController: UITableViewController, UITextViewDelegate {
     private let repository: Repository
+    /// 書きかけのメッセージを覚える鍵（場所ごと。macOS と同じく、コミットするまでアプリを終えても残る）。
+    private let draftKey: String
     private var status: WorkingStatus?
     private var staged: [StatusItem] = []
     private var unstaged: [StatusItem] = []
@@ -35,8 +37,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// git status と同じ節: Unmerged（あるときだけ）、Staged、Changes（macOS と同じ）。
     private enum Section: CaseIterable { case commit, conflicts, staged, unstaged }
 
-    init(repository: Repository) {
+    init(repository: Repository, location: String) {
         self.repository = repository
+        draftKey = "commitDraft." + location
         super.init(style: .insetGrouped)
         title = "Working Copy"
     }
@@ -66,7 +69,12 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         commitButton.setTitle("Commit", for: .normal)
         commitButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
         reload()
-        fillTemplate()
+        if let draft = UserDefaults.standard.string(forKey: draftKey) {
+            message.text = draft
+            textViewDidChange(message)
+        } else {
+            fillTemplate()
+        }
     }
 
     /// 欄が空なら、このリポジトリ専用のメッセージのテンプレート（`commit.template` がそれを向くとき）を入れる。
@@ -94,6 +102,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 guard message.text.isEmpty else { return }
                 message.text = body
                 textViewDidChange(message)
+                // テンプレートだけなら下書きにしない。
+                UserDefaults.standard.removeObject(forKey: draftKey)
             }
         }
     }
@@ -298,6 +308,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     func textViewDidChange(_ textView: UITextView) {
         placeholder.isHidden = !message.text.isEmpty
         updateCommitButton()
+        if message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            UserDefaults.standard.removeObject(forKey: draftKey)
+        } else {
+            UserDefaults.standard.set(message.text, forKey: draftKey)
+        }
         // 行が増えたら欄を伸ばす。stage のスワイプの直後は、表の読み直しが UIKit に待たされていて行の数がずれている
         // ことがあり、そのまま batch updates をすると落ちる。ずれている間は伸ばさない（待たされた読み直しで伸びる。
         // ここで読み直すと、文字の欄が作り直されてカーソルが先頭に戻る）。
@@ -327,6 +342,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     host.present(alert, animated: true)
                 } else if committed {
                     message.text = ""
+                    UserDefaults.standard.removeObject(forKey: draftKey)
                     placeholder.isHidden = false
                     onChange?(true, 0)
                     fillTemplate()
