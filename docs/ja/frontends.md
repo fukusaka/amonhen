@@ -222,9 +222,9 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Range Diff の表示（= ! < >・Changes Only・差分の差分） | ✓ | ✓ | ✓ | ✓ | ✓ | △ | — | CLI: `range-diff`。<br>TUI: 独立したページではなく、Blame・File History と同じ画面に出す。Changes Only は `c`。 |
-| Compare with Previous Version | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | CLI: `range-diff --previous`。<br>TUI: 命令の一覧から。 |
-| History の 2 つのコミット・Reflog の行を 2 つの版として比べる | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | CLI: どの範囲でも。<br>TUI: History で 2 つ選んで `=`、Reflog の行で `=`（今の HEAD と）。 |
+| Range Diff の表示（= ! < >・Changes Only・差分の差分） | ✓ | ✓ | ✓ | ✓ | ✓ | △ | ✓ | CLI: `range-diff`。<br>TUI: 独立したページではなく、Blame・File History と同じ画面に出す。Changes Only は `c`。<br>iOS: 詳細の上に重ねるページ。Changes Only と Edit Ranges… は ⋯ のメニュー。変わった組は差分の差分、ほかはコミットを開く。 |
+| Compare with Previous Version | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: `range-diff --previous`。<br>TUI: 命令の一覧から。<br>iOS: サイドバーのブランチのメニュー。 |
+| History の 2 つのコミット・Reflog の行を 2 つの版として比べる | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: どの範囲でも。<br>TUI: History で 2 つ選んで `=`、Reflog の行で `=`（今の HEAD と）。<br>iOS: History で 2 つ選んだときの Actions と、Reflog の行のメニュー。 |
 | 範囲を直して比べ直す | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | TUI: range diff で `r`。git range-diff と同じ書き方で打つ。 |
 
 ## 6. Working Copy

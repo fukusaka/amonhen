@@ -222,9 +222,9 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Range Diff view (= ! < >, Changes Only, diff of diffs) | ✓ | ✓ | ✓ | ✓ | ✓ | △ | — | CLI: `range-diff`.<br>TUI: In the Blame and File History view, not as a page of its own; `c` for Changes Only. |
-| Compare with Previous Version | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | CLI: `range-diff --previous`.<br>TUI: In the command list. |
-| Two History commits or a Reflog entry compared as two versions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | CLI: Any ranges.<br>TUI: `=` with two commits selected in History, or on a Reflog entry (with the current HEAD). |
+| Range Diff view (= ! < >, Changes Only, diff of diffs) | ✓ | ✓ | ✓ | ✓ | ✓ | △ | ✓ | CLI: `range-diff`.<br>TUI: In the Blame and File History view, not as a page of its own; `c` for Changes Only.<br>iOS: A page over the details; Changes Only and Edit Ranges… in its ⋯ menu; a changed pair opens its diff of diffs, others the commit. |
+| Compare with Previous Version | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: `range-diff --previous`.<br>TUI: In the command list.<br>iOS: On a branch's menu in the sidebar. |
+| Two History commits or a Reflog entry compared as two versions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: Any ranges.<br>TUI: `=` with two commits selected in History, or on a Reflog entry (with the current HEAD).<br>iOS: Two commits selected in History (Actions), or a Reflog entry's menu. |
 | Editable ranges | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | TUI: `r` in a range diff, typed as git range-diff takes them. |
 
 ## 6. Working Copy

@@ -314,6 +314,8 @@ final class RepositoryActions {
     var onGoToHead: (() -> Void)?
     /// Working Copy を出す（失敗の「Open Working Copy」）。
     var onShowWorkingCopy: (() -> Void)?
+    /// Range Diff を開く（範囲で比べる。nil ならブランチ（nil は今のブランチ）を前の版と）。
+    var onRangeDiff: ((_ ranges: [String]?, _ previousOf: String?) -> Void)?
     private var running = 0
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。

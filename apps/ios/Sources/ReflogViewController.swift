@@ -141,6 +141,14 @@ final class ReflogViewController: UITableViewController {
                     actions.reset(to: hex)
                 },
             ])]
+            // この時点の HEAD と今の HEAD を、同じ一連のコミットの 2 つの版として比べる（今の HEAD は一番上の行）。
+            if indexPath.row > 0, let head = self?.entries.first?.new {
+                sections.append(UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Compare with Current HEAD (Range Diff)", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
+                        actions.onRangeDiff?(["\(hex)...\(head)"], nil)
+                    },
+                ]))
+            }
             if entry.reachable, let id = Data(hex: hex) {
                 sections.append(UIMenu(options: .displayInline, children: [
                     UIAction(title: "Show in History", image: UIImage(systemName: "clock")) { _ in self?.onShowInHistory?(id) },

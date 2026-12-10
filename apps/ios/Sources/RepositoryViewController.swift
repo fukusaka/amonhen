@@ -133,6 +133,21 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             })
         details.fileTools = tools
         actions.onShowWorkingCopy = { [weak self] in self?.showMiddle(.workingCopy) }
+        actions.onRangeDiff = { [weak self] ranges, branch in
+            guard let self else { return }
+            let page = RangeDiffViewController(repository: repository)
+            page.openCommit = { [weak page, weak self] id in
+                guard let self, let page else { return }
+                let detail = CommitDetailViewController()
+                detail.repository = repository
+                detail.fileTools = details.fileTools
+                detail.show(commit: id)
+                page.navigationController?.pushViewController(detail, animated: true)
+            }
+            if let ranges { page.open(ranges: ranges) } else { page.open(previousOf: branch) }
+            right.pushViewController(page, animated: true)
+            show(.secondary)
+        }
         actions.onGoToHead = { [weak self] in
             self?.showMiddle(.history)
             self?.history.selectHead()
@@ -1447,6 +1462,9 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             if let upstream = upstreamItems(name, actions: actions) { children.append(upstream) }
             children.append(UIMenu(options: .displayInline, children: manageItems(name, actions: actions)))
             children.append(UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in actions.renameBranch(name) })
+            children.append(UIAction(title: "Compare with Previous Version", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
+                actions.onRangeDiff?(nil, name)
+            })
             // ほかの worktree が checkout しているブランチは、そこを開く。していなければ新しい worktree で checkout できる。
             if let other = worktrees.first(where: { $0.branch == name && !$0.current }) {
                 children.append(UIAction(title: "Open Worktree “\(other.name)”", image: UIImage(systemName: "folder")) { _ in

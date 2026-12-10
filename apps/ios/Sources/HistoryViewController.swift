@@ -414,8 +414,14 @@ final class HistoryViewController: UITableViewController {
                 actions.mergeSeveral(sources, into: current)
             }]
         }
+        // 2 つなら、それぞれを先端とする 2 つの版として比べられる（rebase の前と後など）。
+        let compare = UIAction(title: "Compare as Two Versions (Range Diff)", image: UIImage(systemName: "rectangle.split.2x1"),
+                               attributes: count == 2 ? [] : .disabled) { _ in
+            actions.onRangeDiff?(["\(hexes[1])...\(hexes[0])"], nil)
+        }
+        if count != 2 { compare.subtitle = "Select exactly two commits." }
         return UIMenu(children: [copies, UIMenu(options: .displayInline, children: combine), picks,
-                                 UIMenu(options: .displayInline, children: merges)])
+                                 UIMenu(options: .displayInline, children: merges), UIMenu(options: .displayInline, children: [compare])])
     }
 
     /// コミットの行の長押し（macOS の History の右クリックと同じ並び: コピー・作る・移る・取り込む）。
