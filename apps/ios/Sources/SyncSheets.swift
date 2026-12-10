@@ -312,6 +312,8 @@ final class RepositoryActions {
     var onOpenWorktree: ((String) -> Void)?
     /// History に切り替えて HEAD のコミットを選ぶ（ブランチの名前の長押し）。
     var onGoToHead: (() -> Void)?
+    /// Working Copy を出す（失敗の「Open Working Copy」）。
+    var onShowWorkingCopy: (() -> Void)?
     private var running = 0
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
@@ -429,14 +431,22 @@ final class RepositoryActions {
         running += 1
         bars.compactMap(\.item).forEach(layout)
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            // 失敗した命令（「Try Again」で同じものを実行する）。
+            var failed: Int?
             let result = Result { () -> CommandResult? in
                 var last: CommandResult?
-                for command in json { last = try repository.run(json: command) }
+                for (i, command) in json.enumerated() {
+                    failed = i
+                    last = try repository.run(json: command)
+                }
+                failed = nil
                 return last
             }
             DispatchQueue.main.async { [self] in
                 running -= 1
-                if case let .failure(error) = result, recover?(error) != true { inform(failure, "\(error)") }
+                if case let .failure(error) = result, recover?(error) != true {
+                    showFailure(OperationFailure(error, command: failed.map { commands[$0] }), title: failure)
+                }
                 done?()
                 if case let .success(last) = result {
                     if let command = commands.last { operationSucceeded(command) }
@@ -483,6 +493,36 @@ final class RepositoryActions {
         }
         guard let text, let view = (host?.navigationController ?? host)?.view else { return }
         Toast.show(text, in: view)
+    }
+
+    /// 操作の失敗を知らせる（macOS の失敗の帯と同じ中身）。何が失敗したか（題）、なぜか（要点）、次にできること
+    /// （ボタン）。git の全文とどうすればよいかは Details。取り消したときは短く。
+    func showFailure(_ failure: OperationFailure, title: String) {
+        if CoreLanguage.isCancelled(failure.message) {
+            return Toast.show("Operation Cancelled", symbol: "stop.circle", in: (host?.navigationController ?? host)?.view ?? UIView())
+        }
+        let alert = UIAlertController(title: title, message: failure.summary, preferredStyle: .alert)
+        for remedy in failure.remedies(local: false) {
+            alert.addAction(UIAlertAction(title: remedy.title, style: .default) { [weak self] _ in self?.run(remedy, failure, title: title) })
+        }
+        alert.addAction(UIAlertAction(title: "Details", style: .default) { [weak self] _ in
+            let text = [failure.kind == nil ? nil : failure.summary, failure.advice, failure.message]
+                .compactMap { $0 }.joined(separator: "\n\n")
+            self?.inform(title, text)
+        })
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        host?.present(alert, animated: true)
+    }
+
+    private func run(_ remedy: OperationFailure.Remedy, _ failure: OperationFailure, title: String) {
+        switch remedy {
+        case let .openWorktree(path): onOpenWorktree?(path)
+        case .openTerminal: break
+        case .retry: if let command = failure.command { perform([command], failure: title) }
+        case .pull: pull()
+        case .workingCopy: onShowWorkingCopy?()
+        case .setUpstream: if let branch = currentBranch { publish(branch: branch) }
+        }
     }
 
     func inform(_ title: String, _ message: String) {

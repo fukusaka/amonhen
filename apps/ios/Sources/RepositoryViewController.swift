@@ -132,6 +132,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 show(.secondary)
             })
         details.fileTools = tools
+        actions.onShowWorkingCopy = { [weak self] in self?.showMiddle(.workingCopy) }
         actions.onGoToHead = { [weak self] in
             self?.showMiddle(.history)
             self?.history.selectHead()

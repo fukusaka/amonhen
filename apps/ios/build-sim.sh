@@ -18,7 +18,7 @@ xcrun -sdk iphonesimulator swiftc $flags -parse-as-library -module-name AmonhenK
     -emit-module -emit-module-path build/kit/AmonhenKit.swiftmodule -emit-library -static -o build/kit/libAmonhenKit.a \
     $root/apps/macos/Sources/AmonhenKit/*.swift
 # macOS のアプリと共有するソース（AppKit に頼らないもの）。
-shared="GraphRenderer HistoryRenderThread FrameProfile TextRenderer"
+shared="GraphRenderer HistoryRenderThread FrameProfile TextRenderer Localization Failures"
 sources=""
 for f in $shared; do sources="$sources $root/apps/macos/Sources/AmonHen/$f.swift"; done
 xcrun -sdk iphonesimulator swiftc $flags -parse-as-library -module-name AmonHen -I build/kit \
