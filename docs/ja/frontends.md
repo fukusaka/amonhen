@@ -274,7 +274,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | コミットの署名の印 | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: エンジンがあるとき。<br>CLI: `show` に出る。<br>TUI: 件名の前の印。吹き出しはない。<br>iOS: SSH 先の鍵で確かめる。印は作者・日時の右。 |
 | コミットごとの CI の状態とポップオーバー | ✓ | ✓ | ✓ | — | — | — | — |  |
 | worktree の HEAD のラベル（✎ ⌂ ⑂・変更の数） | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | TUI: worktree が 2 つ以上あるとき。 |
-| Go to HEAD・Parent・Child | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: History の上の HEAD のボタン、コミットのメニューの Go to Parent・Go to Child、詳細の親と子へのリンク（エンジンがあるとき）。<br>TUI: `@`・`]`・`[`。 |
+| Go to HEAD・Parent・Child | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: History の上の HEAD のボタン、コミットのメニューの Go to Parent・Go to Child、詳細の親と子へのリンク（エンジンがあるとき）。<br>TUI: `@`・`]`・`[`。<br>iOS: Go to HEAD はブランチの名前の長押しに。詳細の Parent・Child の行を押すとそのコミットへ。 |
 | Go to Ref | — | — | — | — | n/a | — | — |  |
 | いくつものコミットを選ぶ（範囲・2 つ・飛び飛び） | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: エンジンがあるとき。<br>CLI: 2 つは `diff <rev> <rev>`。<br>TUI: `m`・Shift-↑↓・Ctrl か Alt のクリック。<br>iOS: History の行の長押しの Select か、行を 2 本指で縦になぞってから、行を押して選ぶ。選んだものの差分はない。 |
 | 選んだいくつもの ref の History | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | CLI: `log --branch` を重ねる。<br>Windows: サイドバーで ref を選ぶとその History、Ctrl+クリックで ref を足す・外す。View に All Branches と Current Branch。<br>TUI: サイドバーの `v` で ref に印をつけると、History はそれらから辿れるものだけ。Esc で印を外す。ref を開くとそのコミットを選ぶ。 |

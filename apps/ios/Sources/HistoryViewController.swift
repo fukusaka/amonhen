@@ -502,6 +502,11 @@ final class HistoryViewController: UITableViewController {
         })
     }
 
+    /// HEAD のコミットの行を選ぶ（macOS の Go to HEAD）。
+    func selectHead() {
+        if let head = lastRefs?.head { select(commit: head) }
+    }
+
     /// サイドバーで選んだコミットの行を選び、見える所へ動かす。
     func select(commit: Data) {
         guard let row = history?.row(of: commit) else { return }

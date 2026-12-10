@@ -130,6 +130,12 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 show(.secondary)
             })
         details.fileTools = tools
+        actions.onGoToHead = { [weak self] in
+            self?.showMiddle(.history)
+            self?.history.selectHead()
+        }
+        // 詳細の親・子: History のその行へ（1 列のときは詳細がそのコミットに替わる）。
+        details.onGoTo = { [weak self] id in self?.history.select(commit: id) }
         workingCopy.fileTools = tools
         reflog.actions = actions
         sidebar.actions = actions
@@ -1301,6 +1307,10 @@ final class CommitDetailViewController: UITableViewController {
     var repository: Repository?
     /// ファイルの長押しの File History・Blame・別の版に戻す。
     var fileTools: FileToolHost?
+    /// 親・子の行を押したとき（History のその行を選ぶ）。
+    var onGoTo: ((Data) -> Void)?
+    /// 子（History にあるコミットのうち、これを親に持つもの）。
+    private var childCommits: [String] = []
     private var commit: Data?
     /// stash を出している（中身は土台からの変更、未追跡のファイルも）。
     private var stash = false
@@ -1333,6 +1343,7 @@ final class CommitDetailViewController: UITableViewController {
         self.stash = stash
         info = nil
         changes = nil
+        childCommits = []
         failure = nil
         updateTitle()
         tableView?.reloadData()
@@ -1340,8 +1351,10 @@ final class CommitDetailViewController: UITableViewController {
         DispatchQueue.global(qos: .userInitiated).async {
             let info = Result { try repository.commitInfo(oid: oid) }
             let changes = Result { try stash ? repository.stashChanges(of: commit) : repository.changes(of: commit) }
+            let kids = stash ? [] : (try? repository.commitExtras(oid: oid).children) ?? []
             DispatchQueue.main.async { [self] in
                 guard self.commit == commit else { return }
+                self.childCommits = kids
                 self.info = try? info.get()
                 self.changes = try? changes.get()
                 if case let .failure(error) = info { failure = "\(error)" }
@@ -1375,7 +1388,7 @@ final class CommitDetailViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         guard let info else { return 1 }
         switch Section(rawValue: section)! {
-        case .header: return 3 + info.parents.count
+        case .header: return 3 + info.parents.count + childCommits.count
         case .message: return body == nil ? 0 : 1
         case .files: return changes?.items.count ?? 0
         }
@@ -1418,9 +1431,16 @@ final class CommitDetailViewController: UITableViewController {
                 content.secondaryText = info.oid
                 content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
             default:
-                content.text = "Parent"
-                content.secondaryText = String(info.parents[indexPath.row - 3].prefix(10))
+                // 親・子は押すとそのコミットへ（macOS の Go to Parent・Go to Child）。stash の親は History へ。
+                let index = indexPath.row - 3
+                let isParent = index < info.parents.count
+                content.text = isParent ? "Parent" : "Child"
+                content.secondaryText = String((isParent ? info.parents[index] : childCommits[index - info.parents.count]).prefix(10))
                 content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+                if onGoTo != nil {
+                    cell.selectionStyle = .default
+                    cell.accessoryType = .disclosureIndicator
+                }
             }
         case .message:
             content = .cell()
@@ -1443,6 +1463,13 @@ final class CommitDetailViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if let info, Section(rawValue: indexPath.section) == .header, indexPath.row >= 3 {
+            tableView.deselectRow(at: indexPath, animated: true)
+            let index = indexPath.row - 3
+            let hex = index < info.parents.count ? info.parents[index] : childCommits[index - info.parents.count]
+            if let id = Data(hex: hex) { onGoTo?(id) }
+            return
+        }
         guard info != nil, Section(rawValue: indexPath.section) == .files, let changes else { return }
         tableView.deselectRow(at: indexPath, animated: true)
         navigationController?.pushViewController(DiffViewController(changes: changes, index: indexPath.row), animated: true)

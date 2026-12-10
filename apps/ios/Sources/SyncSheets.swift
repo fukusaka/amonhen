@@ -310,6 +310,8 @@ final class RepositoryActions {
     var worktrees: [WorktreeInfo] = []
     /// worktree をリポジトリとして開く（SSH 先の上のパス）。
     var onOpenWorktree: ((String) -> Void)?
+    /// History に切り替えて HEAD のコミットを選ぶ（ブランチの名前の長押し）。
+    var onGoToHead: (() -> Void)?
     private var running = 0
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
@@ -371,7 +373,10 @@ final class RepositoryActions {
         // 今のブランチの名前（macOS のツールバーのブランチの切り替えと同じく、名前そのものを押す）。
         let branch = UIBarButtonItem(
             title: status.map { $0.branch ?? "Detached HEAD" } ?? "…",
-            primaryAction: UIAction { [weak self] _ in self?.switchBranch() })
+            primaryAction: UIAction { [weak self] _ in self?.switchBranch() },
+            menu: UIMenu(children: [
+                UIAction(title: "Go to HEAD", image: UIImage(systemName: "scope")) { [weak self] _ in self?.onGoToHead?() },
+            ]))
         // 長押しで、読み直しの 3 つ（macOS の Refresh の ▾。iOS は Refresh のボタンを置く場所がないので）。
         let fetch = UIBarButtonItem(
             title: "Fetch", image: UIImage(systemName: "arrow.trianglehead.2.clockwise"),
