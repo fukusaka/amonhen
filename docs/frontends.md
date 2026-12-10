@@ -243,7 +243,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Recent messages (⌥↑ / ⌥↓, list) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | TUI: Alt-↑ / Alt-↓ in the message field, `R` in the list for the list.<br>iOS: The list only (the clock on the Message header); no ⌥↑ / ⌥↓. |
 | Insert Conventional types, Co-authored-by, Signed-off-by | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `I` in the Working Copy.<br>iOS: ⊕ on the Message header. |
 | `#issue` completion | ✓ | ✓ | ✓ | — | n/a | — | — |  |
-| Commit and Push, Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`.<br>TUI: `Ctrl-p` commits and then asks to push; `a` turns amend on.<br>iOS: Commit only. |
+| Commit and Push, Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `commit -m … --amend`.<br>TUI: `Ctrl-p` commits and then asks to push; `a` turns amend on.<br>iOS: The ▾ beside Commit; Amend fills in the last message. |
 | Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `F` in the Working Copy; Tab switches to squash!.<br>iOS: In the ⊕ menu on the Message header. |
 | Hooks output sheet | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: The first line on the bottom line, and `!` shows all of it in a box.<br>iOS: The output git wrote on the SSH host, read from its activity records; a failed commit shows its output in the same sheet. |
 | Reason shown when Commit is disabled | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | In the button's tooltip.<br>TUI: On the bottom line.<br>iOS: Under the button's title. |

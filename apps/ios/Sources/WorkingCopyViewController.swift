@@ -25,6 +25,16 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var busy = false
     private let message = UITextView()
     private let commitButton = UIButton(configuration: .filled())
+    /// Commit の続き（Commit and Push・Amend Last Commit。macOS の Commit ▾）。
+    private let commitMenuButton = UIButton(configuration: .gray())
+    private lazy var commitRow: UIStackView = {
+        let row = UIStackView(arrangedSubviews: [commitButton, commitMenuButton])
+        row.spacing = 8
+        row.alignment = .fill
+        return row
+    }()
+    /// 直前のコミットを直している（macOS の Amend のチェック）。
+    private var amending = false
     private let placeholder = UILabel()
     /// 差分を出しているファイル（stage した側か）。読み直したら差分も出し直す。
     private var opened: (path: String, staged: Bool)?
@@ -83,6 +93,18 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         ])
         commitButton.setTitle("Commit", for: .normal)
         commitButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
+        commitMenuButton.configuration?.image = UIImage(systemName: "chevron.down")
+        commitMenuButton.showsMenuAsPrimaryAction = true
+        commitMenuButton.accessibilityLabel = "More Commit Options"
+        commitMenuButton.setContentHuggingPriority(.required, for: .horizontal)
+        commitMenuButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
+            guard let self else { return done([]) }
+            let push = UIAction(title: amending ? "Amend and Push" : "Commit and Push", image: UIImage(systemName: "arrow.up"),
+                                attributes: canCommit ? [] : .disabled) { [weak self] _ in self?.commit(thenPush: true) }
+            let amend = UIAction(title: "Amend Last Commit", image: UIImage(systemName: "pencil"),
+                                 state: amending ? .on : .off) { [weak self] _ in self?.toggleAmend() }
+            done([push, amend])
+        }])
         reload()
         if let draft = UserDefaults.standard.string(forKey: draftKey) {
             message.text = draft
@@ -365,12 +387,14 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     private func updateCommitButton() {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        commitButton.isEnabled = !busy && hasStaged && !text.isEmpty
+        commitButton.isEnabled = canCommit
+        commitMenuButton.isEnabled = !busy
         var configuration = commitButton.configuration
         configuration?.showsActivityIndicator = busy
+        configuration?.title = amending ? "Amend Commit" : "Commit"
         // 押せない理由をボタンの下の行に（macOS はツールチップ）。
         var reasons: [String] = []
-        if !busy, !hasStaged { reasons.append("No files are staged") }
+        if !busy, !hasStaged, !amending { reasons.append("No files are staged") }
         if !busy, text.isEmpty { reasons.append("Write a commit message") }
         configuration?.subtitle = reasons.isEmpty ? nil : reasons.joined(separator: " · ")
         configuration?.titleAlignment = .center
@@ -439,9 +463,30 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         perform { [repository] in try repository.unstage(paths: paths) }
     }
 
-    private func commit() {
+    /// Commit を押せるか（Amend なら何も stage していなくてよい。macOS と同じ）。
+    private var canCommit: Bool {
+        !busy && (hasStaged || amending) && !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Amend を入れ切りする。入れたとき欄が空なら、直前のコミットのメッセージを入れて直せるようにする（macOS と同じ）。
+    private func toggleAmend() {
+        amending.toggle()
+        updateCommitButton()
+        guard amending, message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            let text = (try? repository.run(["op": "commitMessage", "oid": "HEAD"]).text) ?? nil
+            DispatchQueue.main.async { [self] in
+                guard amending, message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+                replaceMessage(text)
+            }
+        }
+    }
+
+    private func commit(thenPush: Bool = false) {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, hasStaged else { return }
+        guard canCommit else { return }
+        let amend = amending
         message.resignFirstResponder()
         // hooks（pre-commit・commit-msg など）が何か書いていれば見せる（macOS と同じ）。git は SSH 先で動くので、その
         // 記録を読む。時計は SSH 先のものなので、コミットの前の最後の番号より後の記録から探す。
@@ -451,13 +496,20 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             struct Records: Decodable { let records: [ActivityRecord] }
             let records = { (try? repository.info(["op": "remoteActivity"], as: Records.self).records) ?? [] }
             let before = records().map(\.seq).max() ?? 0
-            try repository.commit(message: text, amend: false)
+            try repository.commit(message: text, amend: amend)
             output.text = records().last(where: {
                 $0.seq > before && $0.kind == "git" && $0.label.hasPrefix("git commit") && $0.ok == true
             })?.output
         }, committed: true, failureSheet: "Couldn’t Commit") { [weak self] in
-            guard let self, let text = output.text, !text.isEmpty else { return }
-            HookOutputSheet.show(title: "Committed (hooks output)", text: text, on: view.window == nil ? (openedPage ?? self) : self)
+            guard let self else { return }
+            amending = false
+            updateCommitButton()
+            // 送るのは hooks の出力を見せた後（シートが重なると後のが出ない）。上流より遅れていなければ聞かずに送る
+            // （macOS の Commit and Push と同じ）。
+            let push = { [weak self] in if thenPush { self?.actions?.pushWithoutAsking() } }
+            guard let text = output.text, !text.isEmpty else { return push() }
+            HookOutputSheet.show(title: "Committed (hooks output)", text: text,
+                                 on: view.window == nil ? (openedPage ?? self) : self, dismissed: push)
         }
     }
 
@@ -530,7 +582,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             let cell = tableView.dequeueReusableCell(withIdentifier: "commit", for: indexPath)
             cell.selectionStyle = .none
             cell.contentView.subviews.forEach { $0.removeFromSuperview() }
-            let view: UIView = indexPath.row == 0 ? message : commitButton
+            let view: UIView = indexPath.row == 0 ? message : commitRow
             view.translatesAutoresizingMaskIntoConstraints = false
             cell.contentView.addSubview(view)
             let guide = cell.contentView.layoutMarginsGuide
@@ -795,7 +847,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
 /// hooks の出力（git が標準エラーに書いたもの）を等幅の字体で読めるシート（macOS の HookOutputSheet）。
 enum HookOutputSheet {
-    static func show(title: String, text: String, on host: UIViewController) {
+    static func show(title: String, text: String, on host: UIViewController, dismissed: (() -> Void)? = nil) {
         let page = UIViewController()
         page.title = title
         let view = UITextView()
@@ -807,10 +859,23 @@ enum HookOutputSheet {
         page.view = view
         let navigation = UINavigationController(rootViewController: page)
         page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak navigation] _ in
-            navigation?.dismiss(animated: true)
+            navigation?.dismiss(animated: true, completion: dismissed)
         })
+        if let dismissed {
+            let watcher = SheetDismissal(dismissed)
+            navigation.presentationController?.delegate = watcher
+            objc_setAssociatedObject(navigation, &SheetDismissal.key, watcher, .OBJC_ASSOCIATION_RETAIN)
+        }
         navigation.sheetPresentationController?.detents = [.medium(), .large()]
         navigation.sheetPresentationController?.prefersGrabberVisible = true
         host.present(navigation, animated: true)
     }
+}
+
+/// スワイプで閉じたシートを知らせる。
+final class SheetDismissal: NSObject, UIAdaptivePresentationControllerDelegate {
+    nonisolated(unsafe) static var key = 0
+    private let dismissed: () -> Void
+    init(_ dismissed: @escaping () -> Void) { self.dismissed = dismissed }
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { dismissed() }
 }

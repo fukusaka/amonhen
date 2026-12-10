@@ -787,6 +787,21 @@ final class RepositoryActions {
         }
     }
 
+    /// Commit and Push の Push（macOS と同じ）: 上流より遅れていなければ聞かずに送る。遅れていれば Push のシート、
+    /// 上流がなければ Publish のシート。
+    func pushWithoutAsking() {
+        read("Couldn’t Push", { try self.syncState() }) { [self] state in
+            guard let branch = state.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
+            guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
+            guard state.incoming.count == 0, let slash = upstream.firstIndex(of: "/") else { return push() }
+            guard state.outgoing.count > 0 else { return }
+            perform([[
+                "op": "push", "remote": String(upstream[..<slash]), "branch": branch,
+                "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": false, "setUpstream": false,
+            ]], failure: "Couldn’t Push")
+        }
+    }
+
     /// サイドバーのブランチのメニューの Publish（上流のないブランチ）。
     func publish(branch: String) {
         read("Couldn’t Publish", { try self.syncState(branch: branch) }) { [self] state in publish(branch: branch, state: state) }

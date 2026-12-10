@@ -243,7 +243,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 最近のメッセージ（⌥↑ / ⌥↓・一覧） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | TUI: メッセージの欄の Alt-↑ / Alt-↓。一覧は Working Copy の `R`。<br>iOS: 一覧だけ（Message の見出しの時計）。⌥↑・⌥↓ はない。 |
 | Conventional の種類・Co-authored-by・Signed-off-by を入れる | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: Working Copy の `I`。<br>iOS: Message の見出しの ⊕。 |
 | `#issue` の補完 | ✓ | ✓ | ✓ | — | n/a | — | — |  |
-| Commit and Push・Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`。<br>TUI: `Ctrl-p` でコミットしてから push を尋ねる。`a` で amend。<br>iOS: Commit だけ。 |
+| Commit and Push・Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `commit -m … --amend`。<br>TUI: `Ctrl-p` でコミットしてから push を尋ねる。`a` で amend。<br>iOS: Commit の横の ▾。Amend は直前のメッセージを入れる。 |
 | Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: Working Copy の `F`。Tab で squash! に切り替える。<br>iOS: Message の見出しの ⊕ のメニュー。 |
 | hooks の出力のシート | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: 1 行目を一番下の行に出し、`!` で全部を枠に出す。<br>iOS: SSH 先の活動の記録から、git が書いた出力を読む。コミットの失敗も同じシートで。 |
 | Commit が押せない理由を出す | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | ボタンのツールチップに。<br>TUI: 一番下の行に。<br>iOS: ボタンの題の下に。 |
