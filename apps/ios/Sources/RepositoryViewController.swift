@@ -46,6 +46,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         delegate = self
         sidebar.title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
         history.onLoaded = { [weak self] refs in
+            self?.loadForm()
             self?.sidebar.show(refs: refs)
             self?.stashes.show(refs: refs)
             self?.reflog.reload()
@@ -112,6 +113,15 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// リポジトリの形を読み直してサイドバーに出す（shallow の境界は fetch で、partial clone と sparse checkout は
+    /// 設定で変わる。どれも History を読み直すので、そのたびに読む）。
+    private func loadForm() {
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            let form = try? repository.info(["op": "repositoryForm"], as: RepositoryShape.self)
+            DispatchQueue.main.async { [weak self] in self?.sidebar.show(form: form) }
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -232,6 +242,13 @@ final class SidebarViewController: UICollectionViewController {
         let target: Data?
         let isHead: Bool
         let detail: String?
+        /// 右端に出す印（SF Symbols の名前と、その説明）。リポジトリの形（shallow・partial・sparse）。
+        var marks: [Mark] = []
+    }
+
+    struct Mark: Hashable {
+        let symbol: String
+        let help: String
     }
 
     var onSelect: ((Data) -> Void)?
@@ -277,6 +294,7 @@ final class SidebarViewController: UICollectionViewController {
                 content.textProperties.font = .preferredFont(forTextStyle: .headline)
             }
             cell.contentConfiguration = content
+            cell.accessories = item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
         }
         data = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, path, item in
             path.item == 0
@@ -294,8 +312,8 @@ final class SidebarViewController: UICollectionViewController {
         switch page {
         case .workingCopy:
             Item(section: .workspace, name: "Working Copy", target: nil, isHead: false,
-                 detail: changes.map { $0 == 0 ? "No changes" : "\($0) changed" })
-        case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil)
+                 detail: changes.map { $0 == 0 ? "No changes" : "\($0) changed" }, marks: formMarks(.workingCopy))
+        case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil, marks: formMarks(.history))
         case .stashes:
             Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
         case .reflog: Item(section: .workspace, name: "Reflog", target: nil, isHead: false, detail: nil)
@@ -315,6 +333,48 @@ final class SidebarViewController: UICollectionViewController {
 
     private var changes: Int?
     private var stashCount: Int?
+    /// リポジトリの形（History の行に shallow clone・partial clone、Working Copy の行に sparse checkout の印）。
+    private var form: RepositoryShape?
+
+    func show(form: RepositoryShape?) {
+        guard isViewLoaded, form != self.form else { return }
+        self.form = form
+        applyWorkspace()
+    }
+
+    private func formMarks(_ page: Page) -> [Mark] {
+        guard let form else { return [] }
+        switch page {
+        case .history:
+            return [form.shallow ? Mark(symbol: "scissors", help: "Shallow clone: older history isn’t fetched") : nil,
+                    form.partial.map { Mark(symbol: "icloud.and.arrow.down",
+                                            help: "Partial clone: file contents are fetched when you ask for them or an operation needs them (\($0.filter ?? "?"))") }]
+                .compactMap { $0 }
+        case .workingCopy:
+            guard let sparse = form.sparse else { return [] }
+            let help = !sparse.cone ? "Sparse checkout: only the files matching its patterns are checked out."
+                : sparse.folders.isEmpty ? "Sparse checkout: only the files at the top are checked out."
+                : sparse.folders.count == 1 ? "Sparse checkout: only 1 folder is checked out."
+                : "Sparse checkout: only \(sparse.folders.count) folders are checked out."
+            return [Mark(symbol: "folder.badge.minus", help: help)]
+        default:
+            return []
+        }
+    }
+
+    /// 行の右端の印（薄い色の小さなアイコンを並べる）。
+    private static func marks(_ marks: [Mark]) -> UICellAccessory.CustomViewConfiguration {
+        let stack = UIStackView(arrangedSubviews: marks.map { mark in
+            let image = UIImageView(image: UIImage(systemName: mark.symbol,
+                                                   withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)))
+            image.tintColor = .tertiaryLabel
+            return image
+        })
+        stack.spacing = 6
+        stack.isAccessibilityElement = true
+        stack.accessibilityLabel = marks.map(\.help).joined(separator: ". ")
+        return .init(customView: stack, placement: .trailing(), reservedLayoutWidth: .actual)
+    }
     /// 中央の列に出ている画面。
     private var page: Page = .history
 
