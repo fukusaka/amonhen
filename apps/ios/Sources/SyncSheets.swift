@@ -306,6 +306,8 @@ final class RepositoryActions {
     var onVerifySignaturesAgain: (() -> Void)?
     /// 開いたリポジトリの SSH 先の上のパス（New Worktree のフォルダの既定に使う）。
     var repositoryPath = ""
+    /// 開いたリポジトリの場所（最近切り替えたブランチを覚える鍵）。
+    var location = ""
     /// 最後に読んだ worktree の一覧（サイドバーに出す）。
     var worktrees: [WorktreeInfo] = []
     /// worktree をリポジトリとして開く（SSH 先の上のパス）。
@@ -356,6 +358,7 @@ final class RepositoryActions {
             }
             DispatchQueue.main.async { [self] in
                 self.status = status
+                if let branch = status?.branch { rememberBranch(branch) }
                 undoLabel = undo
                 (outgoing, incoming) = counts
                 bars.compactMap(\.item).forEach(layout)
@@ -923,10 +926,22 @@ final class RepositoryActions {
 
     // MARK: - ブランチの切り替え
 
+    /// 最近切り替えたブランチ（新しい順、10 個まで。macOS と同じ）。ブランチの切り替えで上に出す。
+    private var recentBranchesKey: String { "recentBranches." + location }
+    var recentBranches: [String] { UserDefaults.standard.stringArray(forKey: recentBranchesKey) ?? [] }
+
+    private func rememberBranch(_ branch: String) {
+        var list = recentBranches
+        guard list.first != branch else { return }
+        list.removeAll { $0 == branch }
+        list.insert(branch, at: 0)
+        UserDefaults.standard.set(Array(list.prefix(10)), forKey: recentBranchesKey)
+    }
+
     /// ブランチを選んで切り替える（探す欄つきの一覧。新しいブランチもここから）。
     func switchBranch() {
         read("Couldn’t Read Branches", { [repository] in (try repository.loadRefs(), try repository.loadStatus()) }) { [self] refs, status in
-            let picker = BranchPicker(refs: refs)
+            let picker = BranchPicker(refs: refs, recent: recentBranches)
             picker.onPick = { [self] target in
                 let changed = status.items.filter { $0.kind != .untracked }.count
                 let carry = carryNote(changed)
@@ -943,6 +958,8 @@ final class RepositoryActions {
                         })])
                 case .new:
                     newBranch()
+                case let .create(name):
+                    newBranch(name: name)
                 }
             }
             let navigation = UINavigationController(rootViewController: picker)
@@ -954,9 +971,10 @@ final class RepositoryActions {
     }
 
     /// 今の HEAD から新しいブランチを作って切り替える。
-    func newBranch() {
+    func newBranch(name: String? = nil) {
         let alert = UIAlertController(title: "New Branch", message: "Starts at HEAD and checks it out.", preferredStyle: .alert)
         alert.addTextField { field in
+            field.text = name
             field.placeholder = "Name"
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
@@ -997,17 +1015,25 @@ extension RepositoryActions {
 
 /// ブランチの一覧（今のブランチに ✓、手元のブランチ、手元にないリモートのブランチ）。上の欄で名前を絞り込む。
 final class BranchPicker: UITableViewController, UISearchResultsUpdating {
-    enum Target { case local(String), remote(String), new }
+    enum Target { case local(String), remote(String), new, create(String) }
 
     var onPick: ((Target) -> Void)?
     private let head: String?
     private let locals: [RefItem]
     private let remotes: [RefItem]
+    private let recent: [String]
     private var query = ""
+    /// 絞り込んだ後の行（手元・リモート）と、作る行の名前（同じ名前の手元のブランチがなければ）。
+    private var shownLocals: [RefItem] = []
+    private var shownRemotes: [RefItem] = []
+    private var creating: String?
 
-    init(refs: Refs) {
+    init(refs: Refs, recent: [String] = []) {
         head = refs.headBranch
-        locals = refs.items.filter { $0.kind == .local }
+        self.recent = recent
+        // 最近切り替えたものを先に、残りは名前の順（macOS と同じ）。
+        let rank = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        locals = refs.items.filter { $0.kind == .local }.sorted { (rank[$0.name] ?? .max, $0.name) < (rank[$1.name] ?? .max, $1.name) }
         // 手元に同じ名前のブランチがあるリモートのブランチは出さない（そちらを選べばよい）。
         let names = Set(locals.map(\.name))
         remotes = refs.items.filter { item in
@@ -1016,6 +1042,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
         }
         super.init(style: .insetGrouped)
         title = "Branches"
+        filter()
     }
 
     @available(*, unavailable)
@@ -1035,26 +1062,62 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
     }
 
     func updateSearchResults(for searchController: UISearchController) {
-        query = searchController.searchBar.text ?? ""
+        query = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespaces)
+        filter()
         tableView.reloadData()
     }
 
-    private func shown(_ items: [RefItem]) -> [RefItem] {
-        query.isEmpty ? items : items.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    /// 打った文字を順に含むもの（あいまいな一致。macOS の Quick Open と同じ点数で、高い順）。
+    private func filter() {
+        let lower = query.lowercased()
+        func matching(_ items: [RefItem]) -> [RefItem] {
+            guard !lower.isEmpty else { return items }
+            return items.compactMap { item in Self.score(lower, in: item.name.lowercased()).map { (item, $0) } }
+                .enumerated().sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }.map(\.element.0)
+        }
+        shownLocals = matching(locals)
+        shownRemotes = matching(remotes)
+        // ちょうど同じ名前の手元のブランチがなく、ブランチの名前として使えれば、作る行を足す（macOS と同じ）。
+        creating = !query.isEmpty && !locals.contains { $0.name == query } && !query.contains(" ") && !query.hasPrefix("-") ? query : nil
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    /// `query` の文字を順に `text` から探した点数（なければ nil）。続く文字・区切りの直後を高く、短いものを少し高く。
+    static func score(_ query: String, in text: String) -> Int? {
+        let q = Array(query), t = Array(text)
+        var score = 0, ti = 0, previous = -2
+        for c in q {
+            while ti < t.count, t[ti] != c { ti += 1 }
+            guard ti < t.count else { return nil }
+            if ti == previous + 1 { score += 5 }
+            if ti == 0 || "/-_. ".contains(t[ti - 1]) { score += 8 }
+            previous = ti
+            ti += 1
+        }
+        return score * 100 - t.count
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        shown(section == 0 ? locals : remotes).count
+        section == 2 ? (creating == nil ? 0 : 1) : (section == 0 ? shownLocals : shownRemotes).count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        shown(section == 0 ? locals : remotes).isEmpty ? nil : section == 0 ? "Branches" : "Remote Branches"
+        if section == 2 { return nil }
+        return (section == 0 ? shownLocals : shownRemotes).isEmpty ? nil : section == 0 ? "Branches" : "Remote Branches"
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let item = shown(indexPath.section == 0 ? locals : remotes)[indexPath.row]
+        if indexPath.section == 2 {
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var content = UIListContentConfiguration.cell()
+            content.text = "Create Branch “\(creating ?? "")”…"
+            content.image = UIImage(systemName: "plus")
+            content.textProperties.color = .tintColor
+            cell.contentConfiguration = content
+            return cell
+        }
+        let item = (indexPath.section == 0 ? shownLocals : shownRemotes)[indexPath.row]
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var content = UIListContentConfiguration.subtitleCell()
         content.text = item.name
@@ -1062,6 +1125,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
         var detail: [String] = []
         if let upstream = item.detail, indexPath.section == 0 { detail.append(upstream) }
         if item.ahead > 0 || item.behind > 0 { detail.append("↑\(item.ahead) ↓\(item.behind)") }
+        if indexPath.section == 0, item.name != head, recent.contains(item.name) { detail.append("recent") }
         content.secondaryText = detail.isEmpty ? nil : detail.joined(separator: "  ")
         content.secondaryTextProperties.color = .secondaryLabel
         cell.contentConfiguration = content
@@ -1070,7 +1134,8 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        let item = shown(indexPath.section == 0 ? locals : remotes)[indexPath.row]
+        if indexPath.section == 2, let creating { return pick(.create(creating)) }
+        let item = (indexPath.section == 0 ? shownLocals : shownRemotes)[indexPath.row]
         if indexPath.section == 0 && item.name == head { return dismiss(animated: true) }
         pick(indexPath.section == 0 ? .local(item.name) : .remote(item.name))
     }

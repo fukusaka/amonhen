@@ -108,6 +108,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.host = self
         actions.settings = settings.model
         actions.repositoryPath = RepositoryLocation.path(location)
+        actions.location = location
         actions.onOpenWorktree = { [weak self] path in self?.openWorktree(path) }
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
