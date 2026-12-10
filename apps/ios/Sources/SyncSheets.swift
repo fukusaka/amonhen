@@ -437,9 +437,21 @@ final class RepositoryActions {
         undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? "Nothing to Undo"
         var right = [push, pull, fetch, undo]
         if running > 0 {
+            // 実行中の操作の数（macOS の Activity のツールチップと同じ）。2 つ以上なら回るものの横に数も出す。
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
-            right.append(UIBarButtonItem(customView: spinner))
+            let stack = UIStackView(arrangedSubviews: [spinner])
+            stack.spacing = 4
+            if running > 1 {
+                let count = UILabel()
+                count.text = "\(running)"
+                count.font = .monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .semibold)
+                count.textColor = .secondaryLabel
+                stack.addArrangedSubview(count)
+            }
+            stack.isAccessibilityElement = true
+            stack.accessibilityLabel = running == 1 ? "1 operation running" : "\(running) operations running"
+            right.append(UIBarButtonItem(customView: stack))
         }
         item.leftBarButtonItems = [branch]
         item.rightBarButtonItems = right
