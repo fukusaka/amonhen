@@ -832,6 +832,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         })
         page.foldsGaps = true
         page.rowActions = rowActions(for: item, staged: staged)
+        page.fileMenu = { [weak self] in
+            (self?.historyMenu(for: item) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = item.path
+            }]
+        }
         openedPage = page
         return page
     }
@@ -939,17 +944,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     }
                 }
             }
-            if let self, let tools = self.fileTools, item.kind != .untracked, !item.isSubmodule {
-                let repository = self.repository
-                if item.worktreeState != "D", item.indexState != "D" {
-                    look.append(UIAction(title: "Blame", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
-                        tools.blame(item.path, rev: nil, repository: repository)
-                    })
-                }
-                look.append(UIAction(title: "File History", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in
-                    tools.fileHistory(item.path, repository: repository)
-                })
-            }
+            look += self?.historyMenu(for: item) ?? []
             return UIMenu(children: [
                 UIMenu(options: .displayInline, children: first),
                 UIMenu(options: .displayInline, children: look),
@@ -961,6 +956,22 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 },
             ])
         })
+    }
+
+    /// ファイルの Blame・File History（長押しと、差分の画面の見出しの ⋯ で同じ）。untracked のファイルにはまだ履歴がない。
+    private func historyMenu(for item: StatusItem) -> [UIMenuElement] {
+        guard let tools = fileTools, item.kind != .untracked, !item.isSubmodule else { return [] }
+        let repository = self.repository
+        var look: [UIMenuElement] = []
+        if item.worktreeState != "D", item.indexState != "D" {
+            look.append(UIAction(title: "Blame", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+                tools.blame(item.path, rev: nil, repository: repository)
+            })
+        }
+        look.append(UIAction(title: "File History", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in
+            tools.fileHistory(item.path, repository: repository)
+        })
+        return [UIMenu(options: .displayInline, children: look)]
     }
 
     /// `.gitignore` の終わりに `pattern` を足す（もうあれば何もしない）。

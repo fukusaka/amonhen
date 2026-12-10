@@ -2160,19 +2160,27 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             return tableView.reloadSections([Section.files.rawValue], with: .automatic)
         }
         guard let index = fileIndex(indexPath.row) else { return }
-        navigationController?.pushViewController(DiffViewController(changes: changes, index: index), animated: true)
+        let page = DiffViewController(changes: changes, index: index)
+        if fileMenu(index) != nil { page.fileMenu = { [weak self] in self?.fileMenu(index) ?? [] } }
+        navigationController?.pushViewController(page, animated: true)
     }
 
     /// ファイルの長押し: Blame（このコミットの版）・File History・このコミットの版かその前の版に戻す・パスのコピー。
     /// 戻すのは stash ではないコミットだけ。このコミットで消したファイルには、このコミットの版はない。
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
-        guard info != nil, Section(rawValue: indexPath.section) == .files, let changes, let repository,
-              let tools = fileTools, let oid = info?.oid, let index = fileIndex(indexPath.row) else { return nil }
+        guard info != nil, Section(rawValue: indexPath.section) == .files, let index = fileIndex(indexPath.row),
+              let menu = fileMenu(index) else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menu) })
+    }
+
+    /// `index` 番目のファイルのメニュー（長押しと、差分の画面の見出しの ⋯ で同じ）。
+    private func fileMenu(_ index: Int) -> [UIMenuElement]? {
+        guard let changes, let repository, let tools = fileTools, let oid = info?.oid, index < changes.items.count else { return nil }
         let item = changes.items[index]
         let short = String(oid.prefix(8))
         let stash = self.stash
-        return UIContextMenuConfiguration(actionProvider: { _ in
+        do {
             var look: [UIMenuElement] = []
             if !item.isSubmodule {
                 if item.kind != .deleted {
@@ -2196,12 +2204,12 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                     tools.restore(item.path, paths, oid + "^", true)
                 })
             }
-            return UIMenu(children: [
+            return [
                 UIMenu(options: .displayInline, children: look),
                 UIMenu(options: .displayInline, children: restore),
                 UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = item.path },
-            ])
-        })
+            ]
+        }
     }
 
     /// 変わり方の印（macOS と同じ色: 足したら緑、消したら赤、変えたら橙、名前を変えたら青）。

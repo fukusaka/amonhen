@@ -44,6 +44,9 @@ final class DiffViewController: UITableViewController {
     }
 
     var rowActions: RowActions?
+    /// ファイルの見出しのメニュー（macOS の差分のファイルの見出しの ⋯: Blame・File History・戻す・パスのコピー）。
+    /// 開いた側が渡す。nil なら出さない。
+    var fileMenu: (() -> [UIMenuElement])?
     /// 長押しのメニューを出している間（閉じ終わる前に表を読み直すと、UIKit が隠した元のセルが空白のまま
     /// 別の行に使われる）。その間に届いた差分は、閉じ終わってから出す。
     private var menuShown = false
@@ -90,7 +93,20 @@ final class DiffViewController: UITableViewController {
         tableView.rowHeight = UITableView.automaticDimension
         if foldsGaps, options.gaps == nil { options.gaps = [:] }
         updateWhitespaceButton()
+        if !canIgnoreWhitespace { setBarItems([]) }
         start()
+    }
+
+    /// 帯の右のボタン。ファイルのメニューがあれば、いちばん右に ⋯ を置く。
+    private func setBarItems(_ items: [UIBarButtonItem]) {
+        var all: [UIBarButtonItem] = []
+        if let fileMenu {
+            let file = UIBarButtonItem(image: UIImage(systemName: "ellipsis"),
+                                       menu: UIMenu(title: path, children: [UIDeferredMenuElement.uncached { done in done(fileMenu()) }]))
+            file.accessibilityLabel = "File"
+            all.append(file)
+        }
+        navigationItem.rightBarButtonItems = all + items
     }
 
     /// 無視する空白を選ぶボタン（macOS の差分の帯の WhitespacePopUp）。無視している間は色を付ける。
@@ -126,7 +142,7 @@ final class DiffViewController: UITableViewController {
         let context = UIBarButtonItem(image: UIImage(systemName: "arrow.up.and.down.text.horizontal"),
                                       menu: UIMenu(children: foldsGaps ? [wholeFile] : [more, wholeFile]))
         context.accessibilityLabel = "Context"
-        navigationItem.rightBarButtonItems = [button, context]
+        setBarItems([button, context])
     }
 
     /// すべての隙間が開いているか。
