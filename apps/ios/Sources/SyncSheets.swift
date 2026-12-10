@@ -439,6 +439,7 @@ final class RepositoryActions {
                 if case let .failure(error) = result, recover?(error) != true { inform(failure, "\(error)") }
                 done?()
                 if case let .success(last) = result {
+                    if let command = commands.last { operationSucceeded(command) }
                     succeeded?()
                     if let last { finished?(last) }
                 }
@@ -459,6 +460,29 @@ final class RepositoryActions {
                 }
             }
         }
+    }
+
+    /// 操作が終わった: 何をしたかを一言、数秒だけ出す（macOS のステータスバーと同じ。知らせる値打ちのある操作だけ）。
+    private func operationSucceeded(_ command: [String: Any]) {
+        let s = { (key: String) in command[key] as? String ?? "" }
+        let branch = currentBranch ?? "HEAD"
+        let text: String? = switch s("op") {
+        case "fetch": "Fetched"
+        case "pull": "Pulled into \(branch)"
+        case "push": "Pushed \(s("branch")) to \(s("remote"))/\(s("remoteBranch"))"
+        case "merge": "Merged into \(branch)"
+        case "mergeInto": "Merged \(s("rev")) into \(s("target"))"
+        case "rebase": "Rebased onto \(s("onto"))"
+        case "checkout": "Checked out \(s("branch"))"
+        case "track": "Checked out \(s("remoteBranch"))"
+        case "stashPush": "Stashed the changes"
+        case "stashApply": "Applied \(s("name"))"
+        case "deleteBranch": "Deleted \(s("name"))"
+        case "undo": "Undone"
+        default: nil
+        }
+        guard let text, let view = (host?.navigationController ?? host)?.view else { return }
+        Toast.show(text, in: view)
     }
 
     func inform(_ title: String, _ message: String) {
