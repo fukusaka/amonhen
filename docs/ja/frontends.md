@@ -249,7 +249,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Commit が押せない理由を出す | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | ボタンのツールチップに。<br>TUI: 一番下の行に。<br>iOS: ボタンの題の下に。 |
 | HEAD → 作業ツリーの 1 つの差分と、行・hunk のチェック | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | macOS: All の側。stage 済みの行はチェックの代わりに塗った帯。<br>VSCode: All の側、エンジンがあれば（同じ帯）。なければ別々の未ステージ・ステージ済みの差分で行をステージ。<br>CLI: `diff --combined`・`stage --rows`。 |
 | Unstaged・Staged・All（見る側は Working Copy で 1 つ） | ✓ | ✓ | ✓ | ✓ | ✓ | △ | △ | VSCode: エンジンがあれば。なければ Staged と Unstaged の節が、それぞれの側を出す。<br>CLI: `diff`・`diff --staged`・`diff --combined`。<br>TUI: 差分の `s` で側を切り替える。<br>iOS: Staged と Unstaged の節が、それぞれの側を出す。All はない。 |
-| 変更のない行を畳み、20 行ずつ・すべて開く | ✓ | ✓ | ✓ | ✓ | n/a | — | — | VSCode: エンジンがあれば。メニューは VSCode の右クリックのメニュー、Show Whole File は差分の帯のボタン。 |
+| 変更のない行を畳み、20 行ずつ・すべて開く | ✓ | ✓ | ✓ | ✓ | n/a | — | ✓ | VSCode: エンジンがあれば。メニューは VSCode の右クリックのメニュー、Show Whole File は差分の帯のボタン。<br>iOS: Working Copy の差分で。隙間の行のボタンから上・下へ 20 行、すべて、畳む。Show Whole File はすべての隙間を開く。 |
 | hunk の見出しの Stage Hunk・Discard Hunk（選ぶと Lines）か変更の帯を、設定で選ぶ | ✓ | ✓ | ✓ | ✓ | n/a | — | △ | VSCode: エンジンがあれば。設定は `amonhen.diff.lineStaging`。VSCode のメニューの名前は決まっているので、右クリックの項目は数を言わない（Stage Selected Lines）。エンジンがなければ `@@` の見出しに Stage Hunk・Discard Hunk。<br>iOS: Working Copy の差分の行を長押しすると Stage Hunk・Discard Hunk、変更の行ならさらに Stage This Line・Discard This Line（Staged の側は Unstage）。行を選ぶこと・変更の帯はない。 |
 | 選んだいくつかのファイルの差分を並べる | ✓ | ✓ | ✓ | ✓ | n/a | — | — | macOS, GTK4, Windows: 一度に開いて並べるファイル（Settings > 差分とマージ）の数まで。<br>VSCode: エンジンがあるとき、`amonhen.diff.filesToOpenTogether` の数まで。見出しの ⋯ と右クリックに Stage（Unstage）・Discard…。 |
 | 行の範囲の選択、J/K・⌥J/⌥K | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: `v` で範囲を始め、`[` `]` で hunk の見出しへ。 |

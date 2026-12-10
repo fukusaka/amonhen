@@ -11,7 +11,16 @@ final class DiffViewController: UITableViewController {
     struct Options {
         var whitespace: DiffWhitespace = .exact
         var context: UInt32 = 3
+        /// 変更のない所（隙間）の開き方（キーは隙間の番号）。nil なら畳まない（前後の行数だけ）。
+        var gaps: [Int: GapOpening]?
     }
+
+    /// 変更のない所を畳み、隙間ごとに 20 行ずつ・すべて開けるようにする（macOS の Working Copy の差分と同じ）。
+    /// 開く前に決める。読み込む関数は `Options.gaps` を渡すこと。
+    var foldsGaps = false
+    /// 隙間の行（hunk の見出しの代わり）と、その番号。
+    private var gapOfRow: [Int: Int] = [:]
+    private static let gapStep: UInt32 = 20
 
     private var load: (Options) throws -> FileDiff
     /// 空白を無視して読み直せるか（コミット・Working Copy の差分。Range Diff などはできない）。
@@ -79,6 +88,7 @@ final class DiffViewController: UITableViewController {
         tableView.allowsSelection = false
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
+        if foldsGaps, options.gaps == nil { options.gaps = [:] }
         updateWhitespaceButton()
         start()
     }
@@ -102,19 +112,78 @@ final class DiffViewController: UITableViewController {
         if whitespace != .exact {
             if #available(iOS 26.0, *) { button.style = .prominent } else { button.image = UIImage(systemName: "space")?.withTintColor(.tintColor) }
         }
-        // 前後の行を広げる（20 行ずつ）・ファイル全体（macOS の hunk の見出しの ⇕ と Show Whole File）。
-        let whole = self.options.context == .max
-        let context = UIBarButtonItem(image: UIImage(systemName: "arrow.up.and.down.text.horizontal"), menu: UIMenu(children: [
-            UIAction(title: "Show 20 More Lines", subtitle: whole ? nil : "\(self.options.context) lines around each change now",
-                     image: UIImage(systemName: "arrow.up.and.down"), attributes: whole ? .disabled : []) { [weak self] _ in
-                self?.setContext(min(UInt32.max - 1, (self?.options.context ?? 3) + 20))
-            },
-            UIAction(title: "Show Whole File", image: UIImage(systemName: "doc.text"), state: whole ? .on : .off) { [weak self] _ in
-                self?.setContext(whole ? 3 : .max)
-            },
-        ]))
+        // 前後の行を広げる（20 行ずつ）・ファイル全体（macOS の hunk の見出しの ⇕ と Show Whole File）。畳む差分では
+        // 隙間ごとに開くので、ファイル全体（すべての隙間を開く・畳む）だけ。
+        let whole = foldsGaps ? showsWholeFile : self.options.context == .max
+        let more = UIAction(title: "Show 20 More Lines", subtitle: whole ? nil : "\(self.options.context) lines around each change now",
+                            image: UIImage(systemName: "arrow.up.and.down"), attributes: whole ? .disabled : []) { [weak self] _ in
+            self?.setContext(min(UInt32.max - 1, (self?.options.context ?? 3) + 20))
+        }
+        let wholeFile = UIAction(title: "Show Whole File", image: UIImage(systemName: "doc.text"), state: whole ? .on : .off) { [weak self] _ in
+            guard let self else { return }
+            if foldsGaps { openAllGaps(!whole) } else { setContext(whole ? 3 : .max) }
+        }
+        let context = UIBarButtonItem(image: UIImage(systemName: "arrow.up.and.down.text.horizontal"),
+                                      menu: UIMenu(children: foldsGaps ? [wholeFile] : [more, wholeFile]))
         context.accessibilityLabel = "Context"
         navigationItem.rightBarButtonItems = [button, context]
+    }
+
+    /// すべての隙間が開いているか。
+    private var showsWholeFile: Bool {
+        guard let diff, !gapOfRow.isEmpty else { return false }
+        return diff.withRows { all in gapOfRow.keys.allSatisfy { all[$0].old_no == 0 } }
+    }
+
+    /// すべての隙間を開く（隙間の行は上に残し、そこから畳める）・すべて畳む。
+    private func openAllGaps(_ open: Bool) {
+        options.gaps = open ? Dictionary(uniqueKeysWithValues: gapOfRow.values.map { ($0, GapOpening(top: 0, bottom: .max)) }) : [:]
+        start()
+    }
+
+    /// 隙間の行のメニュー（macOS の隙間の行のボタンと同じ）: 前の変更に続けて・次の変更の手前から 20 行、すべて、畳む。
+    private func gapMenu(row: Int) -> UIMenu? {
+        guard let diff, let gap = gapOfRow[row] else { return nil }
+        let (hidden, shown) = diff.withRows { all in (Int(all[row].old_no), Int(all[row].new_no)) }
+        // ファイルの頭・末尾の隙間か。
+        let (leading, trailing) = diff.withRows { all -> (Bool, Bool) in
+            (!all[..<row].contains(where: Self.isChange), !all[(row + 1)...].contains(where: Self.isChange))
+        }
+        var opening = options.gaps?[gap] ?? GapOpening()
+        func grow(_ value: UInt32) -> UInt32 { value > .max - Self.gapStep ? .max : value + Self.gapStep }
+        let set = { [weak self] (value: GapOpening?) in
+            guard let self else { return }
+            options.gaps?[gap] = value
+            start()
+        }
+        var items: [UIAction] = []
+        let step = Int(Self.gapStep)
+        if hidden > step {
+            if !leading {
+                items.append(UIAction(title: "\(step) Lines Down", image: UIImage(systemName: "arrow.down")) { _ in
+                    opening.top = grow(opening.top)
+                    set(opening)
+                })
+            }
+            if !trailing {
+                items.append(UIAction(title: "\(step) Lines Up", image: UIImage(systemName: "arrow.up")) { _ in
+                    opening.bottom = grow(opening.bottom)
+                    set(opening)
+                })
+            }
+        }
+        if hidden > 0 {
+            items.append(UIAction(title: "All \(hidden) Lines", image: UIImage(systemName: "arrow.up.and.down")) { _ in
+                opening.bottom = .max
+                set(opening)
+            })
+        }
+        if shown > 0 {
+            items.append(UIAction(title: "Collapse", image: UIImage(systemName: "arrow.down.and.line.horizontal.and.arrow.up")) { _ in
+                set(nil)
+            })
+        }
+        return items.isEmpty ? nil : UIMenu(children: items)
     }
 
     private func setContext(_ lines: UInt32) {
@@ -202,6 +271,11 @@ final class DiffViewController: UITableViewController {
         highlights = byRow
         let largest = diff.withRows { rows in rows.reduce(0) { max($0, Int($1.old_no), Int($1.new_no)) } }
         gutterDigits = max(1, String(largest).count)
+        gapOfRow = !foldsGaps ? [:] : diff.withRows { all in
+            let hunks = all.indices.filter { all[$0].kind == UInt8(AmonhenDiffRow_HUNK) }
+            return Dictionary(uniqueKeysWithValues: hunks.enumerated().map { ($1, $0) })
+        }
+        updateWhitespaceButton()
         navigationItem.prompt = "\(label)  +\(diff.added) −\(diff.removed)"
         tableView.reloadData()
         // ファイル全体の解析は時間がかかることがあるので、色なしで出した後に裏で求めて描き直す（macOS と同じ）。
@@ -235,6 +309,7 @@ final class DiffViewController: UITableViewController {
             cell.line.attributedText = NSAttributedString(
                 string: message, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.secondaryLabel])
             cell.backgroundColor = .clear
+            cell.pill.isHidden = true
             return cell
         }
         configure(cell, row: indexPath.row)
@@ -346,6 +421,15 @@ final class DiffViewController: UITableViewController {
             }
         }
         cell.line.attributedText = attributed
+        // 隙間の行: 左に関数名、右に隠している・見せている行の数（押すと開く・畳むメニュー）。
+        if gapOfRow[row] != nil {
+            let title = oldNo > 0 ? "⋯  \(oldNo) unchanged lines" : newNo > 0 ? "\(newNo) unchanged lines shown" : ""
+            cell.pill.configuration?.title = title
+            cell.pill.menu = gapMenu(row: row)
+            cell.pill.isHidden = title.isEmpty || cell.pill.menu == nil
+        } else {
+            cell.pill.isHidden = true
+        }
         cell.backgroundColor = switch kind {
         case UInt8(AmonhenDiffRow_ADDED): DiffPalette.added
         case UInt8(AmonhenDiffRow_REMOVED): DiffPalette.removed
@@ -381,6 +465,8 @@ enum SyntaxPalette {
 final class DiffCell: UITableViewCell {
     let gutter = UILabel()
     let line = UILabel()
+    /// 隙間の行の、隠している行の数（押すと開く・畳むメニュー）。
+    let pill = UIButton(configuration: .gray())
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -390,7 +476,19 @@ final class DiffCell: UITableViewCell {
         gutter.setContentCompressionResistancePriority(.required, for: .horizontal)
         line.numberOfLines = 0
         line.lineBreakMode = .byCharWrapping
-        let stack = UIStackView(arrangedSubviews: [gutter, line])
+        pill.configuration?.buttonSize = .mini
+        pill.configuration?.cornerStyle = .capsule
+        pill.configuration?.titleLineBreakMode = .byClipping
+        pill.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var attributes = $0
+            attributes.font = .preferredFont(forTextStyle: .caption1)
+            return attributes
+        }
+        pill.showsMenuAsPrimaryAction = true
+        pill.isHidden = true
+        pill.setContentHuggingPriority(.required, for: .horizontal)
+        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let stack = UIStackView(arrangedSubviews: [gutter, line, pill])
         stack.spacing = 8
         stack.alignment = .firstBaseline
         stack.translatesAutoresizingMaskIntoConstraints = false
