@@ -104,7 +104,7 @@ extension RepositoryActions {
     }
 
     /// 1 行の入力を聞く（空も許すかを選べる）。
-    private func askText(_ title: String, _ message: String, initial: String, placeholder: String, button: String,
+    func askText(_ title: String, _ message: String, initial: String, placeholder: String, button: String,
                          allowEmpty: Bool, done: @escaping (String) -> Void) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addTextField { field in

@@ -403,6 +403,9 @@ final class RepositoryActions {
                     UIAction(title: "Save Repository as Bundle…", image: UIImage(systemName: "shippingbox")) { [weak self] _ in
                         self?.saveBundle(refs: [], names: [], label: "all")
                     },
+                    UIAction(title: "Fetch from Bundle…", image: UIImage(systemName: "shippingbox.and.arrow.backward")) { [weak self] _ in
+                        self?.fetchFromBundle()
+                    },
                 ]),
             ]))
         let pull = UIBarButtonItem(

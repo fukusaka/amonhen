@@ -1,5 +1,6 @@
 import AmonhenKit
 import UIKit
+import UniformTypeIdentifiers
 
 /// bundle: コミットを、git が clone や fetch できる 1 つのファイルにまとめる（git bundle create。macOS の Save as
 /// Bundle）。コアがこの端末に書いたファイルを、ファイル App の保存のシートで置き場所を選んでもらう。
@@ -154,5 +155,70 @@ extension RepositoryActions {
         } succeeded: { [weak self] in
             self?.saveToFiles([url], temporary: folder)
         }
+    }
+}
+
+extension RepositoryActions {
+    /// Fetch from Bundle…（macOS の Repository > Fetch from Bundle…）: ファイル App で bundle のファイルを選び、その
+    /// ブランチを `refs/remotes/<名前>/*` に取り込む（タグは取らない）。要るコミットがなければ、そう言って止める。
+    /// 選んだファイルはこのアプリの一時の場所に写してから読み（SSH 先のリポジトリにも、コアが中身を送る）、終わったら消す。
+    func fetchFromBundle() {
+        guard let host else { return }
+        let types = [UTType(filenameExtension: "bundle"), .data].compactMap { $0 }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        let delegate = BundlePick { [weak self] url in self?.fetchBundle(copied: url) }
+        picker.delegate = delegate
+        objc_setAssociatedObject(picker, &BundlePick.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        host.present(picker, animated: true)
+    }
+
+    private func fetchBundle(copied url: URL) {
+        let file = url.path
+        let discard = { _ = try? FileManager.default.removeItem(at: url) }
+        struct Check: Decodable { let refs: [String]; let missing: Int; let name: String }
+        let repository = self.repository
+        read("Couldn’t Fetch the Bundle", {
+            try repository.info(["op": "bundleCheck", "file": file], as: Check.self)
+        }) { [self] check in
+            if check.missing > 0 {
+                discard()
+                return inform("Can’t Fetch the Bundle",
+                              "This repository lacks \(check.missing) commits the bundle needs (it has only the commits after them).")
+            }
+            let branches = check.refs.filter { $0.hasPrefix("refs/heads/") }.map { String($0.dropFirst(11)) }
+            guard !branches.isEmpty else {
+                discard()
+                return inform("Nothing to Fetch", "The bundle has no branches.")
+            }
+            let shown = branches.prefix(5).joined(separator: ", ") + (branches.count > 5 ? ", …" : "")
+            let alert = UIAlertController(
+                title: "Fetch from Bundle",
+                message: "\(url.lastPathComponent) has \(branches.count) branches (\(shown)). They are fetched under the name below, like a remote’s branches; tags aren’t fetched.",
+                preferredStyle: .alert)
+            alert.addTextField { field in
+                field.text = check.name
+                field.placeholder = "Name"
+                field.autocapitalizationType = .none
+                field.autocorrectionType = .no
+            }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in discard() })
+            alert.addAction(UIAlertAction(title: "Fetch", style: .default) { [weak self, weak alert] _ in
+                let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+                guard let self, !name.isEmpty else { return discard() }
+                self.perform([["op": "fetchBundle", "file": file, "name": name]], failure: "Couldn’t Fetch the Bundle",
+                             done: { discard() })
+            })
+            host?.present(alert, animated: true)
+        }
+    }
+}
+
+/// 開くための選択（写したファイルを受け取る）。選ばずに閉じたら何もしない。
+private final class BundlePick: NSObject, UIDocumentPickerDelegate {
+    nonisolated(unsafe) static var key = 0
+    let picked: (URL) -> Void
+    init(picked: @escaping (URL) -> Void) { self.picked = picked }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let url = urls.first { picked(url) }
     }
 }
