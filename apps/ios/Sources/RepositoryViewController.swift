@@ -960,7 +960,9 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     override func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
                                  point: CGPoint) -> UIContextMenuConfiguration? {
         guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]) else { return nil }
-        if indexPaths[0].item == 0 { return item.section == .remotes ? remotesMenu() : nil }
+        if indexPaths[0].item == 0 {
+            return item.section == .remotes ? remotesMenu() : item.section == .branches ? branchesMenu() : nil
+        }
         if item.isRemote { return remoteMenu(item.name) }
         if item.section == .branches, item.target == nil { return nil }
         guard item.section == .workspace else { return refMenu(item) }
@@ -978,6 +980,15 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             }
             return UIMenu(children: children)
         })
+    }
+
+    /// Branches の見出しの長押し（macOS のサイドバーの Branches の右クリック）。
+    private func branchesMenu() -> UIContextMenuConfiguration? {
+        guard let actions else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
+            UIAction(title: "New Branch…", image: UIImage(systemName: "plus")) { _ in actions.newBranch() },
+            UIAction(title: "Clean Up Branches…", image: UIImage(systemName: "wand.and.sparkles")) { _ in actions.cleanUpBranches() },
+        ]) })
     }
 
     /// Remotes の見出しの長押し（macOS のサイドバーの Remotes の右クリック）。

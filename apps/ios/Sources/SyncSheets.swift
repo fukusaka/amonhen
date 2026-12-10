@@ -809,7 +809,7 @@ final class RepositoryActions {
     }
 
     /// 今の HEAD から新しいブランチを作って切り替える。
-    private func newBranch() {
+    func newBranch() {
         let alert = UIAlertController(title: "New Branch", message: "Starts at HEAD and checks it out.", preferredStyle: .alert)
         alert.addTextField { field in
             field.placeholder = "Name"
