@@ -877,6 +877,11 @@ pub enum Command {
     CreateHook {
         name: String,
     },
+    /// あるフックの中身を書き換える。実行の許可（Enabled）はそのまま。なければエラー（作るのは `createHook`）。
+    SaveHook {
+        name: String,
+        text: String,
+    },
     /// `git lfs track <pattern>`（`track` が false なら `untrack`）。
     LfsTrack {
         pattern: String,
@@ -5540,6 +5545,23 @@ impl Repository {
                 }
                 files.write(root, &path, b"#!/bin/sh\n\n")?;
                 files.set_mode(root, &path, 0o755)?;
+                ok()
+            }
+            Command::SaveHook { name, text } => {
+                if !HOOK_NAMES.contains(&name.as_str()) {
+                    return Err(tr!("Unknown hook: {name}", name = name).into());
+                }
+                let (root, dir) = hooks_location(ops.config_list()?.as_slice());
+                if dir.is_empty() {
+                    return Err(tr!("core.hooksPath is outside the working tree").into());
+                }
+                let files = self.backend().files();
+                let path = format!("{dir}/{name}");
+                let Some(mode) = files.mode(root, &path)? else {
+                    return Err(tr!("There is no hook named {name}", name = name).into());
+                };
+                files.write(root, &path, text.as_bytes())?;
+                files.set_mode(root, &path, mode)?;
                 ok()
             }
             Command::LfsTrack { pattern, track } => {
@@ -10484,6 +10506,31 @@ mod tests {
         );
         assert_eq!(
             run(&repo, r#"{"op":"createHook","name":"nope"}"#)["ok"],
+            false
+        );
+        // フックの書き換え: 中身が変わり、実行の許可は残る。ないフックはエラー。
+        assert_eq!(
+            run(
+                &repo,
+                r##"{"op":"saveHook","name":"commit-msg","text":"#!/bin/sh\nexit 0\n"}"##
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".git/hooks/commit-msg")).unwrap(),
+            "#!/bin/sh\nexit 0\n"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join(".git/hooks/commit-msg"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111, "{mode:o}");
+        }
+        assert_eq!(
+            run(&repo, r#"{"op":"saveHook","name":"pre-rebase","text":"x"}"#)["ok"],
             false
         );
 
