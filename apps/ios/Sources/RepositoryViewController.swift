@@ -263,6 +263,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         var tagMark: TagMark?
         /// タグの署名の印（押すと署名の吹き出し）。署名がない・まだ確かめていなければ nil。
         var signature: SignatureStatus?
+        /// Branches の分け方のフォルダ（`inactive`・`archived`）。
+        var group: String?
+        /// 右端に出す数（分け方のフォルダの中の数）。
+        var badge: String?
+        /// ほかのブランチの上に積んだブランチの、土台の名前（↳ の印）。
+        var stackedOn: String?
+        /// お気に入りのブランチ（★）。
+        var isPinned = false
     }
 
     struct Mark: Hashable {
@@ -296,6 +304,10 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     private var verifyTagsWork: DispatchWorkItem?
     /// 署名を検証する SSH 先（吹き出しに出す）。
     var signatureHost = ""
+    /// ローカルブランチの分け方（まだ読んでいなければ nil。そのときは名前のフォルダだけ）。
+    private var branchGroups: BranchGroups?
+    /// 最後のコミットからこの日数より古いブランチは Inactive に（macOS と同じ）。
+    private static let staleDays: Int64 = 90
     /// リモートの名前（読んだ様子になければ、リモートブランチの名前から）。
     private var remoteNames: [String] {
         if let tagRemotes { return tagRemotes.remotes.map(\.name) }
@@ -341,9 +353,18 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             if item.tagMark != nil || item.signature != nil {
                 cell.accessories = [.customView(configuration: self.tagMarkButtons(item))]
             } else {
-                cell.accessories = item.hasChildren ? [.outlineDisclosure(options: .init(style: .cell))]
-                    : item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
+                var accessories: [UICellAccessory] = []
+                if let badge = item.badge { accessories.append(.label(text: badge)) }
+                if !item.marks.isEmpty { accessories.append(.customView(configuration: Self.marks(item.marks))) }
+                if item.hasChildren { accessories.append(.outlineDisclosure(options: .init(style: .cell))) }
+                cell.accessories = accessories
             }
+            // 分け方のフォルダとブランチの名前のフォルダは、見出しより弱い字で（選べない行）。
+            if item.section == .branches, item.target == nil { cell.contentConfiguration = {
+                var folder = content
+                folder.textProperties.color = .secondaryLabel
+                return folder
+            }() }
         }
         data = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, path, item in
             path.item == 0
@@ -483,7 +504,11 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             case .reflog: "clock.arrow.circlepath"
             case .settings: "gearshape"
             }
-        case .branches: return item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
+        case .branches:
+            if item.target == nil { return item.group == "archived" ? "archivebox" : item.group == "inactive" ? "moon.zzz" : "folder" }
+            if item.isHead { return "checkmark.circle.fill" }
+            if item.isPinned { return "star.fill" }
+            return item.stackedOn != nil ? "arrow.turn.down.right" : "arrow.triangle.branch"
         case .remotes: return item.isRemote ? "network" : "arrow.triangle.branch"
         case .tags: return "tag"
         }
@@ -495,15 +520,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             refsGeneration = refs.generation
             tagSignatureEpoch += 1
         }
-        func items(_ kind: RefKind, _ section: Section) -> [Item] {
-            refs.items.filter { $0.kind == kind }.map { ref in
-                var detail: String?
-                if ref.ahead > 0 || ref.behind > 0 { detail = "↑\(ref.ahead) ↓\(ref.behind)" }
-                return Item(section: section, name: ref.name, target: ref.target,
-                            isHead: kind == .local && ref.name == refs.headBranch, detail: detail)
-            }
-        }
-        apply(section: .branches, items(.local, .branches))
+        applyBranches()
         applyRemotes()
         applyTags()
         show(stashes: refs.items.filter { $0.kind == .stash }.count)
@@ -511,7 +528,13 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         guard let repository = actions?.repository else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let tagRemotes = try? repository.info(["op": "tagRemotes"], as: TagRemotes.self)
+            // ブランチの分け方（iOS には gh がないので、プルリクエストで取り込んだかは見ない）。
+            let groups = try? repository.info(["op": "branchGroups"], as: BranchGroups.self)
             DispatchQueue.main.async {
+                if let self, let groups, groups != self.branchGroups {
+                    self.branchGroups = groups
+                    self.applyBranches()
+                }
                 guard let self, tagRemotes != self.tagRemotes else { return }
                 self.tagRemotes = tagRemotes
                 self.applyRemotes()
@@ -640,6 +663,154 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         .none
     }
 
+    /// ローカルブランチを macOS のサイドバーと同じ形に並べる:
+    /// - お気に入り（★、決めた順）
+    /// - 今のブランチ（積み重ねの根元ごと）と既定のブランチ
+    /// - 動いているブランチ（新しい順。`/` の名前はフォルダ。取り込み済み・upstream がないものは右端に印）
+    /// - Inactive（最後のコミットから 90 日以上）と Archived（手でアーカイブしたもの）。どちらも初めは畳む
+    /// ほかのブランチの上に積んだブランチは、土台のブランチの下に入れ子で出す（↳）。分け方をまだ読んでいなければ
+    /// 名前のフォルダだけ。
+    private func applyBranches() {
+        let old = data.snapshot(for: .branches)
+        let locals = refs?.items.filter { $0.kind == .local } ?? []
+        let head = refs?.headBranch
+        let groups = branchGroups
+        let facts = Dictionary((groups?.branches ?? []).map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        let baseName = groups?.base.map { base in
+            locals.contains { $0.name == base } ? base : String(base.split(separator: "/", maxSplits: 1).last ?? "")
+        }
+        let byName = Dictionary(locals.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        func isArchived(_ ref: RefItem) -> Bool { facts[ref.name]?.archived == true }
+        func isPinned(_ ref: RefItem) -> Bool { facts[ref.name]?.pinned != nil }
+        func newest(_ a: RefItem, _ b: RefItem) -> Bool { (facts[a.name]?.time ?? 0) > (facts[b.name]?.time ?? 0) }
+
+        func row(_ ref: RefItem, title: String? = nil, stackedOn: String? = nil, pinned: Bool = false) -> Item {
+            var detail: String?
+            if !ref.gone, ref.ahead > 0 || ref.behind > 0 { detail = "↑\(ref.ahead) ↓\(ref.behind)" }
+            var marks: [Mark] = []
+            let f = facts[ref.name]
+            if let f, (f.merged && !f.atBase) || f.pullRequest != nil, ref.name != head, ref.name != baseName {
+                marks.append(Mark(symbol: "arrow.triangle.merge", help: "Merged into \(groups?.base ?? "main")"))
+            }
+            if ref.gone { marks.append(Mark(symbol: "icloud.slash", help: "Its upstream \(ref.detail ?? "") no longer exists on the remote")) }
+            return Item(section: .branches, name: ref.name, target: ref.target, isHead: ref.name == head, detail: detail,
+                        marks: marks, title: title, stackedOn: stackedOn, isPinned: pinned)
+        }
+
+        var snapshot = NSDiffableDataSourceSectionSnapshot<Item>()
+        let header = Item(section: .branches, name: Section.branches.title, target: nil, isHead: false, detail: nil)
+        snapshot.append([header])
+        // 開いたり閉じたりしたのは、読み直しても保つ（初めは、分け方のフォルダは畳み、ほかは開く）。
+        var expand: [Item] = []
+        func add(_ item: Item, to parent: Item, children: () -> Void) {
+            snapshot.append([item], to: parent)
+            children()
+            let has = !snapshot.snapshot(of: item, includingParent: false).items.isEmpty
+            if has, old.contains(item) ? old.isExpanded(item) : item.group == nil { expand.append(item) }
+        }
+
+        // 今のブランチがほかのブランチの上に積んであれば、その積み重ねの根元ごと上に出す（積み重ねを切らない）。
+        var stackRoot = head
+        var seen: Set<String> = []
+        while let name = stackRoot, let parent = facts[name]?.parent, !seen.contains(parent),
+              let under = byName[parent], !isArchived(under) {
+            seen.insert(name)
+            stackRoot = parent
+        }
+        func isTop(_ ref: RefItem) -> Bool { (ref.name == stackRoot && !isPinned(ref)) || ref.name == baseName }
+        var stacked: [String: [RefItem]] = [:]
+        var nested: Set<String> = []
+        if groups != nil {
+            for ref in locals where !isTop(ref) && !isArchived(ref) && !isPinned(ref) {
+                guard let parent = facts[ref.name]?.parent, let under = byName[parent], !isArchived(under) else { continue }
+                stacked[parent, default: []].append(ref)
+                nested.insert(ref.name)
+            }
+        }
+        // 積んだブランチを土台の下に（さらに積んだものはその下に）。名前は全部出す。
+        func tree(_ item: Item, _ ref: RefItem, under parent: Item) {
+            var item = item
+            item.hasChildren = !(stacked[ref.name] ?? []).isEmpty
+            add(item, to: parent) {
+                for child in (stacked[ref.name] ?? []).sorted(by: newest) {
+                    tree(row(child, stackedOn: ref.name), child, under: item)
+                }
+            }
+        }
+        // `/` の名前はフォルダにまとめる。フォルダは中でいちばん先のブランチの位置に出る。
+        func folders(_ refs: [RefItem], under parent: Item, prefix: String = "") {
+            var order: [String] = []
+            var inside: [String: [RefItem]] = [:]
+            var leaves: [String: RefItem] = [:]
+            for ref in refs {
+                let rest = String(ref.name.dropFirst(prefix.count))
+                if let slash = rest.firstIndex(of: "/") {
+                    let folder = String(rest[..<slash])
+                    if inside[folder] == nil { order.append("/" + folder) }
+                    inside[folder, default: []].append(ref)
+                } else {
+                    order.append(rest)
+                    leaves[rest] = ref
+                }
+            }
+            for key in order {
+                if key.hasPrefix("/") {
+                    let folder = String(key.dropFirst())
+                    let path = prefix + folder + "/"
+                    let node = Item(section: .branches, name: path, target: nil, isHead: false, detail: nil, title: folder, hasChildren: true)
+                    add(node, to: parent) { folders(inside[folder] ?? [], under: node, prefix: path) }
+                } else if let ref = leaves[key] {
+                    tree(row(ref, title: prefix.isEmpty ? nil : key), ref, under: parent)
+                }
+            }
+        }
+
+        guard groups != nil else {
+            folders(locals, under: header)
+            if !old.contains(header) || old.isExpanded(header) { expand.append(header) }
+            snapshot.expand(expand)
+            data.apply(snapshot, to: .branches, animatingDifferences: false)
+            return
+        }
+        let now = Int64(Date().timeIntervalSince1970)
+        var pinned: [RefItem] = [], top: [RefItem] = [], active: [RefItem] = []
+        var inactive: [RefItem] = [], archived: [RefItem] = []
+        for ref in locals where !nested.contains(ref.name) {
+            if isPinned(ref) {
+                pinned.append(ref)
+            } else if isTop(ref) {
+                top.append(ref)
+            } else if isArchived(ref) {
+                archived.append(ref)
+            } else if facts[ref.name]?.time.map({ now - $0 > Self.staleDays * 86_400 }) ?? false {
+                inactive.append(ref)
+            } else {
+                active.append(ref)
+            }
+        }
+        // お気に入りは決めた順（同じなら名前順）。積んだブランチでも平らに出す（土台は ↳ の印だけ）。
+        pinned.sort { (facts[$0.name]?.pinned ?? 0, $0.name) < (facts[$1.name]?.pinned ?? 0, $1.name) }
+        for ref in pinned {
+            let on = facts[ref.name]?.parent.flatMap { byName[$0] }.map(\.name)
+            var item = row(ref, pinned: true)
+            item.stackedOn = on
+            tree(item, ref, under: header)
+        }
+        for ref in top.sorted(by: { a, _ in a.name == stackRoot }) { tree(row(ref), ref, under: header) }
+        folders(active.sorted(by: newest), under: header)
+        func group(_ key: String, _ title: String, _ list: [RefItem]) {
+            guard !list.isEmpty else { return }
+            let node = Item(section: .branches, name: title, target: nil, isHead: false, detail: nil,
+                            hasChildren: true, group: key, badge: "\(list.count)")
+            add(node, to: header) { for ref in list { tree(row(ref), ref, under: node) } }
+        }
+        group("inactive", "Inactive", inactive.sorted(by: newest))
+        group("archived", "Archived", archived.sorted { $0.name < $1.name })
+        if !old.contains(header) || old.isExpanded(header) { expand.append(header) }
+        snapshot.expand(expand)
+        data.apply(snapshot, to: .branches, animatingDifferences: false)
+    }
+
     /// Remotes の下にリモート、その下にそのブランチ（macOS のサイドバーと同じ形）。
     private func applyRemotes() {
         let old = data.snapshot(for: .remotes)
@@ -679,6 +850,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]) else { return nil }
         if indexPaths[0].item == 0 { return item.section == .remotes ? remotesMenu() : nil }
         if item.isRemote { return remoteMenu(item.name) }
+        if item.section == .branches, item.target == nil { return nil }
         guard item.section == .workspace else { return refMenu(item) }
         guard item.name != "Conflicts" else { return nil }
         let page = Self.page(of: item)
@@ -799,6 +971,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             onWorkspace?(Self.page(of: item))
         } else if let target = item.target {
             onSelect?(target)
+        } else if item.hasChildren {
+            // フォルダ（分け方・名前・リモート）の行は、どこを押しても開閉する（選んだままにしない）。
+            collectionView.deselectItem(at: indexPath, animated: false)
+            var snapshot = data.snapshot(for: item.section)
+            if snapshot.isExpanded(item) { snapshot.collapse([item]) } else { snapshot.expand([item]) }
+            data.apply(snapshot, to: item.section, animatingDifferences: true)
         }
     }
 }
