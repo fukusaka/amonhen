@@ -51,7 +51,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | stash があるときだけ Stashes の行と数 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: Stashes の節。<br>TUI: stash があるあいだサイドバーに Stashes の節。見出しに数。 |
 | Range Diff を開いているあいだの Range Diff の行 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: ほかのファイルの Blame・File History に替わるまで。<br>iOS: Range Diff は真ん中の列の画面で、⋯ のメニューから閉じる。 |
 | Branches・Remotes・Tags を絞り込む欄 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: サイドバーの上の絞り込みのボタンで言葉を入れ、合うブランチ・リモートのブランチ・タグを名前のまま平らに並べる。<br>TUI: サイドバーで `/`。<br>iOS: サイドバーの検索の欄。 |
-| ブランチ・タグをいくつも選ぶ | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: Copy Names・Merge into Current Branch・Delete Branch・お気に入り・Archive が選んだものすべてに効き、タグだけなら Push・Replace・削除・リモートから削除も。<br>TUI: サイドバーの `v` で ref に印をつけ、`m` で 1 つのコミットで取り込み、`D` で印をつけたブランチを消し、`*` `z` でお気に入りにする・アーカイブする。 |
+| ブランチ・タグをいくつも選ぶ | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: Copy Names・Merge into Current Branch・Delete Branch・お気に入り・Archive が選んだものすべてに効き、タグだけなら Push・Replace・削除・リモートから削除も。<br>TUI: サイドバーの `v` で ref に印をつけ、`m` で 1 つのコミットで取り込み、`D` で印をつけたブランチを消し、`*` `z` でお気に入りにする・アーカイブする。<br>iOS: ブランチ・リモートブランチ・タグの長押しの Select から行を押して選ぶ。下の ⋯ に名前のコピー、今のブランチへの merge、bundle に保存、ブランチだけならお気に入り・アーカイブ・Push・削除、タグだけなら Push・Replace・削除・リモートからの削除。 |
 | Pull Requests・Worktrees は中身があるときだけ出す | ✓ | ✓ | ✓ | △ | n/a | △ | △ | VSCode: Worktrees だけ（GitHub は入れない）。<br>Windows: Worktrees は Working Copy の下に出す。<br>TUI: Worktrees だけ（2 つ以上あるとき）。<br>iOS: worktree は 2 つ以上のとき Working Copy の下に並ぶ（GitHub は対象外）。 |
 
 ## サイドバー
@@ -69,7 +69,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | タグの一覧 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | タグのリモートの印（ない・違う）とポップオーバー | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: 行の説明に出し、リモートごとの様子はツールチップに（ポップオーバーはない）。<br>CLI: `amonhen run`（`tagRemotes`）から。<br>Windows: 名前の後ろに ⚠（リモートに別のタグ）か ∅（どのリモートにもない）。押すとポップオーバー。<br>TUI: 行の右端に ⚠ か ∅。ポップオーバーの代わりに `i` で一番下の行にリモートごとの様子を出し、`t` で push・置き換え。 |
 | タグの署名の印 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: 行のアイコンで、説明はツールチップに。<br>CLI: `refs --verify`。<br>TUI: 行の右端に ✓（正しい署名。鍵を信用していなければ黄色）・!（期限切れ・失効）・✗（正しくない）・?（確かめられない）。`i` で署名の詳細を枠に出す。<br>iOS: SSH 先の鍵で確かめる。印を押すと署名の吹き出し。 |
-| タグのメニュー: Push to・Replace on・削除・リモートから削除 | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | VSCode: リモートがいくつもあれば一覧で選ぶ。Push はタグを並べて先に聞く。<br>CLI: `amonhen run` から。<br>TUI: `D` で手元のタグを消し、`t` でリモートへ push か置き換え、`X` でリモートから消す。リモートは数字で選ぶ。<br>iOS: タグの長押し。最後の fetch で読んだ様子で項目を出し分けるのは同じだが、1 つずつ（サイドバーで複数を選べない）。 |
+| タグのメニュー: Push to・Replace on・削除・リモートから削除 | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: リモートがいくつもあれば一覧で選ぶ。Push はタグを並べて先に聞く。<br>CLI: `amonhen run` から。<br>TUI: `D` で手元のタグを消し、`t` でリモートへ push か置き換え、`X` でリモートから消す。リモートは数字で選ぶ。<br>iOS: タグの長押し、または Select で選んだいくつものタグで。同じ項目を、最後の fetch で読んだ様子で出し分ける。 |
 | リモートとそのブランチ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | リモートのメニュー: 追加・名前の変更・URL の変更・削除・Prune | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: Add Remote… はメインビューのアプリと同じシート（Name・Fetch URL・Push URL・指す先・Check Connection）。アプリの 1 つの Edit… のシートの代わりに Rename…・Edit URL…・Edit Push URL…・Check Connection。<br>CLI: `amonhen run` から。<br>TUI: 命令の一覧の Add Remote。サイドバーのリモートのブランチの上で `e` で名前と URL を直し、`X` で Prune、`x` で消す。<br>iOS: サイドバーの Remotes は Mac と同じくリモートごとにブランチをまとめる。見出しの長押しで Fetch All・Add Remote…、リモートの長押しで Copy URL・Fetch・Edit…・Prune…・Remove…。 |
 | Pull Requests のグループ | ✓ | ✓ | ✓ | — | — | — | — |  |

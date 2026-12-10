@@ -548,14 +548,16 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             }
             cell.contentConfiguration = content
             if item.section == .tags, item.target != nil { self.verifyTagSoon(item.name) }
+            // 選ぶとき（Select）は、選べる ref の行に丸を出す。
+            let select: [UICellAccessory] = Self.selectable(item) ? [.multiselect(displayed: .whenEditing)] : []
             if item.tagMark != nil || item.signature != nil {
-                cell.accessories = [.customView(configuration: self.tagMarkButtons(item))]
+                cell.accessories = select + [.customView(configuration: self.tagMarkButtons(item))]
             } else {
                 var accessories: [UICellAccessory] = []
                 if let badge = item.badge { accessories.append(.label(text: badge)) }
                 if !item.marks.isEmpty { accessories.append(.customView(configuration: Self.marks(item.marks))) }
                 if item.hasChildren { accessories.append(.outlineDisclosure(options: .init(style: .cell))) }
-                cell.accessories = accessories
+                cell.accessories = select + accessories
             }
             // 分け方のフォルダとブランチの名前のフォルダは、見出しより弱い字で（選べない行）。
             if item.section == .branches, item.target == nil { cell.contentConfiguration = {
@@ -1344,12 +1346,19 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         // 開いたり閉じたりしたのは、読み直しても保つ。
         if section == .workspace || (old.contains(header) ? old.isExpanded(header) : expanded) { snapshot.expand([header]) }
         data.apply(snapshot, to: section, animatingDifferences: false)
+        // 選んでいる間に読み直したら（消したブランチなど）、帯の数を合わせる。
+        if collectionView.isEditing { updateSelectionBar() }
     }
 
     /// Working Copy・Stashes の行の長押し（macOS のサイドバーの Working Copy の行の右クリックと、メニューバーの Stash・Pop）。
     override func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
                                  point: CGPoint) -> UIContextMenuConfiguration? {
         guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]) else { return nil }
+        if collectionView.isEditing {
+            return Self.selectable(item) ? UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+                UIMenu(children: self?.selectionMenu() ?? [])
+            }) : nil
+        }
         if indexPaths[0].item == 0 {
             switch item.section {
             case .remotes: return remotesMenu()
@@ -1617,10 +1626,166 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 ?? min(children.count, 1)
             children.insert(scopeMenu, at: index)
         }
+        // まとめて扱うために選ぶ（上の方に。iPhone では長いメニューの下が隠れる）。
+        if Self.selectable(item) {
+            children.insert(UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in
+                self?.startSelecting(item)
+            }, at: item.section == .tags || item.section == .remotes || item.name != refs.headBranch ? min(children.count, 1) : 0)
+        }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: children) })
     }
 
+    // MARK: - いくつも選ぶ（macOS のサイドバーの ⌘・⇧ クリック）
+
+    /// まとめて扱える行: ブランチ・リモートブランチ・タグ（フォルダ・リモートそのもの・HEAD は除く）。
+    private static func selectable(_ item: Item) -> Bool {
+        guard item.target != nil, !item.isRemote else { return false }
+        switch item.section {
+        case .branches, .tags: return true
+        case .remotes: return !item.name.hasSuffix("/HEAD")
+        default: return false
+        }
+    }
+
+    /// 長押しの Select から: その行を選んだ形で、選ぶ形に入る。下の帯に数と、まとめての操作のメニュー。
+    /// 選ぶ前の下の帯（iOS 26 では絞り込みの欄が帯にある）。選び終えたら戻す。
+    private var toolbarBeforeSelecting: (items: [UIBarButtonItem]?, hidden: Bool)?
+
+    private func startSelecting(_ item: Item) {
+        if toolbarBeforeSelecting == nil {
+            toolbarBeforeSelecting = (toolbarItems, navigationController?.isToolbarHidden ?? true)
+        }
+        collectionView.allowsMultipleSelectionDuringEditing = true
+        setEditing(true, animated: true)
+        for path in collectionView.indexPathsForSelectedItems ?? [] { collectionView.deselectItem(at: path, animated: false) }
+        if let path = data.indexPath(for: item) { collectionView.selectItem(at: path, animated: false, scrollPosition: []) }
+        navigationController?.setToolbarHidden(false, animated: true)
+        updateSelectionBar()
+    }
+
+    private func stopSelecting() {
+        setEditing(false, animated: true)
+        if let saved = toolbarBeforeSelecting {
+            setToolbarItems(saved.items, animated: true)
+            navigationController?.setToolbarHidden(saved.hidden, animated: true)
+            toolbarBeforeSelecting = nil
+        }
+        for path in collectionView.indexPathsForSelectedItems ?? [] { collectionView.deselectItem(at: path, animated: false) }
+        select(page)
+    }
+
+    /// 選んだ ref（上から）。
+    private var selectedRefs: [Item] {
+        (collectionView.indexPathsForSelectedItems ?? []).sorted().compactMap { data.itemIdentifier(for: $0) }.filter(Self.selectable)
+    }
+
+    private func updateSelectionBar() {
+        let count = selectedRefs.count
+        let label = UILabel()
+        label.text = count == 1 ? "1 Selected" : "\(count) Selected"
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: [
+            UIDeferredMenuElement.uncached { [weak self] done in done(self?.selectionMenu() ?? []) },
+        ]))
+        more.isEnabled = count > 1
+        more.accessibilityLabel = "Actions for the Selected Refs"
+        toolbarItems = [
+            UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.stopSelecting() }),
+            .flexibleSpace(), UIBarButtonItem(customView: label), .flexibleSpace(), more,
+        ]
+    }
+
+    /// 選んだ ref をまとめて扱う項目（macOS と同じ）: 名前のコピー、今のブランチへの merge（octopus）、bundle。
+    /// ローカルブランチだけならお気に入り・アーカイブ・Push・削除、タグだけなら Push・Replace・削除。
+    private func selectionMenu() -> [UIMenuElement] {
+        let selected = selectedRefs
+        guard selected.count > 1, let actions, let refs else { return [] }
+        let head = refs.headBranch
+        let names = selected.map(\.name)
+        var top: [UIMenuElement] = [
+            UIAction(title: "Copy \(names.count) Names", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = names.joined(separator: "\n")
+            },
+        ]
+        // 今のブランチ以外を、選んだ順（上から）に 1 つのコミットで merge する。
+        let sources: [MergeSource] = selected.compactMap { item in
+            switch item.section {
+            case .branches where item.name != head: MergeSource(rev: item.name, kind: .branch)
+            case .remotes: MergeSource(rev: item.name, kind: .remoteBranch)
+            case .tags: MergeSource(rev: item.name, kind: .tag)
+            default: nil
+            }
+        }
+        if sources.count > 1 {
+            top.append(UIAction(title: "Merge \(sources.count) into \(head ?? "HEAD")…", image: UIImage(systemName: "arrow.triangle.merge")) { _ in
+                actions.mergeSeveral(sources, into: head)
+            })
+        }
+        let full = selected.map { item in
+            (item.section == .branches ? "refs/heads/" : item.section == .remotes ? "refs/remotes/" : "refs/tags/") + item.name
+        }
+        top.append(UIAction(title: "Save \(full.count) as Bundle…", image: UIImage(systemName: "shippingbox")) { _ in
+            actions.saveBundle(refs: full, names: names, label: names[0])
+        })
+        var menu: [UIMenuElement] = [UIMenu(options: .displayInline, children: top)]
+        if selected.allSatisfy({ $0.section == .branches }) {
+            let order = pinnedOrder
+            let allPinned = names.allSatisfy(order.contains)
+            let archived = Set((branchGroups?.branches ?? []).filter(\.archived).map(\.name))
+            let allArchived = names.allSatisfy(archived.contains)
+            let reload: () -> Void = { [weak self] in self?.reloadBranchGroups() }
+            var manage: [UIMenuElement] = [
+                UIAction(title: allPinned ? "Remove \(names.count) from Favorites" : "Add \(names.count) to Favorites",
+                         image: UIImage(systemName: allPinned ? "star.slash" : "star")) { _ in
+                    // お気に入りの順を 1 から振り直す（外したものは消す）。
+                    let kept = allPinned ? order.filter { !names.contains($0) } : order + names.filter { !order.contains($0) }
+                    var commands = kept.enumerated().map { i, name -> [String: Any] in
+                        ["op": "configSet", "key": "branch.\(name).amonhenPinned", "value": "\(i + 1)"]
+                    }
+                    if allPinned { commands += names.map { ["op": "configSet", "key": "branch.\($0).amonhenPinned", "value": NSNull()] } }
+                    actions.perform(commands, failure: "Couldn’t change Favorites", succeeded: reload)
+                },
+                UIAction(title: allArchived ? "Unarchive \(names.count) Branches" : "Archive \(names.count) Branches",
+                         image: UIImage(systemName: allArchived ? "tray.and.arrow.up" : "archivebox")) { _ in
+                    actions.perform(names.map {
+                        ["op": "configSet", "key": "branch.\($0).amonhenArchived", "value": allArchived ? NSNull() : "true"]
+                    }, failure: "Couldn’t archive the branches", succeeded: reload)
+                },
+            ]
+            // 上流より先にだけあるブランチは、まとめて上流へ Push する。
+            let items = names.compactMap { name in refs.items.first { $0.kind == .local && $0.name == name } }
+            if items.count == names.count, items.allSatisfy({ $0.detail != nil && !$0.gone && $0.ahead > 0 && $0.behind == 0 }) {
+                manage.append(UIAction(title: "Push \(items.count) Branches…", image: UIImage(systemName: "arrow.up")) { _ in
+                    actions.pushBranches(items)
+                })
+            }
+            menu.append(UIMenu(options: .displayInline, children: manage))
+            // 今のブランチと、ほかの worktree が checkout しているブランチは消せない（git が断る）。
+            if names.allSatisfy({ name in name != head && !worktrees.contains { $0.branch == name && !$0.current } }) {
+                menu.append(UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Delete \(names.count) Branches…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                        actions.deleteBranches(names)
+                    },
+                ]))
+            }
+        }
+        if selected.allSatisfy({ $0.section == .tags }) {
+            menu += actions.severalTagsMenu(names, remotes: remoteNames, tagRemotes: tagRemotes)
+        }
+        return menu
+    }
+
+    override func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        guard collectionView.isEditing else { return true }
+        return data.itemIdentifier(for: indexPath).map(Self.selectable) ?? false
+    }
+
+    override func collectionView(_ collectionView: UICollectionView, didDeselectItemAt indexPath: IndexPath) {
+        if collectionView.isEditing { updateSelectionBar() }
+    }
+
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        if collectionView.isEditing { return updateSelectionBar() }
         guard let item = data.itemIdentifier(for: indexPath) else { return }
         if let w = item.worktree {
             // 開いている worktree は Working Copy を出す。ほかはその worktree をリポジトリとして開く。
