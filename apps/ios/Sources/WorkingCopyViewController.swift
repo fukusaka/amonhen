@@ -23,7 +23,15 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var hasStaged: Bool { status?.items.contains { $0.kind != .unmerged && $0.isStaged } ?? false }
     private var failure: String?
     private var busy = false
-    private let message = UITextView()
+    private let message = RecallTextView()
+    /// ⌥↑・⌥↓ で呼び出す最近のメッセージ（初めて押したときに読む）と、今出している位置（-1 は自分で書いているもの）。
+    private var recentMessages: [String]?
+    private var loadingRecent = false
+    private var recentCursor = -1
+    /// ⌥↑ を押す前に書いていたもの（⌥↓ で戻ってきたら戻す）。
+    private var draftBeforeRecall: String?
+    /// 呼び出しで欄を書き換えている間（自分で書いたのではないので、位置を戻さない）。
+    private var recalling = false
     private let commitButton = UIButton(configuration: .filled())
     /// Commit の続き（Commit and Push・Amend Last Commit。macOS の Commit ▾）。
     private let commitMenuButton = UIButton(configuration: .gray())
@@ -85,6 +93,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         message.backgroundColor = .clear
         message.isScrollEnabled = false
         message.delegate = self
+        message.onRecall = { [weak self] older in self?.recall(older: older) }
         placeholder.text = "Commit message"
         summaryCount.font = .monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
         summaryCount.accessibilityLabel = "Summary Length"
@@ -483,6 +492,34 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     /// 欄の中身を、打ったのと同じく取り消せるように入れ替える。
+    /// 欄の 1 行目での ⌥↑（`older`）・⌥↓ で、最近のメッセージを順に呼び出す（macOS の件名の欄と同じ）。
+    private func recall(older: Bool) {
+        guard let recentMessages else {
+            // 読んでいる間の押し直しは捨てる（読み終えたら最初の 1 回の分だけ進む）。
+            guard !loadingRecent else { return }
+            loadingRecent = true
+            let repository = self.repository
+            DispatchQueue.global(qos: .userInitiated).async {
+                var seen = Set<String>()
+                let messages = Self.recentCommits(repository).map(\.message).filter { !$0.isEmpty && seen.insert($0).inserted }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.recentMessages = messages
+                    loadingRecent = false
+                    if !messages.isEmpty { recall(older: older) }
+                }
+            }
+            return
+        }
+        guard !recentMessages.isEmpty else { return }
+        if recentCursor < 0 { draftBeforeRecall = message.text }
+        recentCursor = max(-1, min(recentMessages.count - 1, recentCursor + (older ? 1 : -1)))
+        recalling = true
+        replaceMessage(recentCursor < 0 ? draftBeforeRecall ?? "" : recentMessages[recentCursor])
+        recalling = false
+        message.selectedRange = NSRange(location: 0, length: 0)
+    }
+
     private func replaceMessage(_ text: String) {
         if let all = message.textRange(from: message.beginningOfDocument, to: message.endOfDocument) {
             message.replace(all, withText: text)
@@ -536,6 +573,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        if !recalling { recentCursor = -1 }
         placeholder.isHidden = !message.text.isEmpty
         updateLengthMarks()
         updateCommitButton()
@@ -1037,4 +1075,33 @@ final class SheetDismissal: NSObject, UIAdaptivePresentationControllerDelegate {
     private let dismissed: () -> Void
     init(_ dismissed: @escaping () -> Void) { self.dismissed = dismissed }
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { dismissed() }
+}
+
+/// 1 行目で ⌥↑・⌥↓ を受け取る欄（ほかの行では、段落の頭・終わりへ動く OS のふるまいのまま）。
+final class RecallTextView: UITextView {
+    var onRecall: ((_ older: Bool) -> Void)?
+
+    override var keyCommands: [UIKeyCommand]? {
+        let commands = [(UIKeyCommand.inputUpArrow, #selector(recallOlder)), (UIKeyCommand.inputDownArrow, #selector(recallNewer))].map { input, action in
+            let command = UIKeyCommand(input: input, modifierFlags: .alternate, action: action)
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+        return (super.keyCommands ?? []) + commands
+    }
+
+    /// カーソルが 1 行目（最初の改行より前）にあるか。
+    private var onFirstLine: Bool {
+        let text = (self.text ?? "") as NSString
+        let newline = text.range(of: "\n")
+        return newline.location == NSNotFound || selectedRange.location <= newline.location
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(recallOlder) || action == #selector(recallNewer) { return onRecall != nil && onFirstLine && markedTextRange == nil }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    @objc private func recallOlder() { onRecall?(true) }
+    @objc private func recallNewer() { onRecall?(false) }
 }

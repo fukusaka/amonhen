@@ -240,7 +240,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Space で切り替え、⌫ で捨てる | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: Space は選んだファイルすべてに効く（⌘・Ctrl クリック、Shift クリック、Shift+↑↓ でいくつも選べ、Stash… も選んだものに効く）。⌫ と行のチェック・↺ はその行だけ。行の右クリックには、その行の Stage か Unstage（チェックと同じ方）・Discard…、選んだ中の行なら選んだものすべての Stash… がある。untracked の Delete… は Delete File… という名前（VSCode のメニューの名前は固定）。<br>TUI: Space と `d`。 |
 | 上のコミットの欄、50/72 の数と本文の目安の線 | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | macOS, GTK4, Windows, VSCode: 右上、差分の上。件名の 1 行に畳める。<br>VSCode: 列が 72 文字より狭いので、目安の線の代わりに、72 を超える本文の行の長さを出す。<br>TUI: 見出しに件名の行の文字数（50 を超えると黄色）。件名の 50 文字・本文の行の 72 文字を超えた分は黄色。<br>iOS: Working Copy の一番上。Message の見出しに 1 行目の長さ（50 を超えたら黄、72 を超えたら橙）、本文の行の 72 文字を超えた分に色を敷く（iPhone の幅に 72 桁は収まらない）。 |
 | リポジトリごとの下書き、テンプレートから始める | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: `commit.template` だけで、共有のテンプレートは使わない。<br>TUI: 下書きは `<git dir>/amonhen/commit-draft` に置く。テンプレートは `commit.template`（リポジトリ専用のものは SSH 先でも）で、共有のテンプレートは使わない。<br>iOS: SSH の場所ごとに残す。 |
-| 最近のメッセージ（⌥↑ / ⌥↓・一覧） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | TUI: メッセージの欄の Alt-↑ / Alt-↓。一覧は Working Copy の `R`。<br>iOS: 一覧だけ（Message の見出しの時計）。⌥↑・⌥↓ はない。 |
+| 最近のメッセージ（⌥↑ / ⌥↓・一覧） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: メッセージの欄の Alt-↑ / Alt-↓。一覧は Working Copy の `R`。<br>iOS: 一覧（Message の見出しの時計）と、ハードウェアキーボードでカーソルが 1 行目にあるときの ⌥↑ / ⌥↓。 |
 | Conventional の種類・Co-authored-by・Signed-off-by を入れる | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: Working Copy の `I`。<br>iOS: Message の見出しの ⊕。 |
 | `#issue` の補完 | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Commit and Push・Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `commit -m … --amend`。<br>TUI: `Ctrl-p` でコミットしてから push を尋ねる。`a` で amend。<br>iOS: Commit の横の ▾。Amend は直前のメッセージを入れる。 |
