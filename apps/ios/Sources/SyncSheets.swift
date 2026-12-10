@@ -398,6 +398,12 @@ final class RepositoryActions {
                 UIAction(title: "Verify Signatures Again", image: UIImage(systemName: "checkmark.seal")) { [weak self] _ in
                     self?.onVerifySignaturesAgain?()
                 },
+                // bundle（macOS の Repository > Save Repository as Bundle…。iOS はメニューバーがないのでここに置く）。
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Save Repository as Bundle…", image: UIImage(systemName: "shippingbox")) { [weak self] _ in
+                        self?.saveBundle(refs: [], names: [], label: "all")
+                    },
+                ]),
             ]))
         let pull = UIBarButtonItem(
             title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.pull() })

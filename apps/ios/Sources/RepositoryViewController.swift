@@ -1543,6 +1543,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 UIAction(title: "Export Archive…", image: UIImage(systemName: "archivebox")) { _ in
                     actions.exportArchive(commit: hex, label: name)
                 },
+                UIAction(title: "Save as Bundle…", image: UIImage(systemName: "shippingbox")) { _ in
+                    let prefix = switch kind {
+                    case .local: "refs/heads/"
+                    case .remote: "refs/remotes/"
+                    default: "refs/tags/"
+                    }
+                    actions.saveBundle(refs: [prefix + name], names: [name], label: name)
+                },
             ]))
         }
         if let scopeMenu {

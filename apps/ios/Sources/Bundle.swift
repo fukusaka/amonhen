@@ -1,0 +1,158 @@
+import AmonhenKit
+import UIKit
+
+/// bundle: コミットを、git が clone や fetch できる 1 つのファイルにまとめる（git bundle create。macOS の Save as
+/// Bundle）。コアがこの端末に書いたファイルを、ファイル App の保存のシートで置き場所を選んでもらう。
+final class BundleSheet: UITableViewController, UIAdaptivePresentationControllerDelegate {
+    /// 全体なら nil、ある基点より後だけならその基点。キャンセルなら呼ばない。
+    var completion: ((String?) -> Void)?
+    private let what: String
+    private var newer = false
+    private let base = UITextField()
+    private var answered = false
+
+    init(names: [String]) {
+        what = names.isEmpty ? "HEAD and all branches and tags" : names.joined(separator: ", ")
+        super.init(style: .insetGrouped)
+        title = "Save as Bundle"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(nil) })
+        let button = UIBarButtonItem(title: "Save…", primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            finish(.some(newer ? baseText : nil))
+        })
+        button.style = .done
+        navigationItem.rightBarButtonItem = button
+        base.placeholder = "Tag, branch or commit"
+        base.autocapitalizationType = .none
+        base.autocorrectionType = .no
+        base.clearButtonMode = .whileEditing
+        base.addAction(UIAction { [weak self] _ in self?.updateSave() }, for: .editingChanged)
+    }
+
+    private var baseText: String { (base.text ?? "").trimmingCharacters(in: .whitespaces) }
+
+    /// 「後だけ」を選んで基点が空なら、Save… は押せない（黙って全体を保存しない。macOS と同じ）。
+    private func updateSave() {
+        navigationItem.rightBarButtonItem?.isEnabled = !newer || !baseText.isEmpty
+    }
+
+    private func finish(_ answer: String??) {
+        guard !answered else { return }
+        answered = true
+        view.endEditing(true)
+        dismiss(animated: true) { [self] in if let answer { completion?(answer) } }
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        answered = true
+    }
+
+    func present(on host: UIViewController) {
+        let navigation = UINavigationController(rootViewController: self)
+        navigation.modalPresentationStyle = .formSheet
+        navigation.sheetPresentationController?.detents = [.medium(), .large()]
+        navigation.sheetPresentationController?.prefersGrabberVisible = true
+        navigation.presentationController?.delegate = self
+        host.present(navigation, animated: true)
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 1 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { newer ? 3 : 2 }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        "\(what), in one file that git can clone or fetch from (git bundle)."
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        newer ? "Whoever receives the bundle needs that commit already." : nil
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        var content = cell.defaultContentConfiguration()
+        switch indexPath.row {
+        case 0:
+            content.text = "All history"
+            cell.accessoryType = newer ? .none : .checkmark
+        case 1:
+            content.text = "Only commits after"
+            cell.accessoryType = newer ? .checkmark : .none
+        default:
+            cell.selectionStyle = .none
+            base.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(base)
+            NSLayoutConstraint.activate([
+                base.leadingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.leadingAnchor),
+                base.trailingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.trailingAnchor),
+                base.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+                base.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+                base.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            ])
+            return cell
+        }
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard indexPath.row < 2, newer != (indexPath.row == 1) else { return }
+        newer = indexPath.row == 1
+        tableView.reloadSections([0], with: .automatic)
+        updateSave()
+        if newer { DispatchQueue.main.async { self.base.becomeFirstResponder() } }
+    }
+}
+
+extension RepositoryActions {
+    /// `refs`（`refs/heads/main` など。空なら HEAD とすべてのブランチ・タグ）を bundle に書く。`names` は見せる名前、
+    /// `label` は既定のファイル名に使う。入るコミットの数と partial clone で取ってくる中身を確かめてから書く（macOS と同じ）。
+    func saveBundle(refs: [String], names: [String], label: String) {
+        guard let host else { return }
+        let base = (repositoryPath as NSString).lastPathComponent
+        let name = Self.archiveName(base.isEmpty ? label : "\(base)-\(label)")
+        let sheet = BundleSheet(names: names)
+        sheet.completion = { [weak self] after in
+            guard let self else { return }
+            let bases = after.map { [$0] } ?? []
+            struct Preview: Decodable { let commits: Int; let contents: Int; let more: Bool; let beyondShallow: Bool }
+            let repository = self.repository
+            self.read("Couldn’t Save the Bundle", {
+                try repository.info(["op": "bundlePreview", "refs": refs, "bases": bases], as: Preview.self)
+            }) { [self] preview in
+                if preview.commits == 0 {
+                    return self.inform("Nothing to Save", "There are no commits to put in the bundle.")
+                }
+                if preview.beyondShallow {
+                    return self.inform("Can’t Save the Bundle",
+                        "This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base.")
+                }
+                let write = { self.writeBundle(refs: refs, bases: bases, name: name) }
+                guard preview.contents > 0 else { return write() }
+                self.ask("Fetch File Contents First?",
+                    "This is a partial clone: the contents of \(preview.more ? "\(preview.contents)+" : "\(preview.contents)") files in the bundle aren’t here yet. They are fetched from the remote in one go before the bundle is written.",
+                    actions: [("Fetch and Save", .default, write)])
+            }
+        }
+        sheet.present(on: host)
+    }
+
+    private func writeBundle(refs: [String], bases: [String], name: String) {
+        let folder = temporaryExportFolder()
+        let url = folder.appendingPathComponent(name + ".bundle")
+        perform([["op": "bundle", "refs": refs, "bases": bases, "file": url.path]], failure: "Couldn’t Save the Bundle") {
+            if !FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: folder) }
+        } succeeded: { [weak self] in
+            self?.saveToFiles([url], temporary: folder)
+        }
+    }
+}
