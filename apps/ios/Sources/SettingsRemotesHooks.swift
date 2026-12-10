@@ -164,7 +164,7 @@ struct RemotesPage: View {
             }
         }
         .sheet(item: $sheet) { target in
-            RemoteSheetView(model: model, remote: target.remote) { removing = $0 }
+            RemoteSheetView(model: model, remote: target.remote, apply: { model.changeRemote($0, failure: $1) }) { removing = $0 }
         }
         .alert(pruning.map { "Prune \($0)?" } ?? "", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } })) {
             Button("Cancel", role: .cancel) {}
@@ -200,10 +200,12 @@ struct RemotesPage: View {
 }
 
 /// リモートの追加・編集のシート: 名前、fetch の URL、push の URL（空なら fetch と同じ）、URL の先が何か、保存する前の
-/// 接続の確認。編集なら、ここから消すこともできる。
-private struct RemoteSheetView: View {
+/// 接続の確認。編集なら、ここから消すこともできる。設定のページとサイドバーの長押しから出す。
+struct RemoteSheetView: View {
     let model: RepositorySettingsModel
     let remote: RemoteEntry?
+    /// 書く変更（`changeRemote` の中身）と、失敗したときの題。
+    let apply: ([[String: Any]], String) -> Void
     /// 消すのを確かめてもらう（シートを閉じてから、ページで聞く）。
     let remove: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -213,9 +215,11 @@ private struct RemoteSheetView: View {
     @State private var checking = false
     @State private var checkResult: (text: String, ok: Bool)?
 
-    init(model: RepositorySettingsModel, remote: RemoteEntry?, remove: @escaping (String) -> Void) {
+    init(model: RepositorySettingsModel, remote: RemoteEntry?, apply: @escaping ([[String: Any]], String) -> Void,
+         remove: @escaping (String) -> Void) {
         self.model = model
         self.remote = remote
+        self.apply = apply
         self.remove = remove
         _name = State(initialValue: remote?.name ?? "origin")
         _fetchUrl = State(initialValue: remote?.fetchUrl ?? "")
@@ -297,7 +301,7 @@ private struct RemoteSheetView: View {
             changes.append(["kind": "add", "name": name, "url": fetch])
             if !push.isEmpty { changes.append(["kind": "setPushUrl", "name": name, "url": push]) }
         }
-        model.changeRemote(changes, failure: remote == nil ? "Couldn’t Add the Remote" : "Couldn’t Change the Remote")
+        apply(changes, remote == nil ? "Couldn’t Add the Remote" : "Couldn’t Change the Remote")
         dismiss()
     }
 }

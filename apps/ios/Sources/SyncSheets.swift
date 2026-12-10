@@ -294,6 +294,8 @@ final class RepositoryActions {
     let repository: Repository
     /// シートを出す先。
     weak var host: UIViewController?
+    /// 設定（リモートのシートが接続の確認に使う）。
+    weak var settings: RepositorySettingsModel?
     /// 操作でリポジトリが変わったとき（History・Working Copy・サイドバーを読み直す）。
     var onChanged: (() -> Void)?
     /// merge・rebase などの途中かどうかと、残っているコンフリクトの数が変わったかもしれない（窓の下の帯に出す）。

@@ -93,6 +93,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             }
         }
         actions.host = self
+        actions.settings = settings.model
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
         actions.install(on: stashes.navigationItem)
@@ -250,6 +251,12 @@ final class SidebarViewController: UICollectionViewController {
         let detail: String?
         /// 右端に出す印（SF Symbols の名前と、その説明）。リポジトリの形（shallow・partial・sparse）。
         var marks: [Mark] = []
+        /// 出す名前（nil なら `name`）。リモートの下のブランチは、リモートの名前を除いて出す。
+        var title: String?
+        /// Remotes の下のリモートそのもの（下にそのブランチを並べる）。
+        var isRemote = false
+        /// 下に行がある（開閉の印を出す）。
+        var hasChildren = false
     }
 
     struct Mark: Hashable {
@@ -270,6 +277,17 @@ final class SidebarViewController: UICollectionViewController {
     private var data: UICollectionViewDiffableDataSource<Section, Item>!
     /// 最後に出した ref（ブランチの長押しのメニューで、今のブランチと手元のブランチを見る）。
     private var refs: Refs?
+    /// リモートごとのタグの様子（タグの長押しのメニューで、Push・Replace・Delete from を出し分ける）。
+    private var tagRemotes: TagRemotes?
+    /// リモートの名前（読んだ様子になければ、リモートブランチの名前から）。
+    private var remoteNames: [String] {
+        if let tagRemotes { return tagRemotes.remotes.map(\.name) }
+        var names: [String] = []
+        for ref in refs?.items ?? [] where ref.kind == .remote {
+            if let name = ref.name.split(separator: "/").first.map(String.init), !names.contains(name) { names.append(name) }
+        }
+        return names
+    }
 
     init(close: @escaping () -> Void) {
         self.close = close
@@ -295,14 +313,15 @@ final class SidebarViewController: UICollectionViewController {
         }
         let row = UICollectionView.CellRegistration<UICollectionViewListCell, Item> { cell, _, item in
             var content = UIListContentConfiguration.sidebarCell()
-            content.text = item.name
+            content.text = item.title ?? item.name
             content.secondaryText = item.detail
             content.image = UIImage(systemName: Self.symbol(item))
             if item.isHead {
                 content.textProperties.font = .preferredFont(forTextStyle: .headline)
             }
             cell.contentConfiguration = content
-            cell.accessories = item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
+            cell.accessories = item.hasChildren ? [.outlineDisclosure(options: .init(style: .cell))]
+                : item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
         }
         data = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, path, item in
             path.item == 0
@@ -443,7 +462,7 @@ final class SidebarViewController: UICollectionViewController {
             case .settings: "gearshape"
             }
         case .branches: return item.isHead ? "checkmark.circle.fill" : "arrow.triangle.branch"
-        case .remotes: return "network"
+        case .remotes: return item.isRemote ? "network" : "arrow.triangle.branch"
         case .tags: return "tag"
         }
     }
@@ -459,24 +478,60 @@ final class SidebarViewController: UICollectionViewController {
             }
         }
         apply(section: .branches, items(.local, .branches))
-        apply(section: .remotes, items(.remote, .remotes))
+        applyRemotes()
         apply(section: .tags, items(.tag, .tags), expanded: false)
         show(stashes: refs.items.filter { $0.kind == .stash }.count)
+        // リモートの一覧（ブランチのないリモートも）と、それぞれのタグの様子（最後の fetch のときに読んだもの）。
+        guard let repository = actions?.repository else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let tagRemotes = try? repository.info(["op": "tagRemotes"], as: TagRemotes.self)
+            DispatchQueue.main.async {
+                guard let self, tagRemotes != self.tagRemotes else { return }
+                self.tagRemotes = tagRemotes
+                self.applyRemotes()
+            }
+        }
+    }
+
+    /// Remotes の下にリモート、その下にそのブランチ（macOS のサイドバーと同じ形）。
+    private func applyRemotes() {
+        let old = data.snapshot(for: .remotes)
+        var snapshot = NSDiffableDataSourceSectionSnapshot<Item>()
+        let header = Item(section: .remotes, name: Section.remotes.title, target: nil, isHead: false, detail: nil)
+        snapshot.append([header])
+        let branches = refs?.items.filter { $0.kind == .remote } ?? []
+        for remote in remoteNames {
+            let prefix = remote + "/"
+            let children = branches.filter { $0.name.hasPrefix(prefix) }.map {
+                Item(section: .remotes, name: $0.name, target: $0.target, isHead: false, detail: nil, title: String($0.name.dropFirst(prefix.count)))
+            }
+            let node = Item(section: .remotes, name: remote, target: nil, isHead: false, detail: nil,
+                            isRemote: true, hasChildren: !children.isEmpty)
+            snapshot.append([node], to: header)
+            snapshot.append(children, to: node)
+            if !old.contains(node) || old.isExpanded(node) { snapshot.expand([node]) }
+        }
+        if !old.contains(header) || old.isExpanded(header) { snapshot.expand([header]) }
+        data.apply(snapshot, to: .remotes, animatingDifferences: false)
     }
 
     private func apply(section: Section, _ items: [Item], expanded: Bool = true) {
+        let old = data.snapshot(for: section)
         var snapshot = NSDiffableDataSourceSectionSnapshot<Item>()
         let header = Item(section: section, name: section.title, target: nil, isHead: false, detail: nil)
         snapshot.append([header])
         snapshot.append(items, to: header)
-        if expanded || section == .workspace { snapshot.expand([header]) }
+        // 開いたり閉じたりしたのは、読み直しても保つ。
+        if section == .workspace || (old.contains(header) ? old.isExpanded(header) : expanded) { snapshot.expand([header]) }
         data.apply(snapshot, to: section, animatingDifferences: false)
     }
 
     /// Working Copy・Stashes の行の長押し（macOS のサイドバーの Working Copy の行の右クリックと、メニューバーの Stash・Pop）。
     override func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
                                  point: CGPoint) -> UIContextMenuConfiguration? {
-        guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]), indexPaths[0].item > 0 else { return nil }
+        guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]) else { return nil }
+        if indexPaths[0].item == 0 { return item.section == .remotes ? remotesMenu() : nil }
+        if item.isRemote { return remoteMenu(item.name) }
         guard item.section == .workspace else { return refMenu(item) }
         guard item.name != "Conflicts" else { return nil }
         let page = Self.page(of: item)
@@ -492,6 +547,37 @@ final class SidebarViewController: UICollectionViewController {
             }
             return UIMenu(children: children)
         })
+    }
+
+    /// Remotes の見出しの長押し（macOS のサイドバーの Remotes の右クリック）。
+    private func remotesMenu() -> UIContextMenuConfiguration? {
+        guard let actions else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
+            UIAction(title: "Fetch All", image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
+                actions.perform([["op": "fetch"]], failure: "Couldn’t Fetch")
+            },
+            UIAction(title: "Add Remote…", image: UIImage(systemName: "plus")) { _ in actions.editRemote(nil) },
+        ]) })
+    }
+
+    /// リモートの長押し（設定の Remotes のページと同じ操作）。
+    private func remoteMenu(_ remote: String) -> UIContextMenuConfiguration? {
+        guard let actions else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
+            UIAction(title: "Copy URL", image: UIImage(systemName: "doc.on.doc")) { _ in actions.copyURL(of: remote) },
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Fetch \(remote)", image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
+                    actions.fetch(remote: remote)
+                },
+                UIAction(title: "Edit…", image: UIImage(systemName: "pencil")) { _ in actions.editRemote(remote) },
+                UIAction(title: "Prune…", image: UIImage(systemName: "scissors")) { _ in actions.pruneRemote(remote) },
+            ]),
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Remove…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    actions.removeRemote(remote)
+                },
+            ]),
+        ]) })
     }
 
     /// ブランチ・リモートブランチ・タグの長押し（macOS のサイドバーの右クリックの Checkout・Rename…・Delete…）。
