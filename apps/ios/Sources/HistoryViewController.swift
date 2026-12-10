@@ -34,6 +34,12 @@ final class HistoryViewController: UITableViewController {
     private let bandState = ShallowBandState()
     private lazy var band: UIHostingController<ShallowHistoryBand> = UIHostingController(
         rootView: ShallowHistoryBand(state: bandState) { [weak self] command in self?.fetchMore(command) })
+    /// 検証した署名（コミットの ID ごと）。署名は ref が変わっても変わらないので、読み直しても覚えておく。
+    private var verifiedSignatures: [Data: SignatureStatus] = [:]
+    private var verifyingSignatures: Set<Data> = []
+    /// 見えている行のうち、まだ検証していない署名（落ち着いてから裏で検証する）。
+    private var signaturesToVerify: [Data] = []
+    private var verifyWork: DispatchWorkItem?
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .short
@@ -145,12 +151,72 @@ final class HistoryViewController: UITableViewController {
             cell.subject.text = nil
             cell.detail.text = nil
             cell.show(labels: labels[row] ?? [])
+            cell.show(signature: nil)
             return cell
         }
         cell.subject.text = chunk.subject(row: row)
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
         cell.show(labels: labels[row] ?? [])
+        cell.show(signature: signature(row: row, chunk: chunk))
         return cell
+    }
+
+    /// 署名があれば、その検証の結果（まだなら `.pending` にして、裏の検証に回す）。署名がなければ nil。
+    private func signature(row: Int, chunk: HistoryChunk) -> SignatureStatus? {
+        guard chunk.signature(row: row) != 0, let id = history?.commitID(row: row) else { return nil }
+        if let known = verifiedSignatures[id] { return known }
+        if !verifyingSignatures.contains(id) {
+            signaturesToVerify.append(id)
+            verifySoon()
+        }
+        return .pending
+    }
+
+    /// スクロールが落ち着いてから、見えている署名を 8 件ずつ SSH 先で検証し、終わった分から印を替える
+    /// （macOS と同じ。gpg・ssh-keygen を 1 件ずつ起動するので、描画では待たない）。
+    private func verifySoon() {
+        verifyWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let visible = Set((tableView.indexPathsForVisibleRows ?? []).compactMap { self.history?.commitID(row: $0.row) })
+            var seen = Set<Data>()
+            let pending = signaturesToVerify.filter {
+                visible.contains($0) && self.verifiedSignatures[$0] == nil && !self.verifyingSignatures.contains($0) && seen.insert($0).inserted
+            }
+            signaturesToVerify = []
+            guard !pending.isEmpty else { return }
+            verifyingSignatures.formUnion(pending)
+            let repository = self.repository
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                for start in stride(from: 0, to: pending.count, by: 8) {
+                    let batch = Array(pending[start..<min(pending.count, start + 8)])
+                    let hexes = batch.map { $0.map { String(format: "%02x", $0) }.joined() }
+                    let checks = (try? repository.verifySignatures(hexes)) ?? []
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        for (id, c) in zip(batch, checks) {
+                            self.verifiedSignatures[id] = SignatureStatus(
+                                status: c.status, trust: c.trust, emails: c.emails, committerEmail: c.committerEmail,
+                                kind: c.signer.contains("<") ? "gpg" : (c.key.hasPrefix("SHA256:") ? "ssh" : "gpg"))
+                        }
+                        // 読めなかった分は、次に見えたときにもう一度。
+                        self.verifyingSignatures.subtract(batch)
+                        self.refreshSignatures()
+                    }
+                }
+            }
+        }
+        verifyWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// 見えている行の署名の印だけを替える（行を読み直すと選んだ行が外れるので）。
+    private func refreshSignatures() {
+        for indexPath in tableView.indexPathsForVisibleRows ?? [] {
+            guard let cell = tableView.cellForRow(at: indexPath) as? CommitCell,
+                  let chunk = chunk(for: indexPath.row) else { continue }
+            cell.show(signature: signature(row: indexPath.row, chunk: chunk))
+        }
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
@@ -478,6 +544,8 @@ struct RefLabel {
 final class CommitCell: UITableViewCell {
     let subject = UILabel()
     let detail = UILabel()
+    /// 署名の状態のアイコン（作者・日時の右。macOS と同じ形と色）。
+    private let seal = UIImageView()
     /// グラフの列の右に文字を置く（列の幅は見えているレーンで変わる）。
     private(set) var leading: NSLayoutConstraint!
     private let line = UIStackView()
@@ -494,7 +562,16 @@ final class CommitCell: UITableViewCell {
         line.spacing = 4
         line.alignment = .center
         line.addArrangedSubview(subject)
-        let stack = UIStackView(arrangedSubviews: [line, detail])
+        seal.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption2)
+        seal.contentMode = .center
+        seal.setContentCompressionResistancePriority(.required, for: .horizontal)
+        seal.isHidden = true
+        detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let meta = UIStackView(arrangedSubviews: [detail, seal])
+        meta.axis = .horizontal
+        meta.spacing = 4
+        meta.alignment = .center
+        let stack = UIStackView(arrangedSubviews: [line, meta])
         stack.axis = .vertical
         stack.alignment = .leading
         stack.spacing = 2
@@ -511,6 +588,14 @@ final class CommitCell: UITableViewCell {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    func show(signature: SignatureStatus?) {
+        seal.isHidden = signature == nil
+        guard let signature else { return }
+        seal.image = UIImage(systemName: signature.symbol)
+        seal.tintColor = signature.color
+        seal.accessibilityLabel = signature.label
+    }
 
     func show(labels: [RefLabel]) {
         for view in line.arrangedSubviews where view !== subject { view.removeFromSuperview() }

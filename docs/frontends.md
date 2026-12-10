@@ -271,7 +271,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Search with match count, next / previous, matching only | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: With the engine.<br>CLI: `log <query>` lists the matches.<br>TUI: `/`, `n` `N`, `&` for matching only. |
 | Display: order, one line, row items, fold merged, highlight ancestors | ✓ | ✓ | ✓ | ✓ | △ | △ | — | macOS, GTK4: Any merge folds on its own (a +N badge, its context menu, ←/→), kept per repository.<br>VSCode: Order, folding and highlighting with the engine. Any merge folds on its own (its context menu, ←/→), kept per repository and shared with the apps.<br>CLI: `--topo-order`, `--fold`.<br>Windows: In View.<br>TUI: `o` order, for the run only; `z` folds every merge and `Z` one, kept per repository and shared with the apps; `I` the row items, for the run only; always one line. |
 | Avatars | ✓ | ✓ | ✓ | — | n/a | — | — |  |
-| Signature marks on commits | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | VSCode: With the engine.<br>CLI: In `show`.<br>TUI: The mark before the subject; no popover. |
+| Signature marks on commits | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: With the engine.<br>CLI: In `show`.<br>TUI: The mark before the subject; no popover.<br>iOS: Checked with the SSH host's keys; the mark sits after the author and date. |
 | CI status per commit with a checks popover | ✓ | ✓ | ✓ | — | — | — | — |  |
 | Worktree HEAD labels (✎ ⌂ ⑂, change counts) | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | TUI: When there are two or more worktrees. |
 | Go to HEAD, Parent, Child | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: The HEAD button above History, Go to Parent and Go to Child on a commit's menu, and parent and child links in the details (with the engine).<br>TUI: `@`, `]` and `[`. |
