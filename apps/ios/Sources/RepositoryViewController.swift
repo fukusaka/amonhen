@@ -338,7 +338,7 @@ func placeholderPage(_ title: String) -> UIViewController {
 /// 左の列。Workspace（History）と、ブランチ・リモート・タグ。押すとそのコミットを History で選ぶ。
 final class SidebarViewController: UICollectionViewController, UIPopoverPresentationControllerDelegate, UISearchResultsUpdating {
     enum Section: Int, CaseIterable {
-        case workspace, branches, remotes, tags
+        case workspace, branches, remotes, tags, submodules
 
         var title: String {
             switch self {
@@ -346,6 +346,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             case .branches: "Branches"
             case .remotes: "Remotes"
             case .tags: "Tags"
+            case .submodules: "Submodules"
             }
         }
     }
@@ -671,6 +672,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             return item.stackedOn != nil ? "arrow.turn.down.right" : "arrow.triangle.branch"
         case .remotes: return item.isRemote ? "network" : "arrow.triangle.branch"
         case .tags: return "tag"
+        case .submodules: return "shippingbox"
         }
     }
 
@@ -719,7 +721,21 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         applyBranches()
         applyRemotes()
         applyTags()
+        applySubmodules()
         show(stashes: refs.items.filter { $0.kind == .stash }.count)
+        // submodule の様子（取り出してあるか・記録と違うコミットか・中の変更）。submodule がなければ読まない。
+        if let repository = actions?.repository, refs.items.contains(where: { $0.kind == .submodule }) {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let list = RepositoryActions.readSubmodules(repository) else { return }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let states = Dictionary(list.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+                    guard states != self.submoduleStates else { return }
+                    self.submoduleStates = states
+                    self.applySubmodules()
+                }
+            }
+        }
         // リモートの一覧（ブランチのないリモートも）と、それぞれのタグの様子（最後の fetch のときに読んだもの）。
         guard let repository = actions?.repository else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -737,6 +753,78 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 self.applyTags()
             }
         }
+    }
+
+    /// submodule の様子（場所 → 様子。まだ読んでいなければ空）。
+    private var submoduleStates: [String: SubmoduleState] = [:]
+
+    /// Submodules（あるときだけ見出しごと出す。macOS と同じ）。
+    private func applySubmodules() {
+        let items = (refs?.items ?? []).filter { $0.kind == .submodule }.map { ref in
+            let state = submoduleStates[ref.name]
+            return Item(section: .submodules, name: ref.name, target: nil, isHead: false,
+                        detail: state.map { $0.initialized ? $0.branch.map { "Follows \($0)" } : "Not checked out" } ?? nil,
+                        marks: (state?.marks ?? []).map { Mark(symbol: $0.symbol, help: $0.help) })
+        }
+        guard !items.isEmpty else {
+            return data.apply(NSDiffableDataSourceSectionSnapshot<Item>(), to: .submodules, animatingDifferences: false)
+        }
+        apply(section: .submodules, items)
+    }
+
+    /// Submodules の見出しの長押し（macOS のサイドバーの Submodules の右クリック）。
+    private func submodulesMenu() -> UIContextMenuConfiguration? {
+        guard let actions else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Update All", image: UIImage(systemName: "arrow.down.circle")) { _ in actions.updateSubmodules([]) },
+                actions.updateSubmodulesMenu([], title: "Update All With Options"),
+                UIAction(title: "Sync URLs", image: UIImage(systemName: "link")) { _ in actions.syncSubmoduleURLs() },
+                UIAction(title: "Run in Each Submodule…", image: UIImage(systemName: "terminal")) { _ in actions.runInEachSubmodule() },
+            ]),
+            UIAction(title: "Add Submodule…", image: UIImage(systemName: "plus")) { _ in actions.addSubmodule() },
+        ]) })
+    }
+
+    /// submodule の行の長押し（macOS のサイドバーの submodule の右クリック）。
+    private func submoduleMenu(_ item: Item) -> UIContextMenuConfiguration? {
+        guard let actions else { return nil }
+        let name = item.name
+        let state = submoduleStates[name]
+            ?? SubmoduleState(path: name, name: name, url: nil, branch: nil, initialized: true, moved: false, changed: false, conflict: false)
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            var open: [UIMenuElement] = []
+            if state.initialized {
+                open.append(UIAction(title: "Open", image: UIImage(systemName: "arrow.up.forward.app")) { _ in actions.openSubmodule(name) })
+            }
+            open.append(UIAction(title: "Update \(name)", image: UIImage(systemName: "arrow.down.circle")) { _ in
+                actions.updateSubmodules([name])
+            })
+            open.append(actions.updateSubmodulesMenu([name], title: "Update With Options"))
+            var edit: [UIMenuElement] = [
+                UIAction(title: "Edit URL…", image: UIImage(systemName: "link")) { _ in actions.editSubmoduleURL(state) },
+                UIAction(title: "Branch to Follow…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
+                    actions.setSubmoduleBranch(state)
+                },
+            ]
+            if state.ownGitDir == true {
+                edit.append(UIAction(title: "Move Repository Data into .git/modules", image: UIImage(systemName: "tray.and.arrow.down")) { _ in
+                    actions.absorbSubmodule(name)
+                })
+            }
+            return UIMenu(children: [
+                UIMenu(options: .displayInline, children: open),
+                UIMenu(options: .displayInline, children: edit),
+                UIAction(title: "Copy URL", image: UIImage(systemName: "doc.on.doc"), attributes: state.url == nil ? .disabled : []) { _ in
+                    UIPasteboard.general.string = state.url
+                },
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Remove…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                        actions.removeSubmodule(state)
+                    },
+                ]),
+            ])
+        })
     }
 
     /// タグ。リモートにない・別のタグがあるリモートがあれば、行の右端に印。
@@ -1138,8 +1226,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                                  point: CGPoint) -> UIContextMenuConfiguration? {
         guard indexPaths.count == 1, let item = data.itemIdentifier(for: indexPaths[0]) else { return nil }
         if indexPaths[0].item == 0 {
-            return item.section == .remotes ? remotesMenu() : item.section == .branches ? branchesMenu() : nil
+            switch item.section {
+            case .remotes: return remotesMenu()
+            case .branches: return branchesMenu()
+            case .submodules: return submodulesMenu()
+            default: return nil
+            }
         }
+        if item.section == .submodules { return submoduleMenu(item) }
         if item.isRemote { return remoteMenu(item.name) }
         if item.section == .branches, item.target == nil { return nil }
         guard item.section == .workspace else { return refMenu(item) }
@@ -1320,7 +1414,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             guard let target = item.target else { return nil }
             checkout(.detach(oid: target.map { String(format: "%02x", $0) }.joined(), name: name))
             children += actions.tagMenu(name, remotes: remoteNames, tagRemotes: tagRemotes)
-        case .workspace:
+        case .workspace, .submodules:
             return nil
         }
         // 今のブランチに: この ref で今のブランチを書き換える（macOS の「Current Branch」の節）。
@@ -1357,6 +1451,10 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             onConflicts?()
         } else if item.section == .workspace {
             onWorkspace?(Self.page(of: item))
+        } else if item.section == .submodules, indexPath.item > 0 {
+            // submodule の行は、取り出してあればそのリポジトリとして開く（TUI の Enter と同じ）。
+            collectionView.deselectItem(at: indexPath, animated: true)
+            if submoduleStates[item.name]?.initialized != false { actions?.openSubmodule(item.name) }
         } else if let target = item.target {
             onSelect?(target)
         } else if item.hasChildren {
