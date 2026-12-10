@@ -137,6 +137,86 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         (error as? AmonhenError)?.description ?? "\(error)"
     }
 
+    // MARK: - 挿入
+
+    /// Conventional Commits の型と、トレーラー（最近の作者の Co-authored-by、自分の Signed-off-by）。作者は開いたときに読む。
+    private func insertMenu() -> UIMenu {
+        let types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"].map { type in
+            UIAction(title: "\(type):") { [weak self] _ in self?.setType(type) }
+        }
+        let authors = UIDeferredMenuElement.uncached { [repository] completion in
+            DispatchQueue.global(qos: .userInitiated).async {
+                var seen = Set<String>()
+                var list: [(String, String)] = []
+                if let history = repository.latestHistory() {
+                    for row in 0..<min(30, history.rowCount) {
+                        guard let id = history.commitID(row: row),
+                              let info = try? repository.commitInfo(oid: id.map { String(format: "%02x", $0) }.joined()),
+                              !info.authorEmail.isEmpty, seen.insert(info.authorEmail.lowercased()).inserted else { continue }
+                        list.append((info.author, info.authorEmail))
+                    }
+                }
+                DispatchQueue.main.async {
+                    completion(list.isEmpty
+                        ? [UIAction(title: "No recent authors", attributes: .disabled) { _ in }]
+                        : list.map { author, email in
+                            UIAction(title: "\(author) <\(email)>") { [weak self] _ in
+                                self?.addTrailer("Co-authored-by: \(author) <\(email)>")
+                            }
+                        })
+                }
+            }
+        }
+        return UIMenu(children: [
+            UIMenu(title: "Conventional Commits Type", image: UIImage(systemName: "tag"), children: types),
+            UIMenu(title: "Co-authored-by", image: UIImage(systemName: "person.2"), children: [authors]),
+            UIAction(title: "Signed-off-by (Me)", image: UIImage(systemName: "signature")) { [weak self] _ in self?.addSignOff() },
+        ])
+    }
+
+    /// 件名（1 行目）の先頭を `type: ` にする（もう型があれば置き換える）。
+    private func setType(_ type: String) {
+        var lines = message.text.components(separatedBy: "\n")
+        let stripped = lines[0].replacingOccurrences(of: #"^[a-z]+(\([^)]*\))?!?:\s*"#, with: "", options: .regularExpression)
+        lines[0] = "\(type): " + stripped
+        replaceMessage(lines.joined(separator: "\n"))
+    }
+
+    /// 末尾にトレーラーを足す（もうあれば足さない）。件名だけなら空行を挟み、前の行がトレーラーなら続ける。
+    private func addTrailer(_ line: String) {
+        guard !message.text.contains(line) else { return }
+        var text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let last = text.components(separatedBy: "\n").last ?? ""
+        let lastIsTrailer = text.contains("\n") && last.range(of: #"^[A-Za-z-]+: "#, options: .regularExpression) != nil
+        text += text.isEmpty ? "\n\n" + line : lastIsTrailer ? "\n" + line : "\n\n" + line
+        replaceMessage(text)
+    }
+
+    private func addSignOff() {
+        guard let actions else { return }
+        struct Entries: Decodable {
+            struct Entry: Decodable { let key: String; let value: String }
+            let entries: [Entry]
+        }
+        actions.read("Couldn’t Read the Identity", { [repository] in try repository.info(["op": "configList"], as: Entries.self) }, then: { [weak self] list in
+            let value = { (key: String) in list.entries.last { $0.key.lowercased() == key }?.value }
+            guard let name = value("user.name"), let email = value("user.email") else {
+                return actions.inform("No Identity", "Set user.name and user.email in the repository’s settings.")
+            }
+            self?.addTrailer("Signed-off-by: \(name) <\(email)>")
+        })
+    }
+
+    /// 欄の中身を、打ったのと同じく取り消せるように入れ替える。
+    private func replaceMessage(_ text: String) {
+        if let all = message.textRange(from: message.beginningOfDocument, to: message.endOfDocument) {
+            message.replace(all, withText: text)
+        } else {
+            message.text = text
+        }
+        textViewDidChange(message)
+    }
+
     private func updateCommitButton() {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         commitButton.isEnabled = !busy && !staged.isEmpty && !text.isEmpty
@@ -237,6 +317,19 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         var label = UIListContentConfiguration.groupedHeader()
         label.text = title
         let header = UIListContentView(configuration: label)
+        if section == .commit {
+            // 型と Co-authored-by・Signed-off-by を入れる（macOS のメッセージの欄の ⊕）。
+            let insert = UIButton(type: .system)
+            insert.setImage(UIImage(systemName: "plus.circle"), for: .normal)
+            insert.accessibilityLabel = "Insert"
+            insert.showsMenuAsPrimaryAction = true
+            insert.menu = insertMenu()
+            let stack = UIStackView(arrangedSubviews: [header, insert])
+            stack.alignment = .center
+            stack.isLayoutMarginsRelativeArrangement = true
+            stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
+            return stack
+        }
         guard let action else { return header }
         let button = UIButton(type: .system)
         button.setTitle(action, for: .normal)

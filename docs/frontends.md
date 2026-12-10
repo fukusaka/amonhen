@@ -241,7 +241,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Commit box on top with 50/72 counter and body guide | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | macOS, GTK4, Windows, VSCode: At the top right, above the diff, collapsible to the subject line.<br>VSCode: A description line over 72 is counted instead of a guide (the column is narrower than 72 characters).<br>TUI: Its heading counts the summary line (yellow past 50), and what goes past 50 in the summary or 72 in a body line is yellow.<br>iOS: At the top of the Working Copy; no counter or guide. |
 | Draft per repository, starting from the template | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | VSCode: `commit.template` only, not the shared template library.<br>TUI: The draft is kept in `<git dir>/amonhen/commit-draft`; the template is `commit.template` (the repository's own one on SSH hosts too), not the shared library. |
 | Recent messages (⌥↑ / ⌥↓, list) | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: Alt-↑ / Alt-↓ in the message field, `R` in the list for the list. |
-| Insert Conventional types, Co-authored-by, Signed-off-by | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: `I` in the Working Copy. |
+| Insert Conventional types, Co-authored-by, Signed-off-by | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | TUI: `I` in the Working Copy.<br>iOS: ⊕ on the Message header. |
 | `#issue` completion | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Commit and Push, Amend | ✓ | ✓ | ✓ | ✓ | △ | ✓ | △ | CLI: `commit -m … --amend`.<br>TUI: `Ctrl-p` commits and then asks to push; `a` turns amend on.<br>iOS: Commit only. |
 | Fixup / Squash Commit For | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | TUI: `F` in the Working Copy; Tab switches to squash!. |
