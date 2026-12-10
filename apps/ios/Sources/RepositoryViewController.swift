@@ -338,7 +338,7 @@ func placeholderPage(_ title: String) -> UIViewController {
 /// 左の列。Workspace（History）と、ブランチ・リモート・タグ。押すとそのコミットを History で選ぶ。
 final class SidebarViewController: UICollectionViewController, UIPopoverPresentationControllerDelegate, UISearchResultsUpdating {
     enum Section: Int, CaseIterable {
-        case workspace, branches, remotes, tags, submodules
+        case workspace, branches, remotes, tags, subtrees, submodules
 
         var title: String {
             switch self {
@@ -346,6 +346,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             case .branches: "Branches"
             case .remotes: "Remotes"
             case .tags: "Tags"
+            case .subtrees: "Subtrees"
             case .submodules: "Submodules"
             }
         }
@@ -672,6 +673,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             return item.stackedOn != nil ? "arrow.turn.down.right" : "arrow.triangle.branch"
         case .remotes: return item.isRemote ? "network" : "arrow.triangle.branch"
         case .tags: return "tag"
+        case .subtrees: return "square.stack.3d.down.right"
         case .submodules: return "shippingbox"
         }
     }
@@ -723,6 +725,18 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         applyTags()
         applySubmodules()
         show(stashes: refs.items.filter { $0.kind == .stash }.count)
+        // subtree（読んだ HEAD をコアが覚えるので、2 回目からは新しいコミットだけを読む）。
+        if let repository = actions?.repository {
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let list = RepositoryActions.readSubtrees(repository) else { return }
+                DispatchQueue.main.async {
+                    guard let self, list.available != self.subtreesAvailable || list.subtrees != self.subtrees else { return }
+                    self.subtreesAvailable = list.available
+                    self.subtrees = list.subtrees
+                    self.applySubtrees()
+                }
+            }
+        }
         // submodule の様子（取り出してあるか・記録と違うコミットか・中の変更）。submodule がなければ読まない。
         if let repository = actions?.repository, refs.items.contains(where: { $0.kind == .submodule }) {
             DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -753,6 +767,38 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 self.applyTags()
             }
         }
+    }
+
+    /// subtree（`git subtree` で取り込んだフォルダ）と、SSH 先の git に subtree があるか。
+    private var subtrees: [SubtreeInfo] = []
+    private var subtreesAvailable = false
+
+    /// Subtrees（あるときだけ見出しごと出す。macOS と同じ）。
+    private func applySubtrees() {
+        let items = subtrees.map { info in
+            let source = info.url.map { [$0, info.ref].compactMap { $0 }.joined(separator: " ") }
+            return Item(section: .subtrees, name: info.dir, target: nil, isHead: false,
+                        detail: [source, info.squashed ? "squashed" : nil].compactMap { $0 }.joined(separator: " · "))
+        }
+        guard !items.isEmpty else {
+            return data.apply(NSDiffableDataSourceSectionSnapshot<Item>(), to: .subtrees, animatingDifferences: false)
+        }
+        apply(section: .subtrees, items)
+    }
+
+    /// subtree の行の長押し（macOS のサイドバーの subtree の右クリック）。
+    private func subtreeMenu(_ item: Item) -> UIContextMenuConfiguration? {
+        guard let actions, let info = subtrees.first(where: { $0.dir == item.name }) else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
+            UIMenu(options: .displayInline, children: [
+                UIAction(title: "Pull…", image: UIImage(systemName: "arrow.down")) { _ in actions.pullOrPushSubtree(info, push: false) },
+                UIAction(title: "Push…", image: UIImage(systemName: "arrow.up")) { _ in actions.pullOrPushSubtree(info, push: true) },
+                UIAction(title: "Split…", image: UIImage(systemName: "scissors")) { _ in actions.splitSubtree(info) },
+            ]),
+            UIAction(title: "Copy URL", image: UIImage(systemName: "doc.on.doc"), attributes: info.url == nil ? .disabled : []) { _ in
+                UIPasteboard.general.string = info.url
+            },
+        ]) })
     }
 
     /// submodule の様子（場所 → 様子。まだ読んでいなければ空）。
@@ -1230,10 +1276,16 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             case .remotes: return remotesMenu()
             case .branches: return branchesMenu()
             case .submodules: return submodulesMenu()
+            case .subtrees:
+                guard let actions else { return nil }
+                return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
+                    UIAction(title: "Add Subtree…", image: UIImage(systemName: "plus")) { _ in actions.addSubtree() },
+                ]) })
             default: return nil
             }
         }
         if item.section == .submodules { return submoduleMenu(item) }
+        if item.section == .subtrees { return subtreeMenu(item) }
         if item.isRemote { return remoteMenu(item.name) }
         if item.section == .branches, item.target == nil { return nil }
         guard item.section == .workspace else { return refMenu(item) }
@@ -1246,6 +1298,18 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             var children: [UIMenuElement] = [
                 UIAction(title: "Stash Changes…", image: UIImage(systemName: "archivebox")) { _ in self?.actions?.stash() },
             ]
+            if page == .workingCopy, let actions = self?.actions {
+                // submodule・subtree を足す（macOS は Repository のメニュー。どちらの組も、ないときは出ない）。
+                var add: [UIMenuElement] = [
+                    UIAction(title: "Add Submodule…", image: UIImage(systemName: "shippingbox")) { _ in actions.addSubmodule() },
+                ]
+                if self?.subtreesAvailable == true {
+                    add.append(UIAction(title: "Add Subtree…", image: UIImage(systemName: "square.stack.3d.down.right")) { _ in
+                        actions.addSubtree()
+                    })
+                }
+                children.append(UIMenu(options: .displayInline, children: add))
+            }
             if page == .workingCopy {
                 children.append(UIAction(title: "Delete Ignored Files…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                     self?.actions?.deleteIgnoredFiles()
@@ -1414,7 +1478,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             guard let target = item.target else { return nil }
             checkout(.detach(oid: target.map { String(format: "%02x", $0) }.joined(), name: name))
             children += actions.tagMenu(name, remotes: remoteNames, tagRemotes: tagRemotes)
-        case .workspace, .submodules:
+        case .workspace, .subtrees, .submodules:
             return nil
         }
         // 今のブランチに: この ref で今のブランチを書き換える（macOS の「Current Branch」の節）。
@@ -1451,6 +1515,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             onConflicts?()
         } else if item.section == .workspace {
             onWorkspace?(Self.page(of: item))
+        } else if item.section == .subtrees {
+            collectionView.deselectItem(at: indexPath, animated: true)
         } else if item.section == .submodules, indexPath.item > 0 {
             // submodule の行は、取り出してあればそのリポジトリとして開く（TUI の Enter と同じ）。
             collectionView.deselectItem(at: indexPath, animated: true)
