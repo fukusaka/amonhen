@@ -1664,6 +1664,13 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     private var info: CommitInfo?
     private var changes: CommitChanges?
     private var failure: String?
+    /// 変わったファイルを木で出す（macOS の History の List / Tree と同じく、覚えておく）。
+    private var asTree = UserDefaults.standard.bool(forKey: "historyFileTree")
+    /// 木で畳んだフォルダ（パス）。
+    private var folded: Set<String> = []
+    /// Files の節の行: フォルダか、ファイル（`changes.items` の番号）。木でなければファイルだけ。
+    private enum FileRow { case folder(path: String, name: String, depth: Int, count: Int), file(index: Int, depth: Int) }
+    private var fileRows: [FileRow] = []
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .medium
@@ -1724,7 +1731,11 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             default: return []
             }
         case .message: return [body ?? ""]
-        case .files: return [changes?.items[path.row].label ?? ""]
+        case .files:
+            switch fileRows[path.row] {
+            case let .folder(_, name, _, _): return [name]
+            case let .file(index, _): return [changes?.items[index].label ?? ""]
+            }
         }
     }
 
@@ -1746,6 +1757,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         self.stash = stash
         info = nil
         changes = nil
+        fileRows = []
         childCommits = []
         failure = nil
         updateTitle()
@@ -1760,6 +1772,8 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 self.childCommits = kids
                 self.info = try? info.get()
                 self.changes = try? changes.get()
+                folded = []
+                buildFileRows()
                 if case let .failure(error) = info { failure = "\(error)" }
                 updateTitle()
                 tableView.reloadData()
@@ -1793,8 +1807,79 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         switch Section(rawValue: section)! {
         case .header: return 3 + info.parents.count + childCommits.count
         case .message: return body == nil ? 0 : 1
-        case .files: return changes?.items.count ?? 0
+        case .files: return fileRows.count
         }
+    }
+
+    // MARK: - List / Tree
+
+    /// Files の節の行を作り直す。木では、フォルダを先に名前の順、続けてファイル。ファイルが 1 つもなくフォルダが
+    /// 1 つだけのフォルダは、つないで 1 行にする（a/b/c）。
+    private func buildFileRows() {
+        guard let changes else { fileRows = []; return }
+        guard asTree else {
+            fileRows = changes.items.indices.map { .file(index: $0, depth: 0) }
+            return
+        }
+        final class Node { var dirs: [String: Node] = [:]; var files: [Int] = []; var count = 0 }
+        let root = Node()
+        for (index, item) in changes.items.enumerated() {
+            var node = root
+            for part in item.path.split(separator: "/").dropLast().map(String.init) {
+                let next = node.dirs[part] ?? Node()
+                node.dirs[part] = next
+                node = next
+                node.count += 1
+            }
+            node.files.append(index)
+        }
+        var rows: [FileRow] = []
+        func walk(_ node: Node, prefix: String, depth: Int) {
+            for name in node.dirs.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+                var child = node.dirs[name]!
+                var label = name
+                while child.files.isEmpty, child.dirs.count == 1, let (next, grandchild) = child.dirs.first {
+                    label += "/" + next
+                    child = grandchild
+                }
+                let path = prefix + label
+                rows.append(.folder(path: path, name: label, depth: depth, count: child.count))
+                if !folded.contains(path) { walk(child, prefix: path + "/", depth: depth + 1) }
+            }
+            let files = node.files.sorted { changes.items[$0].path.localizedStandardCompare(changes.items[$1].path) == .orderedAscending }
+            rows += files.map { .file(index: $0, depth: depth) }
+        }
+        walk(root, prefix: "", depth: 0)
+        fileRows = rows
+    }
+
+    /// Files の行のファイルの番号（フォルダなら nil）。
+    private func fileIndex(_ row: Int) -> Int? {
+        guard row < fileRows.count, case let .file(index, _) = fileRows[row] else { return nil }
+        return index
+    }
+
+    override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard info != nil, Section(rawValue: section) == .files, let changes else { return nil }
+        var label = UIListContentConfiguration.groupedHeader()
+        label.text = "\(changes.items.count) Changed Files"
+        let header = UIListContentView(configuration: label)
+        let control = UISegmentedControl(items: [UIImage(systemName: "list.bullet")!, UIImage(systemName: "list.bullet.indent")!])
+        control.selectedSegmentIndex = asTree ? 1 : 0
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        control.accessibilityLabel = "List or Tree"
+        control.addAction(UIAction { [weak self, weak control] _ in
+            guard let self, let control else { return }
+            asTree = control.selectedSegmentIndex == 1
+            UserDefaults.standard.set(asTree, forKey: "historyFileTree")
+            buildFileRows()
+            tableView.reloadSections([Section.files.rawValue], with: .automatic)
+        }, for: .valueChanged)
+        let stack = UIStackView(arrangedSubviews: [header, control])
+        stack.alignment = .center
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
+        return stack
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -1810,6 +1895,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
         cell.selectionStyle = .none
         cell.accessoryType = .none
+        cell.accessoryView = nil
         var content = UIListContentConfiguration.valueCell()
         guard let info else {
             content = .cell()
@@ -1850,16 +1936,34 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             content.text = body
             content.textProperties.font = .preferredFont(forTextStyle: .callout)
         case .files:
-            let item = changes!.items[indexPath.row]
             cell.selectionStyle = .default
-            cell.accessoryType = .disclosureIndicator
-            content = .cell()
-            content.text = item.label
-            content.textProperties.numberOfLines = 1
-            content.textProperties.lineBreakMode = .byTruncatingHead
-            let (symbol, color) = Self.mark(item.kind)
-            content.image = UIImage(systemName: symbol)
-            content.imageProperties.tintColor = color
+            switch fileRows[indexPath.row] {
+            case let .folder(path, name, depth, count):
+                // フォルダは押すと畳む・開く（数は中の変わったファイル）。
+                content = .valueCell()
+                content.text = name
+                content.secondaryText = "\(count)"
+                content.image = UIImage(systemName: folded.contains(path) ? "folder" : "folder.fill")
+                content.imageProperties.tintColor = .secondaryLabel
+                content.directionalLayoutMargins.leading += CGFloat(depth) * 18
+                cell.accessoryView = UIImageView(image: UIImage(systemName: folded.contains(path) ? "chevron.right" : "chevron.down"))
+                cell.accessoryView?.tintColor = .tertiaryLabel
+            case let .file(index, depth):
+                let item = changes!.items[index]
+                cell.accessoryView = nil
+                cell.accessoryType = .disclosureIndicator
+                content = .cell()
+                // 木ではファイルの名前だけ（名前を変えたら元のパスも）。
+                content.text = asTree
+                    ? (item.path as NSString).lastPathComponent + (item.oldPath.map { " ← \($0)" } ?? "")
+                    : item.label
+                content.textProperties.numberOfLines = 1
+                content.textProperties.lineBreakMode = .byTruncatingHead
+                let (symbol, color) = Self.mark(item.kind)
+                content.image = UIImage(systemName: symbol)
+                content.imageProperties.tintColor = color
+                content.directionalLayoutMargins.leading += CGFloat(depth) * 18
+            }
         }
         if !findText.isEmpty {
             if let text = content.text {
@@ -1885,7 +1989,13 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         }
         guard info != nil, Section(rawValue: indexPath.section) == .files, let changes else { return }
         tableView.deselectRow(at: indexPath, animated: true)
-        navigationController?.pushViewController(DiffViewController(changes: changes, index: indexPath.row), animated: true)
+        if case let .folder(path, _, _, _) = fileRows[indexPath.row] {
+            if folded.remove(path) == nil { folded.insert(path) }
+            buildFileRows()
+            return tableView.reloadSections([Section.files.rawValue], with: .automatic)
+        }
+        guard let index = fileIndex(indexPath.row) else { return }
+        navigationController?.pushViewController(DiffViewController(changes: changes, index: index), animated: true)
     }
 
     /// ファイルの長押し: Blame（このコミットの版）・File History・このコミットの版かその前の版に戻す・パスのコピー。
@@ -1893,8 +2003,8 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
         guard info != nil, Section(rawValue: indexPath.section) == .files, let changes, let repository,
-              let tools = fileTools, let oid = info?.oid else { return nil }
-        let item = changes.items[indexPath.row]
+              let tools = fileTools, let oid = info?.oid, let index = fileIndex(indexPath.row) else { return nil }
+        let item = changes.items[index]
         let short = String(oid.prefix(8))
         let stash = self.stash
         return UIContextMenuConfiguration(actionProvider: { _ in
