@@ -50,6 +50,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var opened: (path: String, staged: Bool)?
     /// 出している差分のページ。iPhone では Working Copy が隠れているので、hunk・行の操作の後はこのページを読み直す。
     private weak var openedPage: DiffViewController?
+    /// 差分で HEAD と作業ツリーの 1 本の差分（All）を見ているか（macOS と同じく覚える）。
+    private var showsAll = UserDefaults.standard.bool(forKey: "workingCopyShowsAll")
     /// ファイルを選んだとき（差分を出す）。
     var onOpen: ((UIViewController) -> Void)?
     /// 読み直した後に、出している差分を新しい中身に替える（前には出さない）。
@@ -1092,12 +1094,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     private func diffPage(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> DiffViewController {
-        let label = (staged ? "Staged: " : "") + item.path
-        let page = DiffViewController(path: item.path, label: label, options: {
-            try status.diff(of: item, staged: staged, context: $0.context, openGaps: $0.gaps, whitespace: $0.whitespace)
-        })
+        let page = DiffViewController(path: item.path, label: diffLabel(item.path, staged: staged),
+                                      options: diffLoader(item, staged: staged, in: status))
         page.foldsGaps = true
-        page.rowActions = rowActions(for: item, staged: staged)
+        configureSide(of: page, item: item, staged: staged)
         page.fileMenu = { [weak self] in
             (self?.historyMenu(for: item) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = item.path
@@ -1105,6 +1105,75 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
         openedPage = page
         return page
+    }
+
+    private func diffLabel(_ path: String, staged: Bool) -> String {
+        (showsAll ? "All: " : staged ? "Staged: " : "") + path
+    }
+
+    /// 見る側の差分を読む関数。その側に変更がない・All で表せないときは、そう出す（macOS と同じ文言）。
+    private func diffLoader(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> (DiffViewController.Options) throws -> FileDiff {
+        if showsAll {
+            return { options in
+                guard options.whitespace == .exact else {
+                    throw DiffNote("All can’t be shown while whitespace is ignored. See Unstaged and Staged.")
+                }
+                guard let diff = try status.combinedDiff(of: item, context: options.context, openGaps: options.gaps) else {
+                    throw DiffNote("This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged.")
+                }
+                return diff
+            }
+        }
+        guard item.kind == .unmerged || (staged ? item.isStaged : item.isUnstaged) else {
+            let note = DiffNote(staged ? "No staged changes in this file" : "No unstaged changes in this file")
+            return { _ in throw note }
+        }
+        return { try status.diff(of: item, staged: staged, context: $0.context, openGaps: $0.gaps, whitespace: $0.whitespace) }
+    }
+
+    /// 差分のページの Unstaged・Staged・All と、それぞれの行の操作。
+    private func configureSide(of page: DiffViewController, item: StatusItem, staged: Bool) {
+        page.rowActions = showsAll ? nil : rowActions(for: item, staged: staged)
+        page.setStaged = !showsAll ? nil : { [weak self] diff, rows, staged in
+            self?.perform { try diff.setStaged(rows: rows, staged: staged) }
+        }
+        guard item.kind != .unmerged else { return page.sideSwitch = nil }
+        page.sideSwitch = .init(selected: showsAll ? 2 : staged ? 1 : 0) { [weak self, weak page] index in
+            guard let self, let page else { return }
+            switchSide(to: index, on: page)
+        }
+    }
+
+    /// 差分の見る側を替える。一覧の選択も、その側の節の行に移す（その節になければ、そのまま）。
+    private func switchSide(to index: Int, on page: DiffViewController) {
+        guard let opened, let status, let item = status.items.first(where: { $0.path == opened.path && $0.kind != .unmerged }) else { return }
+        showsAll = index == 2
+        UserDefaults.standard.set(showsAll, forKey: "workingCopyShowsAll")
+        let staged = index == 2 ? opened.staged : index == 1
+        self.opened = (opened.path, staged)
+        if index < 2, !isEditing, let indexPath = indexPath(of: opened.path, staged: staged) {
+            tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+        }
+        page.setLabel(diffLabel(item.path, staged: staged))
+        configureSide(of: page, item: item, staged: staged)
+        page.reload(options: diffLoader(item, staged: staged, in: status))
+    }
+
+    /// その側の節の、そのファイルの行。
+    private func indexPath(of path: String, staged: Bool) -> IndexPath? {
+        for section in 0..<tableView.numberOfSections {
+            for row in 0..<tableView.numberOfRows(inSection: section) {
+                let indexPath = IndexPath(row: row, section: section)
+                if let (item, isStaged) = item(at: indexPath), item.path == path, isStaged == staged { return indexPath }
+            }
+        }
+        return nil
+    }
+
+    /// 差分の代わりに出す一言（エラーではない）。
+    private struct DiffNote: Error, CustomStringConvertible {
+        let description: String
+        init(_ text: String) { description = text }
     }
 
     /// 差分の hunk・行の Stage・Unstage・Discard。コンフリクトのファイルは行ごとに扱わない（macOS と同じ）。
@@ -1123,13 +1192,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// 読み直した後、出している差分を新しい状態で出し直す。そのファイルがその側になくなっていれば空にする。
     private func reopen() {
         guard let opened, let status else { return }
-        let items = opened.staged ? staged : conflicts + unstaged
-        let item = items.first(where: { $0.path == opened.path })
+        // 見る側を替えられるので、ファイルがどちらの節にあっても同じページで読み直す（その側に変更がなければそう出す）。
+        let item = (conflicts + staged + unstaged).first(where: { $0.path == opened.path })
         // 差分のページが見えていれば（iPhone で差分を開いている・iPad の右の列）、そのページのまま読み直す。
         if let page = openedPage, page.view.window != nil {
             if let item {
-                page.rowActions = rowActions(for: item, staged: opened.staged)
-                page.reload(options: { try status.diff(of: item, staged: opened.staged, context: $0.context, openGaps: $0.gaps, whitespace: $0.whitespace) })
+                configureSide(of: page, item: item, staged: opened.staged)
+                page.reload(options: diffLoader(item, staged: opened.staged, in: status))
             } else {
                 page.clear(opened.staged ? "No staged changes" : "No changes")
             }

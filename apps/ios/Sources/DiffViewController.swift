@@ -6,7 +6,7 @@ import UIKit
 /// macOS と同じ色で付ける。差分は SSH 先から受け取るので裏で読み、構文の色は後から付ける。
 final class DiffViewController: UITableViewController {
     private let path: String
-    private let label: String
+    private var label: String
     /// 差分の読み方（無視する空白と、変更の前後に出す行数。`.max` ならファイル全体）。
     struct Options {
         var whitespace: DiffWhitespace = .exact
@@ -44,6 +44,24 @@ final class DiffViewController: UITableViewController {
     }
 
     var rowActions: RowActions?
+    /// HEAD と作業ツリーの 1 本の差分（All）で、`rows` 行目の変更を index に入れる・外す。行の頭のチェックと長押しで使う。
+    var setStaged: ((_ diff: WorkingFileDiff, _ rows: [Int], _ staged: Bool) -> Void)?
+
+    /// 見る側の切り替え（macOS の Working Copy の差分の Unstaged・Staged・All）。nil なら出さない。
+    struct SideSwitch {
+        var selected: Int
+        let changed: (Int) -> Void
+    }
+
+    var sideSwitch: SideSwitch? {
+        didSet { if isViewLoaded { updateSideSwitch() } }
+    }
+
+    /// 見出しを替える（見る側を替えた）。
+    func setLabel(_ text: String) {
+        label = text
+        navigationItem.prompt = text
+    }
     /// ファイルの見出しのメニュー（macOS の差分のファイルの見出しの ⋯: Blame・File History・戻す・パスのコピー）。
     /// 開いた側が渡す。nil なら出さない。
     var fileMenu: (() -> [UIMenuElement])?
@@ -94,7 +112,35 @@ final class DiffViewController: UITableViewController {
         if foldsGaps, options.gaps == nil { options.gaps = [:] }
         updateWhitespaceButton()
         if !canIgnoreWhitespace { setBarItems([]) }
+        updateSideSwitch()
         start()
+    }
+
+    /// 表の上の Unstaged・Staged・All。
+    private func updateSideSwitch() {
+        guard let sideSwitch else {
+            tableView.tableHeaderView = nil
+            return
+        }
+        let control = (tableView.tableHeaderView?.subviews.first as? UISegmentedControl) ?? {
+            let control = UISegmentedControl(items: ["Unstaged", "Staged", "All"])
+            control.addAction(UIAction { [weak self, weak control] _ in
+                guard let self, let control else { return }
+                self.sideSwitch?.selected = control.selectedSegmentIndex
+                self.sideSwitch?.changed(control.selectedSegmentIndex)
+            }, for: .valueChanged)
+            let header = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 44))
+            control.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(control)
+            NSLayoutConstraint.activate([
+                control.leadingAnchor.constraint(equalTo: header.layoutMarginsGuide.leadingAnchor),
+                control.trailingAnchor.constraint(equalTo: header.layoutMarginsGuide.trailingAnchor),
+                control.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            ])
+            tableView.tableHeaderView = header
+            return control
+        }()
+        control.selectedSegmentIndex = sideSwitch.selected
     }
 
     /// 帯の右のボタン。ファイルのメニューがあれば、いちばん右に ⋯ を置く。
@@ -326,6 +372,7 @@ final class DiffViewController: UITableViewController {
                 string: message, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.secondaryLabel])
             cell.backgroundColor = .clear
             cell.pill.isHidden = true
+            cell.onCheck = nil
             return cell
         }
         configure(cell, row: indexPath.row)
@@ -338,8 +385,10 @@ final class DiffViewController: UITableViewController {
         _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
     ) -> UIContextMenuConfiguration? {
         // 空白を無視している間は、行ごとに stage・破棄しない（macOS と同じ。見えている行と index がずれる）。
-        guard let rowActions, whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
+        guard whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
         let row = indexPath.row
+        if diff.isCombined { return combinedMenu(diff, row: row) }
+        guard let rowActions else { return nil }
         // macOS の右クリックと同じ並び: その hunk、その行。
         func items(_ rows: [Int], _ noun: String) -> UIMenu {
             let run = { (discard: Bool) in rowActions.perform(diff, rows, discard) }
@@ -384,6 +433,41 @@ final class DiffViewController: UITableViewController {
         if let animator { animator.addCompletion(done) } else { done() }
     }
 
+    /// All の差分の長押し: その hunk・その行を、すべて入っていれば Unstage、そうでなければ Stage する。
+    private func combinedMenu(_ diff: WorkingFileDiff, row: Int) -> UIContextMenuConfiguration? {
+        guard let setStaged else { return nil }
+        func item(_ rows: [Int], _ noun: String) -> UIAction {
+            let staged = rows.allSatisfy { diff.isStaged(row: $0) }
+            return UIAction(title: "\(staged ? "Unstage" : "Stage") \(noun)",
+                            image: UIImage(systemName: staged ? "minus.circle" : "plus.circle")) { _ in setStaged(diff, rows, !staged) }
+        }
+        var items: [UIAction] = []
+        if let header = hunkHeader(of: row) {
+            let changes = hunkChanges(below: header)
+            if !changes.isEmpty { items.append(item(changes, "Hunk")) }
+        }
+        if diff.withRows({ Self.isChange($0[row]) }) { items.append(item([row], "This Line")) }
+        guard !items.isEmpty else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
+    }
+
+    /// All の差分の行の頭のチェック: 変更の行は入っているか、hunk の見出しはその hunk のすべて・一部・なし。
+    private func check(row: Int, kind: UInt8) -> (image: String, rows: [Int], staged: Bool)? {
+        guard let diff = diff as? WorkingFileDiff, diff.isCombined, whitespace == .exact else { return nil }
+        let rows: [Int]
+        if kind == UInt8(AmonhenDiffRow_HUNK) {
+            rows = hunkChanges(below: row)
+        } else if kind == UInt8(AmonhenDiffRow_ADDED) || kind == UInt8(AmonhenDiffRow_REMOVED) {
+            rows = [row]
+        } else {
+            return nil
+        }
+        guard !rows.isEmpty else { return nil }
+        let count = rows.filter { diff.isStaged(row: $0) }.count
+        let image = count == rows.count ? "checkmark.square.fill" : count == 0 ? "square" : "minus.square.fill"
+        return (image, rows, count == rows.count)
+    }
+
     private static func isChange(_ row: AmonhenDiffRow) -> Bool {
         row.kind == UInt8(AmonhenDiffRow_ADDED) || row.kind == UInt8(AmonhenDiffRow_REMOVED)
     }
@@ -417,7 +501,25 @@ final class DiffViewController: UITableViewController {
         let number = { (n: UInt32) in n == 0 ? String(repeating: " ", count: self.gutterDigits)
             : String(repeating: " ", count: self.gutterDigits - String(n).count) + String(n) }
         let isHunk = kind == UInt8(AmonhenDiffRow_HUNK)
-        cell.gutter.text = isHunk ? nil : "\(number(oldNo)) \(number(newNo))"
+        let numbers = isHunk ? "" : "\(number(oldNo)) \(number(newNo))"
+        // All の差分では、番号の欄の頭に stage しているかのチェック（押すと入れる・外す）。
+        if (diff as? WorkingFileDiff)?.isCombined == true, whitespace == .exact {
+            let gutter = NSMutableAttributedString()
+            let check = check(row: row, kind: kind)
+            let symbol = UIImage(systemName: check?.image ?? "square",
+                                 withConfiguration: UIImage.SymbolConfiguration(font: Self.font))?
+                .withTintColor(check == nil ? .clear : .tintColor, renderingMode: .alwaysOriginal)
+            if let symbol { gutter.append(NSAttributedString(attachment: NSTextAttachment(image: symbol))) }
+            gutter.append(NSAttributedString(string: " " + numbers))
+            cell.gutter.attributedText = gutter
+            cell.onCheck = check.map { check in { [weak self] in
+                guard let self, let diff = self.diff as? WorkingFileDiff else { return }
+                setStaged?(diff, check.rows, !check.staged)
+            } }
+        } else {
+            cell.gutter.text = isHunk ? nil : numbers
+            cell.onCheck = nil
+        }
         let attributed = NSMutableAttributedString(string: text, attributes: [
             .font: Self.font, .foregroundColor: isHunk ? UIColor.secondaryLabel : UIColor.label,
         ])
@@ -483,6 +585,10 @@ final class DiffCell: UITableViewCell {
     let line = UILabel()
     /// 隙間の行の、隠している行の数（押すと開く・畳むメニュー）。
     let pill = UIButton(configuration: .gray())
+    /// All の差分の、行の番号の欄の頭のチェックを押した。
+    var onCheck: (() -> Void)?
+
+    @objc private func checkTapped() { onCheck?() }
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -504,6 +610,8 @@ final class DiffCell: UITableViewCell {
         pill.isHidden = true
         pill.setContentHuggingPriority(.required, for: .horizontal)
         pill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        gutter.isUserInteractionEnabled = true
+        gutter.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(checkTapped)))
         let stack = UIStackView(arrangedSubviews: [gutter, line, pill])
         stack.spacing = 8
         stack.alignment = .firstBaseline
