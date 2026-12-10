@@ -437,8 +437,16 @@ final class HistoryViewController: UITableViewController {
             actions.onRangeDiff?(["\(hexes[1])...\(hexes[0])"], nil)
         }
         if count != 2 { compare.subtitle = "Select exactly two commits." }
+        // マージはパッチにできない（git format-patch は飛ばす）。古い順に書き出す。
+        let patch = UIAction(title: count == 1 ? "Save as Patch…" : "Save \(count) Commits as Patches…",
+                             image: UIImage(systemName: "doc.text"),
+                             attributes: commits.contains(where: \.isMerge) ? .disabled : []) { _ in
+            actions.savePatches(hexes.reversed())
+        }
+        if commits.contains(where: \.isMerge) { patch.subtitle = "A merge can’t be saved as a patch." }
         return UIMenu(children: [copies, UIMenu(options: .displayInline, children: combine), picks,
-                                 UIMenu(options: .displayInline, children: merges), UIMenu(options: .displayInline, children: [compare])])
+                                 UIMenu(options: .displayInline, children: merges),
+                                 UIMenu(options: .displayInline, children: [patch, compare])])
     }
 
     /// コミットの行の長押し（macOS の History の右クリックと同じ並び: コピー・作る・移る・取り込む）。
@@ -525,6 +533,12 @@ final class HistoryViewController: UITableViewController {
                 ]),
                 // 既定の名前はタグ、なければローカルのブランチ、なければ短い ID（macOS と同じ）。
                 UIMenu(options: .displayInline, children: [
+                    {
+                        let patch = UIAction(title: "Save as Patch…", image: UIImage(systemName: "doc.text"),
+                                             attributes: isMerge ? .disabled : []) { _ in actions.savePatches([hex]) }
+                        if isMerge { patch.subtitle = "A merge can’t be saved as a patch." }
+                        return patch
+                    }(),
                     UIAction(title: "Export Archive…", image: UIImage(systemName: "archivebox")) { _ in
                         let label = names.first { $0.kind == .tag } ?? names.first { $0.kind == .local && !$0.worktree }
                         actions.exportArchive(commit: hex, label: label?.name ?? short)

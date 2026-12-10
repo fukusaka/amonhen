@@ -245,9 +245,7 @@ extension RepositoryActions {
 
     private func writeArchive(commit: String, name: String, options: ArchiveSheet.Options, paths: [String]) {
         let ext = ArchiveSheet.formats.first { $0.format == options.format }?.ext ?? options.format
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("archives", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = temporaryExportFolder()
         let url = folder.appendingPathComponent((options.prefix.isEmpty ? name : options.prefix) + ".\(ext)")
         let command: [String: Any] = [
             "op": "archive", "rev": commit, "format": options.format,
@@ -257,13 +255,27 @@ extension RepositoryActions {
             // 書けなかったときも、作りかけの一時ファイルを残さない（書けたら保存先を選んだ後に消す）。
             if !FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: folder) }
         } succeeded: { [weak self] in
-            guard let host = self?.host else { return }
-            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-            let cleanup = ArchiveCleanup(folder: folder)
-            picker.delegate = cleanup
-            objc_setAssociatedObject(picker, &ArchiveCleanup.key, cleanup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            host.present(picker, animated: true)
+            self?.saveToFiles([url], temporary: folder)
         }
+    }
+
+    /// 書き出す一時フォルダ（書いたら `saveToFiles` で消す）。
+    func temporaryExportFolder() -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// この端末に書いたファイルを、ファイル App の保存のシートで置き場所を選んで保存してもらう。保存した（か、やめた）
+    /// 後に一時フォルダ `temporary` を消す。
+    func saveToFiles(_ urls: [URL], temporary: URL) {
+        guard let host, !urls.isEmpty else { return }
+        let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
+        let cleanup = ExportCleanup(folder: temporary)
+        picker.delegate = cleanup
+        objc_setAssociatedObject(picker, &ExportCleanup.key, cleanup, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        host.present(picker, animated: true)
     }
 
     /// ファイル名と先頭のフォルダに使える名前（`/` と空白などは `-` に。macOS と同じ）。
@@ -282,7 +294,7 @@ extension RepositoryActions {
 }
 
 /// 保存先を選んだ（か、やめた）後に一時ファイルを消す。
-private final class ArchiveCleanup: NSObject, UIDocumentPickerDelegate {
+private final class ExportCleanup: NSObject, UIDocumentPickerDelegate {
     nonisolated(unsafe) static var key = 0
     let folder: URL
     init(folder: URL) { self.folder = folder }
