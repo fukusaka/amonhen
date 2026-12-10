@@ -300,6 +300,10 @@ final class RepositoryActions {
     var onChanged: (() -> Void)?
     /// merge・rebase などの途中かどうかと、残っているコンフリクトの数が変わったかもしれない（窓の下の帯に出す）。
     var onSequence: ((_ sequence: SequenceInfo?, _ conflicts: Int) -> Void)?
+    /// Fetch の長押しの Refresh・Rebuild History・Verify Signatures Again（macOS の Refresh の ▾）。
+    var onRefresh: (() -> Void)?
+    var onRebuildHistory: (() -> Void)?
+    var onVerifySignaturesAgain: (() -> Void)?
     private var running = 0
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
@@ -362,9 +366,19 @@ final class RepositoryActions {
         let branch = UIBarButtonItem(
             title: status.map { $0.branch ?? "Detached HEAD" } ?? "…",
             primaryAction: UIAction { [weak self] _ in self?.switchBranch() })
+        // 長押しで、読み直しの 3 つ（macOS の Refresh の ▾。iOS は Refresh のボタンを置く場所がないので）。
         let fetch = UIBarButtonItem(
             title: "Fetch", image: UIImage(systemName: "arrow.trianglehead.2.clockwise"),
-            primaryAction: UIAction { [weak self] _ in self?.fetch() })
+            primaryAction: UIAction { [weak self] _ in self?.fetch() },
+            menu: UIMenu(children: [
+                UIAction(title: "Refresh", image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in self?.onRefresh?() },
+                UIAction(title: "Rebuild History", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
+                    self?.onRebuildHistory?()
+                },
+                UIAction(title: "Verify Signatures Again", image: UIImage(systemName: "checkmark.seal")) { [weak self] _ in
+                    self?.onVerifySignaturesAgain?()
+                },
+            ]))
         let pull = UIBarButtonItem(
             title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.pull() })
         let push = UIBarButtonItem(

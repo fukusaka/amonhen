@@ -42,6 +42,10 @@ final class HistoryViewController: UITableViewController {
     /// 見えている行のうち、まだ検証していない署名（落ち着いてから裏で検証する）。
     private var signaturesToVerify: [Data] = []
     private var verifyWork: DispatchWorkItem?
+    /// Verify Signatures Again で増やす（その前に始めた検証の結果は捨てる）。
+    private var signatureEpoch = 0
+    /// 下に引いたとき（Refresh。History だけでなくサイドバー・Working Copy・バーも読み直す）。
+    var onRefresh: (() -> Void)?
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .short
@@ -74,6 +78,9 @@ final class HistoryViewController: UITableViewController {
             graphLayer.zPosition = 1
             tableView.layer.addSublayer(graphLayer)
         }
+        // 下に引いて読み直す（macOS の Refresh）。
+        refreshControl = UIRefreshControl()
+        refreshControl?.addAction(UIAction { [weak self] _ in self?.onRefresh?() }, for: .valueChanged)
         load()
     }
 
@@ -83,11 +90,27 @@ final class HistoryViewController: UITableViewController {
         load()
     }
 
-    private func load() {
+    /// History を最初から作り直して出し直す（永続キャッシュを捨てる。SSH 先の daemon の分も）。
+    func rebuild(completion: @escaping (Error?) -> Void) {
+        load(rebuild: true, completion: completion)
+    }
+
+    /// 覚えていた署名の検証の結果を捨て、見えている行を検証し直す（Verify Signatures Again）。
+    func forgetSignatures() {
+        verifiedSignatures = [:]
+        signatureChecks = [:]
+        verifyingSignatures = []
+        signaturesToVerify = []
+        signatureEpoch += 1
+        refreshSignatures()
+    }
+
+    private func load(rebuild: Bool = false, completion: ((Error?) -> Void)? = nil) {
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
-            let result = Result { (try repository.loadHistory(), try? repository.loadRefs()) }
+            let result = Result { (try rebuild ? repository.rebuildHistory() : repository.loadHistory(), try? repository.loadRefs()) }
             DispatchQueue.main.async { [self] in
+                refreshControl?.endRefreshing()
                 switch result {
                 case let .success((history, refs)):
                     let loaded = Date().timeIntervalSince(started)
@@ -109,9 +132,12 @@ final class HistoryViewController: UITableViewController {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ScrollMeasure(tableView: self.tableView).start() }
                     }
                 case let .failure(error):
+                    // 作り直しの失敗は知らせるだけ（前の History を出したまま）。
+                    if let completion { return completion(error) }
                     navigationItem.prompt = "\(error)"
                     print("history failed: \(error)")
                 }
+                completion?(nil)
             }
         }
     }
@@ -193,14 +219,14 @@ final class HistoryViewController: UITableViewController {
             signaturesToVerify = []
             guard !pending.isEmpty else { return }
             verifyingSignatures.formUnion(pending)
-            let repository = self.repository
+            let repository = self.repository, epoch = signatureEpoch
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 for start in stride(from: 0, to: pending.count, by: 8) {
                     let batch = Array(pending[start..<min(pending.count, start + 8)])
                     let hexes = batch.map { $0.map { String(format: "%02x", $0) }.joined() }
                     let checks = (try? repository.verifySignatures(hexes)) ?? []
                     DispatchQueue.main.async {
-                        guard let self else { return }
+                        guard let self, epoch == self.signatureEpoch else { return }
                         for (id, c) in zip(batch, checks) {
                             self.signatureChecks[id] = c
                             self.verifiedSignatures[id] = SignatureStatus(

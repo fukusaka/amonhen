@@ -110,6 +110,21 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.workingCopy.reload()
         }
         actions.onSequence = { [weak self] sequence, conflicts in self?.showSequence(sequence, conflicts: conflicts) }
+        actions.onRefresh = { [weak self] in self?.refreshAll() }
+        history.onRefresh = { [weak self] in self?.refreshAll() }
+        actions.onRebuildHistory = { [weak self] in
+            self?.history.rebuild { error in
+                if let error { self?.actions.inform("Couldn’t Rebuild History", "\(error)") }
+            }
+        }
+        actions.onVerifySignaturesAgain = { [weak self] in
+            guard let self else { return }
+            // コアと画面が覚えていた検証の結果を捨て、見えているものを検証し直す（macOS と同じ。SSH 先で鍵を
+            // 足したり替えたりしても知らせは来ないので、手で）。
+            repository.forgetSignatures()
+            history.forgetSignatures()
+            sidebar.forgetSignatures()
+        }
         banner.onWorkingCopy = { [weak self] in self?.showMiddle(.workingCopy) }
         banner.onContinue = { [weak self] in self?.actions.continueSequence() }
         banner.onSkip = { [weak self] in self?.actions.skipStep() }
@@ -121,6 +136,13 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Refresh（History を下に引く・Fetch の長押し）: History・サイドバー・Working Copy・バーを読み直す。
+    private func refreshAll() {
+        history.reload()
+        workingCopy.reload()
+        actions.refresh()
+    }
 
     /// リポジトリの形を読み直してサイドバーに出す（shallow の境界は fetch で、partial clone と sparse checkout は
     /// 設定で変わる。どれも History を読み直すので、そのたびに読む）。
@@ -327,6 +349,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 隠れている間に確かめ直しを頼まれたタグ（iPhone でサイドバーを閉じていたとき）を、出たときに確かめる。
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        for indexPath in collectionView.indexPathsForVisibleItems {
+            if let item = data.itemIdentifier(for: indexPath), item.section == .tags, item.target != nil { verifyTagSoon(item.name) }
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -576,6 +606,18 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         return .init(customView: stack, placement: .trailing(), reservedLayoutWidth: .actual)
     }
 
+    /// 覚えていたタグの署名の検証の結果を捨て、出ている行を確かめ直す（Verify Signatures Again）。
+    func forgetSignatures() {
+        tagSignatureEpoch += 1
+        verifyTagsWork?.cancel()
+        tagSignatures = [:]
+        tagSignaturesFailed = [:]
+        tagsToVerify.removeAll()
+        verifyingTags.removeAll()
+        // 印を消すので行が変わり、出ている行は描き直しで確かめ直す（隠れていれば、次に出たとき）。
+        applyTags()
+    }
+
     /// 出ているタグの行の署名を、落ち着いてから 8 件ずつ裏で確かめ、終わった分から印を出す（macOS と同じ。
     /// タグごとに SSH 先で git と gpg が動くので、出ている行だけ）。
     private func verifyTagSoon(_ name: String) {
@@ -599,6 +641,11 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                     let found = await Task.detached(priority: .utility) {
                         (try? repository.tagSignatures(batch)) ?? []
                     }.value
+                    // 確かめ直し（Verify Signatures Again）や ref の変化の後に届いた古い結果は捨てる（出ていれば確かめ直す）。
+                    guard epoch == self.tagSignatureEpoch else {
+                        self.verifyingTags.subtract(pending)
+                        return
+                    }
                     let answered = Set(found.map(\.name))
                     for name in batch where !answered.contains(name) { self.tagSignaturesFailed[name] = epoch }
                     for tag in found {
