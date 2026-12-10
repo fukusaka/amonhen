@@ -50,7 +50,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// iOS にまだないページ（一覧に出さない）。
-    static let available: [SettingsPage] = [.author, .operations, .branches, .workingCopy, .remotes, .hooks, .config]
+    static let available: [SettingsPage] = [.author, .commits, .operations, .branches, .workingCopy, .remotes, .hooks, .config]
 }
 
 @Observable
@@ -81,6 +81,10 @@ final class RepositorySettingsModel {
     private(set) var lfs = false
     private(set) var lfsFiles: Int?
     private(set) var lfsPatterns: [String] = []
+    /// このリポジトリ専用のコミットのテンプレート: 中身（ファイルがなければ nil）と、`commit.template` に書くパス。
+    private(set) var commitTemplate: (text: String?, path: String)?
+    /// 署名の形式ごとに集めた鍵（コアが SSH 先で集める）。
+    var gatheredKeys: [String: [SigningKey]] = [:]
     private(set) var loaded = false
     var error: String?
     /// 書き込み中（書き込みは 1 つずつ、頼んだ順に）。
@@ -118,6 +122,7 @@ final class RepositorySettingsModel {
         let lfsFiles: Int?
         let lfsPatterns: [String]
     }
+    private struct Template: Decodable { let text: String?; let path: String }
 
     func load() {
         generation += 1
@@ -132,6 +137,7 @@ final class RepositorySettingsModel {
             let keys = try? repository.info(["op": "configKeys"], as: Keys.self)
             let remotes = try? repository.info(["op": "remotes"], as: Remotes.self)
             let hooks = try? repository.info(["op": "hooksAndLfs"], as: Hooks.self)
+            let template = try? repository.info(["op": "commitTemplate"], as: Template.self)
             DispatchQueue.main.async { [self] in
                 guard generation == self.generation else { return }
                 loaded = true
@@ -153,6 +159,7 @@ final class RepositorySettingsModel {
                 lfs = hooks?.lfs ?? false
                 lfsFiles = hooks?.lfsFiles
                 lfsPatterns = hooks?.lfsPatterns ?? []
+                commitTemplate = template.map { ($0.text, $0.path) }
             }
         }
     }
@@ -349,6 +356,7 @@ struct SettingsPageView: View {
             case .config: KeysAndValuesPage(model: model)
             case .remotes: RemotesPage(model: model)
             case .hooks: HooksLFSPage(model: model)
+            case .commits: CommitsPage(model: model)
             default: Form { Text("Not on iPhone and iPad yet.").foregroundStyle(.secondary) }
             }
         }
@@ -524,12 +532,21 @@ private struct AuthorPage: View {
                 TextRow(model: model, question: "Name", key: "user.name")
                 TextRow(model: model, question: "Email", key: "user.email", keyboard: .emailAddress)
             }
+            Section("Signing") {
+                SigningRow(model: model)
+                SigningKeyRow(model: model)
+                PathRow(model: model, question: "Allowed signers", help: "Public keys trusted to verify SSH signatures.",
+                        key: "gpg.ssh.allowedSignersFile", prompt: "~/.ssh/allowed_signers")
+            }
             Section("mailmap") {
                 SwitchRow(model: model, question: "Use the mailmap",
                           help: "History, the details, File History and search show people by the mailmap’s names and emails, as git log does. Blame always does.",
                           key: "log.mailmap", defaultOn: true)
+                PathRow(model: model, question: "Mailmap file", help: "Read after the repository’s .mailmap.",
+                        key: "mailmap.file", prompt: "~/.mailmap")
             }
         }
+        .task { for f in SigningRow.formats { model.loadSigningKeys(f) } }
     }
 }
 

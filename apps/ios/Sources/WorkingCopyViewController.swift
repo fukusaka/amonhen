@@ -61,6 +61,36 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         commitButton.setTitle("Commit", for: .normal)
         commitButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
         reload()
+        fillTemplate()
+    }
+
+    /// 欄が空なら、このリポジトリ専用のメッセージのテンプレート（`commit.template` がそれを向くとき）を入れる。
+    /// # の行は除く。共有のテンプレートとほかのファイルは読まない（macOS も SSH 先のファイルは読まない）。
+    private func fillTemplate() {
+        DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            struct Entries: Decodable {
+                struct Entry: Decodable { let scope: String; let key: String; let value: String }
+                let entries: [Entry]
+            }
+            struct Template: Decodable { let text: String? }
+            let entries = try? repository.info(["op": "configList"], as: Entries.self)
+            let entry = { (key: String) in entries?.entries.last { $0.key.lowercased() == key } }
+            // 共有のテンプレートが効いていれば、iOS には中身がないので入れない（設定のページと同じ決め方）。
+            let rank = { (scope: String) in ["system": 0, "global": 1, "local": 2, "worktree": 3][scope] ?? 0 }
+            let file = entry("commit.template").flatMap { $0.value.isEmpty ? nil : $0 }
+            if let shared = entry("amonhen.committemplate"), !shared.value.isEmpty,
+               !(file.map { rank($0.scope) > rank(shared.scope) } ?? false) { return }
+            guard let file, file.value.hasSuffix("/amonhen/commit-template"),
+                  let text = (try? repository.info(["op": "commitTemplate"], as: Template.self))?.text else { return }
+            let body = text.components(separatedBy: "\n").filter { !$0.hasPrefix("#") }
+                .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !body.isEmpty else { return }
+            DispatchQueue.main.async { [self] in
+                guard message.text.isEmpty else { return }
+                message.text = body
+                textViewDidChange(message)
+            }
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -137,6 +167,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     message.text = ""
                     placeholder.isHidden = false
                     onChange?(true, 0)
+                    fillTemplate()
                 }
                 reload()
                 if case .success = result { then?() }
