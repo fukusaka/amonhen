@@ -340,6 +340,7 @@ struct SettingsPagesView: View {
                     ForEach(AutoFetch.choices, id: \.self) { Text("Every \($0) minutes").tag($0) }
                 }
                 .onChange(of: autoFetch) { NotificationCenter.default.post(name: AutoFetch.changed, object: nil) }
+                Toggle("Resolve unambiguous conflicts when the merge editor opens", isOn: $autoMagicMerge)
             } header: {
                 Text("This App")
             } footer: {
@@ -349,6 +350,7 @@ struct SettingsPagesView: View {
     }
 
     @AppStorage(AutoFetch.key) private var autoFetch = 0
+    @AppStorage(MergeEditorViewController.autoMagicKey) private var autoMagicMerge = true
 }
 
 /// アプリの設定の「Fetch automatically」（分。0 なら取らない。macOS の Settings > General と同じ）。

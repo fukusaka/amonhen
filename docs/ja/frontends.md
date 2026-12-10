@@ -140,7 +140,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Appearance: フォント・グラフの色 | — | — | — | n/a | n/a | n/a | — |  |
 | Theme: 窓の背景（透過とぼかし・背景画像・ツールバーの色・リポジトリごと） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: ぼかしはない（GNOME で窓の後ろをぼかせるのは GNOME 51 と GTK 4.24 から。`ext-background-effect-v1` を使うが、アプリはまだ使っていない）。透かすにはコンポジタが要る。<br>Windows: ぼかしの強さは Acrylic で決まっている。 |
 | Theme: 構文と差分の色（内蔵のテーマ・VSCode のテーマ・差分は標準の色） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: VSCode 自身のテーマに従う。<br>Windows: Windows のアプリ モード（明るい・暗い）に合わせ、外観ごとにテーマを選ぶ。<br>TUI: 端末の色に従う。 |
-| Diff & Merge: 開いたときに迷わないコンフリクトを解く | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| Diff & Merge: 開いたときに迷わないコンフリクトを解く | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: ファイルを開くと確かな規則をかける（Settings の This App で切れる）。いくつ解いたかと Undo で戻せることを知らせる。 |
 | Diff & Merge: unified/split・空白・前後の行・折り返し・タブの幅 | — | — | — | — | n/a | n/a | — |  |
 | AI: 使う AI・CLI の場所と版・モデル・言語・リポジトリごとの許可 | ✓ | ✓ | — | — | n/a | — | — | どちらのアプリも CLI のログインの状態は読まない。CLI がなければ、入れてサインインするよう案内する。 |
 | 目的ごとの AI のプロンプト（編集・既定に戻す・試す） | ✓ | ✓ | — | — | n/a | — | — |  |
@@ -258,7 +258,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 空白を無視する（その間は行ごとの stage・破棄はしない） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: エンジンがあれば。その間 All は出せないと言い、Unstaged と Staged へ案内する。<br>CLI: `diff -w`・`-b`・`--ignore-space-at-eol`（`--combined` とは使えない）。<br>TUI: 差分の `w` で順に替える。その間は片方の側だけ（`s` で替える）。<br>iOS: 差分のページの ␣ のボタン。その間は長押しで行を stage・破棄しない。 |
 | 行・hunk・ファイルを捨てる（Undo できる） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: `discard --rows`。<br>iOS: ファイルは行の右へのスワイプか長押しで（untracked のファイルは尋ねてから消す）。hunk・行は差分の長押しで、尋ねずに。<br>Windows: Working Copy の差分で行を押して選び（Shift で範囲、Ctrl で足す・外す、hunk の見出しでその hunk）、右クリックの Discard Lines。選んでいない行・hunk の見出しを右クリックすれば、そこだけ。 |
 | Add to .gitignore | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: エンジンがあれば。<br>TUI: untracked のファイルで `i`、続けて `p` でそのパス、`e` で拡張子。<br>iOS: untracked のファイルの長押しで、そのパスか拡張子を。 |
-| コンフリクトのファイルからマージエディターを開く | ✓ | ✓ | ✓ | ✓ | n/a | n/a | — | macOS, GTK4: UTF-8 でないファイルは開かない。片側を選ぶ。<br>VSCode: VSCode のマージエディターを開く。操作がコンフリクトで止まると、メインビューを Working Copy に切り替えて最初のファイルを開く。<br>TUI: ファイルの差分にマーカーを出し、`o` `t` `b` `a` で選んでいる行のコンフリクトを解く。 |
+| コンフリクトのファイルからマージエディターを開く | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | macOS, GTK4: UTF-8 でないファイルは開かない。片側を選ぶ。<br>VSCode: VSCode のマージエディターを開く。操作がコンフリクトで止まると、メインビューを Working Copy に切り替えて最初のファイルを開く。<br>TUI: ファイルの差分にマーカーを出し、`o` `t` `b` `a` で選んでいる行のコンフリクトを解く。<br>iOS: ファイルの行とサイドバーの Conflicts から全画面で開く。UTF-8 でないファイルは開かない。片側を選ぶ。 |
 | プレビュー: 変えた Markdown を整形して足した・変えた・消したブロックに印・SVG と VectorDrawable の前後・SVG のモバイル向けの確認・変えた図の前後の比較。すべてのファイルの変えていないファイルは History と同じ | ✓ | ✓ | ✓ | ✓ | n/a | — | — | 差分とプレビューは差分の帯で切り替え、種類ごとに覚える。Staged では index の中身。<br>VSCode: エンジンがあるとき。<br>Windows: 消したブロックの取り消し線は文字の色（WinUI は線だけに色を付けられない）。 |
 | 一部のフォルダだけを取り出しているとき、一覧の上に知らせる | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `status` が sparse checkout を添える。 |
 
@@ -337,10 +337,10 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| 帯でつないだ 3 つの列（Current / Result / Incoming） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: VSCode 自身の 3-way のマージエディター。<br>Windows: 3 つの列。左右の欄はコンフリクトごとに色を付け（Current は青、Incoming は緑、Base は灰色、選んでいるものは濃く、解いたものは薄く）、≫・≪ でその側を取る。選んだコンフリクトへ 3 つの列ともスクロールする。<br>TUI: マーカーつきのファイルの差分で、`o` `t` `b` `a` でコンフリクトごとに解く。 |
-| Show Base | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | TUI: `merge.conflictStyle` が `diff3` か `zdiff3` なら、マーカーの中に共通の祖先が出る。 |
-| Magic Merge（ファイルを開いたときの確かな規則も） | ✓ | ✓ | ✓ | n/a | ✓ | △ | — | VSCode: コンフリクトは VSCode 標準の 3-way マージエディターで開く。<br>CLI: `merge-file`（git の mergetool にも）。<br>TUI: コンフリクトのファイルで `m`。開いたときには当てない（決めたこと: TUI には後で保存するマージエディタがなく、開いただけでファイルを書き換えることになるため）。 |
-| 直せる Result とコンフリクトごとの Undo | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | TUI: `e` でファイルを git のエディタで開く。 |
+| 帯でつないだ 3 つの列（Current / Result / Incoming） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode 自身の 3-way のマージエディター。<br>Windows: 3 つの列。左右の欄はコンフリクトごとに色を付け（Current は青、Incoming は緑、Base は灰色、選んでいるものは濃く、解いたものは薄く）、≫・≪ でその側を取る。選んだコンフリクトへ 3 つの列ともスクロールする。<br>TUI: マーカーつきのファイルの差分で、`o` `t` `b` `a` でコンフリクトごとに解く。<br>iOS: iPad では列を並べ、iPhone では切り替えのボタンで 1 列ずつ。どの列もコンフリクトに色を付ける（選んだものは濃く、解いたものは薄く）。列のあいだの帯はない。 |
+| Show Base | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `merge.conflictStyle` が `diff3` か `zdiff3` なら、マーカーの中に共通の祖先が出る。<br>iOS: ⋯ のメニューの Show Base Column（diff3 か zdiff3 のとき）。 |
+| Magic Merge（ファイルを開いたときの確かな規則も） | ✓ | ✓ | ✓ | n/a | ✓ | △ | ✓ | VSCode: コンフリクトは VSCode 標準の 3-way マージエディターで開く。<br>CLI: `merge-file`（git の mergetool にも）。<br>TUI: コンフリクトのファイルで `m`。開いたときには当てない（決めたこと: TUI には後で保存するマージエディタがなく、開いただけでファイルを書き換えることになるため）。<br>iOS: 下のバーの ✨ でファイル全体、Resolve の Magic Merge This Conflict で 1 つ。 |
+| 直せる Result とコンフリクトごとの Undo | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `e` でファイルを git のエディタで開く。<br>iOS: Result はコンフリクトのマーカーごと見せる。Resolve の選択は 1 つずつ Undo できる（Undo の長押しで Redo）。 |
 | ファイルを Current / Incoming で解く | ✓ | ✓ | ✓ | ✓ | △ | ✓ | — | CLI: `amonhen run` から。<br>TUI: 一覧で `o` `t`。 |
 | 外のマージツールで開く | — | — | — | n/a | n/a | — | — |  |
 | エディターを別の窓に出す | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 新しい窓で同じファイルを開く。保存していない編集も持って行く。 |

@@ -859,8 +859,26 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     private func open(_ item: StatusItem, staged isStaged: Bool, in status: WorkingStatus) {
+        // コンフリクトのファイルはマージエディタで開く（macOS と同じ。画面いっぱいに重ねる）。
+        if item.kind == .unmerged, let repository = actions?.repository { return openMergeEditor(item.path, repository: repository) }
         opened = (item.path, isStaged)
         onOpen?(diffPage(item, staged: isStaged, in: status))
+    }
+
+    private func openMergeEditor(_ path: String, repository: Repository) {
+        let editor = MergeEditorViewController(path: path, repository: repository)
+        editor.onResolved = { [weak self] in
+            self?.reload()
+            self?.actions?.refresh()
+        }
+        let navigation = UINavigationController(rootViewController: editor)
+        navigation.modalPresentationStyle = .fullScreen
+        // Conflicts の行から来たときは、この画面はまだ窓に入っていない。リポジトリの画面から重ねる。
+        var presenter: UIViewController = actions?.host ?? self
+        while let top = presenter.presentedViewController { presenter = top }
+        presenter.present(navigation, animated: true) { [weak self] in
+            if let selected = self?.tableView.indexPathForSelectedRow { self?.tableView.deselectRow(at: selected, animated: true) }
+        }
     }
 
     private func diffPage(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> DiffViewController {
