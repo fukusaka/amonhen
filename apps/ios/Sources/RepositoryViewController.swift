@@ -30,6 +30,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         stashes = StashesViewController(repository: repository)
         reflog = ReflogViewController(repository: repository)
         settings = RepositorySettingsViewController(repository: repository, host: URL(string: location)?.host)
+        sidebar.signatureHost = URL(string: location)?.host ?? ""
         right = UINavigationController(rootViewController: details)
         actions = RepositoryActions(repository: repository)
         super.init(style: .tripleColumn)
@@ -260,6 +261,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         var hasChildren = false
         /// タグの、リモートでの様子の印（押すと吹き出し）。
         var tagMark: TagMark?
+        /// タグの署名の印（押すと署名の吹き出し）。署名がない・まだ確かめていなければ nil。
+        var signature: SignatureStatus?
     }
 
     struct Mark: Hashable {
@@ -282,6 +285,17 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     private var refs: Refs?
     /// リモートごとのタグの様子（タグの長押しのメニューで、Push・Replace・Delete from を出し分ける）。
     private var tagRemotes: TagRemotes?
+    /// タグの署名を確かめた結果と、確かめたときの refs の代（refs が変わったら、出ている行から確かめ直す）。
+    private var tagSignatures: [String: (status: SignatureStatus?, tag: TagSignature, epoch: Int)] = [:]
+    /// 確かめられなかったタグと、そのときの refs の代（refs が変わるまで確かめ直さない）。
+    private var tagSignaturesFailed: [String: Int] = [:]
+    private var tagSignatureEpoch = 0
+    private var refsGeneration: UInt64?
+    private var tagsToVerify: Set<String> = []
+    private var verifyingTags: Set<String> = []
+    private var verifyTagsWork: DispatchWorkItem?
+    /// 署名を検証する SSH 先（吹き出しに出す）。
+    var signatureHost = ""
     /// リモートの名前（読んだ様子になければ、リモートブランチの名前から）。
     private var remoteNames: [String] {
         if let tagRemotes { return tagRemotes.remotes.map(\.name) }
@@ -323,8 +337,9 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 content.textProperties.font = .preferredFont(forTextStyle: .headline)
             }
             cell.contentConfiguration = content
-            if let mark = item.tagMark {
-                cell.accessories = [.customView(configuration: self.tagMarkButton(mark, item: item))]
+            if item.section == .tags, item.target != nil { self.verifyTagSoon(item.name) }
+            if item.tagMark != nil || item.signature != nil {
+                cell.accessories = [.customView(configuration: self.tagMarkButtons(item))]
             } else {
                 cell.accessories = item.hasChildren ? [.outlineDisclosure(options: .init(style: .cell))]
                     : item.marks.isEmpty ? [] : [.customView(configuration: Self.marks(item.marks))]
@@ -476,6 +491,10 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     func show(refs: Refs) {
         self.refs = refs
+        if refs.generation != refsGeneration {
+            refsGeneration = refs.generation
+            tagSignatureEpoch += 1
+        }
         func items(_ kind: RefKind, _ section: Section) -> [Item] {
             refs.items.filter { $0.kind == kind }.map { ref in
                 var detail: String?
@@ -504,21 +523,94 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     /// タグ。リモートにない・別のタグがあるリモートがあれば、行の右端に印。
     private func applyTags() {
         let tags = (refs?.items ?? []).filter { $0.kind == .tag }.map {
-            Item(section: .tags, name: $0.name, target: $0.target, isHead: false, detail: nil, tagMark: TagMark($0.name, tagRemotes))
+            Item(section: .tags, name: $0.name, target: $0.target, isHead: false, detail: nil,
+                 tagMark: TagMark($0.name, tagRemotes), signature: tagSignatures[$0.name]?.status)
         }
         apply(section: .tags, tags, expanded: false)
     }
 
-    private func tagMarkButton(_ mark: TagMark, item: Item) -> UICellAccessory.CustomViewConfiguration {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: mark.symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
-        button.tintColor = mark.color
-        button.accessibilityLabel = mark.title
-        button.addAction(UIAction { [weak self, weak button] _ in
-            guard let self, let button else { return }
-            showTagStatus(item, mark: mark, from: button)
-        }, for: .primaryActionTriggered)
-        return .init(customView: button, placement: .trailing(), reservedLayoutWidth: .actual)
+    /// タグの行の右端の印: 署名（左）とリモートでの様子（右）。それぞれ押すと吹き出し（macOS と同じ並び）。
+    private func tagMarkButtons(_ item: Item) -> UICellAccessory.CustomViewConfiguration {
+        func button(_ symbol: String, _ color: UIColor, _ label: String, _ action: @escaping (UIView) -> Void) -> UIButton {
+            let button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+            button.tintColor = color
+            button.accessibilityLabel = label
+            button.addAction(UIAction { [weak button] _ in
+                if let button { action(button) }
+            }, for: .primaryActionTriggered)
+            return button
+        }
+        var buttons: [UIButton] = []
+        if let status = item.signature {
+            buttons.append(button(status.symbol, status.color, status.label) { [weak self] in self?.showTagSignature(item, from: $0) })
+        }
+        if let mark = item.tagMark {
+            buttons.append(button(mark.symbol, mark.color, mark.title) { [weak self] in self?.showTagStatus(item, mark: mark, from: $0) })
+        }
+        let stack = UIStackView(arrangedSubviews: buttons)
+        stack.spacing = 8
+        return .init(customView: stack, placement: .trailing(), reservedLayoutWidth: .actual)
+    }
+
+    /// 出ているタグの行の署名を、落ち着いてから 8 件ずつ裏で確かめ、終わった分から印を出す（macOS と同じ。
+    /// タグごとに SSH 先で git と gpg が動くので、出ている行だけ）。
+    private func verifyTagSoon(_ name: String) {
+        if tagSignatures[name]?.epoch == tagSignatureEpoch || tagSignaturesFailed[name] == tagSignatureEpoch
+            || verifyingTags.contains(name) { return }
+        tagsToVerify.insert(name)
+        verifyTagsWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let repository = actions?.repository else { return }
+            // まだ出ている行のタグだけ（スクロールで外れたものは、また出たときに確かめる）。
+            let visible = Set(collectionView.indexPathsForVisibleItems.compactMap { self.data.itemIdentifier(for: $0) }
+                .filter { $0.section == .tags && $0.target != nil }.map(\.name))
+            let pending = tagsToVerify.intersection(visible).sorted()
+            tagsToVerify.removeAll()
+            guard !pending.isEmpty else { return }
+            verifyingTags.formUnion(pending)
+            let epoch = tagSignatureEpoch
+            Task {
+                for start in stride(from: 0, to: pending.count, by: 8) {
+                    let batch = Array(pending[start..<min(pending.count, start + 8)])
+                    let found = await Task.detached(priority: .utility) {
+                        (try? repository.tagSignatures(batch)) ?? []
+                    }.value
+                    let answered = Set(found.map(\.name))
+                    for name in batch where !answered.contains(name) { self.tagSignaturesFailed[name] = epoch }
+                    for tag in found {
+                        let status = tag.signed.map { kind in
+                            tag.signature.map {
+                                SignatureStatus(status: $0.status, trust: $0.trust, emails: $0.emails,
+                                                committerEmail: tag.taggerEmail ?? "", kind: kind)
+                            } ?? .noKey
+                        }
+                        self.tagSignatures[tag.name] = (status, tag, epoch)
+                    }
+                    self.verifyingTags.subtract(batch)
+                    self.applyTags()
+                }
+            }
+        }
+        verifyTagsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// タグの署名の吹き出し（History の署名の吹き出しと同じもの）。
+    private func showTagSignature(_ item: Item, from view: UIView) {
+        guard let known = tagSignatures[item.name], let status = known.status else { return }
+        let tag = known.tag
+        let controller = UIHostingController(rootView: SignatureDetailView(
+            status: status, signature: tag.signature, kind: tag.signed ?? "gpg", committerEmail: tag.taggerEmail ?? "",
+            host: signatureHost, tag: .init(name: item.name, message: tag.message ?? "")))
+        // 折り返す行が多いので、幅を決めて高さを測る（preferredContentSize の自動では低く出て切れる）。
+        controller.preferredContentSize = controller.sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude))
+        controller.modalPresentationStyle = .popover
+        controller.popoverPresentationController?.sourceView = view
+        controller.popoverPresentationController?.delegate = self
+        // 横に出すと幅が足りず中身が切れるので、行の上か下に。
+        controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        present(controller, animated: true)
     }
 
     /// 印を押したときの吹き出し（iPhone でも吹き出しのまま）。
@@ -539,6 +631,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         controller.modalPresentationStyle = .popover
         controller.popoverPresentationController?.sourceView = button
         controller.popoverPresentationController?.delegate = self
+        // 横に出すと幅が足りず中身が切れるので、行の上か下に。
+        controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
         present(controller, animated: true)
     }
 
