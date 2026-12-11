@@ -286,9 +286,11 @@ struct FetchingPage: View {
 }
 
 /// HEAD の木からフォルダを 1 つ選ぶ（取り出していないフォルダも出る）。フォルダを押すと中へ、「Choose」で今のフォルダを選ぶ。
-private struct TreeFolderPicker: View {
+struct TreeFolderPicker: View {
     let repository: Repository
     let first: Bool
+    /// 上の説明を替える（clone の直後など）。
+    var note: String?
     let done: (String?) -> Void
     @State private var path: [String] = []
 
@@ -300,8 +302,8 @@ private struct TreeFolderPicker: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
                 }
                 .safeAreaInset(edge: .top) {
-                    Text(first ? "Only this folder is checked out, with the files at the top. Others are removed from disk until you check them out again; add more folders here later."
-                        : "Folders in the latest commit, including ones not checked out.")
+                    Text(note ?? (first ? "Only this folder is checked out, with the files at the top. Others are removed from disk until you check them out again; add more folders here later."
+                        : "Folders in the latest commit, including ones not checked out."))
                         .font(.footnote).foregroundStyle(.secondary)
                         .padding(.horizontal).padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)

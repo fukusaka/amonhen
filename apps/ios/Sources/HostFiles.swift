@@ -25,6 +25,8 @@ struct HostFilePicker: View {
     /// 今の値（そのフォルダから始め、そのファイルに印を付ける）。
     let current: String
     let prompt: String
+    /// フォルダを選ぶ（ファイルは押せない。「Choose」で今のフォルダに決める。最初は今の値のフォルダそのもの）。
+    var choosesFolder = false
     let onPick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = []
@@ -39,15 +41,16 @@ struct HostFilePicker: View {
             Group {
                 if let start {
                     // 最初のフォルダだけ「..」で上へ（そのフォルダに替える。進んだ先は戻るボタンで戻る）。
-                    HostFolderList(repository: repository, path: start, current: current, showHidden: $showHidden, orHome: true,
-                                   up: { self.start = $0 }, pick: pick)
+                    HostFolderList(repository: repository, path: start, current: current, showHidden: $showHidden,
+                                   choosesFolder: choosesFolder, orHome: true, up: { self.start = $0 }, pick: pick)
                         .id(start)
                 } else {
                     ProgressView()
                 }
             }
             .navigationDestination(for: String.self) { folder in
-                HostFolderList(repository: repository, path: folder, current: current, showHidden: $showHidden, pick: pick)
+                HostFolderList(repository: repository, path: folder, current: current, showHidden: $showHidden,
+                               choosesFolder: choosesFolder, pick: pick)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -62,7 +65,7 @@ struct HostFilePicker: View {
         .task {
             guard start == nil else { return }
             // 今の値のあるフォルダ（`~/x` は `~`）。読めなければホーム。
-            let parent = current.isEmpty ? "~" : (current as NSString).deletingLastPathComponent
+            let parent = current.isEmpty ? "~" : choosesFolder ? current : (current as NSString).deletingLastPathComponent
             start = parent.isEmpty ? "~" : parent
         }
         .alert(title, isPresented: $typing) {
@@ -92,6 +95,7 @@ private struct HostFolderList: View {
     let path: String
     let current: String
     @Binding var showHidden: Bool
+    var choosesFolder = false
     /// 読めなければホームを出す（最初のフォルダ。今の値のフォルダがもうないとき）。
     var orHome = false
     /// 上のフォルダへ（最初のフォルダのときだけ）。
@@ -112,8 +116,10 @@ private struct HostFolderList: View {
     }
 
     /// `~` の下なら `~/…` と書く（git の設定にそのまま書くと、別の利用者・機械でも同じところを指す）。
-    private func written(_ name: String) -> String {
-        let p = full(name)
+    private func written(_ name: String) -> String { tilde(full(name)) }
+
+    private func tilde(_ p: String) -> String {
+        if let home = folder?.home, p == home { return "~" }
         if let home = folder?.home, p.hasPrefix(home + "/") { return "~" + p.dropFirst(home.count) }
         return p
     }
@@ -139,6 +145,8 @@ private struct HostFolderList: View {
                     NavigationLink(value: full(entry.name)) {
                         Label(entry.name, systemImage: entry.link ? "folder.badge.questionmark" : "folder")
                     }
+                } else if choosesFolder {
+                    Label(entry.name, systemImage: "doc").foregroundStyle(.secondary)
                 } else {
                     Button {
                         pick(written(entry.name))
@@ -159,6 +167,9 @@ private struct HostFolderList: View {
         .toolbar {
             ToolbarItem(placement: .bottomBar) {
                 Toggle("Hidden Files", isOn: $showHidden).toggleStyle(.button)
+            }
+            if choosesFolder, let folder {
+                ToolbarItem(placement: .confirmationAction) { Button("Choose") { pick(tilde(folder.path)) } }
             }
         }
         .task(id: path) { await load() }

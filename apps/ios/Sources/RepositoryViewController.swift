@@ -148,6 +148,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.repositoryPath = RepositoryLocation.path(location)
         actions.location = location
         actions.onOpenWorktree = { [weak self] path in self?.openWorktree(path) }
+        actions.onOpenRepository = { [weak self] path in self?.openWorktree(path, failure: "Couldn’t Open the Repository") }
         actions.onOpenInNewWindow = { [weak self] path in
             if let target = self?.location(of: path) { SceneDelegate.openInNewWindow(target) }
         }
@@ -435,7 +436,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     /// 別の worktree をリポジトリとして開き、この画面と替える（閉じると同じく接続の画面に戻る）。macOS は同じ窓の中で
     /// 書き込む先を替えるが、iOS ではその worktree のリポジトリを開き直す。
-    private func openWorktree(_ path: String) {
+    private func openWorktree(_ path: String, failure: String = "Couldn’t Open the Worktree") {
         guard let target = location(of: path) else { return }
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let waiting = UIAlertController(title: "Opening “\(name)”…", message: nil, preferredStyle: .alert)
@@ -453,7 +454,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                         window.rootViewController = RepositoryViewController(
                             repository: opened, location: target, connected: Date().timeIntervalSince(started), close: self.close)
                     case let .failure(error):
-                        self.actions.inform("Couldn’t Open the Worktree", "\(error)")
+                        self.actions.inform(failure, "\(error)")
                     }
                 }
             }

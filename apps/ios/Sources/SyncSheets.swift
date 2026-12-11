@@ -376,6 +376,8 @@ final class RepositoryActions {
     var onOpenWorktree: ((String) -> Void)?
     /// SSH 先のそのパスのリポジトリを新しい窓で開く（iPad）。
     var onOpenInNewWindow: ((String) -> Void)?
+    /// SSH 先のそのパスのリポジトリを開き、この画面と替える（clone したもの）。
+    var onOpenRepository: ((String) -> Void)?
     /// History に切り替えて HEAD のコミットを選ぶ（ブランチの名前の長押し）。
     var onGoToHead: (() -> Void)?
     /// History の範囲の選択（今のブランチのボタンの長押しに足す）。
@@ -498,6 +500,12 @@ final class RepositoryActions {
                     },
                     UIAction(title: "Fetch from Bundle…", image: UIImage(systemName: "shippingbox.and.arrow.backward")) { [weak self] _ in
                         self?.fetchFromBundle()
+                    },
+                ]),
+                // clone（macOS の File > Clone…。今の SSH 先に clone する）。
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Clone…", image: UIImage(systemName: "square.and.arrow.down.on.square")) { [weak self] _ in
+                        self?.cloneRepository()
                     },
                 ]),
                 // パッチ（macOS の Repository › Apply Patch…）。
