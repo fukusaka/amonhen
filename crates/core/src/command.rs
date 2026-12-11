@@ -683,6 +683,12 @@ pub enum Command {
     ListDirectory {
         path: String,
     },
+    /// git を動かしている機械の `gh`（GitHub CLI）を、リポジトリのフォルダで `args` を付けて動かす（`info`:
+    /// `found`（gh があったか）・`status`（終了コード）・`stdout`・`stderr`）。ログインとトークンは gh に任せる。
+    /// SSH 先のリポジトリなら SSH 先の gh（iOS のアプリが GitHub を読むため）。
+    Gh {
+        args: Vec<String>,
+    },
     /// 設定を変える。`value` がなければ消す。`scope` が `"global"` なら、git を動かしているユーザー全体の
     /// 設定（SSH 先のリポジトリなら SSH 先のユーザーのもの）、なければこのリポジトリ（local）。`values` があれば
     /// `value` の代わりに、その段の値をすべてそれにする（いくつも値を持てる `remote.origin.fetch` などを消した後に
@@ -5228,6 +5234,22 @@ impl Repository {
                 info: Some(serde_json::to_value(ops.list_directory(&path)?)?),
                 ..Default::default()
             }),
+            Command::Gh { args } => {
+                let info = match ops.gh(&args)? {
+                    Some(out) => serde_json::json!({
+                        "found": true,
+                        "status": out.status,
+                        "stdout": out.stdout,
+                        "stderr": out.stderr,
+                    }),
+                    None => serde_json::json!({ "found": false }),
+                };
+                Ok(Response {
+                    ok: true,
+                    info: Some(info),
+                    ..Default::default()
+                })
+            }
             Command::ConfigSet {
                 key,
                 value,
@@ -9586,6 +9608,23 @@ mod tests {
             let r = run(&repo, r#"{"op":"machineGit"}"#);
             assert_eq!(r["info"]["source"], "path", "{r}");
         });
+    }
+
+    #[test]
+    fn runs_gh_in_the_repository_when_there_is_one() {
+        let (_tmp, repo) = setup();
+        let r = run(&repo, r#"{"op":"gh","args":["--version"]}"#);
+        assert_eq!(r["ok"], true, "{r}");
+        // gh のない機械では found が false。あれば終了コード 0 で版を出す。
+        if r["info"]["found"] == true {
+            assert_eq!(r["info"]["status"], 0, "{r}");
+            assert!(
+                r["info"]["stdout"].as_str().unwrap().contains("gh version"),
+                "{r}"
+            );
+        } else {
+            assert_eq!(r["info"]["found"], false, "{r}");
+        }
     }
 
     #[test]

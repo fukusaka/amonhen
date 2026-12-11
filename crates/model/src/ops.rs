@@ -213,6 +213,16 @@ pub struct Directory {
     pub entries: Vec<DirectoryEntry>,
 }
 
+/// `gh`（GitHub CLI）を動かした結果（`Operations::gh`）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct GhOutput {
+    /// 終了コード（シグナルで止まったなら `None`）。
+    pub status: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
 /// フォルダの中の 1 つ。
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -880,6 +890,12 @@ pub trait Operations: Send + Sync {
     fn programs(&self, name: &str) -> Result<Vec<Program>> {
         let _ = name;
         Ok(Vec::new())
+    }
+    /// git を動かしている機械の `gh`（GitHub CLI）を、リポジトリのフォルダで `args` を付けて動かす。gh が
+    /// 見つからなければ `None`。ログインとトークンは gh に任せる（SSH 先のリポジトリなら SSH 先の gh）。
+    fn gh(&self, args: &[String]) -> Result<Option<GhOutput>> {
+        let _ = args;
+        Ok(None)
     }
     /// git を動かしている機械の `path` のフォルダの中身。`~` で始まればその機械のホームから、相対パスもホームから。
     fn list_directory(&self, path: &str) -> Result<Directory> {

@@ -41,10 +41,11 @@ pub use mailmap::{Mailmap, MailmapEntry};
 pub use oid::{Oid, OidMap, OidSet};
 pub use ops::{
     ApplyPatch, Archive, Bundle, BundlePreview, ConfigEntry, ContentsToFetch, Deepen, Directory,
-    DirectoryEntry, FormatPatch, HeadState, LogScope, MachineGit, MergeMode, Operations, Outcome,
-    PartialClone, PatchFile, Program, PullMode, RefUpdate, RemoteChange, RemoteCheck, RemoteEntry,
-    RepositoryForm, ResetMode, Sequence, SigningKey, SparseCheckout, StashOptions, SubmoduleChange,
-    SubmoduleState, SubmoduleUpdate, Subtree, SubtreeOp, Subtrees, WorktreeChange, WorktreeChanges,
+    DirectoryEntry, FormatPatch, GhOutput, HeadState, LogScope, MachineGit, MergeMode, Operations,
+    Outcome, PartialClone, PatchFile, Program, PullMode, RefUpdate, RemoteChange, RemoteCheck,
+    RemoteEntry, RepositoryForm, ResetMode, Sequence, SigningKey, SparseCheckout, StashOptions,
+    SubmoduleChange, SubmoduleState, SubmoduleUpdate, Subtree, SubtreeOp, Subtrees, WorktreeChange,
+    WorktreeChanges,
 };
 pub use range_diff::{
     RangeCommit, RangePair, RangeStatus, parse_range_diff, rebase_onto, rebase_onto_from_head,

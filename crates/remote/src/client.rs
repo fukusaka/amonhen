@@ -1387,6 +1387,10 @@ impl Operations for RemoteOperations {
         self.op(Op::ListDirectory(path.to_owned()))
     }
 
+    fn gh(&self, args: &[String]) -> Result<Option<amonhen_model::GhOutput>> {
+        self.op(Op::Gh(args.to_vec()))
+    }
+
     fn excludes_file(&self) -> Result<(String, Option<String>)> {
         self.op(Op::ExcludesFile)
     }

@@ -1539,6 +1539,32 @@ impl Operations for Git {
         crate::directory::list(path)
     }
 
+    fn gh(&self, args: &[String]) -> Result<Option<amonhen_model::GhOutput>> {
+        // AMONHEN_GH で別の gh を指せる（macOS のアプリと同じ。試しの偽の gh など）。
+        let gh = std::env::var_os("AMONHEN_GH")
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| crate::programs::find("gh"));
+        let Some(gh) = gh else {
+            return Ok(None);
+        };
+        // 尋ねるプロンプト・色・ページャを出さない（端末がない）。
+        let out = amonhen_model::process::command(gh)
+            .args(args)
+            .current_dir(&self.workdir)
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GH_NO_UPDATE_NOTIFIER", "1")
+            .env("NO_COLOR", "1")
+            .env("GH_PAGER", "")
+            .stdin(std::process::Stdio::null())
+            .output()?;
+        Ok(Some(amonhen_model::GhOutput {
+            status: out.status.code(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        }))
+    }
+
     fn process_environment(&self) -> Result<Vec<(String, String)>> {
         let mut vars: Vec<(String, String)> = std::env::vars_os()
             .map(|(k, v)| {

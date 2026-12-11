@@ -396,6 +396,8 @@ pub enum Op {
     Programs(String),
     /// → `Directory`（daemon の機械のフォルダの中身。`~` はその機械のホーム）
     ListDirectory(String),
+    /// → `Option<GhOutput>`（daemon の機械の gh をリポジトリのフォルダで動かした結果。gh がなければ None）
+    Gh(Vec<String>),
     /// → `(String, Option<String>)`（ユーザー全体の無視するパターンのファイルのパスと中身）
     ExcludesFile,
     /// → `()`
