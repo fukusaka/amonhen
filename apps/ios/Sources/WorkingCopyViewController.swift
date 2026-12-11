@@ -344,8 +344,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
     }
 
-    /// 欄が空なら、このリポジトリ専用のメッセージのテンプレート（`commit.template` がそれを向くとき）を入れる。
-    /// # の行は除く。共有のテンプレートとほかのファイルは読まない（macOS も SSH 先のファイルは読まない）。
+    /// 欄が空なら、メッセージのテンプレートを入れる: 選んだ共有のテンプレート（このアプリの一覧にあるもの）か、
+    /// このリポジトリ専用のもの（`commit.template` がそれを向くとき）。# の行は除く。ほかのファイルは読まない
+    /// （macOS も SSH 先のファイルは読まない）。
     private func fillTemplate() {
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
             struct Entries: Decodable {
@@ -355,13 +356,19 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             struct Template: Decodable { let text: String? }
             let entries = try? repository.info(["op": "configList"], as: Entries.self)
             let entry = { (key: String) in entries?.entries.last { $0.key.lowercased() == key } }
-            // 共有のテンプレートが効いていれば、iOS には中身がないので入れない（設定のページと同じ決め方）。
+            // 共有のテンプレートが効いていれば、その中身（この端末の一覧になければ入れない。設定のページと同じ決め方）。
             let rank = { (scope: String) in ["system": 0, "global": 1, "local": 2, "worktree": 3][scope] ?? 0 }
             let file = entry("commit.template").flatMap { $0.value.isEmpty ? nil : $0 }
+            let text: String
             if let shared = entry("amonhen.committemplate"), !shared.value.isEmpty,
-               !(file.map { rank($0.scope) > rank(shared.scope) } ?? false) { return }
-            guard let file, file.value.hasSuffix("/amonhen/commit-template"),
-                  let text = (try? repository.info(["op": "commitTemplate"], as: Template.self))?.text else { return }
+               !(file.map { rank($0.scope) > rank(shared.scope) } ?? false) {
+                guard let t = DispatchQueue.main.sync(execute: { TemplateLibrary.shared.text(named: shared.value) }) else { return }
+                text = t
+            } else {
+                guard let file, file.value.hasSuffix("/amonhen/commit-template"),
+                      let t = (try? repository.info(["op": "commitTemplate"], as: Template.self))?.text else { return }
+                text = t
+            }
             let body = text.components(separatedBy: "\n").filter { !$0.hasPrefix("#") }
                 .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !body.isEmpty else { return }

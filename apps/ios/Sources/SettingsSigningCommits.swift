@@ -199,9 +199,29 @@ struct PathRow: View {
 
 // MARK: - Commits
 
-/// メッセージのテンプレート: なし／共有のテンプレート（`amonhen.commitTemplate`。Mac の Settings > Git で作る。
-/// iOS では選び直せず、出すだけ）／このリポジトリ専用（`<git dir>/amonhen/commit-template`。git の
-/// `commit.template` を向ける）／ファイル（`commit.template`。SSH 先のパス）。
+/// コミットのメッセージの共有のテンプレート（このアプリの一覧の 1 つ。macOS の Settings > Git と同じ形）。
+struct CommitTemplate: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var text: String
+}
+
+/// 共有のテンプレートの一覧（この端末。UserDefaults の `commitTemplates`、macOS と同じキー）。Commits のページの
+/// Shared Templates で編集し、リポジトリは `amonhen.commitTemplate` に名前を書いて 1 つを選ぶ。
+@Observable
+final class TemplateLibrary {
+    static let shared = TemplateLibrary()
+    static let key = "commitTemplates"
+    var templates: [CommitTemplate] = UserDefaults.standard.data(forKey: key)
+        .flatMap { try? JSONDecoder().decode([CommitTemplate].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(templates), forKey: Self.key) }
+    }
+    func text(named name: String) -> String? { templates.first { $0.name == name }?.text }
+}
+
+/// メッセージのテンプレート: なし／共有のテンプレート（`amonhen.commitTemplate` に名前。中身はこのアプリの一覧。
+/// Mac で選んだ名前がここになければ、出して外せるだけ）／このリポジトリ専用（`<git dir>/amonhen/commit-template`。
+/// git の `commit.template` を向ける）／ファイル（`commit.template`。SSH 先のパス）。
 struct CommitsPage: View {
     let model: RepositorySettingsModel
     @State private var draft: String?
@@ -229,12 +249,85 @@ struct CommitsPage: View {
                         .disabled(draft == nil || draft == saved || model.writing > 0)
                     }
                     .buttonStyle(.borderless)
-                case .shared:
-                    Text("Shared templates are made in Settings > Git on the Mac. Here they can be turned off or replaced.")
+                case .shared(let name) where library.text(named: name) == nil:
+                    Text("“\(name)” is a shared template on another device. Add one with the same name below to use it here.")
                         .font(.caption).foregroundStyle(.secondary)
-                case .file, .none:
+                case .shared, .file, .none:
                     EmptyView()
                 }
+            }
+            SharedTemplatesSection(library: TemplateLibrary.shared, editing: $editing)
+        }
+        // シートは Form に付ける（Section に付けると出ない）。
+        .sheet(item: Binding(get: { editing.flatMap { id in library.templates.first { $0.id == id } } }, set: { editing = $0?.id })) { t in
+            TemplateSheet(library: TemplateLibrary.shared, id: t.id)
+        }
+    }
+
+    @State private var editing: UUID?
+
+    private var library: TemplateLibrary { TemplateLibrary.shared }
+}
+
+/// 共有のテンプレートの一覧（このアプリ。どのリポジトリからも選べる）。名前を押すと編集のシート、左へ払うと消す。
+private struct SharedTemplatesSection: View {
+    @Bindable var library: TemplateLibrary
+    @Binding var editing: UUID?
+
+    var body: some View {
+        Section {
+            ForEach(library.templates) { t in
+                Button { editing = t.id } label: {
+                    HStack {
+                        Text(t.name.isEmpty ? "Untitled" : t.name).foregroundStyle(Color.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    }
+                }
+            }
+            .onDelete { library.templates.remove(atOffsets: $0) }
+            Button {
+                let t = CommitTemplate(name: "Untitled", text: "")
+                library.templates.append(t)
+                editing = t.id
+            } label: {
+                Label("New Template", systemImage: "plus")
+            }
+        } header: {
+            Text("Shared Templates")
+        } footer: {
+            Text("Templates in this app, for every repository. Choose one above as this repository’s message template.")
+        }
+    }
+}
+
+/// テンプレートの名前と本文を書くシート。
+private struct TemplateSheet: View {
+    @Bindable var library: TemplateLibrary
+    let id: UUID
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let i = library.templates.firstIndex(where: { $0.id == id }) {
+                    Section("Name") {
+                        TextField("Name", text: $library.templates[i].name)
+                            .textInputAutocapitalization(.never)
+                    }
+                    Section("Message") {
+                        TextEditor(text: $library.templates[i].text)
+                            .font(.system(.footnote, design: .monospaced))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .frame(minHeight: 200)
+                    }
+                }
+            }
+            .navigationTitle("Shared Template")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
@@ -284,16 +377,24 @@ struct TemplateRow: View {
 
     private func describe(_ value: String) -> String {
         if value.isEmpty { return "None" }
+        if TemplateLibrary.shared.text(named: value) != nil { return value }
         if Self.isOwn(value, model) { return "This repository’s own" }
         return value
     }
+
+    private var templates: [CommitTemplate] { TemplateLibrary.shared.templates }
 
     var body: some View {
         SettingRow(model: model, help: "", keys: [decidingKey, decidingKey == Self.libraryKey ? Self.fileKey : Self.libraryKey],
                    describe: describe) {
             Picker("Message template", selection: Binding(get: { current }, set: { choose($0) })) {
                 Text("None").tag("")
-                if case .shared(let n) = choice { Text("Shared: \(n)").tag("lib:" + n) }
+                if case .shared(let n) = choice, !templates.contains(where: { $0.name == n }) {
+                    Text("Shared: \(n)").tag("lib:" + n)
+                }
+                if !templates.isEmpty {
+                    Section("Shared") { ForEach(templates) { Text($0.name).tag("lib:" + $0.name) } }
+                }
                 Text("This repository’s own").tag(Self.own)
                 if case .file(let f) = choice { Text("File: \((f as NSString).lastPathComponent)").tag("file:" + f) }
                 Divider()
@@ -324,6 +425,10 @@ struct TemplateRow: View {
             if model.local(Self.libraryKey) != nil { model.set(Self.libraryKey, nil) }
         } else if value == Self.pick {
             browsing = true
+        } else if value.hasPrefix("lib:") {
+            var writes: [(key: String, value: String?)] = [(Self.libraryKey, String(value.dropFirst(4)))]
+            if model.local(Self.fileKey) != nil { writes.append((Self.fileKey, nil)) }
+            model.set(writes)
         } else if value.isEmpty {
             var writes: [(key: String, value: String?)] = []
             if model.local(Self.fileKey) != nil { writes.append((Self.fileKey, nil)) }
