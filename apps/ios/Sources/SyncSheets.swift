@@ -53,6 +53,12 @@ final class SyncSheet: UITableViewController {
     /// 押せない理由。あれば右上のボタンを押せなくする。
     var blocked: String?
     var lists: [(title: String, range: CommitRange)] = []
+    /// 目を向けてほしいこと（Push の前の注意。macOS と同じく橙で、選ぶものの下に並べる）。
+    var warnings: [String] = []
+    /// あれば、コミットの行を押すとその詳細を開く（macOS の Push のシートの右の欄）。
+    var repository: Repository?
+    /// 最初の一覧の先頭に「送る変更すべて」の行を置き、押すとその範囲の変わったファイルを開く。
+    var allChanges: (title: String, base: Data, tip: Data)?
     /// 前と後の絵（選んだものに合わせて `update` で替えてよい）。説明の下、コミットの一覧の上に出す。
     var drawing: GraphDrawingView?
     private var shownDrawing: GraphDrawingView?
@@ -148,10 +154,40 @@ final class SyncSheet: UITableViewController {
     override func numberOfSections(in tableView: UITableView) -> Int { 2 + lists.count }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if section == 0 { return pickers.count + (field == nil ? 0 : 1) + (message == nil ? 0 : 1) }
+        if section == 0 { return pickers.count + (field == nil ? 0 : 1) + (message == nil ? 0 : 1) + warnings.count }
         if section == 1 { return drawing == nil ? 0 : 1 }
         let range = lists[section - 2].range
-        return max(range.commits.count, 1) + (range.count > range.commits.count ? 1 : 0)
+        return max(range.commits.count, 1) + (range.count > range.commits.count ? 1 : 0) + allChangesRows(section)
+    }
+
+    /// 「送る変更すべて」の行の数（最初の一覧の先頭だけ）。
+    private func allChangesRows(_ section: Int) -> Int { section == 2 && allChanges != nil ? 1 : 0 }
+
+    /// 一覧の行のコミット（「送る変更すべて」「ほか N 件」の行は nil）。
+    private func commit(at indexPath: IndexPath) -> CommitRange.Commit? {
+        guard indexPath.section >= 2 else { return nil }
+        let row = indexPath.row - allChangesRows(indexPath.section)
+        let commits = lists[indexPath.section - 2].range.commits
+        return commits.indices.contains(row) ? commits[row] : nil
+    }
+
+    override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
+        repository != nil && indexPath.section >= 2
+            && (commit(at: indexPath) != nil || indexPath.row < allChangesRows(indexPath.section))
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard let repository else { return }
+        if indexPath.row < allChangesRows(indexPath.section), let all = allChanges {
+            let page = ChangesPage(title: all.title, repository: repository) { try repository.changes(from: all.base, to: all.tip) }
+            return navigationController?.pushViewController(page, animated: true) ?? ()
+        }
+        guard let commit = commit(at: indexPath), let id = Data(hex: commit.oid) else { return }
+        let page = CommitDetailViewController()
+        page.repository = repository
+        navigationController?.pushViewController(page, animated: true)
+        page.show(commit: id)
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -197,6 +233,17 @@ final class SyncSheet: UITableViewController {
         cell.selectionStyle = .none
         if indexPath.section == 0 {
             var content = UIListContentConfiguration.valueCell()
+            let warning = indexPath.row - (pickers.count + (field == nil ? 0 : 1) + (message == nil ? 0 : 1))
+            if warning >= 0 {
+                var content = cell.defaultContentConfiguration()
+                content.image = UIImage(systemName: "exclamationmark.triangle.fill")
+                content.imageProperties.tintColor = .systemOrange
+                content.text = warnings[warning]
+                content.textProperties.font = .preferredFont(forTextStyle: .subheadline)
+                content.textProperties.color = .systemOrange
+                cell.contentConfiguration = content
+                return cell
+            }
             if isMessageRow(indexPath.row) {
                 messageView.removeFromSuperview()
                 messageView.frame = cell.contentView.bounds.insetBy(dx: 12, dy: 4)
@@ -240,11 +287,18 @@ final class SyncSheet: UITableViewController {
         }
         let range = lists[indexPath.section - 2].range
         var content = cell.defaultContentConfiguration()
-        if range.commits.isEmpty {
+        let row = indexPath.row - allChangesRows(indexPath.section)
+        if row < 0, let all = allChanges {
+            content.text = all.title
+            content.secondaryText = "From the upstream to the tip, all files"
+            content.secondaryTextProperties.color = .secondaryLabel
+            cell.accessoryType = .disclosureIndicator
+        } else if range.commits.isEmpty {
             content.text = "None"
             content.textProperties.color = .secondaryLabel
-        } else if indexPath.row < range.commits.count {
-            let commit = range.commits[indexPath.row]
+        } else if row < range.commits.count {
+            let commit = range.commits[row]
+            if repository != nil { cell.accessoryType = .disclosureIndicator }
             content.text = commit.subject
             content.textProperties.numberOfLines = 1
             let date = Date(timeIntervalSince1970: TimeInterval(commit.time))
@@ -795,8 +849,26 @@ final class RepositoryActions {
                     try? repository.info(["op": "movePreview", "from": upstream, "to": branch], as: MovePreview.self)
                 }
             }
-            return (state, preview)
-        }) { [self] state, preview in
+            // 送る範囲の両端と、Push の前の注意（macOS と同じ）。上流が先に進んでいれば、起点は分かれたところ
+            // （いちばん古い送るコミットの親）。上流の先から比べると、上流にしかない変更まで送る変更に見える。
+            var range: (base: Data, tip: Data)?
+            var warnings: [String] = []
+            if let upstream = state.upstream, state.outgoing.count > 0 {
+                let local = state.branch.flatMap { name in state.refs.items.first { $0.kind == .local && $0.name == name } }
+                let forked = state.incoming.count > 0 && state.outgoing.count == state.outgoing.commits.count
+                let forkPoint = forked ? state.outgoing.commits.last.flatMap { oldest in
+                    (try? repository.resolveCommit("\(oldest.oid)^")).flatMap { Data(hex: $0) }
+                } : nil
+                if let tip = local?.target ?? state.refs.head,
+                   let base = forkPoint ?? state.refs.items.first(where: { $0.kind == .remote && $0.name == upstream })?.target {
+                    range = (base, tip)
+                    if let changes = try? repository.changes(from: base, to: tip) {
+                        warnings = Self.pushWarnings(upstream: upstream, outgoing: state.outgoing, changes: changes)
+                    }
+                }
+            }
+            return (state, preview, range, warnings)
+        }) { [self] state, preview, range, warnings in
             guard let branch = state.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
             guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
             let (outgoing, incoming) = (state.outgoing, state.incoming)
@@ -826,6 +898,9 @@ final class RepositoryActions {
                     lostNote: "removed from \(upstream)", lostColor: .systemRed)
             }
             sheet.lists = [("Commits to send", outgoing)]
+            sheet.warnings = warnings
+            sheet.repository = repository
+            if let range { sheet.allChanges = ("All changes to send (\(outgoing.count))", range.base, range.tip) }
             if replacing { sheet.lists.append(("Commits \(upstream) will lose", incoming)) }
             sheet.completion = { [self] choice, _ in
                 switch choice {
@@ -843,6 +918,38 @@ final class RepositoryActions {
             }
             if let host { sheet.present(on: host) }
         }
+    }
+
+    /// Push の前の注意（macOS と同じ）。送るコミットの件名と、送る範囲で足すファイルから。
+    nonisolated private static func pushWarnings(upstream: String, outgoing: CommitRange, changes: CommitChanges) -> [String] {
+        var out: [String] = []
+        let remoteBranch = upstream.split(separator: "/", maxSplits: 1).last.map(String.init) ?? upstream
+        if ["main", "master", "trunk", "develop"].contains(remoteBranch) {
+            out.append("This pushes straight to \(upstream).")
+        }
+        let unfinished = outgoing.commits.filter { c in
+            let s = c.subject.lowercased()
+            return s.hasPrefix("fixup!") || s.hasPrefix("squash!") || s.hasPrefix("amend!") || s.hasPrefix("wip") || s.contains(" wip ") || s.hasSuffix(" wip")
+        }
+        if !unfinished.isEmpty {
+            out.append("\(unfinished.count) \(unfinished.count == 1 ? "commit looks" : "commits look") unfinished (fixup!, squash! or WIP).")
+        }
+        let secretLike = changes.items.filter { $0.kind == .added }.map(\.path).filter { path in
+            let name = (path as NSString).lastPathComponent.lowercased()
+            return name == ".env" || name.hasPrefix(".env.") || name.hasSuffix(".pem") || name.hasSuffix(".key")
+                || name.hasSuffix(".p12") || name.hasSuffix(".pfx") || name.hasPrefix("id_rsa") || name.hasPrefix("id_ed25519")
+                || name.contains("credential") || name.contains("secret")
+        }
+        if !secretLike.isEmpty {
+            out.append("Adds files that may hold secrets: \(secretLike.prefix(3).joined(separator: ", "))")
+        }
+        // バイナリの追加。数えるのに blob を読むので、先頭の 100 ファイルまで。
+        var binaries = 0
+        for (i, item) in changes.items.prefix(100).enumerated() where item.kind == .added {
+            if let diff = try? changes.diff(at: i), diff.isBinary { binaries += 1 }
+        }
+        if binaries > 0 { out.append("Adds \(binaries) binary \(binaries == 1 ? "file" : "files").") }
+        return out
     }
 
     /// Commit and Push の Push（macOS と同じ）: 上流より遅れていなければ聞かずに送る。遅れていれば Push のシート、
@@ -1251,5 +1358,72 @@ extension RepositoryActions {
             }
             if let host { sheet.present(on: host) }
         }
+    }
+}
+
+/// 範囲の変わったファイルの一覧（Push のシートの「送る変更すべて」）。ファイルを押すとその差分。
+final class ChangesPage: UITableViewController {
+    private let repository: Repository
+    private let load: () throws -> CommitChanges
+    private var changes: CommitChanges?
+    private var failure: String?
+
+    init(title: String, repository: Repository, load: @escaping () throws -> CommitChanges) {
+        self.repository = repository
+        self.load = load
+        super.init(style: .insetGrouped)
+        self.title = title
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let load = self.load
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try load() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case let .success(changes): self.changes = changes
+                case let .failure(error): self.failure = "\(error)"
+                }
+                self.tableView.reloadData()
+            }
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        max(changes?.items.count ?? 1, 1)
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        changes.map { "\($0.items.count) Changed Files" }
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        var content = cell.defaultContentConfiguration()
+        if let changes, changes.items.indices.contains(indexPath.row) {
+            let item = changes.items[indexPath.row]
+            let (symbol, color) = CommitDetailViewController.mark(item.kind)
+            content.image = UIImage(systemName: symbol)
+            content.imageProperties.tintColor = color
+            content.text = item.label
+            cell.accessoryType = .disclosureIndicator
+        } else {
+            content.text = failure ?? (changes == nil ? "Loading…" : "No changes")
+            content.textProperties.color = .secondaryLabel
+            cell.selectionStyle = .none
+        }
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard let changes, changes.items.indices.contains(indexPath.row) else { return }
+        navigationController?.pushViewController(DiffViewController(changes: changes, index: indexPath.row), animated: true)
     }
 }

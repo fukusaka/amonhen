@@ -2435,7 +2435,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     }
 
     /// 変わり方の印（macOS と同じ色: 足したら緑、消したら赤、変えたら橙、名前を変えたら青）。
-    private static func mark(_ kind: ChangeKind) -> (String, UIColor) {
+    static func mark(_ kind: ChangeKind) -> (String, UIColor) {
         switch kind {
         case .added: ("plus.square.fill", .systemGreen)
         case .deleted: ("minus.square.fill", .systemRed)
