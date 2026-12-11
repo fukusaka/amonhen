@@ -1391,6 +1391,10 @@ impl Operations for RemoteOperations {
         self.op(Op::Gh(args.to_vec()))
     }
 
+    fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
+        self.op(Op::CloneRepository(request.clone()))
+    }
+
     fn excludes_file(&self) -> Result<(String, Option<String>)> {
         self.op(Op::ExcludesFile)
     }

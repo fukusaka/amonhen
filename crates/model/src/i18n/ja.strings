@@ -346,6 +346,7 @@
 "Can’t read the excludes file here" = "ここでは無視するパターンのファイルを読めません";
 "Can’t write the excludes file here" = "ここでは無視するパターンのファイルに書けません";
 "Can’t look at folders of the machine running git here" = "ここでは、git を動かす機械のフォルダを見られません";
+"Can’t clone on the machine running git here" = "ここでは、git を動かす機械で clone できません";
 "There’s no folder at {path}" = "{path} にフォルダがありません";
 "{path} isn’t a folder" = "{path} はフォルダではありません";
 "Couldn’t run git ({git}): {error}" = "git（{git}）を動かせませんでした: {error}";

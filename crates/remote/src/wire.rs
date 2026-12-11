@@ -398,6 +398,8 @@ pub enum Op {
     ListDirectory(String),
     /// → `Option<GhOutput>`（daemon の機械の gh をリポジトリのフォルダで動かした結果。gh がなければ None）
     Gh(Vec<String>),
+    /// → `String`（daemon の機械で clone した先の絶対パス）
+    CloneRepository(amonhen_model::CloneRequest),
     /// → `(String, Option<String>)`（ユーザー全体の無視するパターンのファイルのパスと中身）
     ExcludesFile,
     /// → `()`

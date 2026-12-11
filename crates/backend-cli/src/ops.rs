@@ -1539,6 +1539,25 @@ impl Operations for Git {
         crate::directory::list(path)
     }
 
+    fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
+        let dest = crate::directory::expand_home(request.path.trim());
+        if dest.exists() {
+            return Err(tr!("{path} already exists", path = request.path.trim()).into());
+        }
+        crate::clone(
+            &request.url,
+            &dest,
+            &crate::CloneOptions {
+                filter: request.filter.clone(),
+                depth: request.depth,
+                sparse: request.sparse,
+                branch: request.branch.clone(),
+                recurse_submodules: request.recurse_submodules,
+            },
+        )?;
+        Ok(dest.display().to_string())
+    }
+
     fn gh(&self, args: &[String]) -> Result<Option<amonhen_model::GhOutput>> {
         // AMONHEN_GH で別の gh を指せる（macOS のアプリと同じ。試しの偽の gh など）。
         let gh = std::env::var_os("AMONHEN_GH")

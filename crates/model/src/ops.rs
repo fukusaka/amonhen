@@ -213,6 +213,26 @@ pub struct Directory {
     pub entries: Vec<DirectoryEntry>,
 }
 
+/// git を動かしている機械で clone する（`Operations::clone_repository`。SSH 先のリポジトリを開いている iOS のアプリが、
+/// 同じ SSH 先に clone するため）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CloneRequest {
+    pub url: String,
+    /// clone する先（まだないフォルダ）。`~` で始まればその機械のホームから。
+    pub path: String,
+    /// partial clone の `--filter`（`blob:none` など）。
+    pub filter: Option<String>,
+    /// 最近のこの数のコミットだけ（`--depth`）。
+    pub depth: Option<u32>,
+    /// 根のファイルだけを取り出す（`--sparse`）。
+    pub sparse: bool,
+    /// 取り出すブランチ（`-b`）。
+    pub branch: Option<String>,
+    /// submodule も取り出す（`--recurse-submodules`）。
+    pub recurse_submodules: bool,
+}
+
 /// `gh`（GitHub CLI）を動かした結果（`Operations::gh`）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -896,6 +916,11 @@ pub trait Operations: Send + Sync {
     fn gh(&self, args: &[String]) -> Result<Option<GhOutput>> {
         let _ = args;
         Ok(None)
+    }
+    /// git を動かしている機械で clone し、clone した先の絶対パスを返す。先がもうあれば断る。
+    fn clone_repository(&self, request: &CloneRequest) -> Result<String> {
+        let _ = request;
+        Err(crate::tr!("Can’t clone on the machine running git here").into())
     }
     /// git を動かしている機械の `path` のフォルダの中身。`~` で始まればその機械のホームから、相対パスもホームから。
     fn list_directory(&self, path: &str) -> Result<Directory> {

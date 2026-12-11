@@ -689,6 +689,24 @@ pub enum Command {
     Gh {
         args: Vec<String>,
     },
+    /// git を動かしている機械で `url` を `path`（まだないフォルダ。`~` はその機械のホームから）に clone する
+    /// （`info`: `path`（clone した先の絶対パス））。`filter`・`depth`・`sparse`・`branch`・
+    /// `recurse_submodules` は手元の clone と同じ。SSH 先のリポジトリなら SSH 先で（iOS のアプリが同じ SSH 先に
+    /// clone するため）。
+    CloneRepository {
+        url: String,
+        path: String,
+        #[serde(default)]
+        filter: Option<String>,
+        #[serde(default)]
+        depth: Option<u32>,
+        #[serde(default)]
+        sparse: bool,
+        #[serde(default)]
+        branch: Option<String>,
+        #[serde(default)]
+        recurse_submodules: bool,
+    },
     /// 設定を変える。`value` がなければ消す。`scope` が `"global"` なら、git を動かしているユーザー全体の
     /// 設定（SSH 先のリポジトリなら SSH 先のユーザーのもの）、なければこのリポジトリ（local）。`values` があれば
     /// `value` の代わりに、その段の値をすべてそれにする（いくつも値を持てる `remote.origin.fetch` などを消した後に
@@ -5250,6 +5268,30 @@ impl Repository {
                     ..Default::default()
                 })
             }
+            Command::CloneRepository {
+                url,
+                path,
+                filter,
+                depth,
+                sparse,
+                branch,
+                recurse_submodules,
+            } => {
+                let dest = ops.clone_repository(&amonhen_model::CloneRequest {
+                    url,
+                    path,
+                    filter,
+                    depth,
+                    sparse,
+                    branch,
+                    recurse_submodules,
+                })?;
+                Ok(Response {
+                    ok: true,
+                    info: Some(serde_json::json!({ "path": dest })),
+                    ..Default::default()
+                })
+            }
             Command::ConfigSet {
                 key,
                 value,
@@ -9625,6 +9667,35 @@ mod tests {
         } else {
             assert_eq!(r["info"]["found"], false, "{r}");
         }
+    }
+
+    #[test]
+    fn clones_on_the_machine_running_git() {
+        let (tmp, repo) = setup();
+        git(
+            tmp.path(),
+            &["commit", "-q", "--allow-empty", "-m", "second"],
+        );
+        let out = tempfile::tempdir().unwrap();
+        let dest = out.path().join("nested").join("copy");
+        let request = serde_json::json!({
+            "op": "cloneRepository",
+            "url": file_url_of(tmp.path()),
+            "path": dest,
+            "depth": 1,
+        });
+        let r = run(&repo, &request.to_string());
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["info"]["path"], dest.display().to_string(), "{r}");
+        assert_eq!(git(&dest, &["rev-list", "--count", "HEAD"]), "1");
+
+        // 先がもうあれば断る。
+        let r = run(&repo, &request.to_string());
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(
+            r["error"].as_str().unwrap().contains("already exists"),
+            "{r}"
+        );
     }
 
     #[test]
