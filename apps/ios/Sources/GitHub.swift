@@ -106,6 +106,8 @@ struct PullRequest: Decodable, Sendable, Hashable {
     let author: Author
     let reviewDecision: String?
     let statusCheckRollup: [Check]?
+    /// head のコミット ID（Show Checks で、そのコミットのチェックを読む）。
+    let headRefOid: String?
     let headRepositoryOwner: RepositoryOwner?
 
     enum CI { case passing, failing, pending, none }
@@ -149,6 +151,64 @@ struct PullRequest: Decodable, Sendable, Hashable {
         }
         return (["\(author.login) · \(headRefName) → \(baseRefName)", ci, review]).filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+}
+
+/// 1 つのコミットのチェック 1 つ（GitHub Actions のジョブ、または外部の status）。macOS と同じ。
+struct CommitCheck: Sendable, Hashable {
+    let name: String
+    /// CheckRun なら conclusion（走っている途中は status）、status context なら state。小文字。
+    let result: String
+    let url: String?
+    /// かかった時間（秒。終わっていなければ nil）。
+    let seconds: Int?
+
+    /// 行の見た目に使う状態。取り消しは失敗ではない（やり直す前の run や、上書きされた run）。
+    var ci: PullRequest.CI {
+        switch result {
+        case "success": .passing
+        case "failure", "error", "timed_out", "action_required", "startup_failure", "stale": .failing
+        case "queued", "in_progress", "pending", "waiting", "requested", "expected": .pending
+        default: .none
+        }
+    }
+
+    var isCancelled: Bool { result == "cancelled" }
+
+    /// 同じ名前のチェック（やり直しや上書きで run が増えたもの）を 1 つにまとめる。成功があれば成功 1 つ、なければ
+    /// 失敗、走っている途中、取り消し、その他の順で代表を選ぶ。順は読んだ順（新しい run が先）。
+    static func collapsed(_ checks: [CommitCheck]) -> [CommitCheck] {
+        var names: [String] = []
+        var runs: [String: [CommitCheck]] = [:]
+        for check in checks {
+            if runs[check.name] == nil { names.append(check.name) }
+            runs[check.name, default: []].append(check)
+        }
+        let rank: (CommitCheck) -> Int = { check in
+            switch check.ci {
+            case .passing: 0
+            case .failing: 1
+            case .pending: 2
+            case .none: check.isCancelled ? 3 : 4
+            }
+        }
+        return names.compactMap { runs[$0]?.min { rank($0) < rank($1) } }
+    }
+
+    var resultLabel: String {
+        switch result {
+        case "success": "passed"
+        case "failure", "error", "startup_failure": "failed"
+        case "cancelled": "cancelled"
+        case "timed_out": "timed out"
+        case "skipped": "skipped"
+        case "neutral": "neutral"
+        case "action_required": "action required"
+        case "stale": "stale"
+        case "queued", "waiting", "requested", "expected": "queued"
+        case "in_progress", "pending": "running"
+        default: result
+        }
     }
 }
 
@@ -243,7 +303,7 @@ enum GitHub {
         let fork = forkArguments(target)
         let data = try run(repository, [
             "pr", "list", "-R", target.repo.slug, "--state", "open", "--limit", limit(50, target),
-            "--json", "number,title,url,headRefName,baseRefName,isDraft,author,reviewDecision,statusCheckRollup" + fork.field,
+            "--json", "number,title,url,headRefName,baseRefName,isDraft,author,reviewDecision,statusCheckRollup,headRefOid" + fork.field,
         ] + fork.args)
         return target.mine(try JSONDecoder().decode([PullRequest].self, from: data)) { $0.headRepositoryOwner?.login }
     }
@@ -275,6 +335,111 @@ enum GitHub {
         var args = ["pr", "create", "-R", target.repo.slug, "--head", target.head(branch), "--title", title, "--body", body, "--base", base]
         if draft { args.append("--draft") }
         return String(decoding: try run(repository, args), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// ブランチ `branches`（GitHub の先）とコミット `tips`（16 進。手元の先）から数えた直近のコミット（それぞれ `count`
+    /// 個まで）の CI の状態と、作者の GitHub のアバターの URL（メールアドレス → URL）。GraphQL で 1 回に読む（macOS と
+    /// 同じ）。GitHub にないブランチ・コミット（push していない）は飛ばす。
+    static func commitStatuses(
+        _ repo: GitHubRepository, branches: [String], tips: [String], count: Int = 100, in repository: Repository
+    ) throws -> (ci: [String: PullRequest.CI], avatars: [String: URL]) {
+        guard !branches.isEmpty || !tips.isEmpty else { return ([:], [:]) }
+        let history = "... on Commit { history(first: \(count)) { nodes { oid author { email avatarUrl(size: 96) } statusCheckRollup { state } } } }"
+        // ブランチ・コミットごとに別名を付けて並べる（b0・b1 …、c0・c1 …）。
+        let fields = branches.indices.map { "b\($0): ref(qualifiedName: $r\($0)) { target { \(history) } }" }
+            + tips.indices.map { "c\($0): object(oid: $o\($0)) { \(history) }" }
+        let variables = branches.indices.map { "$r\($0): String!" } + tips.indices.map { "$o\($0): GitObjectID!" }
+        let query = """
+            query($owner: String!, $name: String!, \(variables.joined(separator: ", "))) {
+              repository(owner: $owner, name: $name) { \(fields.joined(separator: "\n")) } }
+            """
+        var args = ["api", "graphql", "-f", "query=\(query)", "-f", "owner=\(repo.owner)", "-f", "name=\(repo.name)"]
+        if repo.host != "github.com" { args += ["--hostname", repo.host] }
+        for (i, branch) in branches.enumerated() { args += ["-f", "r\(i)=refs/heads/\(branch)"] }
+        for (i, tip) in tips.enumerated() { args += ["-f", "o\(i)=\(tip)"] }
+        let data = try run(repository, args)
+        struct Node: Decodable {
+            struct Author: Decodable { let email: String?; let avatarUrl: String? }
+            struct Rollup: Decodable { let state: String }
+            let oid: String
+            let author: Author?
+            let statusCheckRollup: Rollup?
+        }
+        struct Commit: Decodable {
+            struct History: Decodable { let nodes: [Node] }
+            let history: History?
+        }
+        /// ブランチ（b…）は `target` の下に、コミット（c…）はそのまま `history` がある。
+        struct Field: Decodable {
+            let target: Commit?
+            let history: Commit.History?
+            var nodes: [Node] { (target?.history ?? history)?.nodes ?? [] }
+        }
+        struct Response: Decodable {
+            struct Body: Decodable { let repository: [String: Field?]? }
+            let data: Body?
+        }
+        let response = try JSONDecoder().decode(Response.self, from: data)
+        var ci: [String: PullRequest.CI] = [:]
+        var avatars: [String: URL] = [:]
+        for field in (response.data?.repository ?? [:]).values {
+            for node in field?.nodes ?? [] {
+                if let state = node.statusCheckRollup?.state {
+                    ci[node.oid] = switch state {
+                    case "SUCCESS": .passing
+                    case "FAILURE", "ERROR": .failing
+                    default: .pending
+                    }
+                }
+                if let email = node.author?.email?.lowercased(), !email.isEmpty,
+                   let url = node.author?.avatarUrl.flatMap(URL.init(string:)) {
+                    avatars[email] = url
+                }
+            }
+        }
+        return (ci, avatars)
+    }
+
+    /// `sha` のコミットのチェック（Actions の check run と、外部の status）。印を押したときに読む。
+    static func commitChecks(_ repo: GitHubRepository, sha: String, in repository: Repository) throws -> [CommitCheck] {
+        var host: [String] = []
+        if repo.host != "github.com" { host = ["--hostname", repo.host] }
+        let base = "repos/\(repo.owner)/\(repo.name)/commits/\(sha)"
+        struct Runs: Decodable {
+            struct Run: Decodable {
+                let name: String
+                let status: String?
+                let conclusion: String?
+                let html_url: String?
+                let started_at: String?
+                let completed_at: String?
+            }
+            let check_runs: [Run]
+        }
+        struct Status: Decodable {
+            struct Context: Decodable {
+                let context: String
+                let state: String
+                let target_url: String?
+            }
+            let statuses: [Context]
+        }
+        let runs = try JSONDecoder().decode(Runs.self, from: try run(repository, ["api", "\(base)/check-runs?per_page=100"] + host))
+        let status = try JSONDecoder().decode(Status.self, from: try run(repository, ["api", "\(base)/status"] + host))
+        let iso = ISO8601DateFormatter()
+        var out: [CommitCheck] = []
+        for run in runs.check_runs {
+            let result = (run.conclusion ?? run.status ?? "").lowercased()
+            var seconds: Int?
+            if let s = run.started_at.flatMap(iso.date(from:)), let e = run.completed_at.flatMap(iso.date(from:)) {
+                seconds = Int(e.timeIntervalSince(s))
+            }
+            out.append(CommitCheck(name: run.name, result: result, url: run.html_url, seconds: seconds))
+        }
+        for context in status.statuses {
+            out.append(CommitCheck(name: context.context, result: context.state.lowercased(), url: context.target_url, seconds: nil))
+        }
+        return out
     }
 
     /// プルリクエストのブランチをチェックアウトする（`gh pr checkout`。SSH 先のリポジトリのフォルダで）。
@@ -454,6 +619,107 @@ struct CreatePullRequestView: View {
                         // 題と base が空の間は押せない（macOS と同じ）。
                         .disabled(trimmed(title).isEmpty || trimmed(base).isEmpty)
                 }
+            }
+        }
+    }
+}
+
+/// CI の印（History の行・プルリクエストの Show Checks）を押したときの吹き出し（macOS の CIPopover と同じ）。GitHub の
+/// コミットのチェックを 1 つずつ、結果・名前・かかった時間で並べる。名前を押すとそのログを、下のボタンでコミットの
+/// チェックのページをブラウザで開く。チェックは開いてから読む。
+struct CIChecksView: View {
+    let status: PullRequest.CI
+    let sha: String
+    let repo: GitHubRepository
+    let load: @Sendable () throws -> [CommitCheck]
+
+    @State private var checks: [CommitCheck]?
+    @State private var failure: String?
+
+    static func look(_ ci: PullRequest.CI) -> (symbol: String, color: Color, label: String) {
+        switch ci {
+        case .passing: ("checkmark.circle.fill", .green, "CI: passed")
+        case .failing: ("xmark.circle.fill", .red, "CI: failed")
+        case .pending: ("circle.fill", .orange, "CI: running")
+        case .none: ("circle", .secondary, "No CI")
+        }
+    }
+
+    private var sorted: [CommitCheck] {
+        let order: (CommitCheck) -> Int = { c in
+            switch c.ci {
+            case .failing: 0
+            case .pending: 1
+            case .none: c.isCancelled ? 2 : 4
+            case .passing: 3
+            }
+        }
+        return CommitCheck.collapsed(checks ?? []).sorted { (order($0), $0.name) < (order($1), $1.name) }
+    }
+
+    private static func duration(_ seconds: Int) -> String {
+        seconds < 60 ? "\(seconds)s" : seconds < 3600 ? "\(seconds / 60)m \(seconds % 60)s" : "\(seconds / 3600)h \(seconds % 3600 / 60)m"
+    }
+
+    var body: some View {
+        let look = Self.look(status)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(look.label, systemImage: look.symbol)
+                    .font(.headline)
+                    .foregroundStyle(look.color)
+                Spacer()
+                Text(sha.prefix(8))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+            }
+            if let failure {
+                Text("Couldn’t read the checks: \(failure)").font(.footnote).foregroundStyle(.secondary)
+            } else if checks == nil {
+                Text("Loading the checks…").font(.footnote).foregroundStyle(.secondary)
+            } else if sorted.isEmpty {
+                Text("No checks on this commit.").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text("\(sorted.count) checks").font(.footnote).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(sorted, id: \.self) { check in
+                        // 取り消しで終わったものは、失敗ではなく止まった印（灰色）。
+                        let mark = check.isCancelled ? (symbol: "slash.circle", color: Color.secondary, label: "") : Self.look(check.ci)
+                        HStack(spacing: 6) {
+                            Image(systemName: mark.symbol).foregroundStyle(mark.color).font(.caption)
+                            if let url = check.url.flatMap(URL.init(string:)) {
+                                Link(check.name, destination: url).font(.footnote).lineLimit(1).truncationMode(.tail)
+                            } else {
+                                Text(check.name).font(.footnote).lineLimit(1).truncationMode(.tail)
+                            }
+                            Spacer(minLength: 8)
+                            Text(check.resultLabel + (check.seconds.map { "  " + Self.duration($0) } ?? ""))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Open on GitHub") {
+                    UIApplication.shared.open(repo.webURL.appendingPathComponent("commit/\(sha)/checks"))
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(16)
+        .frame(width: 340, alignment: .leading)
+        .task {
+            let load = load
+            do {
+                checks = try await Task.detached { try load() }.value
+            } catch {
+                failure = error.localizedDescription
             }
         }
     }

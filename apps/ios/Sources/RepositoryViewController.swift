@@ -4,7 +4,7 @@ import UIKit
 
 /// 1 つのリポジトリの窓。広い画面（iPad）では macOS と同じく、左にサイドバー、真ん中に History、
 /// 右にコミットの詳細を並べる。狭い画面（iPhone）では History から詳細へ進む 1 列になる。
-final class RepositoryViewController: UISplitViewController, UISplitViewControllerDelegate {
+final class RepositoryViewController: UISplitViewController, UISplitViewControllerDelegate, UIPopoverPresentationControllerDelegate {
     let repository: Repository
     private let sidebar: SidebarViewController
     private let history: HistoryViewController
@@ -195,6 +195,12 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
         // 詳細の親・子: History のその行へ（1 列のときは詳細がそのコミットに替わる）。
         details.onGoTo = { [weak self] id in self?.history.select(commit: id) }
+        // 行の右端の CI の印を押したら、そのコミットのチェックの一覧を吹き出しで（macOS と同じ）。
+        history.onShowChecks = { [weak self] id, ci, view in
+            guard let self, let gitHub = actions.gitHub else { return }
+            let sha = id.map { String(format: "%02x", $0) }.joined()
+            presentChecks(status: ci, sha: sha, repo: gitHub.repo, from: view, on: history)
+        }
         // 複数のコミットのまとめた差分は右の列に。コミットの行はそのコミットだけの詳細へ。
         history.onShowSelection = { [weak self] page in
             page.onSelectCommit = { [weak self] id in
@@ -210,6 +216,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy.fileTools = tools
         reflog.actions = actions
         sidebar.actions = actions
+        sidebar.onShowChecks = { [weak self] ci, sha, repo, view in
+            guard let self else { return }
+            presentChecks(status: ci, sha: sha, repo: repo, from: view, on: sidebar)
+        }
         actions.onReloadGitHub = { [weak self] in
             self?.gitHubLoadedAt = nil
             self?.loadGitHub()
@@ -345,6 +355,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 list = target.flatMap { try? GitHub.pullRequests($0, in: repository) }
                 merged = target.flatMap { try? GitHub.mergedPullRequests($0, in: repository) }
             }
+            let statuses = target == nil ? nil : link.flatMap { Self.commitStatuses($0, in: repository) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 // gh で読めないときは GitHub の操作を出さない（macOS と同じ）。
@@ -354,8 +365,53 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 sidebar.show(pullRequests: list ?? [], target: target)
                 // マージされたものが変わったら、ブランチの分け方を読み直して印を出す。
                 if let merged { sidebar.show(mergedPullRequests: merged) } else if target == nil { sidebar.show(mergedPullRequests: []) }
+                if let statuses {
+                    history.ciStatus = statuses.ci
+                } else if target == nil {
+                    history.ciStatus = [:]
+                }
             }
         }
+    }
+
+    /// 吹き出しは iPhone でも吹き出しのまま（シートにしない）。
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
+    }
+
+    /// コミットのチェックの一覧の吹き出し（History の CI の印・プルリクエストの Show Checks）。
+    func presentChecks(status: PullRequest.CI, sha: String, repo: GitHubRepository, from view: UIView, on host: UIViewController) {
+        let repository = repository
+        let controller = UIHostingController(rootView: CIChecksView(status: status, sha: sha, repo: repo) {
+            try GitHub.commitChecks(repo, sha: sha, in: repository)
+        })
+        controller.sizingOptions = .preferredContentSize
+        controller.modalPresentationStyle = .popover
+        controller.popoverPresentationController?.sourceView = view
+        controller.popoverPresentationController?.delegate = self
+        controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        host.present(controller, animated: true)
+    }
+
+    /// 今のブランチと既定のブランチの、直近のコミットの CI の状態（History の行の印）と作者のアバター（macOS と同じ。
+    /// 裏のスレッドで呼ぶ）。読み始めるのは GitHub の先と、手元の先・その上流の先（手元が遅れていても History に
+    /// 出ている行に、進んでいても push した分に印が付く）。
+    nonisolated private static func commitStatuses(_ link: GitHubLink, in repository: Repository)
+        -> (ci: [Data: PullRequest.CI], avatars: [String: URL])? {
+        guard let refs = try? repository.loadRefs() else { return nil }
+        let branches = Array(Set([refs.headBranch, GitHub.defaultBranch(link.repo, in: repository)].compactMap { $0 })).sorted()
+        func target(_ kind: RefKind, _ name: String) -> Data? { refs.items.first { $0.kind == kind && $0.name == name }?.target }
+        var tips: [Data] = []
+        for branch in branches {
+            let local = refs.items.first { $0.kind == .local && $0.name == branch }
+            let upstream = local.flatMap { $0.gone ? nil : $0.detail } ?? "\(link.remote)/\(branch)"
+            tips += [local?.target, target(.remote, upstream)].compactMap { $0 }
+        }
+        var seen = Set<Data>()
+        let hexes = tips.filter { seen.insert($0).inserted }.map { $0.map { String(format: "%02x", $0) }.joined() }
+        guard let read = try? GitHub.commitStatuses(link.repo, branches: branches, tips: hexes, in: repository) else { return nil }
+        let ci = Dictionary(read.ci.compactMap { key, value in Data(hex: key).map { ($0, value) } }, uniquingKeysWith: { a, _ in a })
+        return (ci, read.avatars)
     }
 
     /// 同じ SSH 先の `path` のリポジトリの場所。
@@ -1648,11 +1704,18 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         })
     }
 
+    /// コミットのチェックの一覧を出す（RepositoryViewController の吹き出し）。
+    var onShowChecks: ((PullRequest.CI, String, GitHubRepository, UIView) -> Void)?
+
+    private func pullRequestCell(_ pr: PullRequest) -> UIView? {
+        data.indexPath(for: pullRequestItem(pr)).flatMap { collectionView.cellForItem(at: $0) }
+    }
+
     /// プルリクエストの行の長押し（macOS のサイドバーの右クリック）。
     private func pullRequestMenu(_ pr: PullRequest) -> UIContextMenuConfiguration? {
         let actions = actions
         let target = pullRequestTarget
-        return UIContextMenuConfiguration(actionProvider: { _ in
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
             var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [
                 UIAction(title: "Copy Branch Name", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = pr.headRefName },
                 UIAction(title: "Copy URL", image: UIImage(systemName: "link")) { _ in UIPasteboard.general.string = pr.url },
@@ -1665,6 +1728,13 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             children.append(UIAction(title: "Open in Browser", image: UIImage(systemName: "safari")) { _ in
                 if let url = URL(string: pr.url) { UIApplication.shared.open(url) }
             })
+            // CI があれば、head のコミットのチェックの一覧（macOS の CI の印を押したときと同じ吹き出し）。
+            if pr.ci != .none, let sha = pr.headRefOid, let target {
+                children.append(UIAction(title: "Show Checks", image: UIImage(systemName: "checklist")) { _ in
+                    guard let self, let cell = self.pullRequestCell(pr) else { return }
+                    self.onShowChecks?(pr.ci, sha, target.repo, cell)
+                })
+            }
             return UIMenu(title: "#\(pr.number) \(pr.title)", children: children)
         })
     }

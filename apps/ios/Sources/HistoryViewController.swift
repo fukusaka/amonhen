@@ -222,6 +222,7 @@ final class HistoryViewController: UITableViewController {
             cell.detail.text = nil
             cell.show(labels: allLabels(row: row))
             cell.show(signature: nil)
+            cell.show(ci: nil)
             cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
             return cell
         }
@@ -229,7 +230,13 @@ final class HistoryViewController: UITableViewController {
         cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
         cell.show(labels: allLabels(row: row))
         cell.show(signature: signature(row: row, chunk: chunk))
+        cell.show(ci: history?.commitID(row: row).flatMap { ciStatus[$0] })
         cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
+        cell.onCI = { [weak self, weak tableView, weak cell] view in
+            guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row,
+                  let id = self.history?.commitID(row: row), let ci = self.ciStatus[id] else { return }
+            self.onShowChecks?(id, ci, view)
+        }
         cell.onLabels = { [weak self, weak tableView, weak cell] view in
             guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row else { return }
             self.showRefs(row: row, from: view)
@@ -241,6 +248,19 @@ final class HistoryViewController: UITableViewController {
         }
         return cell
     }
+
+    /// GitHub の CI の状態（コミット → 状態。SSH 先の gh で読めたもの）。行の右に印を出す（macOS と同じ）。
+    var ciStatus: [Data: PullRequest.CI] = [:] {
+        didSet {
+            guard ciStatus != oldValue, isViewLoaded else { return }
+            for indexPath in tableView.indexPathsForVisibleRows ?? [] {
+                guard let cell = tableView.cellForRow(at: indexPath) as? CommitCell else { continue }
+                cell.show(ci: history?.commitID(row: indexPath.row).flatMap { ciStatus[$0] })
+            }
+        }
+    }
+    /// CI の印を押した（チェックの一覧の吹き出しを出す）。
+    var onShowChecks: ((Data, PullRequest.CI, UIView) -> Void)?
 
     /// 署名があれば、その検証の結果（まだなら `.pending` にして、裏の検証に回す）。署名がなければ nil。
     private func signature(row: Int, chunk: HistoryChunk) -> SignatureStatus? {
@@ -809,6 +829,9 @@ final class CommitCell: UITableViewCell {
     private let seal = SealView()
     /// 印を押したとき（吹き出しを開く）。
     var onSeal: ((UIView) -> Void)?
+    /// GitHub の CI の印（行の右端。押すとチェックの一覧）。
+    private let ci = UIButton(type: .system)
+    var onCI: ((UIView) -> Void)?
     /// グラフの列の右に文字を置く（列の幅は見えているレーンで変わる）。
     private(set) var leading: NSLayoutConstraint!
     private let line = UIStackView()
@@ -842,6 +865,20 @@ final class CommitCell: UITableViewCell {
         stack.spacing = 2
         stack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stack)
+        ci.isHidden = true
+        ci.translatesAutoresizingMaskIntoConstraints = false
+        ci.setPreferredSymbolConfiguration(UIImage.SymbolConfiguration(textStyle: .caption1), forImageIn: .normal)
+        ci.addAction(UIAction { [weak self] _ in
+            if let self { onCI?(ci) }
+        }, for: .primaryActionTriggered)
+        contentView.addSubview(ci)
+        NSLayoutConstraint.activate([
+            ci.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+            ci.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            ci.widthAnchor.constraint(equalToConstant: 28),
+            ci.heightAnchor.constraint(equalToConstant: 28),
+        ])
+        trailingToCI = stack.trailingAnchor.constraint(lessThanOrEqualTo: ci.leadingAnchor, constant: -4)
         leading = stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32)
         NSLayoutConstraint.activate([
             leading,
@@ -861,6 +898,24 @@ final class CommitCell: UITableViewCell {
 
     @objc private func labelTapped(_ gesture: UITapGestureRecognizer) {
         gesture.view.map { onLabels?($0) }
+    }
+
+    private var trailingToCI: NSLayoutConstraint!
+
+    /// CI の状態の印（macOS と同じ記号と色）。なければ隠す。
+    func show(ci status: PullRequest.CI?) {
+        ci.isHidden = status == nil
+        trailingToCI.isActive = status != nil
+        guard let status else { return }
+        let (symbol, color, label): (String, UIColor, String) = switch status {
+        case .passing: ("checkmark.circle.fill", .systemGreen, "CI: passed")
+        case .failing: ("xmark.circle.fill", .systemRed, "CI: failed")
+        case .pending: ("circle.fill", .systemOrange, "CI: running")
+        case .none: ("circle", .secondaryLabel, "No CI")
+        }
+        ci.setImage(UIImage(systemName: symbol), for: .normal)
+        ci.tintColor = color
+        ci.accessibilityLabel = label
     }
 
     func show(signature: SignatureStatus?) {
