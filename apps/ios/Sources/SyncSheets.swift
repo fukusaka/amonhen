@@ -749,6 +749,12 @@ final class RepositoryActions {
             let defaults = try? repository.info(["op": "syncDefaults"], as: Defaults.self)
             // 取り込み方ごとの前と後の絵の材料（取り込むものがあるときだけ。読めなければ絵なし）。
             var previews = PullPreviews()
+            // 両方に新しいコミットがあるときだけ、取り込むとコンフリクトするかを調べる（macOS と同じ。fast-forward なら
+            // 重ならない）。
+            var forecast: MergeForecast?
+            if let upstream = state.upstream, state.incoming.count > 0, state.outgoing.count > 0 {
+                forecast = try? repository.info(["op": "predictMerge", "ours": "HEAD", "theirs": upstream], as: MergeForecast.self)
+            }
             if let upstream = state.upstream, state.incoming.count > 0 {
                 if state.outgoing.count == 0 {
                     previews.move = try? repository.info(
@@ -759,8 +765,8 @@ final class RepositoryActions {
                     previews.rebase = try? repository.info(["op": "rewritePreview", "onto": upstream], as: RewritePreview.self)
                 }
             }
-            return (state, defaults, previews)
-        }) { [self] state, defaults, previews in
+            return (state, defaults, previews, forecast)
+        }) { [self] state, defaults, previews, forecast in
             guard let branch = state.status.branch else { return inform("Can’t Pull", "HEAD is detached (on no branch).") }
             let upstream = state.upstream
             var sources: [String] = []
@@ -811,6 +817,10 @@ final class RepositoryActions {
                     case .fastForwardOnly:
                         blocked = "Fast-Forward Only can’t pull these: you have \(commits(outgoing.count, "local ")). Choose Merge or Rebase."
                     case .git: break
+                    }
+                    // コンフリクトの見込み。rebase はコミットを 1 つずつ載せ直すので、最後の結果での目安。
+                    if blocked == nil, let forecast {
+                        lines.append(forecast.text + (method == .rebase ? "\nRebase applies the commits one at a time, so this is only an estimate." : ""))
                     }
                 }
                 if changed > 0 { lines.append("\(changed) files have uncommitted changes. Pull stops if the incoming changes touch them.") }
