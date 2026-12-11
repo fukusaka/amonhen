@@ -428,7 +428,9 @@ final class InteractiveRebaseViewController: UITableViewController {
         return steps
     }
 
-    /// 前と後の絵のシートで確かめてから書き換える。書き換えたら閉じる。
+    /// 前と後の絵のシートで確かめてから書き換える。書き換えたら閉じる。積み重ねたブランチがあれば、この編集で一緒に
+    /// 動かすかを選べる（macOS の Also move the stacked branches、git の `--update-refs`。最初は rebase.updateRefs の
+    /// とおり）。書き換えられなければ一覧に残る（macOS の編集モードと同じく、直してやり直せる）。
     private func applyClicked() {
         guard hasChanges, !applying else { return }
         let steps = planSteps()
@@ -436,25 +438,53 @@ final class InteractiveRebaseViewController: UITableViewController {
         let count = rows.count
         applying = true
         navigationItem.rightBarButtonItem?.isEnabled = false
-        actions.read("Couldn’t Edit the Commits", { [repository = actions.repository] in
-            try? repository.info(["op": "rewritePreview", "edit": edit], as: RewritePreview.self)
-        }) { [weak self] preview in
+        actions.read("Couldn’t Edit the Commits", { [repository = actions.repository] () -> (RewritePreview?, RewritePreview?) in
+            let first = try? repository.info(["op": "rewritePreview", "edit": edit], as: RewritePreview.self)
+            // 選べるなら、設定と逆にしたときの見通しも先に読んでおく（選び直すたびに待たせない）。
+            guard let first, first.offersStacked, let configured = first.updateRefs?.configured else { return (first, nil) }
+            let other = try? repository.info(["op": "rewritePreview", "edit": edit, "updateRefs": !configured],
+                                             as: RewritePreview.self)
+            return (first, other)
+        }) { [weak self] first, other in
             guard let self else { return }
+            let configured = first?.updateRefs?.configured ?? false
             let sheet = SyncSheet(title: "Apply These Changes?", ok: "Apply Changes")
-            sheet.note = ((preview.map { $0.lines() } ?? []) + ["You can Undo this."]).joined(separator: " ")
-            if let drawing = preview?.editDrawing { sheet.drawing = EditDrawingView(drawing, current: preview?.current) }
-            sheet.completion = { [weak self] choice, _ in
+            if other != nil {
+                sheet.pickers = [.init(title: "Stacked Branches", options: ["Move Them Too", "Leave Them"],
+                                       selected: configured ? 0 : 1)]
+            }
+            let moves = { (sheet: SyncSheet) in sheet.pickers.isEmpty ? configured : sheet.pickers[0].selected == 0 }
+            let drawings = [first, other].map { preview in
+                preview.flatMap { $0.editDrawing.map { EditDrawingView($0, current: preview?.current) } }
+            }
+            sheet.update = { sheet in
+                let index = moves(sheet) == configured ? 0 : 1
+                sheet.drawing = drawings[index]
+                sheet.note = (([first, other][index].map { $0.lines() } ?? []) + ["You can Undo this."]).joined(separator: " ")
+            }
+            sheet.completion = { [weak self] choice, sheet in
                 guard let self else { return }
-                applying = false
                 guard choice == .ok else {
+                    applying = false
                     navigationItem.rightBarButtonItem?.isEnabled = hasChanges
                     return
                 }
-                let actions = self.actions
-                dismiss(animated: true) {
-                    actions.perform([["op": "rewrite", "label": "Edit \(count) Commits", "edit": edit]],
-                                    failure: "Couldn’t Edit the Commits")
-                }
+                var command: [String: Any] = ["op": "rewrite", "label": "Edit \(count) Commits", "edit": edit]
+                if moves(sheet) != configured { command["updateRefs"] = moves(sheet) }
+                actions.perform([command], failure: "Couldn’t Edit the Commits", succeeded: { [weak self] in
+                    self?.dismiss(animated: true)
+                }, recover: { [weak self] error in
+                    // 一覧に残して、その上に理由を出す。
+                    guard let self else { return false }
+                    applying = false
+                    navigationItem.rightBarButtonItem?.isEnabled = hasChanges
+                    let alert = UIAlertController(title: "Couldn’t Edit the Commits",
+                                                  message: (error as? AmonhenError)?.description ?? "\(error)",
+                                                  preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+                    present(alert, animated: true)
+                    return true
+                })
             }
             sheet.present(on: navigationController ?? self)
         }

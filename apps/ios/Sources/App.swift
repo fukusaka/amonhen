@@ -46,7 +46,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // 窓が 1 つなら、最後に開いていたもの。
         let windows = UserDefaults.standard.dictionary(forKey: Self.windowsKey) as? [String: String] ?? [:]
         let requested = connectionOptions.userActivities.first { $0.activityType == Self.openActivity }
+        // 試しの起動の場所（AMONHEN_LOCATION）は、覚えている場所より先にする。
         let initial = requested?.userInfo?["location"] as? String
+            ?? ProcessInfo.processInfo.environment["AMONHEN_LOCATION"]
             ?? windows[sessionID]
             ?? (windows.isEmpty && UIApplication.shared.openSessions.count == 1
                 ? UserDefaults.standard.string(forKey: "openLocation") : nil)
