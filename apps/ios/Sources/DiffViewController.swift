@@ -89,6 +89,14 @@ final class DiffViewController: UITableViewController {
     /// ファイルの見出しのメニュー（macOS の差分のファイルの見出しの ⋯: Blame・File History・戻す・パスのコピー）。
     /// 開いた側が渡す。nil なら出さない。
     var fileMenu: (() -> [UIMenuElement])?
+    /// 縦に並べた差分の状態（`init(stacking:)`）。nil なら 1 つのファイルの差分。
+    private(set) var stackedFiles: StackedFiles?
+    /// 縦に並べた差分の、ファイルの見出しの長押しのメニュー（ファイルの番号）。
+    var stackedFileMenu: ((Int) -> [UIMenuElement]?)?
+    /// 上に留めるファイルの見出し（その見出しが上へ流れた後）。
+    private lazy var stickyHeader: UIButton = makeStickyHeader()
+    private var stickyFile: Int?
+    private var stickyTitle: String?
     /// 長押しのメニューを出している間（閉じ終わる前に表を読み直すと、UIKit が隠した元のセルが空白のまま
     /// 別の行に使われる）。その間に届いた差分は、閉じ終わってから出す。
     private var menuShown = false
@@ -110,6 +118,16 @@ final class DiffViewController: UITableViewController {
         self.load = load
         canIgnoreWhitespace = true
         super.init(style: .plain)
+    }
+
+    /// コミットの全ファイルを縦に並べた差分（macOS の詳細の、ファイルを見出しにした差分）。`index` 番目のファイルの
+    /// 見出しから見せる。生成物は最初は畳み、見出しを押すと畳む・開く。今のファイルの見出しは上に留める。
+    convenience init(stacking changes: CommitChanges, in repository: Repository, title: String, opening index: Int) {
+        let files = StackedFiles(changes: changes, repository: repository, opening: index)
+        self.init(path: title, label: changes.items.count == 1 ? "1 Changed File" : "\(changes.items.count) Changed Files",
+                  options: { try files.view($0) })
+        stackedFiles = files
+        scrollToRow = { diff in Self.fileHeaders(diff).dropFirst(index).first }
     }
 
     /// コミットの `index` 番目のファイル。
@@ -374,11 +392,25 @@ final class DiffViewController: UITableViewController {
         }
         updateWhitespaceButton()
         navigationItem.prompt = diff.added == 0 && diff.removed == 0 ? label : "\(label)  +\(diff.added) −\(diff.removed)"
+        if stackedFiles != nil {
+            let totals = stackedFiles?.totals ?? (added: 0, removed: 0)
+            navigationItem.prompt = "\(label)  +\(totals.added) −\(totals.removed)"
+        }
+        fileHeaderRows = stackedFiles == nil ? [] : Self.fileHeaders(diff)
         tableView.reloadData()
         if let scroll = scrollToRow, let row = scroll(diff), row < diff.rowCount {
             scrollToRow = nil
+            tableView.layoutIfNeeded()
             tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
         }
+        if let keepOffset {
+            self.keepOffset = nil
+            tableView.layoutIfNeeded()
+            let maxY = max(-tableView.adjustedContentInset.top,
+                           tableView.contentSize.height - tableView.bounds.height + tableView.adjustedContentInset.bottom)
+            tableView.setContentOffset(CGPoint(x: keepOffset.x, y: min(keepOffset.y, maxY)), animated: false)
+        }
+        updateStickyHeader()
         if let from = selectAfterReload {
             selectAfterReload = nil
             if let next = changeBlocks.firstIndex(where: { $0.lowerBound >= from }) { selectBlock(next) }
@@ -433,6 +465,11 @@ final class DiffViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        // 縦に並べた差分では、ファイルの見出しを押すと畳む・開く。
+        if stackedFiles != nil, let file = fileHeaderRows.firstIndex(of: indexPath.row) {
+            toggleFile(file)
+            return nil
+        }
         guard selectsLines, let diff, diff.withRows({ Self.isChange($0[indexPath.row]) }) else { return nil }
         return indexPath
     }
@@ -608,11 +645,130 @@ final class DiffViewController: UITableViewController {
         }
     }
 
+    // MARK: - 縦に並べた差分（ファイルの見出し）
+
+    /// ファイルの見出しの行（ファイルの順）。
+    private var fileHeaderRows: [Int] = []
+
+    static func fileHeaders(_ diff: FileDiff) -> [Int] {
+        diff.withRows { rows in rows.indices.filter { rows[$0].kind == UInt8(AmonhenDiffRow_FILE) } }
+    }
+
+    /// `file` を畳む・開く。開いたら、その見出しを上に出す（畳んだら、見出しが見えるように）。
+    private func toggleFile(_ file: Int) {
+        guard let stackedFiles, stackedFiles.collapsed.indices.contains(file) else { return }
+        stackedFiles.collapsed[file].toggle()
+        let headerVisible = tableView.indexPathsForVisibleRows?.contains { $0.row == fileHeaderRows[file] } ?? false
+        scrollToRow = headerVisible ? nil : { diff in Self.fileHeaders(diff).dropFirst(file).first }
+        // 見出しが見えているなら、その位置のまま読み直す。
+        let offset = tableView.contentOffset
+        let keep = headerVisible
+        start()
+        if keep { keepOffset = offset }
+    }
+
+    /// 読み直した後に戻す位置（見出しを押して畳む・開いたとき）。
+    private var keepOffset: CGPoint?
+
+    /// ファイルの見出しの頭の ▸・▾。
+    static func disclosure(_ folded: Bool) -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let config = UIImage.SymbolConfiguration(font: UIFont.monospacedSystemFont(ofSize: 10, weight: .semibold))
+        if let image = UIImage(systemName: folded ? "chevron.right" : "chevron.down", withConfiguration: config)?
+            .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal) {
+            // ▸ と ▾ で幅が違うと名前がずれるので、同じ幅の枠の中央に置く。
+            let box = CGSize(width: 12, height: image.size.height)
+            let boxed = UIGraphicsImageRenderer(size: box).image { _ in
+                image.draw(at: CGPoint(x: (box.width - image.size.width) / 2, y: 0))
+            }
+            out.append(NSAttributedString(attachment: NSTextAttachment(image: boxed)))
+        }
+        out.append(NSAttributedString(string: " ", attributes: [.font: font]))
+        return out
+    }
+
+    private func makeStickyHeader() -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.titleLineBreakMode = .byTruncatingHead
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 12)
+        // 見出しの行と同じ色（下の行が透けないよう、地を敷く）。
+        let fill = UIView()
+        fill.backgroundColor = .systemBackground
+        let tint = UIView()
+        tint.backgroundColor = .secondarySystemFill
+        tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        fill.addSubview(tint)
+        config.background.customView = fill
+        config.background.cornerRadius = 0
+        config.cornerStyle = .fixed
+        config.baseForegroundColor = .label
+        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+            guard let self, let file = stickyFile else { return }
+            toggleFile(file)
+        })
+        button.contentHorizontalAlignment = .leading
+        button.isHidden = true
+        button.layer.zPosition = 10
+        button.accessibilityHint = "Folds this file"
+        tableView.addSubview(button)
+        return button
+    }
+
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        updateStickyHeader()
+    }
+
+    /// 上に留める見出し: いちばん上に見えている行のファイルの見出しが、上へ流れていれば出す。
+    private func updateStickyHeader() {
+        guard stackedFiles != nil, let diff, message == nil, !fileHeaderRows.isEmpty else {
+            if stackedFiles != nil { stickyHeader.isHidden = true }
+            return
+        }
+        let top = tableView.contentOffset.y + tableView.adjustedContentInset.top
+        guard let row = tableView.indexPathForRow(at: CGPoint(x: 1, y: top + 1))?.row,
+              let file = fileHeaderRows.lastIndex(where: { $0 <= row }) else {
+            stickyHeader.isHidden = true
+            return
+        }
+        // その見出しの行がまだ見えて（上端に掛かって）いれば留めない。
+        let headerFrame = tableView.rectForRow(at: IndexPath(row: fileHeaderRows[file], section: 0))
+        if headerFrame.minY >= top - 1 {
+            stickyHeader.isHidden = true
+            return
+        }
+        stickyFile = file
+        let title = diff.text(row: fileHeaderRows[file])
+        if stickyTitle != title {
+            var config = stickyHeader.configuration
+            let text = NSMutableAttributedString(attributedString: Self.disclosure(false))
+            text.append(NSAttributedString(string: title, attributes: [
+                .font: UIFont.monospacedSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: UIColor.label,
+            ]))
+            config?.attributedTitle = AttributedString(text)
+            stickyTitle = title
+            stickyHeader.configuration = config
+        }
+        // 次のファイルの見出しが来たら押し上げる。
+        var y = top
+        if file + 1 < fileHeaderRows.count {
+            let next = tableView.rectForRow(at: IndexPath(row: fileHeaderRows[file + 1], section: 0))
+            y = min(top, next.minY - headerFrame.height)
+        }
+        stickyHeader.frame = CGRect(x: 0, y: y, width: tableView.bounds.width, height: headerFrame.height)
+        stickyHeader.isHidden = false
+        tableView.bringSubviewToFront(stickyHeader)
+    }
+
     // MARK: - hunk・行の操作
 
     override func tableView(
         _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
     ) -> UIContextMenuConfiguration? {
+        // 縦に並べた差分の、ファイルの見出しの長押し: Blame・File History・戻す・パスのコピー。
+        if stackedFiles != nil, let file = fileHeaderRows.firstIndex(of: indexPath.row),
+           let items = stackedFileMenu?(file), !items.isEmpty {
+            return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
+        }
         // 空白を無視している間は、行ごとに stage・破棄しない（macOS と同じ。見えている行と index がずれる）。
         guard whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
         let row = indexPath.row
@@ -784,6 +940,11 @@ final class DiffViewController: UITableViewController {
                 attributed.addAttribute(.backgroundColor, value: word, range: NSRange(location: range.lowerBound, length: range.count))
             }
         }
+        // 縦に並べた差分のファイルの見出しには、畳んでいるか（押すと畳む・開く）。
+        if isFile, let stackedFiles, let file = fileHeaderRows.firstIndex(of: row) {
+            let folded = stackedFiles.collapsed.indices.contains(file) && stackedFiles.collapsed[file]
+            attributed.insert(Self.disclosure(folded), at: 0)
+        }
         cell.line.attributedText = attributed
         // 隙間の行: 左に関数名、右に隠している・見せている行の数（押すと開く・畳むメニュー）。
         if gapOfRow[row] != nil {
@@ -950,5 +1111,66 @@ extension DiffViewController: UIGestureRecognizerDelegate {
         let edge = tableView.visibleCells.compactMap { ($0 as? DiffCell).map { $0.gutter.convert($0.gutter.bounds, to: tableView).maxX } }.max()
         guard let edge else { return false }
         return gesture.location(in: tableView).x <= edge + 4
+    }
+}
+
+
+/// コミットの全ファイルを縦に並べた差分の状態（`DiffViewController(stacking:)`）。読むのは裏のスレッドで、1 つずつ。
+final class StackedFiles: @unchecked Sendable {
+    private let changes: CommitChanges
+    private let repository: Repository
+    private let opening: Int
+    private let lock = NSLock()
+    private var stacked: StackedDiff?
+    private var whitespace: DiffWhitespace = .exact
+    private var context: UInt32 = 3
+    /// 今の前後の行数で取り直したファイル（3 行のときは使わない）。
+    private var widened: Set<Int> = []
+    /// 畳んでいるファイル。最初は生成物（開いたファイルは除く。macOS と同じ）。画面のスレッドで変える。
+    var collapsed: [Bool] = []
+    private(set) var totals: (added: Int, removed: Int) = (0, 0)
+
+    init(changes: CommitChanges, repository: Repository, opening: Int) {
+        self.changes = changes
+        self.repository = repository
+        self.opening = opening
+    }
+
+    func view(_ options: DiffViewController.Options) throws -> FileDiff {
+        lock.lock()
+        defer { lock.unlock() }
+        if stacked == nil || options.whitespace != whitespace {
+            let fresh = try changes.stacked(whitespace: options.whitespace)
+            if stacked == nil {
+                let generated = (0..<fresh.count).map { fresh.isGenerated($0) && $0 != opening }
+                DispatchQueue.main.sync { if collapsed.isEmpty { collapsed = generated } }
+            }
+            stacked = fresh
+            whitespace = options.whitespace
+            widened = []
+            context = 3
+        }
+        let stacked = self.stacked!
+        let folded = DispatchQueue.main.sync { collapsed }
+        let isFolded = { (file: Int) in folded.indices.contains(file) && folded[file] }
+        let open = (0..<stacked.count).filter { !isFolded($0) }
+        // ファイルの多いコミットで、まだ差分を取っていないものを取る。
+        if let pending = stacked.pending(open) {
+            try pending.load(in: repository) {}
+            _ = stacked.fill(pending)
+        }
+        if options.context != context {
+            context = options.context
+            widened = []
+        }
+        if context != 3 {
+            for file in open where !widened.contains(file) {
+                try stacked.setContext(file, context, in: repository)
+                widened.insert(file)
+            }
+        }
+        let t = stacked.totals
+        totals = (t.added, t.removed)
+        return stacked.view(collapsed: (0..<stacked.count).map(isFolded))
     }
 }

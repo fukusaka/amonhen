@@ -2423,9 +2423,11 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             tableView.reloadSections([Section.files.rawValue], with: .automatic)
             return updateFindButtons()
         }
-        guard let index = fileIndex(indexPath.row) else { return }
-        let page = DiffViewController(changes: changes, index: index)
-        if fileMenu(index) != nil { page.fileMenu = { [weak self] in self?.fileMenu(index) ?? [] } }
+        guard let index = fileIndex(indexPath.row), let repository else { return }
+        // macOS と同じく、全ファイルを縦に並べて押したファイルの見出しから見せる（見出しで畳む・開く）。
+        let page = DiffViewController(stacking: changes, in: repository,
+                                      title: subject.isEmpty ? "Changes" : String(subject.prefix(60)), opening: index)
+        page.stackedFileMenu = { [weak self] file in self?.fileMenu(file) }
         navigationController?.pushViewController(page, animated: true)
     }
 
