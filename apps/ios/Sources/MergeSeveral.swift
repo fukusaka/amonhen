@@ -10,8 +10,9 @@ struct MergeSource: Equatable {
 
 /// いくつものブランチ・タグ・コミットを今のブランチに merge する（`git merge a b c`。1 つのコミットにまとめる
 /// octopus）。git は最後のもの以外でコンフリクトすると断るので、前もって調べ、そうなりそうなら、ぶつかるものを
-/// 最後に回すか、1 つずつ merge することを勧める（macOS と同じ）。iOS では順は選んだ順（上から）で、ドラッグでは
-/// 並べ替えない。ぶつかるものが 1 つなら「最後に回す」を選べる。
+/// 最後に回すか、1 つずつ merge することを勧める（macOS と同じ）。順は初めは選んだ順（上から）で、Change the
+/// Order… の一覧でドラッグして並べ替えられる（並べ替えたら、その順で調べ直す）。ぶつかるものが 1 つなら「最後に
+/// 回す」も選べる。
 extension RepositoryActions {
     func mergeSeveral(_ sources: [MergeSource], into branch: String?) {
         let target = branch ?? "HEAD"
@@ -33,13 +34,13 @@ extension RepositoryActions {
                 return inform("Already Up to Date", "\(target) already has all of them.")
             }
             let modes = MergeMode.allCases.filter { $0 != .fastForwardOnly }
-            let sheet = SyncSheet(title: "Merge \(sources.count) into \(target)?", ok: "Merge")
+            let sheet = SyncSheet(title: "Merge \(sources.count) into \(target)?", ok: "Merge", other: "Change the Order…")
             sheet.pickers = [
                 .init(title: "Integrate with", options: modes.map(\.title)),
                 .init(title: "Commits", options: ["One Merge Commit", "One by One"]),
             ]
             if let last {
-                sheet.pickers.append(.init(title: "Order", options: ["As Selected", "Put \(revs[last]) Last"]))
+                sheet.pickers.append(.init(title: "Order", options: ["As Listed", "Put \(revs[last]) Last"]))
             }
             let drawing = octopus?.drawing.map {
                 OctopusDrawingView($0, current: target, order: revs, subject: Self.mergeMessage(sources, into: branch))
@@ -92,6 +93,11 @@ extension RepositoryActions {
                 sheet.note = lines.joined(separator: "\n")
             }
             sheet.completion = { [self] choice, sheet in
+                if choice == .other, let host {
+                    let page = MergeOrderPage(sources: order(sheet)) { [self] reordered in mergeSeveral(reordered, into: branch) }
+                    let navigation = UINavigationController(rootViewController: page)
+                    return host.present(navigation, animated: true)
+                }
                 guard choice == .ok else { return }
                 let mode = modes[sheet.pickers[0].selected]
                 merge(order(sheet).map(\.rev), oneByOne: sheet.pickers[1].selected == 1, mode: mode)
@@ -142,5 +148,61 @@ extension RepositoryActions {
         }
         if branch != "main", branch != "master" { text += " into " + (branch ?? "HEAD") }
         return text
+    }
+}
+
+/// merge する順を並べ替える一覧（macOS のシートの一覧をドラッグするのと同じ）。上から merge する。
+final class MergeOrderPage: UITableViewController {
+    private var sources: [MergeSource]
+    private let done: ([MergeSource]) -> Void
+
+    init(sources: [MergeSource], done: @escaping ([MergeSource]) -> Void) {
+        self.sources = sources
+        self.done = done
+        super.init(style: .insetGrouped)
+        title = "Merge Order"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        tableView.isEditing = true
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
+            self?.dismiss(animated: true)
+        })
+        let button = UIBarButtonItem(title: "Done", primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            let sources = self.sources
+            dismiss(animated: true) { self.done(sources) }
+        })
+        button.style = .done
+        navigationItem.rightBarButtonItem = button
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sources.count }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        "They are merged from the top. git stops when one before the last conflicts, so put the one that conflicts last."
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        content.text = "\(indexPath.row + 1). \(sources[indexPath.row].rev)"
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle { .none }
+    override func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool { false }
+    override func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool { true }
+
+    override func tableView(_ tableView: UITableView, moveRowAt from: IndexPath, to: IndexPath) {
+        sources.insert(sources.remove(at: from.row), at: to.row)
+        // 番号を付け直す。
+        DispatchQueue.main.async { tableView.reloadData() }
     }
 }
