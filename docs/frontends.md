@@ -416,8 +416,8 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| GitHub through `gh` | ✓ | ✓ | ✓ | — | — | — | — |  |
-| Pull Requests (CI, draft, review; check out, open, copy URL) | ✓ | ✓ | ✓ | — | — | — | — |  |
+| GitHub through `gh` | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: the engine runs gh on the SSH host; login stays with that gh. Without gh the GitHub features don’t show. |
+| Pull Requests (CI, draft, review; check out, open, copy URL) | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: under Workspace in the sidebar, with the draft and CI marks and the author, branches and review on a second line. Tap to select the branch in History; the long-press menu copies the branch name or URL, checks out (gh pr checkout on the SSH host) or opens it in the browser. |
 | Create Pull Request (base, draft) | ✓ | ✓ | ✓ | — | — | — | — | macOS: The base is typed (the default branch at first). From a fork, to its parent.<br>GTK4: The base is typed (the default branch at first). From a fork, to its parent.<br>Windows: The base is typed (the default branch at first). From a fork, to its parent. |
 | Branch status popover (CI, pull request) | ✓ | ✓ | ✓ | — | — | — | — | Windows: Opens from the marks at the right edge of a branch's row (merged, gone, ahead/behind) and from the top of its right-click menu; a menu opened from the keyboard shows it as a dialog. |
 | Open on GitHub | ✓ | ✓ | ✓ | — | — | — | — |  |
