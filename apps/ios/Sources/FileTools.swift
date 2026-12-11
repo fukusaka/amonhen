@@ -250,6 +250,8 @@ final class BlameViewController: UITableViewController {
     /// 行ごとの、まとまりの番号と、まとまりの先頭か。
     private var blocks: [(index: Int, first: Bool)] = []
     private var failure: String?
+    /// 行ごとの構文の色（行の頭からの UTF-16 の位置。差分と同じ色）。
+    private var syntax: [Int: [(range: Range<Int>, kind: UInt8)]] = [:]
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
     init(path: String, rev: String?, repository: Repository, host: FileToolHost) {
@@ -296,6 +298,56 @@ final class BlameViewController: UITableViewController {
         }
         self.blame = blame
         tableView.reloadData()
+        colorSyntax(blame)
+    }
+
+    /// 行をつないだ文章を裏で解析し、行ごとに分けた色を付ける（macOS の Blame と同じ）。
+    private func colorSyntax(_ blame: Blame) {
+        let path = path
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var starts: [Int] = []
+            var position = 0
+            for line in blame.lines {
+                starts.append(position)
+                position += (line.t as NSString).length + 1
+            }
+            let text = blame.lines.map(\.t).joined(separator: "\n")
+            let spans = SyntaxSpans.highlight(path: path, text: text)?.withSpans { Array($0) } ?? []
+            guard !spans.isEmpty else { return }
+            var byRow: [Int: [(range: Range<Int>, kind: UInt8)]] = [:]
+            var row = 0
+            for span in spans {
+                var start = Int(span.start)
+                let end = Int(span.end)
+                // 行をまたぐ範囲（複数行のコメントなど）は、行ごとに分ける。
+                while start < end {
+                    while row + 1 < starts.count, starts[row + 1] <= start { row += 1 }
+                    let lineEnd = row + 1 < starts.count ? starts[row + 1] - 1 : position
+                    let stop = min(end, lineEnd)
+                    if stop > start { byRow[row, default: []].append((start - starts[row]..<stop - starts[row], span.kind)) }
+                    start = max(stop, lineEnd + 1)
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self, self.blame != nil else { return }
+                self.syntax = byRow
+                if let visible = self.tableView.indexPathsForVisibleRows { self.tableView.reloadRows(at: visible, with: .none) }
+            }
+        }
+    }
+
+    /// 構文の色を付けた行（タブは空白 4 つに）。
+    private func colored(_ text: String, row: Int) -> NSAttributedString {
+        // 空の行も 1 行の高さを取る（空のラベルは高さが 0 になり、番号が次の行と重なる）。
+        let text = text.isEmpty ? " " : text
+        let result = NSMutableAttributedString(string: text, attributes: [.font: Self.font, .foregroundColor: UIColor.label])
+        let length = result.length
+        for span in syntax[row] ?? [] where span.range.upperBound <= length {
+            result.addAttribute(.foregroundColor, value: SyntaxPalette.color(span.kind),
+                                range: NSRange(location: span.range.lowerBound, length: span.range.count))
+        }
+        result.mutableString.replaceOccurrences(of: "\t", with: "    ", options: [], range: NSRange(location: 0, length: length))
+        return result
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -322,7 +374,7 @@ final class BlameViewController: UITableViewController {
             cell.commit.text = nil
         }
         cell.number.text = "\(indexPath.row + 1)"
-        cell.code.text = line.t.replacingOccurrences(of: "\t", with: "    ")
+        cell.code.attributedText = colored(line.t, row: indexPath.row)
         cell.backgroundColor = block.index % 2 == 0 ? .systemBackground : .secondarySystemBackground
         cell.selectionStyle = commit.isCommitted ? .default : .none
         return cell
