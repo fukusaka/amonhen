@@ -18,18 +18,33 @@ struct BranchCleanup: Decodable, Sendable {
 }
 
 extension RepositoryActions {
-    /// 片付けてよいブランチ（既定のブランチに取り込み済み・上流が消えた）を並べ、選んだものをまとめて消す（Undo は 1 回で
-    /// まとめて戻す）。macOS と同じ。iOS では gh を使えないので、プルリクエストで（squash・rebase で）マージしたものは
-    /// 探さない。
+    /// 片付けてよいブランチ（既定のブランチに取り込み済み・プルリクエストでマージ済み・上流が消えた）を並べ、選んだもの
+    /// をまとめて消す（Undo は 1 回でまとめて戻す）。macOS と同じ。プルリクエストでマージしたもの（squash・rebase）は、
+    /// origin が GitHub で SSH 先に gh があるときだけ探す。
     func cleanUpBranches() {
         read("Couldn’t List the Branches to Clean Up", { [repository] in
-            try repository.info(["op": "branchCleanup", "pullRequests": [] as [Any]], as: BranchCleanup.self)
-        }) { [self] cleanup in
+            var merged: [MergedPullRequest] = []
+            var note: String?
+            if let gitHub = GitHub.repository(of: repository) {
+                do {
+                    // fork なら、元のリポジトリでその fork から出したもの。
+                    merged = try GitHub.mergedPullRequests(GitHub.target(gitHub, in: repository), in: repository)
+                } catch GitHub.Failure.missing {
+                    // gh がなければ探さない（知らせない。macOS と同じ）。
+                } catch {
+                    note = "Couldn’t read the merged pull requests: \(error.localizedDescription)"
+                }
+            }
+            let prs = merged.map { ["number": $0.number, "branch": $0.headRefName, "oid": $0.headRefOid] as [String: Any] }
+            return (try repository.info(["op": "branchCleanup", "pullRequests": prs], as: BranchCleanup.self), note)
+        }) { [self] cleanup, note in
             let base = cleanup.base ?? "main"
             guard !cleanup.branches.isEmpty else {
-                return inform("No Branches to Clean Up", "No branch is merged into \(base) or left without its upstream.")
+                return inform("No Branches to Clean Up",
+                              "No branch is merged into \(base), merged by a pull request, or left without its upstream."
+                                  + (note.map { "\n\n" + $0 } ?? ""))
             }
-            let sheet = CleanUpBranchesSheet(cleanup: cleanup) { [self] chosen in
+            let sheet = CleanUpBranchesSheet(cleanup: cleanup, note: note) { [self] chosen in
                 perform([["op": "deleteBranches", "branches": chosen.map { ["name": $0.name, "force": $0.force] as [String: Any] }]],
                         failure: "Couldn’t Delete the Branches")
             }
@@ -47,8 +62,11 @@ final class CleanUpBranchesSheet: UITableViewController {
     private let groups: [(title: String, branches: [BranchCleanup.Branch])]
     private var chosen: Set<String>
     private let onDelete: ([BranchCleanup.Branch]) -> Void
+    /// プルリクエストを読めなかったときの知らせ（説明の後に出す）。
+    private let note: String?
 
-    init(cleanup: BranchCleanup, onDelete: @escaping ([BranchCleanup.Branch]) -> Void) {
+    init(cleanup: BranchCleanup, note: String? = nil, onDelete: @escaping ([BranchCleanup.Branch]) -> Void) {
+        self.note = note
         let base = cleanup.base ?? "main"
         let titles: [(String, String)] = [
             ("merged", "Merged into \(base)"),
@@ -99,7 +117,8 @@ final class CleanUpBranchesSheet: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         // 説明は最後の節の下に 1 回だけ（macOS のダイアログの本文）。
         section == groups.count - 1
-            ? "Deletes the checked branches. The current branch, favorites and branches used by a worktree aren’t listed. You can Undo this." : nil
+            ? "Deletes the checked branches. The current branch, favorites and branches used by a worktree aren’t listed. You can Undo this."
+                + (note.map { "\n\n" + $0 } ?? "") : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

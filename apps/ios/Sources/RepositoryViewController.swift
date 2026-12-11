@@ -71,6 +71,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         history.onLoaded = { [weak self] refs in
             self?.loadForm()
             self?.loadWorktrees()
+            self?.loadGitHub()
             self?.sidebar.show(refs: refs)
             self?.stashes.show(refs: refs)
             self?.reflog.reload()
@@ -322,6 +323,28 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
     }
 
+    /// 前に GitHub を読んだとき（History を読み直すたびに読むが、30 秒は読み直さない。macOS と同じ）。
+    private var gitHubLoadedAt: Date?
+
+    /// origin が GitHub なら、SSH 先の gh で開いているプルリクエストを読んでサイドバーに出す。gh がなければ出さない。
+    private func loadGitHub() {
+        if let at = gitHubLoadedAt, Date().timeIntervalSince(at) < 30 { return }
+        gitHubLoadedAt = Date()
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            var target: PullRequestTarget?
+            var list: [PullRequest]?
+            if let gitHub = GitHub.repository(of: repository) {
+                target = try? GitHub.target(gitHub, in: repository)
+                list = target.flatMap { try? GitHub.pullRequests($0, in: repository) }
+            }
+            DispatchQueue.main.async { [weak self] in
+                // 読めなかったときは、前の一覧のまま（gh がない・GitHub でないなら空）。
+                guard let self, list != nil || target == nil else { return }
+                sidebar.show(pullRequests: list ?? [], target: target)
+            }
+        }
+    }
+
     /// 同じ SSH 先の `path` のリポジトリの場所。
     private func location(of path: String) -> String? {
         let rest = location.dropFirst("ssh://".count)
@@ -510,6 +533,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         var isPinned = false
         /// Working Copy の下の worktree の行。
         var worktree: WorktreeInfo?
+        /// Pull Requests の下のプルリクエストの行。
+        var pullRequest: PullRequest?
     }
 
     struct Mark: Hashable {
@@ -625,7 +650,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 cell.accessories = select + [.customView(configuration: self.tagMarkButtons(item))]
             } else {
                 var accessories: [UICellAccessory] = []
-                if let badge = item.badge { accessories.append(.label(text: badge)) }
+                if let badge = item.badge {
+                    // プルリクエストの CI の印は、成功を緑・失敗を赤に（macOS と同じ）。
+                    let ci = item.pullRequest?.ci
+                    let color: UIColor = ci == .failing ? .systemRed : ci == .passing ? .systemGreen : .secondaryLabel
+                    accessories.append(.label(text: badge, options: .init(tintColor: color)))
+                }
                 if !item.marks.isEmpty { accessories.append(.customView(configuration: Self.marks(item.marks))) }
                 if item.hasChildren { accessories.append(.outlineDisclosure(options: .init(style: .cell))) }
                 cell.accessories = select + accessories
@@ -700,6 +730,30 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         return Item(section: .workspace, name: w.path, target: nil, isHead: w.current, detail: detail, marks: marks,
                     title: "\(w.mark) \(w.name)", worktree: w)
     }
+    /// 開いているプルリクエスト（あるときだけ Workspace に Pull Requests の行を出し、その下に並べる。macOS と同じ）。
+    private var pullRequests: [PullRequest] = []
+    private var pullRequestTarget: PullRequestTarget?
+    /// Pull Requests の行を初めて出すときは開いておく。
+    private var pullRequestsFirstShown = true
+
+    func show(pullRequests: [PullRequest], target: PullRequestTarget?) {
+        pullRequestTarget = target
+        guard isViewLoaded, pullRequests != self.pullRequests else { return }
+        self.pullRequests = pullRequests
+        applyWorkspace()
+    }
+
+    private var pullRequestsItem: Item {
+        Item(section: .workspace, name: "Pull Requests", target: nil, isHead: false, detail: nil,
+             hasChildren: true, badge: "\(pullRequests.count)")
+    }
+
+    private func pullRequestItem(_ pr: PullRequest) -> Item {
+        let badge = [pr.isDraft ? "draft" : nil, pr.ciMark.isEmpty ? nil : pr.ciMark].compactMap { $0 }.joined(separator: " ")
+        return Item(section: .workspace, name: "#\(pr.number)", target: nil, isHead: false, detail: pr.summary,
+                    title: "#\(pr.number) \(pr.title)", badge: badge.isEmpty ? nil : badge, pullRequest: pr)
+    }
+
     /// コンフリクトのファイルの数（0 なら Conflicts の行を出さない）。
     private var conflicts = 0
 
@@ -775,19 +829,35 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     /// Stashes の行は stash があるときだけ（macOS と同じ）。最後の stash を消しても、開いている間は残す。
     private var showsStashes: Bool { (stashCount ?? 0) > 0 || page == .stashes }
 
+    /// Pull Requests の行を開いている（作り直した後に開き直す）。
+    private var pullRequestsOpen: Bool {
+        let snapshot = data.snapshot(for: .workspace)
+        return snapshot.items.contains { $0.name == "Pull Requests" && $0.hasChildren && snapshot.isExpanded($0) }
+    }
+
     private func applyWorkspace() {
         let selected = collectionView.indexPathsForSelectedItems?.first.flatMap { data.itemIdentifier(for: $0) }
         let wasWorkspace = selected.map { $0.section == .workspace } ?? false
+        // 作り直すと開閉が消えるので、先に読んでおく。
+        let pullRequestsWereOpen = pullRequestsOpen
         // macOS と同じく、Conflicts はあるときだけ History の下に出す。
         let workingCopy = workspaceItem(.workingCopy)
         apply(section: .workspace, [workingCopy, workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
             + (showsStashes ? [workspaceItem(.stashes)] : []) + (showsRangeDiff ? [workspaceItem(.rangeDiff)] : [])
-            + [workspaceItem(.reflog), workspaceItem(.settings)])
+            + [workspaceItem(.reflog)] + (pullRequests.isEmpty ? [] : [pullRequestsItem]) + [workspaceItem(.settings)])
         // worktree が 2 つ以上なら、Working Copy の下に並べる（macOS と同じ）。
-        if worktrees.count > 1 {
+        if worktrees.count > 1 || !pullRequests.isEmpty {
             var snapshot = data.snapshot(for: .workspace)
-            snapshot.append(worktrees.map(worktreeItem), to: workingCopy)
-            snapshot.expand([workingCopy])
+            if worktrees.count > 1 {
+                snapshot.append(worktrees.map(worktreeItem), to: workingCopy)
+                snapshot.expand([workingCopy])
+            }
+            // プルリクエストは Pull Requests の下に。初めて出すときは開き、後は開閉をそのままに。
+            if !pullRequests.isEmpty {
+                snapshot.append(pullRequests.map(pullRequestItem), to: pullRequestsItem)
+                if pullRequestsFirstShown || pullRequestsWereOpen { snapshot.expand([pullRequestsItem]) }
+                pullRequestsFirstShown = false
+            }
             data.apply(snapshot, to: .workspace, animatingDifferences: false)
         }
         if wasWorkspace { select(page) }
@@ -810,6 +880,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         case .workspace:
             if let w = item.worktree { return w.prunable != nil ? "questionmark.folder" : "folder" }
             if item.name == "Conflicts" { return "exclamationmark.triangle" }
+            if item.pullRequest != nil || item.name == "Pull Requests" { return "arrow.triangle.pull" }
             return switch page(of: item) {
             case .history: "clock"
             case .workingCopy: "square.and.pencil"
@@ -1455,7 +1526,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         if item.section == .branches, item.target == nil { return nil }
         guard item.section == .workspace else { return refMenu(item) }
         if let w = item.worktree { return worktreeMenu(w) }
-        guard item.name != "Conflicts" else { return nil }
+        if let pr = item.pullRequest { return pullRequestMenu(pr) }
+        guard item.name != "Conflicts", item.name != "Pull Requests" else { return nil }
         let page = Self.page(of: item)
         guard page == .workingCopy || page == .stashes else { return nil }
         let hasStashes = (stashCount ?? 0) > 0
@@ -1485,6 +1557,27 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                                          attributes: hasStashes ? [] : .disabled) { _ in self?.actions?.popLatestStash() })
             }
             return UIMenu(children: children)
+        })
+    }
+
+    /// プルリクエストの行の長押し（macOS のサイドバーの右クリック）。
+    private func pullRequestMenu(_ pr: PullRequest) -> UIContextMenuConfiguration? {
+        let actions = actions
+        let target = pullRequestTarget
+        return UIContextMenuConfiguration(actionProvider: { _ in
+            var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [
+                UIAction(title: "Copy Branch Name", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = pr.headRefName },
+                UIAction(title: "Copy URL", image: UIImage(systemName: "link")) { _ in UIPasteboard.general.string = pr.url },
+            ])]
+            if let actions, let target {
+                children.append(UIAction(title: "Checkout #\(pr.number)…", image: UIImage(systemName: "arrow.down.to.line")) { _ in
+                    actions.checkoutPullRequest(pr, target: target)
+                })
+            }
+            children.append(UIAction(title: "Open in Browser", image: UIImage(systemName: "safari")) { _ in
+                if let url = URL(string: pr.url) { UIApplication.shared.open(url) }
+            })
+            return UIMenu(title: "#\(pr.number) \(pr.title)", children: children)
         })
     }
 
@@ -1877,6 +1970,18 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             if w.prunable == nil { actions?.onOpenWorktree?(w.path) }
         } else if item.section == .workspace, item.name == "Conflicts" {
             onConflicts?()
+        } else if let pr = item.pullRequest {
+            // プルリクエストのブランチが手元にあれば、History でそこを選ぶ（macOS と同じ）。
+            collectionView.deselectItem(at: indexPath, animated: true)
+            let refs = refs?.items ?? []
+            let branch = refs.first { $0.kind == .remote && $0.name.hasSuffix("/" + pr.headRefName) }
+                ?? refs.first { $0.kind == .local && $0.name == pr.headRefName }
+            if let target = branch?.target { onSelect?(target) }
+        } else if item.section == .workspace, item.hasChildren {
+            collectionView.deselectItem(at: indexPath, animated: false)
+            var snapshot = data.snapshot(for: item.section)
+            if snapshot.isExpanded(item) { snapshot.collapse([item]) } else { snapshot.expand([item]) }
+            data.apply(snapshot, to: item.section, animatingDifferences: true)
         } else if item.section == .workspace {
             onWorkspace?(Self.page(of: item))
         } else if item.section == .subtrees {
