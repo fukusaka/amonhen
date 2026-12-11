@@ -163,8 +163,7 @@ struct PathRow: View {
     let key: String
     let prompt: String
     private static let pick = "\u{1}file"
-    @State private var typing = false
-    @State private var text = ""
+    @State private var browsing = false
 
     private var current: String { model.effective(key)?.value ?? "" }
     /// 欄にはファイルの名前だけ（パスは ⓘ に出る。長いパスで欄が折り返さないように）。
@@ -180,26 +179,17 @@ struct PathRow: View {
             }
             .pickerStyle(.menu)
         }
-        .alert(question, isPresented: $typing) {
-            TextField(prompt, text: $text)
-                .keyboardType(.asciiCapable)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Set") {
-                let value = text.trimmingCharacters(in: .whitespaces)
-                if !value.isEmpty, value != current { model.set(key, value) }
+        .sheet(isPresented: $browsing) {
+            HostFilePicker(repository: model.repository, title: question, host: model.host, current: current, prompt: prompt) { value in
+                if value != current { model.set(key, value) }
             }
-        } message: {
-            Text(model.host.map { "A path on \($0)." } ?? "A path.")
         }
     }
 
     private func choose(_ value: String) {
         if value == current { return }
         if value == Self.pick {
-            text = current
-            typing = true
+            browsing = true
         } else if value.isEmpty {
             // 上の段で決めたものは消せないので、ここでは上書きを消す（上の段にあればそれが効く）。
             model.set(key, nil)
@@ -254,8 +244,7 @@ struct TemplateRow: View {
     let model: RepositorySettingsModel
     static let libraryKey = "amonhen.commitTemplate", fileKey = "commit.template"
     private static let pick = "\u{1}file", own = "\u{1}own"
-    @State private var typing = false
-    @State private var text = ""
+    @State private var browsing = false
 
     enum Choice: Equatable { case none, shared(String), own, file(String) }
 
@@ -312,21 +301,14 @@ struct TemplateRow: View {
             }
             .pickerStyle(.menu)
         }
-        .alert("Message template", isPresented: $typing) {
-            TextField("~/.gitmessage", text: $text)
-                .keyboardType(.asciiCapable)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Set") {
-                let value = text.trimmingCharacters(in: .whitespaces)
-                guard !value.isEmpty else { return }
+        .sheet(isPresented: $browsing) {
+            let file: String = if case .file(let f) = choice { f } else { "" }
+            HostFilePicker(repository: model.repository, title: "Message template", host: model.host, current: file,
+                           prompt: "~/.gitmessage") { value in
                 var writes: [(key: String, value: String?)] = [(Self.fileKey, value)]
                 if model.local(Self.libraryKey) != nil { writes.append((Self.libraryKey, nil)) }
                 model.set(writes)
             }
-        } message: {
-            Text(model.host.map { "A template file on \($0)." } ?? "A template file.")
         }
     }
 
@@ -341,8 +323,7 @@ struct TemplateRow: View {
             }
             if model.local(Self.libraryKey) != nil { model.set(Self.libraryKey, nil) }
         } else if value == Self.pick {
-            if case .file(let f) = choice { text = f } else { text = "" }
-            typing = true
+            browsing = true
         } else if value.isEmpty {
             var writes: [(key: String, value: String?)] = []
             if model.local(Self.fileKey) != nil { writes.append((Self.fileKey, nil)) }
