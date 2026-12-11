@@ -1909,6 +1909,32 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         search.hidesNavigationBarDuringPresentation = false
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = true
+        navigationItem.leftItemsSupplementBackButton = true
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        updateExpandButton()
+    }
+
+    /// ⤢: 詳細を窓いっぱいに広げる・戻す（macOS の詳細の欄の ⤢）。列が並んでいるとき（iPad など）だけ。
+    private func updateExpandButton() {
+        guard let split = splitViewController, !split.isCollapsed else {
+            if navigationItem.leftBarButtonItem != nil { navigationItem.leftBarButtonItem = nil }
+            return
+        }
+        let expanded = split.displayMode == .secondaryOnly
+        let symbol = expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+        if navigationItem.leftBarButtonItem?.image == UIImage(systemName: symbol) { return }
+        let item = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction { [weak self] _ in
+            guard let split = self?.splitViewController else { return }
+            UIView.animate(withDuration: 0.25) {
+                split.preferredDisplayMode = split.displayMode == .secondaryOnly ? .twoBesideSecondary : .secondaryOnly
+            }
+            self?.updateExpandButton()
+        })
+        item.accessibilityLabel = expanded ? "Restore Columns" : "Expand Details"
+        navigationItem.leftBarButtonItem = item
     }
 
     /// 今の一致の行（macOS の Find の次・前）。その行の一致は濃い色で出す。
