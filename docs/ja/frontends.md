@@ -73,7 +73,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | リモートとそのブランチ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | リモートのメニュー: 追加・名前の変更・URL の変更・削除・Prune | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: Add Remote… はメインビューのアプリと同じシート（Name・Fetch URL・Push URL・指す先・Check Connection）。アプリの 1 つの Edit… のシートの代わりに Rename…・Edit URL…・Edit Push URL…・Check Connection。<br>CLI: `amonhen run` から。<br>TUI: 命令の一覧の Add Remote。サイドバーのリモートのブランチの上で `e` で名前と URL を直し、`X` で Prune、`x` で消す。<br>iOS: サイドバーの Remotes は Mac と同じくリモートごとにブランチをまとめる。見出しの長押しで Fetch All・Add Remote…、リモートの長押しで Copy URL・Fetch・Edit…・Prune…・Remove…。 |
 | Pull Requests のグループ | ✓ | ✓ | ✓ | — | — | — | — |  |
-| Submodules のグループ（Update・新しい窓で開く） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | △ | CLI: `submodule`・`submodule update`。<br>TUI: サイドバーの Submodules の節。Enter でその submodule で TUI を開き直す。命令の一覧に Update Submodules。<br>iOS: submodule の行を押すと、このリポジトリと替えて開く（窓はない）。 |
+| Submodules のグループ（Update・新しい窓で開く） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: `submodule`・`submodule update`。<br>TUI: サイドバーの Submodules の節。Enter でその submodule で TUI を開き直す。命令の一覧に Update Submodules。<br>iOS: submodule を押すとこのリポジトリと替えて開く。iPad ではメニューの Open in New Window で新しい窓に開ける（iPhone は窓が 1 つ）。 |
 | submodule の印（取り出していない・違うコミット・中の変更・コンフリクト）とメニュー: Update…（中の submodule も・追うブランチの最新）・URL の編集・追うブランチ・外す（.git/modules も消せる）・追加・Sync URLs | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: Remove は 2 つのボタンで、.git/modules を残すか一緒に消すかを聞く。<br>CLI: `submodule`（`add`・`remove`・`set-url`・`set-branch`・`sync`）。<br>TUI: 行の右端に印。コマンドの一覧に Update Submodules・Add Submodule、submodule の行で `e` URL、`B` 追うブランチ、`x` 外す（`d` で .git/modules も消す）、`y` Sync URLs。<br>iOS: Update… はサブメニュー（--recursive・--remote・両方）。Remove は `.git/modules` を残すか消すかの 2 つのボタンで聞く。 |
 | submodule: リポジトリのデータを .git/modules に移す・それぞれで命令を動かす | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: Run in Each Submodule… の出力は出力パネルに出る（アプリの Activity にあたる）。<br>CLI: `submodule absorb`・`submodule foreach`。<br>TUI: submodule の行で `a`・`F`。命令の出力は `!` で出す。<br>iOS: Run in Each Submodule… の出力は終わってから見せる。 |
 | Working Copy の下の worktree と変更の数（✎ ⌂ ⑂） | ✓ | ✓ | ✓ | ✓ | △ | △ | ✓ | VSCode: 印は行のアイコン。ほかの worktree が checkout しているブランチは ⌂ か ⑂ だけ（worktree の名前はツールチップ）で、Checkout の代わりに Open Worktree。<br>CLI: `worktree list --changes`。<br>TUI: 2 つ以上あればサイドバーに（フォルダ・ブランチ・変更の数）。Working Copy の下ではない。<br>iOS: 2 つ以上あるとき、Working Copy の下に。 |
@@ -85,7 +85,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | 窓の中のリポジトリのタブ | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 後ろのタブもリポジトリを開いたまま。戻ると、離れたときの画面を描き直す。<br>TUI: タブも窓もない。ほかの worktree で Enter、Quick Open で、TUI をそこで開き直す。 |
 | 別の窓（New Window） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: New Window は今のリポジトリの窓を開き、Repositories を出す。タブは引いてほかの窓へ移すか、外へ引き出して新しい窓にする。Window のメニューに窓が並ぶ。 |
-| 起動時に窓とタブを戻す | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: 開いたまま終えたリポジトリを開き直す（1 つだけ。閉じると忘れる）。 |
+| 起動時に窓とタブを戻す | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: 窓ごとに開いていたリポジトリをその窓で開き直す（iPad は窓ごと。リポジトリを閉じると忘れる）。 |
 | SSH・daemon のリポジトリのつなぎ中のタブ（Cancel・Try Again） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | 題に未コミットの ● と ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: タブの名前に出る。<br>Windows: 窓のタイトルとそれぞれのタブの名前に。<br>TUI: 一番上の行にブランチと ahead/behind。<br>iOS: サイドバーの題と scene の題（リポジトリの名前）に。 |
 | 最後の窓を閉じてもアプリは終わらない | ✓ | — | — | n/a | n/a | n/a | — | GTK4: GTK のアプリの既定と同じく終わる。<br>Windows: Windows のアプリと同じく終わる。 |

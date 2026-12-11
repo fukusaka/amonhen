@@ -369,6 +369,8 @@ final class RepositoryActions {
     var worktrees: [WorktreeInfo] = []
     /// worktree をリポジトリとして開く（SSH 先の上のパス）。
     var onOpenWorktree: ((String) -> Void)?
+    /// SSH 先のそのパスのリポジトリを新しい窓で開く（iPad）。
+    var onOpenInNewWindow: ((String) -> Void)?
     /// History に切り替えて HEAD のコミットを選ぶ（ブランチの名前の長押し）。
     var onGoToHead: (() -> Void)?
     /// History の範囲の選択（今のブランチのボタンの長押しに足す）。

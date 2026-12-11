@@ -7,6 +7,16 @@ final class ConnectViewController: UIViewController {
     private let open = UIButton(configuration: .filled())
     private let status = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    /// 開いたらすぐつなぐ場所（この窓が前に開いていたもの、新しい窓で開くよう頼まれたもの）。
+    private let initial: String?
+
+    init(initial: String? = nil) {
+        self.initial = initial
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -34,11 +44,12 @@ final class ConnectViewController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
         ])
-        if ProcessInfo.processInfo.environment["AMONHEN_LOCATION"] != nil {
-            connect()
-        } else if let open = UserDefaults.standard.string(forKey: "openLocation") {
-            // 前に開いたまま終えたリポジトリを開き直す。つなげなければこの画面に残る（Open でやり直せる）。
+        if let open = initial {
+            // 前に開いたまま終えたリポジトリ（窓ごと）か、新しい窓で開くもの。つなげなければこの画面に残る（Open で
+            // やり直せる）。
             location.text = open
+            connect()
+        } else if ProcessInfo.processInfo.environment["AMONHEN_LOCATION"] != nil {
             connect()
         }
     }
@@ -58,10 +69,13 @@ final class ConnectViewController: UIViewController {
                     // リポジトリの窓に替える。閉じたらこの画面に戻る。
                     guard let window = view.window else { return }
                     let connect = window.rootViewController
+                    let scene = window.windowScene?.delegate as? SceneDelegate
+                    scene?.openLocation = text
                     window.rootViewController = RepositoryViewController(
                         repository: repository, location: text, connected: connected,
                         close: { [weak window] in
                             UserDefaults.standard.removeObject(forKey: "openLocation")
+                            scene?.openLocation = nil
                             window?.rootViewController = connect
                         })
                 case let .failure(error):

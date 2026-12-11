@@ -136,6 +136,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.repositoryPath = RepositoryLocation.path(location)
         actions.location = location
         actions.onOpenWorktree = { [weak self] path in self?.openWorktree(path) }
+        actions.onOpenInNewWindow = { [weak self] path in
+            if let target = self?.location(of: path) { SceneDelegate.openInNewWindow(target) }
+        }
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
         actions.install(on: stashes.navigationItem)
@@ -319,12 +322,17 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
     }
 
+    /// 同じ SSH 先の `path` のリポジトリの場所。
+    private func location(of path: String) -> String? {
+        let rest = location.dropFirst("ssh://".count)
+        guard location.hasPrefix("ssh://"), let slash = rest.firstIndex(of: "/") else { return nil }
+        return "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path)
+    }
+
     /// 別の worktree をリポジトリとして開き、この画面と替える（閉じると同じく接続の画面に戻る）。macOS は同じ窓の中で
     /// 書き込む先を替えるが、iOS ではその worktree のリポジトリを開き直す。
     private func openWorktree(_ path: String) {
-        let rest = location.dropFirst("ssh://".count)
-        guard location.hasPrefix("ssh://"), let slash = rest.firstIndex(of: "/") else { return }
-        let target = "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path)
+        guard let target = location(of: path) else { return }
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let waiting = UIAlertController(title: "Opening “\(name)”…", message: nil, preferredStyle: .alert)
         present(waiting, animated: true)
@@ -337,6 +345,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                     switch result {
                     case let .success(opened):
                         guard let window = self.view.window else { return }
+                        (window.windowScene?.delegate as? SceneDelegate)?.openLocation = target
                         window.rootViewController = RepositoryViewController(
                             repository: opened, location: target, connected: Date().timeIntervalSince(started), close: self.close)
                     case let .failure(error):
@@ -985,6 +994,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             var open: [UIMenuElement] = []
             if state.initialized {
                 open.append(UIAction(title: "Open", image: UIImage(systemName: "arrow.up.forward.app")) { _ in actions.openSubmodule(name) })
+                // macOS の Open in New Window（窓をいくつも開ける iPad だけ）。
+                if SceneDelegate.canOpenWindows {
+                    open.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus")) { _ in
+                        actions.openSubmodule(name, newWindow: true)
+                    })
+                }
             }
             open.append(UIAction(title: "Update \(name)", image: UIImage(systemName: "arrow.down.circle")) { _ in
                 actions.updateSubmodules([name])

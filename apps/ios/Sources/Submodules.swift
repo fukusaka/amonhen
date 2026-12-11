@@ -61,10 +61,11 @@ extension RepositoryActions {
                 failure: "Couldn’t Move the Repository Data")
     }
 
-    /// submodule を SSH 先の上のリポジトリとして開く（worktree を開くのと同じ）。
-    func openSubmodule(_ path: String) {
+    /// submodule を SSH 先の上のリポジトリとして開く（worktree を開くのと同じ）。`newWindow` なら新しい窓で（iPad）。
+    func openSubmodule(_ path: String, newWindow: Bool = false) {
         guard !repositoryPath.isEmpty else { return }
-        onOpenWorktree?((repositoryPath as NSString).appendingPathComponent(path))
+        let full = (repositoryPath as NSString).appendingPathComponent(path)
+        newWindow ? onOpenInNewWindow?(full) : onOpenWorktree?(full)
     }
 
     /// Add Submodule…: URL・場所・追うブランチ（なくてもよい）。場所が空なら URL から決める（git の既定）。
