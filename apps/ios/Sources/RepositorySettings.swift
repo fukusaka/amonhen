@@ -730,10 +730,13 @@ private struct WorkingCopyPage: View {
 
 /// Keys and Values（macOS の git の設定の表）。Basic はページ群が尋ねるキー（設定してあってもなくても）、Customized は
 /// このリポジトリ（と worktree）で決めているキー、All は git が読むキーすべて。行は効いている値と設定元（macOS の
-/// Combined）。押すとこのリポジトリの値を書き、スワイプでこのリポジトリの値を消す。組はキーの最初の部分。
+/// Combined）か、段ごとの値（macOS の Levels。表の列の代わりに段ごとの行で、効いている値は太字）。押すとこのリポジトリの
+/// 値を書き、スワイプでこのリポジトリの値を消す。組はキーの最初の部分。
 private struct KeysAndValuesPage: View {
     let model: RepositorySettingsModel
     @AppStorage("settings.config.mode") private var mode = "customized"
+    /// 値の出し方: combined（効いている値と設定元）か levels（段ごと）。macOS と同じく初めは Levels。
+    @AppStorage("settings.config.columns") private var columns = "levels"
     @State private var filter = ""
     @State private var editing: String?
     @State private var adding = false
@@ -753,12 +756,15 @@ private struct KeysAndValuesPage: View {
         let value: String
         let scope: String
         let local: Bool
+        /// 段ごとの値（system・global・local・worktree の順。複数あれば改行で）。
+        var levels: [(scope: String, value: String)] = []
         var id: String { key.lowercased() }
         var group: String { String(key.split(separator: ".").first ?? "") }
     }
 
     private var rows: [Row] {
         var byKey: [String: (key: String, scope: String, values: [String], local: Bool)] = [:]
+        var levels: [String: [(scope: String, value: String)]] = [:]
         var order: [String] = []
         let canonical = Dictionary(model.knownKeys.map { ($0.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         for e in model.entries {
@@ -769,10 +775,15 @@ private struct KeysAndValuesPage: View {
             byKey[k]!.scope = e.scope
             byKey[k]!.values.append(e.value)
             if e.scope == "local" || e.scope == "worktree" { byKey[k]!.local = true }
+            if let last = levels[k]?.last, last.scope == e.scope {
+                levels[k]![levels[k]!.count - 1].value += "\n" + e.value
+            } else {
+                levels[k, default: []].append((e.scope, e.value))
+            }
         }
         func blank(_ k: String) -> Row { Row(key: canonical[k] ?? k, value: "", scope: "", local: false) }
         func row(_ k: String) -> Row? {
-            byKey[k].map { Row(key: $0.key, value: $0.values.joined(separator: "\n"), scope: $0.scope, local: $0.local) }
+            byKey[k].map { Row(key: $0.key, value: $0.values.joined(separator: "\n"), scope: $0.scope, local: $0.local, levels: levels[k] ?? []) }
         }
         var rows: [Row]
         switch mode {
@@ -796,6 +807,13 @@ private struct KeysAndValuesPage: View {
                 Text("Basic").tag("basic")
                 Text("Customized").tag("customized")
                 Text("All").tag("all")
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            Picker("Values", selection: $columns) {
+                Text("Combined").tag("combined")
+                Text("Levels").tag("levels")
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
@@ -857,6 +875,15 @@ private struct KeysAndValuesPage: View {
                 .font(.system(.body, design: .monospaced).weight(.semibold))
             if row.scope.isEmpty {
                 Text("git’s default").font(.caption).foregroundStyle(.secondary)
+            } else if columns == "levels" {
+                // 段ごとに「段: 値」。効いている段（最後の段）の値は太字。
+                ForEach(Array(row.levels.enumerated()), id: \.offset) { item in
+                    let effective = item.element.scope == row.scope
+                    (Text(model.scopeLabel(item.element.scope) + ": ").font(.caption).foregroundStyle(.secondary)
+                        + Text(item.element.value.isEmpty ? "(empty)" : item.element.value)
+                        .font(.system(.callout, design: .monospaced).weight(effective ? .bold : .regular))
+                        .foregroundStyle(effective ? .primary : .secondary))
+                }
             } else {
                 Text(row.value.isEmpty ? "(empty)" : row.value)
                     .font(.system(.callout, design: .monospaced))
