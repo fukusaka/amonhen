@@ -2428,6 +2428,8 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         let page = DiffViewController(stacking: changes, in: repository,
                                       title: subject.isEmpty ? "Changes" : String(subject.prefix(60)), opening: index)
         page.stackedFileMenu = { [weak self] file in self?.fileMenu(file) }
+        // 詳細を探しているなら、差分の中も同じ語で探す。
+        page.initialFind = findText
         navigationController?.pushViewController(page, animated: true)
     }
 

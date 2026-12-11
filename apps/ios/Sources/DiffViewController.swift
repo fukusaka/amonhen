@@ -4,7 +4,7 @@ import UIKit
 
 /// 1 つのファイルの差分。行の番号（前・後）、追加・削除・hunk の見出しの地の色、変わった単語の強調、構文の色を
 /// macOS と同じ色で付ける。差分は SSH 先から受け取るので裏で読み、構文の色は後から付ける。
-final class DiffViewController: UITableViewController {
+final class DiffViewController: UITableViewController, UISearchResultsUpdating, UISearchBarDelegate {
     /// 行の stage の仕方（macOS の Settings > Diff & Merge > Staging lines。Settings の This App）。
     enum LineStaging: String { case select, bar }
     static let lineStagingKey = "lineStageStyle"
@@ -97,6 +97,14 @@ final class DiffViewController: UITableViewController {
     private lazy var stickyHeader: UIButton = makeStickyHeader()
     private var stickyFile: Int?
     private var stickyTitle: String?
+    /// 差分の中を探す（コミットの差分のページ。macOS の詳細の Find）。開いたときの語。
+    var initialFind: String?
+    /// 探している語（空なら探していない）と、一致する行・今の一致の行。
+    private var findText = ""
+    private var findRows: [Int] = []
+    private var currentFind: Int?
+    /// 帯のふだんのボタン（探している間は件数・前・次に替える）。
+    private var normalBarItems: [UIBarButtonItem]?
     /// 長押しのメニューを出している間（閉じ終わる前に表を読み直すと、UIKit が隠した元のセルが空白のまま
     /// 別の行に使われる）。その間に届いた差分は、閉じ終わってから出す。
     private var menuShown = false
@@ -166,6 +174,7 @@ final class DiffViewController: UITableViewController {
         updateWhitespaceButton()
         if !canIgnoreWhitespace { setBarItems([]) }
         updateSideSwitch()
+        if stackedFiles != nil { setUpFind() }
         start()
     }
 
@@ -205,7 +214,8 @@ final class DiffViewController: UITableViewController {
             file.accessibilityLabel = "File"
             all.append(file)
         }
-        navigationItem.rightBarButtonItems = all + items
+        normalBarItems = all + items
+        if findText.isEmpty { navigationItem.rightBarButtonItems = all + items }
     }
 
     /// 無視する空白を選ぶボタン（macOS の差分の帯の WhitespacePopUp）。無視している間は色を付ける。
@@ -403,6 +413,7 @@ final class DiffViewController: UITableViewController {
             tableView.layoutIfNeeded()
             tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
         }
+        if !findText.isEmpty { refreshFind(scroll: scrollToRow == nil && keepOffset == nil) }
         if let keepOffset {
             self.keepOffset = nil
             tableView.layoutIfNeeded()
@@ -759,6 +770,93 @@ final class DiffViewController: UITableViewController {
         tableView.bringSubviewToFront(stickyHeader)
     }
 
+    // MARK: - 差分の中を探す
+
+    private func setUpFind() {
+        let search = UISearchController(searchResultsController: nil)
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = "Find in Diff"
+        search.searchBar.autocapitalizationType = .none
+        search.searchBar.delegate = self
+        search.hidesNavigationBarDuringPresentation = false
+        if let initialFind, !initialFind.isEmpty {
+            search.searchBar.text = initialFind
+            findText = initialFind
+        }
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let text = searchController.searchBar.text ?? ""
+        guard text != findText else { return }
+        findText = text
+        currentFind = nil
+        refreshFind(scroll: true)
+    }
+
+    /// Return で次の一致へ。
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+        stepFind(forward: true)
+    }
+
+    /// 一致する行を数え直して色を付け直す。`scroll` なら最初の一致（今の一致があればそれ）へ送る。畳んだファイルは探さない。
+    private func refreshFind(scroll: Bool) {
+        guard let diff, message == nil, !findText.isEmpty else {
+            findRows = []
+            currentFind = nil
+            tableView.reloadData()
+            return updateFindButtons()
+        }
+        let query = findText
+        findRows = (0..<diff.rowCount).filter { row in
+            diff.text(row: row).range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+        if let current = currentFind, !findRows.contains(current) { currentFind = nil }
+        if currentFind == nil, scroll {
+            let top = tableView.indexPathsForVisibleRows?.first?.row ?? 0
+            currentFind = findRows.first { $0 >= top } ?? findRows.first
+        }
+        tableView.reloadData()
+        updateFindButtons()
+        if scroll, let currentFind { tableView.scrollToRow(at: IndexPath(row: currentFind, section: 0), at: .middle, animated: true) }
+    }
+
+    /// 次（`forward`）か前の一致の行へ送る。端では反対の端へ回る。
+    private func stepFind(forward: Bool) {
+        guard !findRows.isEmpty else { return }
+        let next: Int
+        if let current = currentFind {
+            next = forward ? (findRows.first { $0 > current } ?? findRows[0]) : (findRows.last { $0 < current } ?? findRows[findRows.count - 1])
+        } else {
+            next = forward ? findRows[0] : findRows[findRows.count - 1]
+        }
+        let old = currentFind
+        currentFind = next
+        tableView.reloadRows(at: [old, next].compactMap { $0 }.map { IndexPath(row: $0, section: 0) }, with: .none)
+        tableView.scrollToRow(at: IndexPath(row: next, section: 0), at: .middle, animated: true)
+        updateFindButtons()
+    }
+
+    /// 探している間の帯のボタン: 何件目か・前・次（ふだんのボタンの代わり）。
+    private func updateFindButtons() {
+        guard !findText.isEmpty else {
+            navigationItem.rightBarButtonItems = normalBarItems
+            return
+        }
+        let up = UIBarButtonItem(image: UIImage(systemName: "chevron.up"), primaryAction: UIAction { [weak self] _ in self?.stepFind(forward: false) })
+        up.accessibilityLabel = "Previous Match"
+        let down = UIBarButtonItem(image: UIImage(systemName: "chevron.down"), primaryAction: UIAction { [weak self] _ in self?.stepFind(forward: true) })
+        down.accessibilityLabel = "Next Match"
+        up.isEnabled = !findRows.isEmpty
+        down.isEnabled = !findRows.isEmpty
+        let position = currentFind.flatMap { findRows.firstIndex(of: $0) }
+        let count = UIBarButtonItem(title: findRows.isEmpty ? "Not Found" : position.map { "\($0 + 1) of \(findRows.count)" } ?? "\(findRows.count) Found")
+        count.isEnabled = false
+        navigationItem.rightBarButtonItems = [down, up, count]
+    }
+
     // MARK: - hunk・行の操作
 
     override func tableView(
@@ -944,6 +1042,16 @@ final class DiffViewController: UITableViewController {
         if isFile, let stackedFiles, let file = fileHeaderRows.firstIndex(of: row) {
             let folded = stackedFiles.collapsed.indices.contains(file) && stackedFiles.collapsed[file]
             attributed.insert(Self.disclosure(folded), at: 0)
+        }
+        if !findText.isEmpty, findRows.contains(row) {
+            var range = text.startIndex..<text.endIndex
+            let offset = attributed.length - length
+            while let found = text.range(of: findText, options: [.caseInsensitive, .diacriticInsensitive], range: range) {
+                let r = NSRange(found, in: text)
+                attributed.addAttribute(.backgroundColor, value: row == currentFind ? UIColor.systemOrange : UIColor.systemYellow.withAlphaComponent(0.5),
+                                        range: NSRange(location: r.location + offset, length: r.length))
+                range = found.upperBound..<text.endIndex
+            }
         }
         cell.line.attributedText = attributed
         // 隙間の行: 左に関数名、右に隠している・見せている行の数（押すと開く・畳むメニュー）。
