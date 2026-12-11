@@ -226,6 +226,10 @@ final class HistoryViewController: UITableViewController {
         cell.show(labels: allLabels(row: row))
         cell.show(signature: signature(row: row, chunk: chunk))
         cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
+        cell.onLabels = { [weak self, weak tableView, weak cell] view in
+            guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row else { return }
+            self.showRefs(row: row, from: view)
+        }
         cell.onSeal = { [weak self, weak tableView, weak cell] view in
             guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row,
                   let id = self.history?.commitID(row: row) else { return }
@@ -282,6 +286,19 @@ final class HistoryViewController: UITableViewController {
         }
         verifyWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// 札を押したときの吹き出し: そのコミットのブランチ・タグの名前をすべて、切らずに並べる（macOS と同じ）。
+    private func showRefs(row: Int, from view: UIView) {
+        let labels = allLabels(row: row)
+        guard !labels.isEmpty else { return }
+        let controller = UIHostingController(rootView: RefListView(labels: labels))
+        controller.preferredContentSize = controller.sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude))
+        controller.modalPresentationStyle = .popover
+        controller.popoverPresentationController?.sourceView = view
+        controller.popoverPresentationController?.delegate = self
+        controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        present(controller, animated: true)
     }
 
     /// 印を押したときの署名の吹き出し（macOS のコミットの詳しい情報の吹き出しと同じ中身）。
@@ -769,6 +786,13 @@ final class CommitCell: UITableViewCell {
 
     @objc private func sealTapped() { onSeal?(seal) }
 
+    /// 札を押したとき（すべての名前の吹き出しを開く）。
+    var onLabels: ((UIView) -> Void)?
+
+    @objc private func labelTapped(_ gesture: UITapGestureRecognizer) {
+        gesture.view.map { onLabels?($0) }
+    }
+
     func show(signature: SignatureStatus?) {
         seal.isHidden = signature == nil
         guard let signature else { return }
@@ -783,7 +807,11 @@ final class CommitCell: UITableViewCell {
         if labels.count > Self.names {
             chips.append(Self.chip("+\(labels.count - Self.names)", colors: (UIColor.systemGray.withAlphaComponent(0.25), .label)))
         }
-        for (i, chip) in chips.enumerated() { line.insertArrangedSubview(chip, at: i) }
+        for (i, chip) in chips.enumerated() {
+            chip.isUserInteractionEnabled = true
+            chip.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(labelTapped(_:))))
+            line.insertArrangedSubview(chip, at: i)
+        }
     }
 
     private static func chip(_ text: String, colors: (fill: UIColor, ink: UIColor)) -> UIView {
@@ -882,5 +910,30 @@ extension HistoryViewController: UIPopoverPresentationControllerDelegate {
     /// iPhone でも吹き出しのまま（全画面のシートにしない）。
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
         .none
+    }
+}
+
+/// 札を押したときの吹き出しの中身: 見出しと、1 行に 1 つの名前（札と同じ色の印。名前は切らずに折り返し、選んで
+/// コピーできる。macOS と同じ）。
+struct RefListView: View {
+    let labels: [RefLabel]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Branches and Tags").font(.subheadline.weight(.semibold)).padding(.bottom, 2)
+            ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color(label.colors.fill.withAlphaComponent(1)))
+                        .frame(width: 8, height: 8)
+                    Text(label.name)
+                        .font(.footnote.weight(label.isHead ? .semibold : .regular))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
