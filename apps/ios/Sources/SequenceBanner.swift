@@ -14,6 +14,9 @@ final class SequenceBanner: UIView {
     /// 当たらなかったパッチを 3-way で当て直す（git am で 3-way なしで止まったとき）。
     private let retry = UIButton(configuration: .filled())
     private let abort = UIButton(configuration: .gray())
+    /// マーカーの残っていないコンフリクトのファイルを解決済みにする（macOS の Mark N Without Markers Resolved）。
+    private let markResolved = UIButton(configuration: .tinted())
+    private var withoutMarkers: [String] = []
     /// 帯の中身（この下は home indicator の余白で、色だけ敷く）。
     let content = UIStackView()
     /// 中身の下の余白（窓の下の端の home indicator の分。窓の safe area から入れる）。
@@ -34,6 +37,7 @@ final class SequenceBanner: UIView {
     var onSkip: (() -> Void)?
     var onRetryThreeWay: (() -> Void)?
     var onAbort: (() -> Void)?
+    var onMarkResolved: (([String]) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -61,7 +65,7 @@ final class SequenceBanner: UIView {
         for (button, name, action) in [
             (workingCopy, "Working Copy", #selector(openWorkingCopy)), (continueButton, "Continue", #selector(continueSequence)),
             (skip, "Skip", #selector(skipStep)), (abort, "Abort", #selector(abortSequence)),
-            (retry, "Retry 3-Way", #selector(retryThreeWay)),
+            (retry, "Retry 3-Way", #selector(retryThreeWay)), (markResolved, "", #selector(markWithoutMarkersResolved)),
         ] {
             button.configuration?.title = name
             button.configuration?.buttonSize = .small
@@ -81,7 +85,10 @@ final class SequenceBanner: UIView {
         // 帯の高さは中身で決める（中身を伸ばさない）。
         content.setContentHuggingPriority(.required, for: .vertical)
         content.spacing = 8
+        // iPhone の幅ではほかのボタンと 1 行に収まらないので、出すときは自分の行に。
+        let markRow = UIStackView(arrangedSubviews: [markResolved, UIView()])
         content.addArrangedSubview(top)
+        content.addArrangedSubview(markRow)
         content.addArrangedSubview(buttons)
         content.isLayoutMarginsRelativeArrangement = true
         // 帯は中身の safe area の外（下の端）にあるので、safe area を余白に足すと、中身を縮めるたびに帯が伸びる。
@@ -116,11 +123,15 @@ final class SequenceBanner: UIView {
     @objc private func skipStep() { onSkip?() }
     @objc private func retryThreeWay() { onRetryThreeWay?() }
     @objc private func abortSequence() { onAbort?() }
+    @objc private func markWithoutMarkersResolved() { onMarkResolved?(withoutMarkers) }
 
     /// 中身を `sequence` と残っているコンフリクトの数にする。
-    func show(_ sequence: SequenceInfo, conflicts: Int) {
+    func show(_ sequence: SequenceInfo, conflicts: Int, withoutMarkers: [String] = []) {
         title.text = Self.title(sequence)
-        detail.text = Self.detail(sequence, conflicts: conflicts)
+        detail.text = Self.detail(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers.count)
+        self.withoutMarkers = withoutMarkers
+        markResolved.superview?.isHidden = withoutMarkers.isEmpty
+        markResolved.configuration?.title = "Mark \(withoutMarkers.count) Without Markers Resolved"
         // コンフリクトを解くときと、edit で止めたとき（Split で分けてコミットする）に。macOS はサイドバーに Working Copy が
         // いつも見えるのでコンフリクトのときだけだが、iPhone では History から 1 段戻らないと見えない。
         workingCopy.isHidden = conflicts == 0 && sequence.editing != true
@@ -161,14 +172,15 @@ final class SequenceBanner: UIView {
     }
 
     /// 2 行目: どこで・なぜ止まっていて、次に何をすればよいか。
-    static func detail(_ s: SequenceInfo, conflicts: Int) -> String {
+    static func detail(_ s: SequenceInfo, conflicts: Int, withoutMarkers: Int = 0) -> String {
         let subject = s.step?.subject.map { "“\($0)”" }
         if s.step?.action == "exec", conflicts == 0 {
             return "The command \(subject ?? "") failed. Fix the problem, then Continue."
         }
         if conflicts > 0 {
             let files = conflicts == 1 ? "1 file has conflicts" : "\(conflicts) files have conflicts"
-            return "\(files)\(subject.map { " at \($0)" } ?? ""). Resolve them in Working Copy, then Continue."
+            let none = withoutMarkers > 0 ? " (\(withoutMarkers) without markers)" : ""
+            return "\(files)\(subject.map { " at \($0)" } ?? "")\(none). Resolve them in Working Copy, then Continue."
         }
         if s.editing == true {
             return "Stopped to edit \(subject ?? ""). Change files or amend the commit, then Continue."

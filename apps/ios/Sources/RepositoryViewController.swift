@@ -211,7 +211,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.history.reload()
             self?.workingCopy.reload()
         }
-        actions.onSequence = { [weak self] sequence, conflicts in self?.showSequence(sequence, conflicts: conflicts) }
+        actions.onSequence = { [weak self] sequence, conflicts, withoutMarkers in
+            self?.showSequence(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers)
+        }
         actions.onRefresh = { [weak self] in self?.refreshAll() }
         history.onRefresh = { [weak self] in self?.refreshAll() }
         actions.onRebuildHistory = { [weak self] in
@@ -232,6 +234,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         banner.onSkip = { [weak self] in self?.actions.skipStep() }
         banner.onRetryThreeWay = { [weak self] in self?.actions.retryThreeWay() }
         banner.onAbort = { [weak self] in self?.actions.abortSequence() }
+        banner.onMarkResolved = { [weak self] paths in self?.actions.markResolved(paths) }
         actions.refresh()
         scheduleAutoFetch()
         NotificationCenter.default.addObserver(forName: AutoFetch.changed, object: nil, queue: .main) { [weak self] _ in
@@ -358,9 +361,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     }
 
     /// 途中の操作の帯を出す・隠す。
-    private func showSequence(_ sequence: SequenceInfo?, conflicts: Int) {
+    private func showSequence(_ sequence: SequenceInfo?, conflicts: Int, withoutMarkers: [String]) {
         sidebar.show(conflicts: conflicts)
-        if let sequence { banner.show(sequence, conflicts: conflicts) }
+        if let sequence { banner.show(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers) }
         banner.isHidden = sequence == nil
         view.bringSubviewToFront(banner)
         fitBanner()

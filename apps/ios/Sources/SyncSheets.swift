@@ -353,7 +353,8 @@ final class RepositoryActions {
     /// 操作でリポジトリが変わったとき（History・Working Copy・サイドバーを読み直す）。
     var onChanged: (() -> Void)?
     /// merge・rebase などの途中かどうかと、残っているコンフリクトの数が変わったかもしれない（窓の下の帯に出す）。
-    var onSequence: ((_ sequence: SequenceInfo?, _ conflicts: Int) -> Void)?
+    /// `withoutMarkers` はマーカーの残っていないコンフリクトのファイル（rerere・ほかのエディタが解いた）。
+    var onSequence: ((_ sequence: SequenceInfo?, _ conflicts: Int, _ withoutMarkers: [String]) -> Void)?
     /// 上流より進んでいる・遅れているコミットの数が分かった（題に出す）。
     var onTracking: ((_ ahead: Int, _ behind: Int) -> Void)?
     /// Fetch の長押しの Refresh・Rebuild History・Verify Signatures Again（macOS の Refresh の ▾）。
@@ -404,6 +405,7 @@ final class RepositoryActions {
         DispatchQueue.global(qos: .utility).async { [repository] in
             let status = try? repository.loadStatus()
             let sequence = (try? repository.sequence()) ?? nil
+            let withoutMarkers = Self.conflictsWithoutMarkers(repository, status: status)
             let undo = (try? repository.undoPeek())??.label
             var counts = (0, 0)
             if let upstream = status?.upstream {
@@ -419,7 +421,30 @@ final class RepositoryActions {
                 (outgoing, incoming) = counts
                 onTracking?(outgoing, incoming)
                 bars.compactMap(\.item).forEach(layout)
-                onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0)
+                onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0, withoutMarkers)
+            }
+        }
+    }
+
+    /// コンフリクトのファイルのうち、マーカーの残っていないもの（macOS の帯の Mark … Resolved の元）。コンフリクトが
+    /// なければ聞かない。裏のスレッドで呼ぶ。
+    nonisolated static func conflictsWithoutMarkers(_ repository: Repository, status: WorkingStatus?) -> [String] {
+        let conflicted = Set(status?.items.filter { $0.kind == .unmerged }.map(\.path) ?? [])
+        guard !conflicted.isEmpty else { return [] }
+        struct State: Decodable { let path: String; let markers: Int }
+        struct Files: Decodable { let files: [State] }
+        let files = (try? repository.info(["op": "conflictFiles"], as: Files.self))?.files ?? []
+        return files.filter { $0.markers == 0 && conflicted.contains($0.path) }.map(\.path).sorted()
+    }
+
+    /// マーカーの残っていないコンフリクトのファイルを解決済みにする（stage する。macOS の帯のボタン）。
+    func markResolved(_ paths: [String]) {
+        DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            let result = Result { try repository.stage(paths: paths) }
+            DispatchQueue.main.async { [self] in
+                if case let .failure(error) = result { inform("Couldn’t Mark Resolved", "\(error)") }
+                refresh()
+                onChanged?()
             }
         }
     }
@@ -429,8 +454,9 @@ final class RepositoryActions {
         DispatchQueue.global(qos: .utility).async { [repository] in
             let status = try? repository.loadStatus()
             let sequence = (try? repository.sequence()) ?? nil
+            let withoutMarkers = Self.conflictsWithoutMarkers(repository, status: status)
             DispatchQueue.main.async { [self] in
-                onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0)
+                onSequence?(sequence, status?.items.filter { $0.kind == .unmerged }.count ?? 0, withoutMarkers)
             }
         }
     }
