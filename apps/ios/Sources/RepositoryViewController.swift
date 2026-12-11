@@ -1864,6 +1864,8 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     var onGoTo: ((Data) -> Void)?
     /// 子（History にあるコミットのうち、これを親に持つもの）。
     private var childCommits: [String] = []
+    /// origin の URL（本文の `#123` をそのホストの issue へのリンクにする）。
+    private var originURL: String?
     private var commit: Data?
     /// stash を出している（中身は土台からの変更、未追跡のファイルも）。
     private var stash = false
@@ -1894,6 +1896,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        tableView.register(MessageCell.self, forCellReuseIdentifier: "message")
         updateTitle()
         // Find inside the details（macOS の ⌘F）: 件名・作者・本文・ファイル名の一致に色を付け、最初の一致へ送る。
         let search = UISearchController(searchResultsController: nil)
@@ -1997,6 +2000,97 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         }
     }
 
+    private static let revScheme = "amonhen-rev:"
+
+    /// 本文（トレーラーを除く）と、その後に「キー: 値」で並べたトレーラー。URL・コミット ID・`#123` はリンクに
+    /// （macOS の詳細と同じ）。探している語には色を付ける。
+    private func messageText(current: Bool) -> NSAttributedString {
+        let font = UIFont.preferredFont(forTextStyle: .callout)
+        let text = NSMutableAttributedString()
+        let body = self.body ?? ""
+        let trailers = info?.trailers ?? []
+        var main = body
+        if !trailers.isEmpty {
+            // トレーラーは本文の最後の段落。
+            main = body.range(of: "\n\n", options: .backwards).map { String(body[..<$0.lowerBound]) } ?? ""
+        }
+        if !main.isEmpty {
+            text.append(marked(main.trimmingCharacters(in: .newlines), font: font, current: current))
+        }
+        let small = UIFont.preferredFont(forTextStyle: .footnote)
+        for (i, trailer) in trailers.enumerated() {
+            if text.length > 0 { text.append(NSAttributedString(string: i == 0 ? "\n\n" : "\n", attributes: [.font: small])) }
+            text.append(NSAttributedString(string: "\(trailer.key): ", attributes: [
+                .font: UIFont.systemFont(ofSize: small.pointSize, weight: .medium), .foregroundColor: UIColor.secondaryLabel,
+            ]))
+            let value = NSMutableAttributedString(attributedString: marked(trailer.value, font: small, current: current))
+            value.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: NSRange(location: 0, length: value.length))
+            text.append(value)
+        }
+        linkReferences(in: text)
+        return text
+    }
+
+    /// URL・コミット ID（7〜40 桁の 16 進）・`#番号`（origin が GitHub・GitLab などのとき）をリンクにする。
+    private func linkReferences(in text: NSMutableAttributedString) {
+        let string = text.string, ns = string as NSString
+        let all = NSRange(location: 0, length: ns.length)
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            for match in detector.matches(in: string, range: all) {
+                if let url = match.url { text.addAttribute(.link, value: url, range: match.range) }
+            }
+        }
+        let free = { (range: NSRange) in text.attribute(.link, at: range.location, effectiveRange: nil) == nil }
+        if let regex = try? NSRegularExpression(pattern: "(?<![0-9A-Za-z/])[0-9a-f]{7,40}(?![0-9A-Za-z])") {
+            for match in regex.matches(in: string, range: all) where free(match.range) {
+                text.addAttribute(.link, value: Self.revScheme + ns.substring(with: match.range), range: match.range)
+            }
+        }
+        if let web = Self.webURL(originURL),
+           let regex = try? NSRegularExpression(pattern: "(?<![0-9A-Za-z&])#([0-9]+)\\b") {
+            for match in regex.matches(in: string, range: all) where free(match.range) {
+                let path = web.host?.contains("gitlab") == true ? "-/issues" : "issues"
+                text.addAttribute(.link, value: web.appendingPathComponent("\(path)/\(ns.substring(with: match.range(at: 1)))"),
+                                  range: match.range)
+            }
+        }
+    }
+
+    /// `git@github.com:a/b.git`・`ssh://git@host/a/b`・`https://host/a/b.git` を、ブラウザで開ける URL にする
+    /// （macOS の `CommitHeaderRenderer.webURL` と同じ）。
+    static func webURL(_ remote: String?) -> URL? {
+        guard var s = remote?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        if s.hasSuffix(".git") { s.removeLast(4) }
+        if s.hasPrefix("http://") || s.hasPrefix("https://") { return URL(string: s) }
+        if s.hasPrefix("ssh://") {
+            s.removeFirst("ssh://".count)
+            guard let slash = s.firstIndex(of: "/") else { return nil }
+            var host = String(s[..<slash])
+            if let at = host.lastIndex(of: "@") { host = String(host[host.index(after: at)...]) }
+            if let colon = host.firstIndex(of: ":") { host = String(host[..<colon]) }
+            return URL(string: "https://\(host)\(s[slash...])")
+        }
+        guard let colon = s.firstIndex(of: ":"), !s.contains("://") else { return nil }
+        var host = String(s[..<colon])
+        if let at = host.lastIndex(of: "@") { host = String(host[host.index(after: at)...]) }
+        let path = s[s.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return URL(string: "https://\(host)/\(path)")
+    }
+
+    /// 本文のリンクを押した: コミット ID はそのコミットへ、ほかはブラウザで。
+    private func open(link: URL) {
+        let s = link.absoluteString
+        guard s.hasPrefix(Self.revScheme) else { return UIApplication.shared.open(link) }
+        let rev = String(s.dropFirst(Self.revScheme.count))
+        guard let repository else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let hex = try? repository.resolveCommit(rev)
+            DispatchQueue.main.async { [weak self] in
+                if let hex, let id = Data(hex: hex) { self?.onGoTo?(id) }
+            }
+        }
+    }
+
     /// 一致する所に色を付けた文字。
     private func marked(_ text: String, font: UIFont, current: Bool = false) -> NSAttributedString {
         let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
@@ -2025,10 +2119,11 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         DispatchQueue.global(qos: .userInitiated).async {
             let info = Result { try repository.commitInfo(oid: oid) }
             let changes = Result { try stash ? repository.stashChanges(of: commit) : repository.changes(of: commit) }
-            let kids = stash ? [] : (try? repository.commitExtras(oid: oid).children) ?? []
+            let extras = stash ? nil : try? repository.commitExtras(oid: oid)
             DispatchQueue.main.async { [self] in
                 guard self.commit == commit else { return }
-                self.childCommits = kids
+                self.childCommits = extras?.children ?? []
+                self.originURL = extras?.originUrl
                 self.info = try? info.get()
                 self.changes = try? changes.get()
                 folded = []
@@ -2195,9 +2290,10 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 }
             }
         case .message:
-            content = .cell()
-            content.text = body
-            content.textProperties.font = .preferredFont(forTextStyle: .callout)
+            let message = tableView.dequeueReusableCell(withIdentifier: "message", for: indexPath) as! MessageCell
+            message.text.attributedText = messageText(current: indexPath == currentFind)
+            message.onLink = { [weak self] url in self?.open(link: url) }
+            return message
         case .files:
             cell.selectionStyle = .default
             switch fileRows[indexPath.row] {
@@ -2321,5 +2417,40 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         case .renamed: ("arrow.right.square.fill", .systemBlue)
         case .copied: ("doc.on.doc.fill", .systemBlue)
         }
+    }
+}
+
+/// コミットのメッセージ（リンクを押せる、選んでコピーできる文字）。
+final class MessageCell: UITableViewCell, UITextViewDelegate {
+    let text = UITextView()
+    var onLink: ((URL) -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        text.isEditable = false
+        text.isScrollEnabled = false
+        text.backgroundColor = .clear
+        text.textContainerInset = .zero
+        text.textContainer.lineFragmentPadding = 0
+        text.dataDetectorTypes = []
+        text.delegate = self
+        text.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(text)
+        let margins = contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            text.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+            text.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+            text.topAnchor.constraint(equalTo: margins.topAnchor),
+            text.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+        guard case let .link(url) = textItem.content else { return defaultAction }
+        return UIAction { [weak self] _ in self?.onLink?(url) }
     }
 }
