@@ -69,6 +69,18 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         return view
     }
 
+    /// 欄ごとの横にスクロールする入れ物（Wrap Long Lines を切ったとき）。
+    private lazy var hosts: [UITextView: SideScroll] = Dictionary(uniqueKeysWithValues: [current, incoming, base, result].map { ($0, SideScroll($0)) })
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        applyWraps()
+    }
+
+    private func applyWraps() {
+        for host in hosts.values where host.wraps != DiffWrap.on { host.wraps = DiffWrap.on }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -217,11 +229,11 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         columns.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if wide {
             pickerRow.isHidden = true
-            panes.forEach { columns.addArrangedSubview(column($0.title, $0.column, role: role(of: $0.column))) }
+            panes.forEach { columns.addArrangedSubview(column($0.title, hosts[$0.column]!, role: role(of: $0.column))) }
         } else {
             pickerRow.isHidden = false
             picker.selectedSegmentIndex = chosen >= 0 && chosen < panes.count ? chosen : resultIndex
-            columns.addArrangedSubview(panes[picker.selectedSegmentIndex].column)
+            columns.addArrangedSubview(hosts[panes[picker.selectedSegmentIndex].column]!)
         }
     }
 
@@ -248,7 +260,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     }
 
     /// 見出しつきの列（広い画面）。
-    private func column(_ title: String, _ text: UITextView, role: String?) -> UIView {
+    private func column(_ title: String, _ text: UIView, role: String?) -> UIView {
         let heading = UILabel()
         heading.font = .preferredFont(forTextStyle: .caption1)
         heading.adjustsFontForContentSizeCategory = true
@@ -268,7 +280,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
 
     @objc private func pickerChanged() {
         columns.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        columns.addArrangedSubview(panes[picker.selectedSegmentIndex].column)
+        columns.addArrangedSubview(hosts[panes[picker.selectedSegmentIndex].column]!)
         scrollToSelected()
     }
 
@@ -450,6 +462,12 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
                 refresh(scroll: true)
             })
         }
+        more.append(UIAction(title: "Wrap Long Lines", image: UIImage(systemName: "arrow.turn.down.left"),
+                             state: DiffWrap.on ? .on : .off) { [weak self] _ in
+            DiffWrap.on.toggle()
+            self?.applyWraps()
+            self?.updateBar()
+        })
         more.append(UIMenu(options: .displayInline, children: [
             UIAction(title: "Take Current File") { [weak self] _ in self?.confirmTakeSide(ours: true) },
             UIAction(title: "Take Incoming File") { [weak self] _ in self?.confirmTakeSide(ours: false) },
@@ -477,6 +495,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        hosts[textView]?.setNeedsLayout()
         // 書いている途中に色を塗り直すと入力の位置が揺れるので、印（マーカーの色・枠）は区切りで塗る。
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(refreshAfterTyping), object: nil)
         perform(#selector(refreshAfterTyping), with: nil, afterDelay: 0.3)
@@ -649,5 +668,55 @@ private extension Array {
 private extension UIFont {
     func withTraits(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
         fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? self
+    }
+}
+
+
+/// 欄（UITextView）を横にスクロールさせる入れ物。UITextView は自分の幅で折り返すので、折り返さないときは
+/// 欄の幅をいちばん長い行に合わせ、この入れ物で横に動かす（縦は欄がスクロールする）。
+private final class SideScroll: UIScrollView {
+    let text: UITextView
+    var wraps = DiffWrap.on {
+        didSet {
+            contentOffset.x = 0
+            setNeedsLayout()
+        }
+    }
+    /// 測った行の幅（中身の長さが変わったら測り直す）。
+    private var measured: (length: Int, width: CGFloat)?
+
+    init(_ text: UITextView) {
+        self.text = text
+        super.init(frame: .zero)
+        isDirectionalLockEnabled = true
+        showsVerticalScrollIndicator = false
+        alwaysBounceVertical = false
+        addSubview(text)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = wraps ? bounds.width : max(bounds.width, lineWidth())
+        let frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
+        if text.frame != frame { text.frame = frame }
+        if contentSize != frame.size { contentSize = frame.size }
+    }
+
+    /// いちばん長い行の幅（文字の数の多い行から 20 行を測る）。
+    private func lineWidth() -> CGFloat {
+        let string = text.text ?? ""
+        let length = (string as NSString).length
+        if let measured, measured.length == length { return measured.width }
+        let font = text.font ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+        let longest = string.split(separator: "\n", omittingEmptySubsequences: false)
+            .sorted { $0.utf16.count > $1.utf16.count }.prefix(20)
+        let widest = longest.map { (String($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let width = ceil(widest) + text.textContainerInset.left + text.textContainerInset.right
+            + text.textContainer.lineFragmentPadding * 2 + 8
+        measured = (length, width)
+        return width
     }
 }

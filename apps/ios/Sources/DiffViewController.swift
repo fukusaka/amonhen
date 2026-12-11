@@ -46,6 +46,16 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// 行の番号の欄の幅（いちばん大きな番号の桁で決める）。
     private var gutterDigits = 1
     private static let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    /// 長い行を折り返すか（`DiffWrap`）。折り返さないときは、行の欄を横に動かす（番号の欄はそのまま）。
+    private var wrapsLines = DiffWrap.on
+    /// 折り返さないときの、行の欄の横の位置（見えている行すべてで同じ）。
+    private var sideOffset: CGFloat = 0
+    private var sidePan: UIPanGestureRecognizer?
+    private var sideStart: CGFloat = 0
+    private var sideMomentum: CADisplayLink?
+    private var sideVelocity: CGFloat = 0
+    /// 次に今の一致の行を描いたら、一致が見えるまで横に動かす。
+    private var revealsFind = false
 
     /// Working Copy の差分の、hunk・行の操作（長押し）。`staged` なら Staged の側で Unstage だけ、そうでなければ
     /// Stage と Discard。`perform` は読んだ差分と行（変更の行）と、捨てるか。nil なら出さない（コミットの差分など）。
@@ -167,12 +177,17 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         barTap.delegate = self
         tableView.addGestureRecognizer(barTap)
         self.barTap = barTap
+        let sidePan = UIPanGestureRecognizer(target: self, action: #selector(sidePanned(_:)))
+        sidePan.delegate = self
+        tableView.addGestureRecognizer(sidePan)
+        tableView.panGestureRecognizer.require(toFail: sidePan)
+        self.sidePan = sidePan
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
         if startsWithWholeFile { options.context = .max }
         if foldsGaps, options.gaps == nil { options.gaps = [:] }
         updateWhitespaceButton()
-        if !canIgnoreWhitespace { setBarItems([]) }
+        if !canIgnoreWhitespace { setBarItems([wrapButton()]) }
         updateSideSwitch()
         if stackedFiles != nil { setUpFind() }
         start()
@@ -249,9 +264,113 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             if foldsGaps { openAllGaps(!whole) } else { setContext(whole ? 3 : .max) }
         }
         let context = UIBarButtonItem(image: UIImage(systemName: "arrow.up.and.down.text.horizontal"),
-                                      menu: UIMenu(children: foldsGaps ? [wholeFile] : [more, wholeFile]))
+                                      menu: UIMenu(children: (foldsGaps ? [wholeFile] : [more, wholeFile])
+                                                       + [UIMenu(options: .displayInline, children: [wrapAction()])]))
         context.accessibilityLabel = "Context"
         setBarItems([button, context])
+    }
+
+    /// 「長い行を折り返す」（macOS の Wrap Long Lines。すべての差分・ファイルの中身・マージエディタで共通）。
+    private func wrapAction() -> UIAction {
+        UIAction(title: "Wrap Long Lines", image: UIImage(systemName: "arrow.turn.down.left"),
+                 state: wrapsLines ? .on : .off) { [weak self] _ in self?.setWraps(!DiffWrap.on) }
+    }
+
+    /// 空白・前後の行のボタンがない差分（Range Diff・ファイルの中身など）の、折り返しのボタン。
+    private func wrapButton() -> UIBarButtonItem {
+        let button = UIBarButtonItem(image: UIImage(systemName: "arrow.turn.down.left"), primaryAction: UIAction { [weak self] _ in
+            self?.setWraps(!DiffWrap.on)
+        })
+        button.accessibilityLabel = "Wrap Long Lines"
+        button.isSelected = wrapsLines
+        return button
+    }
+
+    /// 折り返しを切り替える（ほかの開いている差分は、出てきたときに合わせる）。いちばん上の行を残す。
+    private func setWraps(_ on: Bool) {
+        DiffWrap.on = on
+        applyWraps()
+    }
+
+    private func applyWraps() {
+        guard wrapsLines != DiffWrap.on else { return }
+        wrapsLines = DiffWrap.on
+        stopSideMomentum()
+        sideOffset = 0
+        if canIgnoreWhitespace { updateWhitespaceButton() } else { setBarItems([wrapButton()]) }
+        let top = tableView.indexPathsForVisibleRows?.first { path in
+            tableView.rectForRow(at: path).maxY > tableView.contentOffset.y + tableView.adjustedContentInset.top
+        }
+        tableView.reloadData()
+        if let top, top.row < tableView.numberOfRows(inSection: 0) {
+            tableView.layoutIfNeeded()
+            tableView.scrollToRow(at: top, at: .top, animated: false)
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if isViewLoaded, wrapsLines != DiffWrap.on { applyWraps() }
+    }
+
+    // MARK: - 横に動かす（折り返さないとき）
+
+    /// いちばん右まで動かせる量（見えている行のいちばん長い行で決める）。
+    private var maxSideOffset: CGFloat {
+        let widths = tableView.visibleCells.compactMap { cell -> CGFloat? in
+            guard let cell = cell as? DiffCell, cell.line.numberOfLines == 1 else { return nil }
+            return cell.line.intrinsicContentSize.width - cell.lineBox.bounds.width + 16
+        }
+        return max(0, widths.max() ?? 0)
+    }
+
+    private func setSideOffset(_ offset: CGFloat) {
+        sideOffset = max(0, min(offset, maxSideOffset))
+        for cell in tableView.visibleCells {
+            guard let cell = cell as? DiffCell, cell.line.numberOfLines == 1 else { continue }
+            cell.setSideOffset(sideOffset)
+        }
+    }
+
+    @objc private func sidePanned(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            stopSideMomentum()
+            sideStart = sideOffset
+        case .changed:
+            setSideOffset(sideStart - pan.translation(in: tableView).x)
+        case .ended:
+            sideVelocity = -pan.velocity(in: tableView).x
+            guard abs(sideVelocity) > 50 else { return }
+            let link = CADisplayLink(target: self, selector: #selector(sideMomentumStep(_:)))
+            link.add(to: .main, forMode: .common)
+            sideMomentum = link
+        default:
+            break
+        }
+    }
+
+    /// 指を離した後の惰性（UIScrollView の減速に近づける）。
+    @objc private func sideMomentumStep(_ link: CADisplayLink) {
+        let dt = CGFloat(link.targetTimestamp - link.timestamp)
+        let before = sideOffset
+        setSideOffset(sideOffset + sideVelocity * dt)
+        sideVelocity *= pow(0.998, dt * 1000)
+        if abs(sideVelocity) < 20 || sideOffset == before { stopSideMomentum() }
+    }
+
+    private func stopSideMomentum() {
+        sideMomentum?.invalidate()
+        sideMomentum = nil
+    }
+
+    /// 探して見つけた所が横に隠れていれば、見える所まで動かす。
+    private func revealSideways(_ cell: DiffCell, range: NSRange) {
+        guard !wrapsLines, let text = cell.line.attributedText, NSMaxRange(range) <= text.length else { return }
+        let start = text.attributedSubstring(from: NSRange(location: 0, length: range.location)).size().width
+        let end = text.attributedSubstring(from: NSRange(location: 0, length: NSMaxRange(range))).size().width
+        let width = cell.lineBox.bounds.width
+        if start < sideOffset { setSideOffset(max(0, start - 24)) } else if end > sideOffset + width { setSideOffset(end - width + 24) }
     }
 
     /// すべての隙間が開いているか。
@@ -453,6 +572,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath) as! DiffCell
         if let message {
+            cell.setWraps(true, offset: 0)
             cell.gutter.text = nil
             cell.line.attributedText = NSAttributedString(
                 string: message, attributes: [.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.secondaryLabel])
@@ -820,6 +940,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         tableView.reloadData()
         updateFindButtons()
+        revealsFind = scroll
         if scroll, let currentFind { tableView.scrollToRow(at: IndexPath(row: currentFind, section: 0), at: .middle, animated: true) }
     }
 
@@ -834,6 +955,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         let old = currentFind
         currentFind = next
+        revealsFind = true
         tableView.reloadRows(at: [old, next].compactMap { $0 }.map { IndexPath(row: $0, section: 0) }, with: .none)
         tableView.scrollToRow(at: IndexPath(row: next, section: 0), at: .middle, animated: true)
         updateFindButtons()
@@ -1043,6 +1165,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             let folded = stackedFiles.collapsed.indices.contains(file) && stackedFiles.collapsed[file]
             attributed.insert(Self.disclosure(folded), at: 0)
         }
+        var firstFound: NSRange?
         if !findText.isEmpty, findRows.contains(row) {
             var range = text.startIndex..<text.endIndex
             let offset = attributed.length - length
@@ -1050,10 +1173,20 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                 let r = NSRange(found, in: text)
                 attributed.addAttribute(.backgroundColor, value: row == currentFind ? UIColor.systemOrange : UIColor.systemYellow.withAlphaComponent(0.5),
                                         range: NSRange(location: r.location + offset, length: r.length))
+                if firstFound == nil { firstFound = NSRange(location: r.location + offset, length: r.length) }
                 range = found.upperBound..<text.endIndex
             }
         }
         cell.line.attributedText = attributed
+        // ファイルの見出しは横に動かさない（名前を隠さない）。
+        cell.setWraps(wrapsLines || isFile, offset: sideOffset)
+        if revealsFind, row == currentFind, let firstFound {
+            revealsFind = false
+            DispatchQueue.main.async { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                revealSideways(cell, range: firstFound)
+            }
+        }
         // 隙間の行: 左に関数名、右に隠している・見せている行の数（押すと開く・畳むメニュー）。
         if gapOfRow[row] != nil {
             let title = oldNo > 0 ? "⋯  \(oldNo) unchanged lines" : newNo > 0 ? "\(newNo) unchanged lines shown" : ""
@@ -1099,6 +1232,37 @@ enum SyntaxPalette {
 final class DiffCell: UITableViewCell {
     let gutter = UILabel()
     let line = UILabel()
+    /// 行の欄（折り返さないときは、はみ出た所を切る。文字は `line.transform` で横に動かす）。
+    let lineBox = LineBox()
+    private var lineTrailing: NSLayoutConstraint!
+
+    /// 揃える基準の行は中の文字（番号の欄と合わせる）。
+    final class LineBox: UIView {
+        weak var label: UIView?
+        override var forFirstBaselineLayout: UIView { label ?? self }
+        override var forLastBaselineLayout: UIView { label ?? self }
+    }
+
+    /// 折り返さないときの横の位置。並べ直しで消えないよう、`layoutSubviews` でも当てる。
+    private(set) var sideOffset: CGFloat = 0
+
+    func setWraps(_ wraps: Bool, offset: CGFloat) {
+        line.numberOfLines = wraps ? 0 : 1
+        line.lineBreakMode = wraps ? .byCharWrapping : .byClipping
+        lineTrailing.isActive = wraps
+        setSideOffset(wraps ? 0 : offset)
+    }
+
+    func setSideOffset(_ offset: CGFloat) {
+        sideOffset = offset
+        line.transform = offset == 0 ? .identity : CGAffineTransform(translationX: -offset, y: 0)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let transform = sideOffset == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: -sideOffset, y: 0)
+        if line.transform != transform { line.transform = transform }
+    }
     /// 隙間の行の、隠している行の数（押すと開く・畳むメニュー）。
     let pill = UIButton(configuration: .gray())
     /// All の差分の、行の番号の欄の頭のチェックを押した。
@@ -1182,7 +1346,20 @@ final class DiffCell: UITableViewCell {
             bar.topAnchor.constraint(equalTo: contentView.topAnchor),
             bar.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
-        let stack = UIStackView(arrangedSubviews: [gutter, line, hunkStage, hunkDiscard, pill])
+        lineBox.clipsToBounds = true
+        lineBox.label = line
+        lineBox.setContentHuggingPriority(.defaultLow - 1, for: .horizontal)
+        lineBox.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
+        line.translatesAutoresizingMaskIntoConstraints = false
+        lineBox.addSubview(line)
+        lineTrailing = line.trailingAnchor.constraint(equalTo: lineBox.trailingAnchor)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: lineBox.leadingAnchor),
+            line.topAnchor.constraint(equalTo: lineBox.topAnchor),
+            line.bottomAnchor.constraint(equalTo: lineBox.bottomAnchor),
+            lineTrailing,
+        ])
+        let stack = UIStackView(arrangedSubviews: [gutter, lineBox, hunkStage, hunkDiscard, pill])
         stack.spacing = 8
         stack.alignment = .firstBaseline
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -1207,6 +1384,12 @@ extension DiffViewController: UIGestureRecognizerDelegate {
 
     /// 行の番号の欄で始めたドラッグだけを受け取る（ほかはスクロール）。
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        if gesture === sidePan {
+            // 折り返さないとき、横に指を動かしたら行の欄を横に動かす。
+            guard !wrapsLines, let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: tableView)
+            return abs(velocity.x) > abs(velocity.y)
+        }
         guard gesture !== tableView.panGestureRecognizer, selectsLines else { return false }
         if gesture === barTap {
             // 変更のバーの仕方で、変更の行の左端（行の番号の手前）を押したときだけ。
@@ -1280,5 +1463,14 @@ final class StackedFiles: @unchecked Sendable {
         let t = stacked.totals
         totals = (t.added, t.removed)
         return stacked.view(collapsed: (0..<stacked.count).map(isFolded))
+    }
+}
+
+
+/// 差分の長い行を折り返すか（この端末。macOS と同じキー `wrapDiffLines`）。iPhone・iPad では折り返すのを既定にする。
+enum DiffWrap {
+    static var on: Bool {
+        get { UserDefaults.standard.object(forKey: "wrapDiffLines") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "wrapDiffLines") }
     }
 }
