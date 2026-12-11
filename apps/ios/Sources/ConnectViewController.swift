@@ -185,7 +185,13 @@ final class Session: @unchecked Sendable {
         guard let url = URL(string: location), let host = url.host else { return nil }
         let user = url.user ?? ProcessInfo.processInfo.environment["AMONHEN_USER"] ?? "git"
         let authority = "\(user)@\(host)" + (url.port.map { ":\($0)" } ?? "")
-        if ProcessInfo.processInfo.environment["AMONHEN_PUSH"] == "1" { return #"{"push":true}"# }
+        // 試験用: 聞かずに送る（AMONHEN_PUSH）・SSH 先のこのエンジンを使う（AMONHEN_ENGINE。偽の gh を渡す包みなど）。
+        let environment = ProcessInfo.processInfo.environment
+        if let engine = environment["AMONHEN_ENGINE"], !engine.isEmpty,
+           let data = try? JSONSerialization.data(withJSONObject: ["engine": engine, "push": true]) {
+            return String(decoding: data, as: UTF8.self)
+        }
+        if environment["AMONHEN_PUSH"] == "1" { return #"{"push":true}"# }
         return UserDefaults.standard.bool(forKey: pushKey(authority)) ? #"{"push":true}"# : nil
     }
 }
