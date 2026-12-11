@@ -495,6 +495,18 @@ final class HistoryViewController: UITableViewController {
                     self?.startSelecting(row: row)
                 },
                 UIMenu(options: .displayInline, children: copies),
+                // 移る（最初の親・最初の子。macOS の Go to Parent / Go to Child。並びは開いたときに読む）。
+                UIMenu(options: .displayInline, children: [UIDeferredMenuElement.uncached { [weak self] provide in
+                    guard let self else { return provide([]) }
+                    self.related(of: hex) { parent, child in
+                        provide([
+                            UIAction(title: "Go to Parent", image: UIImage(systemName: "arrow.down"),
+                                     attributes: parent == nil ? .disabled : []) { [weak self] _ in self?.goTo(parent) },
+                            UIAction(title: "Go to Child", image: UIImage(systemName: "arrow.up"),
+                                     attributes: child == nil ? .disabled : []) { [weak self] _ in self?.goTo(child) },
+                        ])
+                    }
+                }]),
                 UIMenu(options: .displayInline, children: [
                     UIAction(title: "New Branch from \(short)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
                         actions.newBranch(at: hex)
@@ -582,6 +594,41 @@ final class HistoryViewController: UITableViewController {
     private func allLabels(row: Int) -> [RefLabel] {
         let worktree = worktreeLabels.isEmpty ? [] : history?.commitID(row: row).flatMap { worktreeLabels[$0] } ?? []
         return worktree + (labels[row] ?? [])
+    }
+
+    /// `hex` の最初の親と最初の子（裏で読む）。
+    private func related(of hex: String, done: @escaping (String?, String?) -> Void) {
+        let repository = repository
+        DispatchQueue.global(qos: .userInitiated).async {
+            let parent = (try? repository.commitInfo(oid: hex))?.parents.first
+            let child = (try? repository.commitExtras(oid: hex))?.children.first
+            DispatchQueue.main.async { done(parent, child) }
+        }
+    }
+
+    /// そのコミットの行を選ぶ（今の History にない行なら何もしない）。
+    private func goTo(_ hex: String?) {
+        guard let hex, let id = Data(hex: hex) else { return }
+        select(commit: id)
+    }
+
+    /// 選んでいる行から、最初の親・最初の子へ（macOS と同じ ⌥⌘↓ / ⌥⌘↑）。
+    @objc private func goToParent() { goToRelated(parent: true) }
+    @objc private func goToChild() { goToRelated(parent: false) }
+
+    private func goToRelated(parent: Bool) {
+        guard !isEditing, let row = tableView.indexPathForSelectedRow?.row, let id = history?.commitID(row: row) else { return }
+        related(of: id.map { String(format: "%02x", $0) }.joined()) { [weak self] up, down in
+            self?.goTo(parent ? up : down)
+        }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let parent = UIKeyCommand(title: "Go to Parent", action: #selector(goToParent), input: UIKeyCommand.inputDownArrow,
+                                  modifierFlags: [.command, .alternate])
+        let child = UIKeyCommand(title: "Go to Child", action: #selector(goToChild), input: UIKeyCommand.inputUpArrow,
+                                 modifierFlags: [.command, .alternate])
+        return (super.keyCommands ?? []) + [parent, child]
     }
 
     /// HEAD のコミットの行を選ぶ（macOS の Go to HEAD）。
