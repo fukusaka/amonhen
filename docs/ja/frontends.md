@@ -435,7 +435,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | worktree と変更の数 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | CLI: `worktree list --changes`。<br>TUI: 2 つ以上あればサイドバーに。<br>iOS: サイドバーの Working Copy の下に。 |
-| 書き込む先の worktree（✎）と切り替え | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | △ | VSCode: 拡張が働くリポジトリを切り替える。ワークスペースの外のものはソース管理のビューには足さない。<br>CLI: 動かした worktree で働く。<br>TUI: ほかの worktree で Enter を押すと、TUI をそこで開き直す。<br>iOS: ほかの worktree を選ぶと、それをリポジトリとして開き、今の画面と替える。 |
+| 書き込む先の worktree（✎）と切り替え | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | VSCode: 拡張が働くリポジトリを切り替える。ワークスペースの外のものはソース管理のビューには足さない。<br>CLI: 動かした worktree で働く。<br>TUI: ほかの worktree で Enter を押すと、TUI をそこで開き直す。<br>iOS: ほかの worktree を選ぶと、このリポジトリと替えて開く（✎ が付く）。iPad ではメニューの Open in New Window で新しい窓に開き、両方を並べられる。 |
 | New Worktree…（ブランチ・コミットから） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | TUI: 手元のブランチで `w`。History の `w` で、選んでいるコミットに新しいブランチを作って。<br>iOS: Branches の見出し、ブランチ（Check Out in New Worktree…）、History のコミットから。フォルダは文字で入れる。 |
 | Remove Worktree（尋ね、変更があれば `--force`） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | TUI: `x` で尋ねてから消す。変更があればその数を書き、`--force` で消す。 |
 | ロックと解除・移動・移したフォルダを探す（repair） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: worktree の右クリックから。書き込む先の worktree は、ほかに切り替えてから移す。<br>CLI: `worktree lock`・`unlock`・`move`・`repair`。<br>TUI: サイドバーの worktree で `L`・`n`。<br>iOS: worktree の行の長押し。フォルダは文字で入れる。 |

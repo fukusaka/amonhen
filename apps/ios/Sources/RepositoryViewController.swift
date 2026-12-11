@@ -1498,6 +1498,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 children.append(UIAction(title: "Open", image: UIImage(systemName: "arrow.right.circle")) { _ in
                     actions.onOpenWorktree?(w.path)
                 })
+                // iPad では新しい窓でも開ける（macOS の窓・タブのように 2 つの worktree を並べる）。
+                if SceneDelegate.canOpenWindows {
+                    children.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus")) { _ in
+                        actions.onOpenInNewWindow?(w.path)
+                    })
+                }
             }
             var manage: [UIMenuElement] = []
             if w.locked != nil {
