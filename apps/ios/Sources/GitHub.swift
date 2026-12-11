@@ -1,4 +1,5 @@
 import AmonhenKit
+import SwiftUI
 import UIKit
 
 /// GitHub のリポジトリ（リモートの URL から判定する。macOS と同じ）。
@@ -9,6 +10,7 @@ struct GitHubRepository: Equatable, Sendable {
 
     /// `gh` の `-R` に渡す形。
     var slug: String { host == "github.com" ? "\(owner)/\(name)" : "\(host)/\(owner)/\(name)" }
+    var webURL: URL { URL(string: "https://\(host)/\(owner)/\(name)")! }
 
     init(host: String, owner: String, name: String) {
         self.host = host
@@ -53,11 +55,25 @@ struct PullRequestTarget: Equatable, Sendable {
     /// fork の持ち主が組織（プルリクエストの作者は人なので、作者では絞れない）。
     var forkInOrganization = false
 
+    /// fork から元のリポジトリへ出す。既定のブランチ（fork の main など）からも出せる。
+    var isFork: Bool { forkOwner != nil }
+
+    /// `gh pr create --head` に渡す形（fork なら `持ち主:ブランチ`）。
+    func head(_ branch: String) -> String { forkOwner.map { "\($0):\(branch)" } ?? branch }
+
     /// 一覧のうち、この先に出したもの（fork なら、その fork から出したものだけ）。
     func mine<T>(_ list: [T], owner: (T) -> String?) -> [T] {
         guard let forkOwner else { return list }
         return list.filter { owner($0)?.lowercased() == forkOwner.lowercased() }
     }
+}
+
+/// 開いたリポジトリの GitHub（`RepositoryActions.gitHub`）: origin（なければ最初のリモート）のリポジトリと
+/// リモートの名前、プルリクエストを出す先（SSH 先の gh で読めたとき）。
+struct GitHubLink {
+    let repo: GitHubRepository
+    let remote: String
+    var target: PullRequestTarget?
 }
 
 /// head のリポジトリの持ち主（`gh pr list --json headRepositoryOwner`）。
@@ -177,10 +193,14 @@ enum GitHub {
     }
 
     /// origin（なければ最初のリモート）が GitHub なら、そのリポジトリ。
-    static func repository(of repository: Repository) -> GitHubRepository? {
+    static func repository(of repository: Repository) -> GitHubRepository? { link(of: repository)?.repo }
+
+    /// origin（なければ最初のリモート）が GitHub なら、そのリポジトリとリモートの名前（出す先はまだ読まない）。
+    static func link(of repository: Repository) -> GitHubLink? {
         let remotes = try? repository.info(["op": "remotes"], as: Remotes.self)
-        let remote = remotes?.remotes.first { $0.name == "origin" } ?? remotes?.remotes.first
-        return remote.flatMap { GitHubRepository(remoteURL: $0.fetchUrl) }
+        guard let remote = remotes?.remotes.first(where: { $0.name == "origin" }) ?? remotes?.remotes.first,
+              let repo = GitHubRepository(remoteURL: remote.fetchUrl) else { return nil }
+        return GitHubLink(repo: repo, remote: remote.name)
     }
 
     /// 読めた fork の元（slug → 元と、持ち主が組織か。fork でなければ nil）。
@@ -238,6 +258,25 @@ enum GitHub {
         return target.mine(try JSONDecoder().decode([MergedPullRequest].self, from: data)) { $0.headRepositoryOwner?.login }
     }
 
+    /// 既定のブランチ（プルリクエストの base の初期値）。
+    static func defaultBranch(_ repo: GitHubRepository, in repository: Repository) -> String? {
+        struct View: Decodable {
+            struct Ref: Decodable { let name: String }
+            let defaultBranchRef: Ref?
+        }
+        let data = try? run(repository, ["repo", "view", repo.slug, "--json", "defaultBranchRef"])
+        return data.flatMap { try? JSONDecoder().decode(View.self, from: $0) }?.defaultBranchRef?.name
+    }
+
+    /// `head` のブランチからプルリクエストを作り、その URL を返す。そのブランチを push してあること。
+    static func createPullRequest(
+        _ target: PullRequestTarget, branch: String, title: String, body: String, base: String, draft: Bool, in repository: Repository
+    ) throws -> String {
+        var args = ["pr", "create", "-R", target.repo.slug, "--head", target.head(branch), "--title", title, "--body", body, "--base", base]
+        if draft { args.append("--draft") }
+        return String(decoding: try run(repository, args), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// プルリクエストのブランチをチェックアウトする（`gh pr checkout`。SSH 先のリポジトリのフォルダで）。
     static func checkout(_ number: Int, target: PullRequestTarget, in repository: Repository) throws {
         _ = try run(repository, ["pr", "checkout", "\(number)", "-R", target.repo.slug])
@@ -259,5 +298,163 @@ extension RepositoryActions {
             }
         })
         host?.present(alert, animated: true)
+    }
+}
+
+extension RepositoryActions {
+    /// Open on GitHub: リポジトリのページ（`branch` があればそのブランチのページ）をブラウザで開く。
+    func openOnGitHub(branch: String? = nil) {
+        guard let gitHub else { return }
+        var url = gitHub.repo.webURL
+        if let branch { url = url.appendingPathComponent("tree").appendingPathComponent(branch) }
+        UIApplication.shared.open(url)
+    }
+
+    /// `branch` からプルリクエストを作れるか（GitHub のリポジトリで gh が使え、fork でなければ既定のブランチでない）。
+    func canCreatePullRequest(from branch: String, defaultBranch: String?) -> Bool {
+        guard let target = gitHub?.target else { return false }
+        return target.isFork || branch != defaultBranch
+    }
+
+    struct PullRequestFacts {
+        let item: RefItem?
+        let there: RefItem?
+        let message: String?
+        let base: String?
+    }
+
+    /// プルリクエストを作る前に読むもの: 手元のブランチ、送り先のリモートの同じ名前のブランチ、先頭のコミットの
+    /// メッセージ、既定のブランチ。
+    nonisolated private static func pullRequestFacts(
+        _ repository: Repository, branch: String, link: GitHubLink, target: PullRequestTarget
+    ) throws -> PullRequestFacts {
+        let refs = try repository.loadRefs()
+        let local = refs.items.filter { $0.kind == .local && $0.name == branch }.first
+        let remoteName = "\(link.remote)/\(branch)"
+        let there = refs.items.filter { $0.kind == .remote && $0.name == remoteName }.first
+        var tip = "HEAD"
+        if let oid = local?.target { tip = oid.map { String(format: "%02x", $0) }.joined() }
+        let message = (try? repository.run(["op": "commitMessage", "oid": tip]))?.text
+        return PullRequestFacts(item: local, there: there, message: message, base: GitHub.defaultBranch(target.repo, in: repository))
+    }
+
+    /// Create Pull Request…（macOS と同じ）: まだ push していない（上流がない・先行コミットがある）なら、まず Push・
+    /// Publish のシートを出し、送り終えたらそのまま作る。origin が fork なら元のリポジトリへ出し、送る先は上流でなく
+    /// fork の同じ名前のブランチ（手元と同じコミットでなければ、まずそこへ送る）。題と本文はブランチの先頭のコミットの
+    /// メッセージから、base は既定のブランチから。
+    func createPullRequest(from branch: String, pushed: Bool = false) {
+        guard let link = gitHub, let target = link.target else { return }
+        read("Couldn’t Create the Pull Request", { [repository] in
+            try Self.pullRequestFacts(repository, branch: branch, link: link, target: target)
+                }) { [self] (facts: PullRequestFacts) in
+            let (item, there, message, base) = (facts.item, facts.there, facts.message, facts.base)
+            if !target.isFork, branch == base {
+                return inform("Can’t Create a Pull Request", "\(branch) is the default branch. Create one from another branch.")
+            }
+            let again: () -> Void = { [weak self] in self?.createPullRequest(from: branch, pushed: true) }
+            if !pushed {
+                if target.isFork {
+                    if let item, there?.target != item.target {
+                        return ask("Push \(branch) to \(link.remote)?",
+                                   "The pull request is made from \(link.remote)/\(branch), so it is sent there first.",
+                                   actions: [("Push", .default, { [self] in
+                                       perform([["op": "push", "remote": link.remote, "branch": branch, "remoteBranch": branch,
+                                                 "force": false, "setUpstream": item.detail == nil]],
+                                               failure: "Couldn’t Push", succeeded: again)
+                                   })])
+                    }
+                } else if item?.detail == nil || item?.gone == true {
+                    return publish(branch: branch, then: again)
+                } else if (item?.ahead ?? 0) > 0 {
+                    return push(branch: branch, then: again)
+                }
+            }
+            let parts = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            let title = parts.first.map(String.init).flatMap { $0.isEmpty ? nil : $0 } ?? branch
+            let body = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let form = UIHostingController(rootView: CreatePullRequestView(
+                branch: branch, title: title, body: body, base: base ?? "main"
+            ) { [weak self] answer in
+                self?.host?.dismiss(animated: true)
+                guard let self, let answer else { return }
+                read("Couldn’t Create the Pull Request", { [repository] in
+                    try GitHub.createPullRequest(target, branch: branch, title: answer.title, body: answer.body, base: answer.base,
+                                                 draft: answer.draft, in: repository)
+                }) { url in
+                    self.onReloadGitHub?()
+                    let done = UIAlertController(title: "Pull Request Created", message: url, preferredStyle: .alert)
+                    done.addAction(UIAlertAction(title: "Close", style: .cancel))
+                    done.addAction(UIAlertAction(title: "Open in Browser", style: .default) { _ in
+                        if let link = URL(string: url) { UIApplication.shared.open(link) }
+                    })
+                    self.host?.present(done, animated: true)
+                }
+            })
+            form.modalPresentationStyle = .formSheet
+            host?.present(form, animated: true)
+        }
+    }
+}
+
+/// Create Pull Request… のシート（macOS と同じ項目: 題・base・本文・draft）。
+struct CreatePullRequestView: View {
+    struct Answer {
+        let title: String
+        let body: String
+        let base: String
+        let draft: Bool
+    }
+
+    let branch: String
+    @State private var title: String
+    @State private var message: String
+    @State private var base: String
+    @State private var draft = false
+    let done: (Answer?) -> Void
+
+    init(branch: String, title: String, body: String, base: String, done: @escaping (Answer?) -> Void) {
+        self.branch = branch
+        _title = State(initialValue: title)
+        _message = State(initialValue: body)
+        _base = State(initialValue: base)
+        self.done = done
+    }
+
+    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $title)
+                    LabeledContent("base") {
+                        TextField("main", text: $base)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                    }
+                } footer: {
+                    Text("From \(branch)")
+                }
+                Section("Body") {
+                    TextEditor(text: $message)
+                        .frame(minHeight: 160)
+                }
+                Section {
+                    Toggle("Create as Draft", isOn: $draft)
+                }
+            }
+            .navigationTitle("Create Pull Request")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") { done(Answer(title: trimmed(title), body: message, base: trimmed(base), draft: draft)) }
+                        // 題と base が空の間は押せない（macOS と同じ）。
+                        .disabled(trimmed(title).isEmpty || trimmed(base).isEmpty)
+                }
+            }
+        }
     }
 }

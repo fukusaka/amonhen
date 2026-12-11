@@ -367,6 +367,11 @@ final class RepositoryActions {
     var location = ""
     /// 最後に読んだ worktree の一覧（サイドバーに出す）。
     var worktrees: [WorktreeInfo] = []
+    /// origin（なければ最初のリモート）が GitHub なら、そのリポジトリとリモートの名前、プルリクエストを出す先
+    /// （SSH 先の gh で読めたとき）。GitHub の操作（Open on GitHub・Create Pull Request…）に使う。
+    var gitHub: GitHubLink?
+    /// GitHub を読み直す（プルリクエストを作った後。30 秒待たずに）。
+    var onReloadGitHub: (() -> Void)?
     /// worktree をリポジトリとして開く（SSH 先の上のパス）。
     var onOpenWorktree: ((String) -> Void)?
     /// SSH 先のそのパスのリポジトリを新しい窓で開く（iPad）。
@@ -878,7 +883,8 @@ final class RepositoryActions {
     /// 送るコミットを見せてから送る。上流が先に進んでいれば、消えるコミットを見せて Pull… か Force Push を選ばせる。
     /// 上流がなければ Publish（リモートと名前を選ぶ）。
     /// `branch` を渡せば、checkout していないそのブランチを送る（サイドバーのブランチのメニュー）。
-    func push(branch: String? = nil, force: Bool = false) {
+    /// `then` は送り終えたとき（Create Pull Request… が、送ってから作る）。
+    func push(branch: String? = nil, force: Bool = false, then: (() -> Void)? = nil) {
         read("Couldn’t Push", { [repository] in
             let state = try self.syncState(branch: branch)
             // 送った後の形（上流の札が手元の先端へ。上流から消えるコミットは赤で）。
@@ -908,7 +914,7 @@ final class RepositoryActions {
             return (state, preview, range, warnings)
         }) { [self] state, preview, range, warnings in
             guard let branch = state.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
-            guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
+            guard let upstream = state.upstream else { return publish(branch: branch, state: state, then: then) }
             let (outgoing, incoming) = (state.outgoing, state.incoming)
             let diverged = !force && incoming.count > 0
             guard force || outgoing.count > 0 else {
@@ -949,7 +955,7 @@ final class RepositoryActions {
                         "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": replacing, "setUpstream": false,
                     ]
                     if replacing, let expect = state.upstreamTarget { command["expect"] = expect }
-                    perform([command], failure: "Couldn’t Push")
+                    perform([command], failure: "Couldn’t Push", succeeded: then)
                 case .other: pullBranch(branch)
                 case .cancel: break
                 }
@@ -1006,8 +1012,8 @@ final class RepositoryActions {
     }
 
     /// サイドバーのブランチのメニューの Publish（上流のないブランチ）。
-    func publish(branch: String) {
-        read("Couldn’t Publish", { try self.syncState(branch: branch) }) { [self] state in publish(branch: branch, state: state) }
+    func publish(branch: String, then: (() -> Void)? = nil) {
+        read("Couldn’t Publish", { try self.syncState(branch: branch) }) { [self] state in publish(branch: branch, state: state, then: then) }
     }
 
     /// ローカルブランチ `name` に上流を Pull する（macOS と同じ）。今のブランチなら Pull のシート。ほかのブランチは、先に
@@ -1052,7 +1058,7 @@ final class RepositoryActions {
     }
 
     /// 上流のないブランチを、選んだリモートに作って上流にする。
-    private func publish(branch: String, state: SyncState) {
+    private func publish(branch: String, state: SyncState, then: (() -> Void)? = nil) {
         struct Entries: Decodable { struct Entry: Decodable { let key: String; let value: String }; let entries: [Entry] }
         read("Couldn’t Publish", { [repository] in
             (try self.remotes(), (try? repository.info(["op": "configList"], as: Entries.self))?.entries ?? [])
@@ -1074,7 +1080,7 @@ final class RepositoryActions {
                                            "force": false, "setUpstream": true]
                 // その名前のブランチがもうリモートにある（最後の Fetch の時点）なら、作るのではなくそれを上流にする。
                 guard state.refs.items.contains(where: { $0.kind == .remote && $0.name == target }) else {
-                    return perform([push], failure: "Couldn’t Publish")
+                    return perform([push], failure: "Couldn’t Publish", succeeded: then)
                 }
                 let setUpstream: [[String: Any]] = [
                     ["op": "configSet", "key": "branch.\(branch).remote", "value": remote],
@@ -1093,7 +1099,9 @@ final class RepositoryActions {
                     }
                     ask("\(target) already exists",
                         outgoing > 0 ? "This pushes \(commits(outgoing)) to it and makes it the upstream." : "It is the same as \(branch). This makes it the upstream.",
-                        actions: [(outgoing > 0 ? "Push" : "Set Upstream", .default, { [self] in perform([push], failure: "Couldn’t Publish") })])
+                        actions: [(outgoing > 0 ? "Push" : "Set Upstream", .default, { [self] in
+                            perform([push], failure: "Couldn’t Publish", succeeded: then)
+                        })])
                 }
             }
             if let host { sheet.present(on: host) }

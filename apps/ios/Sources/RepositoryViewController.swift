@@ -210,6 +210,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy.fileTools = tools
         reflog.actions = actions
         sidebar.actions = actions
+        actions.onReloadGitHub = { [weak self] in
+            self?.gitHubLoadedAt = nil
+            self?.loadGitHub()
+        }
         history.actions = actions
         actions.onChanged = { [weak self] in
             self?.history.reload()
@@ -334,13 +338,17 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             var target: PullRequestTarget?
             var list: [PullRequest]?
             var merged: [MergedPullRequest]?
-            if let gitHub = GitHub.repository(of: repository) {
+            var link = GitHub.link(of: repository)
+            if let gitHub = link?.repo {
                 target = try? GitHub.target(gitHub, in: repository)
+                link?.target = target
                 list = target.flatMap { try? GitHub.pullRequests($0, in: repository) }
                 merged = target.flatMap { try? GitHub.mergedPullRequests($0, in: repository) }
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                // gh で読めないときは GitHub の操作を出さない（macOS と同じ）。
+                actions.gitHub = target == nil ? nil : link
                 // 読めなかったときは、前の一覧のまま（gh がない・GitHub でないなら空）。
                 guard list != nil || target == nil else { return }
                 sidebar.show(pullRequests: list ?? [], target: target)
@@ -1675,6 +1683,9 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         guard let actions else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
             UIAction(title: "Copy URL", image: UIImage(systemName: "doc.on.doc")) { _ in actions.copyURL(of: remote) },
+        ] + (actions.gitHub?.remote == remote ? [
+            UIAction(title: "Open on GitHub", image: UIImage(systemName: "safari")) { _ in actions.openOnGitHub() },
+        ] : []) + [
             UIMenu(options: .displayInline, children: [
                 UIAction(title: "Fetch \(remote)", image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
                     actions.fetch(remote: remote)
@@ -1715,6 +1726,31 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         return items.isEmpty ? nil : UIMenu(title: "Upstream", options: .displayInline, children: items)
     }
 
+    /// ブランチの GitHub の節（macOS のサイドバーの右クリックと Repository メニュー）: 開いているプルリクエストがあれば
+    /// それを開き、なければ作る。ブランチのページを開く。
+    private func gitHubItems(_ name: String, actions: RepositoryActions) -> UIMenu? {
+        guard actions.gitHub != nil else { return nil }
+        var items: [UIMenuElement] = []
+        if let pr = pullRequests.first(where: { $0.headRefName == name }) {
+            items.append(UIAction(title: "Open Pull Request #\(pr.number)", image: UIImage(systemName: "arrow.triangle.pull")) { _ in
+                if let url = URL(string: pr.url) { UIApplication.shared.open(url) }
+            })
+        } else if actions.canCreatePullRequest(from: name, defaultBranch: defaultBranchName) {
+            items.append(UIAction(title: "Create Pull Request…", image: UIImage(systemName: "arrow.triangle.pull")) { _ in
+                actions.createPullRequest(from: name)
+            })
+        }
+        items.append(UIAction(title: "Open on GitHub", image: UIImage(systemName: "safari")) { _ in actions.openOnGitHub(branch: name) })
+        return UIMenu(options: .displayInline, children: items)
+    }
+
+    /// 既定のブランチの手元の名前（`origin/main` なら `main`）。
+    private var defaultBranchName: String? {
+        guard let base = branchGroups?.base else { return nil }
+        let locals = refs?.items.filter { $0.kind == .local }.map(\.name) ?? []
+        return locals.contains(base) ? base : base.split(separator: "/", maxSplits: 1).last.map(String.init)
+    }
+
     private func refMenu(_ item: Item) -> UIContextMenuConfiguration? {
         guard let actions, let refs else { return nil }
         let name = item.name
@@ -1731,6 +1767,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             if name != head { checkout(.branch(name)) }
             // 上流の節は Current Branch の節のすぐ下（macOS と同じ並び。下に置くと iPhone ではメニューの外に隠れる）。
             if let upstream = upstreamItems(name, actions: actions) { children.append(upstream) }
+            // GitHub の節も上の方に（iPhone では長いメニューの下が隠れる）。
+            if let gitHub = gitHubItems(name, actions: actions) { children.append(gitHub) }
             children.append(UIMenu(options: .displayInline, children: manageItems(name, actions: actions)))
             children.append(UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { _ in actions.renameBranch(name) })
             children.append(UIAction(title: "Compare with Previous Version", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
