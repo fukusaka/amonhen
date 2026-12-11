@@ -25,6 +25,8 @@ final class DiffViewController: UITableViewController {
     /// 変更のない所を畳み、隙間ごとに 20 行ずつ・すべて開けるようにする（macOS の Working Copy の差分と同じ）。
     /// 開く前に決める。読み込む関数は `Options.gaps` を渡すこと。
     var foldsGaps = false
+    /// 開いたときにファイル全体を出す（Working Copy の All Files。macOS と同じ）。
+    var startsWithWholeFile = false
     /// 隙間の行（hunk の見出しの代わり）と、その番号。
     private var gapOfRow: [Int: Int] = [:]
     private static let gapStep: UInt32 = 20
@@ -139,6 +141,7 @@ final class DiffViewController: UITableViewController {
         self.barTap = barTap
         tableView.estimatedRowHeight = 18
         tableView.rowHeight = UITableView.automaticDimension
+        if startsWithWholeFile { options.context = .max }
         if foldsGaps, options.gaps == nil { options.gaps = [:] }
         updateWhitespaceButton()
         if !canIgnoreWhitespace { setBarItems([]) }
@@ -368,7 +371,7 @@ final class DiffViewController: UITableViewController {
             return Dictionary(uniqueKeysWithValues: hunks.enumerated().map { ($1, $0) })
         }
         updateWhitespaceButton()
-        navigationItem.prompt = "\(label)  +\(diff.added) −\(diff.removed)"
+        navigationItem.prompt = diff.added == 0 && diff.removed == 0 ? label : "\(label)  +\(diff.added) −\(diff.removed)"
         tableView.reloadData()
         if let from = selectAfterReload {
             selectAfterReload = nil

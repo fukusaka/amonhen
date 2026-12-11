@@ -71,7 +71,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     var fileTools: FileToolHost?
 
     /// git status と同じ節: Unmerged（あるときだけ）、Staged、Changes（macOS と同じ）。
-    private enum Section { case commit, conflicts, staged, unstaged, mixed }
+    private enum Section { case commit, conflicts, staged, unstaged, mixed, allFiles }
 
     /// Mixed の行のチェック（次のコミットに含めるか。index の状態そのもの。macOS と同じ）。
     private enum Check {
@@ -113,6 +113,54 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private enum Row {
         case file(StatusItem, depth: Int)
         case folder(name: String, path: String, depth: Int)
+        /// All Files のファイル（変えていれば、その状態）。
+        case tree(path: String, item: StatusItem?, depth: Int)
+    }
+
+    /// Changes ／ All Files（macOS の一覧の上の切り替え）。
+    private var showsAllFiles = false
+    /// All Files の元: HEAD（40 桁）と、その木のファイルのパス。読めるまで nil。
+    private var treeHead: String?
+    private var treeFiles: [String]?
+    private lazy var contentSwitch: UISegmentedControl = {
+        let control = UISegmentedControl(items: ["Changes", "All Files"])
+        control.selectedSegmentIndex = 0
+        control.addAction(UIAction { [weak self] _ in self?.contentSwitchChanged() }, for: .valueChanged)
+        return control
+    }()
+
+    private func contentSwitchChanged() {
+        showsAllFiles = contentSwitch.selectedSegmentIndex == 1
+        if isEditing { setEditing(false, animated: false) }
+        if showsAllFiles { loadTree() }
+        rebuildRows()
+        tableView.reloadData()
+    }
+
+    /// All Files の木を HEAD から読む（SSH 先でも 1 往復）。HEAD が変わっていなければ読み直さない。
+    private func loadTree() {
+        let known = treeHead
+        DispatchQueue.global(qos: .userInitiated).async { [repository] in
+            let head = try? repository.resolveCommit("HEAD")
+            let files: [String]? = head == nil ? [] : head == known ? nil
+                : (try? repository.treePaths(commit: head!))?.filter { !$0.isFolder }.map(\.name) ?? []
+            DispatchQueue.main.async { [self] in
+                guard let files else { return }
+                treeHead = head
+                treeFiles = files
+                guard showsAllFiles else { return }
+                rebuildRows()
+                reloadKeepingSelection()
+            }
+        }
+    }
+
+    /// All Files に並べるパス: HEAD の木と、まだ木にない変更（新しいファイル・untracked）。
+    private var allFilePaths: [String] {
+        var paths = Set(treeFiles ?? [])
+        for item in status?.items ?? [] { paths.insert(item.path) }
+        return paths.filter { query.isEmpty || $0.lowercased().contains(query) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private var rows: [Section: [Row]] = [:]
@@ -124,14 +172,24 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// 節の行を作り直す（状態・絞り込み・見せ方・畳み方が変わったとき）。
     private func rebuildRows() {
         for (section, items) in [(Section.conflicts, conflicts), (.staged, staged), (.unstaged, unstaged), (.mixed, changed)] {
-            guard layout == .tree else {
-                rows[section] = items.map { .file($0, depth: 0) }
-                continue
-            }
+            rows[section] = layoutRows(items, path: \.path, section: section) { .file($0, depth: $1) }
+        }
+        if showsAllFiles, treeFiles != nil {
+            let byPath = Dictionary((status?.items ?? []).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+            rows[.allFiles] = layoutRows(allFilePaths, path: { $0 }, section: .allFiles) { .tree(path: $0, item: byPath[$0], depth: $1) }
+        } else {
+            rows[.allFiles] = []
+        }
+    }
+
+    /// 見せ方に合わせて行を並べる（木ならフォルダの行を挟み、畳んだフォルダの中は出さない）。
+    private func layoutRows<T>(_ items: [T], path: (T) -> String, section: Section, file: (T, Int) -> Row) -> [Row] {
+        guard layout == .tree else { return items.map { file($0, 0) } }
+        do {
             var result: [Row] = []
             var open: [String] = []
-            for item in items.sorted(by: { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) {
-                let parts = item.path.split(separator: "/").map(String.init)
+            for item in items.sorted(by: { path($0).localizedStandardCompare(path($1)) == .orderedAscending }) {
+                let parts = path(item).split(separator: "/").map(String.init)
                 let folders = Array(parts.dropLast())
                 var common = 0
                 while common < min(open.count, folders.count), open[common] == folders[common] { common += 1 }
@@ -143,10 +201,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 }
                 let parent = folders.joined(separator: "/")
                 if folders.isEmpty || !isHidden(parent, depth: folders.count, section, including: true) {
-                    result.append(.file(item, depth: folders.count))
+                    result.append(file(item, folders.count))
                 }
             }
-            rows[section] = result
+            return result
         }
     }
 
@@ -208,13 +266,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         switch row(at: indexPath) {
         case let .file(item, _): toggle([item])
         case let .folder(_, path, _): toggle(files(under: path, in: .mixed))
-        case nil: break
+        case .tree, nil: break
         }
     }
 
     /// 木のフォルダの行の下にあるファイル。
     private func files(under path: String, in section: Section) -> [StatusItem] {
-        let items = switch section { case .conflicts: conflicts; case .staged: staged; case .mixed: changed; default: unstaged }
+        let items = switch section { case .conflicts: conflicts; case .staged: staged; case .mixed, .allFiles: changed; default: unstaged }
         return items.filter { $0.path.hasPrefix(path + "/") }
     }
 
@@ -338,6 +396,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     loadStats()
                     failure = nil
                     onChange?(false, status.items.count)
+                    if showsAllFiles { loadTree() }
                     reopen()
                 case let .failure(error):
                     failure = Self.describe(error)
@@ -900,7 +959,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     /// 見せている節。Unmerged はコンフリクトがあるときだけ（空の節を残すと隙間が空く）。
     private var sections: [Section] {
-        (conflicts.isEmpty ? [.commit] : [.commit, .conflicts]) + (showsSections ? [.staged, .unstaged] : [.mixed])
+        showsAllFiles ? [.commit, .allFiles]
+            : (conflicts.isEmpty ? [.commit] : [.commit, .conflicts]) + (showsSections ? [.staged, .unstaged] : [.mixed])
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
@@ -912,6 +972,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         case .staged: rows[.staged]?.count ?? 0
         case .unstaged: max(rows[.unstaged]?.count ?? 0, status == nil || failure != nil || staged.isEmpty && conflicts.isEmpty ? 1 : 0)
         case .mixed: max(rows[.mixed]?.count ?? 0, status == nil || failure != nil || changed.isEmpty && conflicts.isEmpty ? 1 : 0)
+        case .allFiles: max(rows[.allFiles]?.count ?? 0, 1)
         }
     }
 
@@ -923,6 +984,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         case .staged: ("Staged (\(staged.count))", staged.isEmpty ? nil : "Unstage All")
         case .unstaged: ("Changes (\(unstaged.count))", unstaged.isEmpty ? nil : "Stage All")
         case .mixed: ("Changes (\(changed.filter(\.isStaged).count)/\(changed.count))", nil)
+        case .allFiles: (treeFiles == nil ? "All Files" : "All Files (\(allFilePaths.count))", nil)
         }
         var label = UIListContentConfiguration.groupedHeader()
         label.text = title
@@ -949,7 +1011,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return stack
         }
         let firstFiles = sections.first { $0 != .commit } == section
-        let listButtons = firstFiles ? [layoutButton(), sectionsButton()] : []
+        let listButtons = !firstFiles ? [] : section == .allFiles ? [layoutButton()] : [layoutButton(), sectionsButton()]
         if section == .mixed {
             // 見出しのチェック: すべてを含める・外す（macOS の一覧の頭のチェック）。
             let check = Check(changed)
@@ -1009,7 +1071,19 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
-        guard sections[section] == .commit, let sparse else { return nil }
+        guard sections[section] == .commit else { return nil }
+        // 一覧の上の Changes ／ All Files（macOS と同じ）。sparse checkout ならその下にそう出す。
+        let stack = UIStackView(arrangedSubviews: [contentSwitch])
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 20, bottom: 0, trailing: 20)
+        if let button = sparseButton() { stack.addArrangedSubview(button) }
+        return stack
+    }
+
+    private func sparseButton() -> UIButton? {
+        guard let sparse else { return nil }
         var config = UIButton.Configuration.plain()
         config.title = sparse.cone ? "Only some folders are checked out (\(sparse.folders.count))" : "Only some files are checked out"
         config.image = UIImage(systemName: "folder.badge.minus")
@@ -1021,7 +1095,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return attributes
         }
         config.baseForegroundColor = .secondaryLabel
-        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 20)
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0)
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.onShowFolders?() })
         button.contentHorizontalAlignment = .leading
         button.accessibilityHint = "Change them in Settings > Fetching and Folders."
@@ -1065,6 +1139,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 cell.accessibilityValue = nil
             }
             folder.directionalLayoutMargins.leading += CGFloat(depth) * 16
+            if section == .allFiles, changed.contains(where: { $0.path.hasPrefix(path + "/") }) {
+                // 変更を含むフォルダは ●（macOS と同じ）。
+                folder.text = name + "/  ●"
+            }
             cell.contentConfiguration = folder
             cell.selectionStyle = .default
             cell.accessoryType = .none
@@ -1075,8 +1153,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             cell.accessoryView = chevron
             return cell
         }
+        if case let .tree(path, item, depth) = row(at: indexPath) {
+            configureTreeCell(cell, path: path, item: item, depth: depth)
+            return cell
+        }
         guard case let .file(item, depth) = row(at: indexPath) else {
-            content.text = failure ?? (status == nil ? "Loading…" : query.isEmpty ? "No changes" : "No changed files match “\(query)”")
+            content.text = failure ?? (section == .allFiles ? (treeFiles == nil ? "Loading…" : "No files match “\(query)”")
+                : status == nil ? "Loading…" : query.isEmpty ? "No changes" : "No changed files match “\(query)”")
             content.textProperties.color = .secondaryLabel
             cell.contentConfiguration = content
             cell.selectionStyle = .none
@@ -1126,6 +1209,32 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         return cell
     }
 
+    /// All Files の行: 変えたファイルは印（消したファイルは赤の取り消し線）、変えていないファイルは灰色の書類。
+    private func configureTreeCell(_ cell: UITableViewCell, path: String, item: StatusItem?, depth: Int) {
+        var content = UIListContentConfiguration.subtitleCell()
+        let name = (path as NSString).lastPathComponent
+        let folder = (path as NSString).deletingLastPathComponent
+        let text = layout == .list ? path : name
+        let deleted = item.map { $0.indexState == "D" || $0.worktreeState == "D" } ?? false
+        content.attributedText = NSAttributedString(string: text, attributes: deleted
+            ? [.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.systemRed] : [:])
+        content.secondaryText = layout == .fileName && !folder.isEmpty ? folder : nil
+        content.secondaryTextProperties.color = .secondaryLabel
+        content.directionalLayoutMargins.leading += CGFloat(depth) * 16
+        if let item {
+            let (symbol, color) = Self.mark(item, staged: item.isStaged && !item.isUnstaged)
+            content.image = UIImage(systemName: symbol)
+            content.imageProperties.tintColor = color
+        } else {
+            content.image = UIImage(systemName: "doc")
+            content.imageProperties.tintColor = .tertiaryLabel
+        }
+        cell.contentConfiguration = content
+        cell.selectionStyle = .default
+        cell.accessoryView = nil
+        cell.accessoryType = .disclosureIndicator
+    }
+
     /// 変わり方の印（コミットの変更ファイルと同じ色。untracked は灰色の ?）。
     private static func mark(_ item: StatusItem, staged: Bool) -> (String, UIColor) {
         if item.kind == .untracked { return ("questionmark.square.fill", .systemGray) }
@@ -1142,7 +1251,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         switch sections[indexPath.section] {
         case .commit: nil
         case let section:
-            if case let .file(item, _) = row(at: indexPath) {
+            if case let .tree(_, item?, _) = row(at: indexPath) {
+                (item, item.isStaged && !item.isUnstaged)
+            } else if case let .file(item, _) = row(at: indexPath) {
                 // Mixed では、作業ツリーに変更が残っていなければ stage した側を見る。
                 (item, section == .staged || section == .mixed && item.isStaged && !item.isUnstaged)
             } else { nil }
@@ -1163,6 +1274,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return reloadKeepingSelection()
         }
         if isEditing { return updateSelectionBar() }
+        if case let .tree(path, nil, _) = row(at: indexPath) { return openContents(path) }
         guard let (item, isStaged) = item(at: indexPath), let status else { return }
         open(item, staged: isStaged, in: status)
     }
@@ -1185,6 +1297,21 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             tableView.selectRow(at: IndexPath(row: row, section: section), animated: false, scrollPosition: .middle)
         }
         open(first, staged: false, in: status)
+    }
+
+    /// All Files で変えていないファイルを開く: 今の中身（HEAD と同じ）を、変わっていない行として出す。
+    private func openContents(_ path: String) {
+        guard let treeHead, let head = Data(hex: treeHead) else { return }
+        opened = nil
+        openedPage = nil
+        let repository = self.repository
+        let page = DiffViewController(path: path, label: path) { try repository.treeFile(commit: head, path: path) }
+        page.fileMenu = { [weak self] in
+            (self?.historyMenu(path: path) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = path
+            }]
+        }
+        onOpen?(page)
     }
 
     private func open(_ item: StatusItem, staged isStaged: Bool, in status: WorkingStatus) {
@@ -1213,7 +1340,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private func diffPage(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> DiffViewController {
         let page = DiffViewController(path: item.path, label: diffLabel(item.path, staged: staged),
                                       options: diffLoader(item, staged: staged, in: status))
-        page.foldsGaps = true
+        // All Files では、変えたファイルもファイル全体の差分にする（macOS と同じ）。
+        page.foldsGaps = !showsAllFiles
+        page.startsWithWholeFile = showsAllFiles
         configureSide(of: page, item: item, staged: staged)
         page.onMoveFile = { [weak self] step in self?.moveFile(by: step) }
         page.fileMenu = { [weak self] in
@@ -1454,6 +1583,20 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     /// ファイルの Blame・File History（長押しと、差分の画面の見出しの ⋯ で同じ）。untracked のファイルにはまだ履歴がない。
+    /// 変えていないファイルの Blame・File History。
+    private func historyMenu(path: String) -> [UIMenuElement] {
+        guard let tools = fileTools else { return [] }
+        let repository = self.repository
+        return [UIMenu(options: .displayInline, children: [
+            UIAction(title: "Blame", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+                tools.blame(path, rev: nil, repository: repository)
+            },
+            UIAction(title: "File History", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in
+                tools.fileHistory(path, repository: repository)
+            },
+        ])]
+    }
+
     private func historyMenu(for item: StatusItem) -> [UIMenuElement] {
         guard let tools = fileTools, item.kind != .untracked, !item.isSubmodule else { return [] }
         let repository = self.repository
@@ -1622,7 +1765,7 @@ extension WorkingCopyViewController: UIGestureRecognizerDelegate {
         switch row(at: indexPath) {
         case let .file(item, d): guard item.kind != .unmerged else { return false }; depth = d
         case let .folder(_, _, d): depth = d
-        case nil: return false
+        case .tree, nil: return false
         }
         // チェックの絵（行の左の余白 + 字下げ + 絵の幅）の辺り。
         let x = cell.convert(point, from: tableView).x
