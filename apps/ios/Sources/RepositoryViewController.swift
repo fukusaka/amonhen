@@ -333,14 +333,19 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         DispatchQueue.global(qos: .utility).async { [repository] in
             var target: PullRequestTarget?
             var list: [PullRequest]?
+            var merged: [MergedPullRequest]?
             if let gitHub = GitHub.repository(of: repository) {
                 target = try? GitHub.target(gitHub, in: repository)
                 list = target.flatMap { try? GitHub.pullRequests($0, in: repository) }
+                merged = target.flatMap { try? GitHub.mergedPullRequests($0, in: repository) }
             }
             DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 // 読めなかったときは、前の一覧のまま（gh がない・GitHub でないなら空）。
-                guard let self, list != nil || target == nil else { return }
+                guard list != nil || target == nil else { return }
                 sidebar.show(pullRequests: list ?? [], target: target)
+                // マージされたものが変わったら、ブランチの分け方を読み直して印を出す。
+                if let merged { sidebar.show(mergedPullRequests: merged) } else if target == nil { sidebar.show(mergedPullRequests: []) }
             }
         }
     }
@@ -975,10 +980,11 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         }
         // リモートの一覧（ブランチのないリモートも）と、それぞれのタグの様子（最後の fetch のときに読んだもの）。
         guard let repository = actions?.repository else { return }
+        let merged = mergedPullRequests
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let tagRemotes = try? repository.info(["op": "tagRemotes"], as: TagRemotes.self)
-            // ブランチの分け方（iOS には gh がないので、プルリクエストで取り込んだかは見ない）。
-            let groups = try? repository.info(["op": "branchGroups"], as: BranchGroups.self)
+            // ブランチの分け方（SSH 先の gh で読んだ、マージされたプルリクエストも渡す）。
+            let groups = Self.readBranchGroups(repository, merged)
             DispatchQueue.main.async {
                 if let self, let groups, groups != self.branchGroups {
                     self.branchGroups = groups
@@ -1292,11 +1298,27 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         return items
     }
 
+    /// マージされたプルリクエスト（squash・rebase で取り込んだブランチに、取り込み済みの印を付ける。macOS と同じ）。
+    private var mergedPullRequests: [MergedPullRequest] = []
+
+    func show(mergedPullRequests: [MergedPullRequest]) {
+        guard mergedPullRequests != self.mergedPullRequests else { return }
+        self.mergedPullRequests = mergedPullRequests
+        reloadBranchGroups()
+    }
+
+    /// ブランチの分け方（`merged` はマージされたプルリクエスト。裏のスレッドで呼ぶ）。
+    nonisolated private static func readBranchGroups(_ repository: Repository, _ merged: [MergedPullRequest]) -> BranchGroups? {
+        let prs = merged.map { ["number": $0.number, "branch": $0.headRefName, "oid": $0.headRefOid] as [String: Any] }
+        return try? repository.info(["op": "branchGroups", "pullRequests": prs], as: BranchGroups.self)
+    }
+
     /// ブランチの分け方を読み直す（お気に入り・アーカイブは git の設定なので、ref が変わらなくても）。
     private func reloadBranchGroups() {
         guard let repository = actions?.repository else { return }
+        let merged = mergedPullRequests
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let groups = try? repository.info(["op": "branchGroups"], as: BranchGroups.self)
+            let groups = Self.readBranchGroups(repository, merged)
             DispatchQueue.main.async {
                 guard let self, let groups, groups != self.branchGroups else { return }
                 self.branchGroups = groups
@@ -1337,7 +1359,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             var marks: [Mark] = []
             let f = facts[ref.name]
             if let f, (f.merged && !f.atBase) || f.pullRequest != nil, ref.name != head, ref.name != baseName {
-                marks.append(Mark(symbol: "arrow.triangle.merge", help: "Merged into \(groups?.base ?? "main")"))
+                marks.append(Mark(symbol: "arrow.triangle.merge",
+                                  help: f.pullRequest.map { "Merged by pull request #\($0)" } ?? "Merged into \(groups?.base ?? "main")"))
             }
             if ref.gone { marks.append(Mark(symbol: "icloud.slash", help: "Its upstream \(ref.detail ?? "") no longer exists on the remote")) }
             return Item(section: .branches, name: ref.name, target: ref.target, isHead: ref.name == head, detail: detail,
