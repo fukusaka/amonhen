@@ -1,11 +1,12 @@
 import AmonhenKit
+import SwiftUI
 import UIKit
 
 /// Working Copy。上にコミットのメッセージと Commit、その下に stage したファイルと、していないファイル
 /// （untracked を含む）。ファイルを押すと右の列（iPhone では次のページ）に差分を出し、左へのスワイプか
 /// 見出しのボタンで stage・unstage する。右へのスワイプと長押しで変更を捨てる（Undo できる。untracked は
 /// 消すので戻せない）。状態は SSH 先から読むので、操作はどれも裏のスレッドで行う。
-final class WorkingCopyViewController: UITableViewController, UITextViewDelegate, UISearchResultsUpdating {
+final class WorkingCopyViewController: UITableViewController, UITextViewDelegate, UISearchResultsUpdating, UIPopoverPresentationControllerDelegate {
     private let repository: Repository
     /// 書きかけのメッセージを覚える鍵（場所ごと。macOS と同じく、コミットするまでアプリを終えても残る）。
     private let draftKey: String
@@ -823,7 +824,50 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         commitButton.configuration = configuration
     }
 
+    // MARK: - #123 の補完
+
+    /// GitHub の開いている Issue・PR（番号・タイトル）。RepositoryViewController が SSH 先の gh で読む（裏のスレッドで呼ぶ）。
+    var issueCandidates: (@Sendable () -> [(number: Int, title: String)])?
+
+    /// `#` を打った直後なら、開いている Issue・PR の一覧を吹き出しで出し、選んだ番号を入れる（macOS と同じ）。
+    private func offerIssues(in textView: UITextView) {
+        let range = textView.selectedRange
+        // 変換中（IME で打っている途中）は、確定するまで待つ。全角の ＃ でもよい。
+        guard let issueCandidates, textView.markedTextRange == nil, range.length == 0, range.location > 0,
+              ["#", "＃"].contains((textView.text as NSString).substring(with: NSRange(location: range.location - 1, length: 1)))
+        else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = issueCandidates()
+            DispatchQueue.main.async { [weak self, weak textView] in
+                // 待っている間に打ち進めていたら出さない。
+                guard let self, let textView, !items.isEmpty, textView.selectedRange == range, presentedViewController == nil,
+                      let caret = textView.selectedTextRange?.start else { return }
+                weak var popover: UIViewController?
+                let controller = UIHostingController(rootView: IssueCandidatesView(items: items) { [weak self, weak textView] number in
+                    popover?.dismiss(animated: true)
+                    guard let self, let textView else { return }
+                    // 全角の ＃ なら半角に直して、番号を入れる。
+                    let at = textView.selectedRange
+                    guard at.location > 0 else { return }
+                    textView.selectedRange = NSRange(location: at.location - 1, length: 1)
+                    textView.insertText("#\(number)")
+                    textView.becomeFirstResponder()
+                    textViewDidChange(textView)
+                })
+                popover = controller
+                controller.preferredContentSize = CGSize(width: 320, height: min(CGFloat(items.prefix(30).count) * 40, 320))
+                controller.modalPresentationStyle = .popover
+                controller.popoverPresentationController?.sourceView = textView
+                controller.popoverPresentationController?.sourceRect = textView.caretRect(for: caret)
+                controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+                controller.popoverPresentationController?.delegate = self
+                present(controller, animated: true)
+            }
+        }
+    }
+
     func textViewDidChange(_ textView: UITextView) {
+        offerIssues(in: textView)
         if !recalling { recentCursor = -1 }
         placeholder.isHidden = !message.text.isEmpty
         updateLengthMarks()
@@ -1777,5 +1821,12 @@ extension WorkingCopyViewController: UIGestureRecognizerDelegate {
         // チェックの絵（行の左の余白 + 字下げ + 絵の幅）の辺り。
         let x = cell.convert(point, from: tableView).x
         return x < cell.directionalLayoutMargins.leading + CGFloat(depth) * 16 + 44
+    }
+}
+
+extension WorkingCopyViewController {
+    /// 吹き出しは iPhone でも吹き出しのまま（#123 の候補）。
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
     }
 }

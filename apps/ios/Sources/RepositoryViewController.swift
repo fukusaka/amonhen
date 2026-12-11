@@ -103,6 +103,17 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             self?.workingCopy.selectFirstConflict()
         }
         workingCopy.onOpen = { [weak self] page in self?.showRight(page) }
+        // コミットのメッセージの #123 の候補: 開いている PR と Issue（番号の大きい順）。5 分は覚えておく（macOS と同じ）。
+        let issues = IssueCache()
+        workingCopy.issueCandidates = { [weak actions, repository] in
+            let target = DispatchQueue.main.sync { actions?.gitHub?.target }
+            guard let target else { return [] }
+            return issues.items {
+                let open = (try? GitHub.issues(target.repo, in: repository)) ?? []
+                let pulls = (try? GitHub.pullRequests(target, in: repository))?.map { (number: $0.number, title: "PR: " + $0.title) } ?? []
+                return (open + pulls).sorted { $0.number > $1.number }
+            }
+        }
         settings.onOpen = { [weak self] page in self?.showRight(page) }
         settings.model.onChanged = { [weak self] in
             self?.history.reload()
@@ -2831,5 +2842,18 @@ final class MessageCell: UITableViewCell, UITextViewDelegate {
     func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
         guard case let .link(url) = textItem.content else { return defaultAction }
         return UIAction { [weak self] _ in self?.onLink?(url) }
+    }
+}
+
+/// #123 の候補を 5 分覚える（裏のスレッドから引く）。
+final class IssueCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: (at: Date, items: [(number: Int, title: String)])?
+
+    func items(_ read: () -> [(number: Int, title: String)]) -> [(number: Int, title: String)] {
+        if let cached = lock.withLock({ cached }), Date().timeIntervalSince(cached.at) < 300 { return cached.items }
+        let items = read()
+        lock.withLock { cached = (Date(), items) }
+        return items
     }
 }

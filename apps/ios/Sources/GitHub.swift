@@ -318,6 +318,13 @@ enum GitHub {
         return target.mine(try JSONDecoder().decode([MergedPullRequest].self, from: data)) { $0.headRepositoryOwner?.login }
     }
 
+    /// 開いている Issue（新しい順、最大 30 件）。コミットのメッセージの #123 の候補。
+    static func issues(_ repo: GitHubRepository, in repository: Repository) throws -> [(number: Int, title: String)] {
+        struct Issue: Decodable { let number: Int; let title: String }
+        let data = try run(repository, ["issue", "list", "-R", repo.slug, "--state", "open", "--limit", "30", "--json", "number,title"])
+        return try JSONDecoder().decode([Issue].self, from: data).map { ($0.number, $0.title) }
+    }
+
     /// 既定のブランチ（プルリクエストの base の初期値）。
     static func defaultBranch(_ repo: GitHubRepository, in repository: Repository) -> String? {
         struct View: Decodable {
@@ -722,5 +729,33 @@ struct CIChecksView: View {
                 failure = error.localizedDescription
             }
         }
+    }
+}
+
+/// コミットのメッセージで `#` を打ったときの候補の一覧（macOS の #123 の補完のメニュー）。
+struct IssueCandidatesView: View {
+    let items: [(number: Int, title: String)]
+    let choose: (Int) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(items.prefix(30), id: \.number) { item in
+                    Button { choose(item.number) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("#\(item.number)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                            Text(item.title).font(.callout).lineLimit(1).foregroundStyle(.primary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider().padding(.leading, 14)
+                }
+            }
+        }
+        .frame(width: 320)
     }
 }
