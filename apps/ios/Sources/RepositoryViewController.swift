@@ -242,6 +242,24 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
         // 変更の数をサイドバーに出すため、最初に一度読む。
         workingCopy.loadViewIfNeeded()
+        // SSH 先のエンジンが知らせるリポジトリの変化（端末・ほかのアプリでの操作）で読み直す（macOS と同じ）。
+        watch = try? RepositoryWatch(repository: repository) { [weak self] changes in
+            DispatchQueue.main.async { self?.repositoryDidChange(changes) }
+        }
+    }
+
+    private var watch: RepositoryWatch?
+
+    /// 外でリポジトリが変わった: ref・設定なら History・サイドバー・バー（途中の操作の帯も）を、index・作業ツリー
+    /// なら Working Copy と帯を読み直す。
+    private func repositoryDidChange(_ changes: AmonhenKit.Changes) {
+        if !changes.isDisjoint(with: [.refs, .config]) {
+            refreshAll()
+            if changes.contains(.config) { settings.model.load() }
+        } else if !changes.isDisjoint(with: [.index, .worktree]) {
+            workingCopy.reload()
+            actions.refreshSequence()
+        }
     }
 
     @available(*, unavailable)
