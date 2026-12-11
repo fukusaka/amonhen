@@ -12,6 +12,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var status: WorkingStatus?
     private var staged: [StatusItem] = []
     private var unstaged: [StatusItem] = []
+    /// 一つの一覧（Mixed）の行: コンフリクトのほかの変わったファイル。
+    private var changed: [StatusItem] = []
+    /// HEAD と作業ツリーの行数（Mixed の行の右）。
+    private var mixedStats: [String: (added: Int?, removed: Int?)] = [:]
+    /// Staged と Unstaged の節に分けるか（macOS の ⊟。既定は一つの一覧で、macOS と同じ鍵で覚える）。
+    private weak var checkTap: UITapGestureRecognizer?
+    private var showsSections = UserDefaults.standard.bool(forKey: "workingCopySections")
     /// コンフリクトのファイル（Unmerged の節）。
     private var conflicts: [StatusItem] = []
     /// 節ごとの行数（パス → 足した・消した行。バイナリは両方 nil）。裏で読み、読めたら描き直す。
@@ -64,7 +71,26 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     var fileTools: FileToolHost?
 
     /// git status と同じ節: Unmerged（あるときだけ）、Staged、Changes（macOS と同じ）。
-    private enum Section: CaseIterable { case commit, conflicts, staged, unstaged }
+    private enum Section { case commit, conflicts, staged, unstaged, mixed }
+
+    /// Mixed の行のチェック（次のコミットに含めるか。index の状態そのもの。macOS と同じ）。
+    private enum Check {
+        case on, mixed, off
+        init(_ item: StatusItem) { self = !item.isStaged ? .off : item.isUnstaged ? .mixed : .on }
+        init(_ items: [StatusItem]) {
+            let states = Set(items.map(Check.init))
+            self = states == [.on] ? .on : states.isEmpty || states == [.off] ? .off : .mixed
+        }
+        var symbol: String { switch self { case .on: "checkmark.square.fill"; case .mixed: "minus.square.fill"; case .off: "square" } }
+        var tint: UIColor { self == .off ? .tertiaryLabel : .tintColor }
+        var help: String {
+            switch self {
+            case .on: "Included in the next commit"
+            case .mixed: "Only some lines are included"
+            case .off: "Not included in the next commit"
+            }
+        }
+    }
 
     /// ファイルの見せ方（macOS の List / Tree / File Name）。アプリで 1 つ覚える。
     enum Layout: Int, CaseIterable {
@@ -97,7 +123,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     /// 節の行を作り直す（状態・絞り込み・見せ方・畳み方が変わったとき）。
     private func rebuildRows() {
-        for (section, items) in [(Section.conflicts, conflicts), (.staged, staged), (.unstaged, unstaged)] {
+        for (section, items) in [(Section.conflicts, conflicts), (.staged, staged), (.unstaged, unstaged), (.mixed, changed)] {
             guard layout == .tree else {
                 rows[section] = items.map { .file($0, depth: 0) }
                 continue
@@ -153,9 +179,42 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         return button
     }
 
+    /// 一つの一覧と Staged・Unstaged の節を切り替える（macOS の ⊟）。
+    private func sectionsButton() -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: showsSections ? "rectangle.split.1x2.fill" : "rectangle.split.1x2"), for: .normal)
+        button.accessibilityLabel = "Staged and Unstaged"
+        button.accessibilityValue = showsSections ? "On" : "Off"
+        button.addAction(UIAction { [weak self] _ in self?.toggleSections() }, for: .touchUpInside)
+        return button
+    }
+
+    private func toggleSections() {
+        showsSections.toggle()
+        UserDefaults.standard.set(showsSections, forKey: "workingCopySections")
+        reloadKeepingSelection()
+    }
+
+    /// `items` を次のコミットに含める・外す。すべて含めていれば外し、そうでなければすべて含める（macOS と同じ）。
+    private func toggle(_ items: [StatusItem]) {
+        let targets = items.filter { $0.kind != .unmerged }
+        guard !targets.isEmpty else { return }
+        Check(targets) == .on ? unstage(targets) : stage(targets)
+    }
+
+    /// Mixed の行の左のチェックを押した（ファイルならそのファイル、フォルダなら下のすべて）。
+    @objc private func checkTapped(_ gesture: UITapGestureRecognizer) {
+        guard let indexPath = tableView.indexPathForRow(at: gesture.location(in: tableView)) else { return }
+        switch row(at: indexPath) {
+        case let .file(item, _): toggle([item])
+        case let .folder(_, path, _): toggle(files(under: path, in: .mixed))
+        case nil: break
+        }
+    }
+
     /// 木のフォルダの行の下にあるファイル。
     private func files(under path: String, in section: Section) -> [StatusItem] {
-        let items = switch section { case .conflicts: conflicts; case .staged: staged; default: unstaged }
+        let items = switch section { case .conflicts: conflicts; case .staged: staged; case .mixed: changed; default: unstaged }
         return items.filter { $0.path.hasPrefix(path + "/") }
     }
 
@@ -182,6 +241,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = true
         tableView.allowsMultipleSelectionDuringEditing = true
+        let checkTap = UITapGestureRecognizer(target: self, action: #selector(checkTapped(_:)))
+        checkTap.delegate = self
+        tableView.addGestureRecognizer(checkTap)
+        self.checkTap = checkTap
         refreshControl = UIRefreshControl()
         refreshControl?.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
         message.font = .preferredFont(forTextStyle: .body)
@@ -298,6 +361,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             let unstaged: [Stat]
         }
         DispatchQueue.global(qos: .utility).async { [repository] in
+            struct Whole: Decodable { let stats: [Split.Stat] }
+            let whole = try? repository.info(["op": "workingStats"], as: Whole.self)
             guard let read = try? repository.info(["op": "workingStatsSplit"], as: Split.self) else { return }
             let map = { (list: [Split.Stat]) in
                 Dictionary(list.map { ($0.path, ($0.added, $0.removed)) }, uniquingKeysWith: { a, _ in a })
@@ -305,6 +370,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             DispatchQueue.main.async { [self] in
                 stagedStats = map(read.staged)
                 unstagedStats = map(read.unstaged)
+                if let whole { mixedStats = map(whole.stats) }
                 for cell in tableView.visibleCells {
                     guard let indexPath = tableView.indexPath(for: cell), indexPath.section > 0 else { continue }
                     tableView.reconfigureRows(at: [indexPath])
@@ -338,6 +404,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         conflicts = items.filter { $0.kind == .unmerged }
         staged = items.filter { $0.kind != .unmerged && $0.isStaged }
         unstaged = items.filter { $0.kind != .unmerged && $0.isUnstaged }
+        changed = items.filter { $0.kind != .unmerged }
         rebuildRows()
     }
 
@@ -832,7 +899,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     // MARK: - 表
 
     /// 見せている節。Unmerged はコンフリクトがあるときだけ（空の節を残すと隙間が空く）。
-    private var sections: [Section] { conflicts.isEmpty ? [.commit, .staged, .unstaged] : Section.allCases }
+    private var sections: [Section] {
+        (conflicts.isEmpty ? [.commit] : [.commit, .conflicts]) + (showsSections ? [.staged, .unstaged] : [.mixed])
+    }
 
     override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
@@ -842,6 +911,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         case .conflicts: rows[.conflicts]?.count ?? 0
         case .staged: rows[.staged]?.count ?? 0
         case .unstaged: max(rows[.unstaged]?.count ?? 0, status == nil || failure != nil || staged.isEmpty && conflicts.isEmpty ? 1 : 0)
+        case .mixed: max(rows[.mixed]?.count ?? 0, status == nil || failure != nil || changed.isEmpty && conflicts.isEmpty ? 1 : 0)
         }
     }
 
@@ -852,6 +922,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         case .conflicts: ("Unmerged (\(conflicts.count))", nil)
         case .staged: ("Staged (\(staged.count))", staged.isEmpty ? nil : "Unstage All")
         case .unstaged: ("Changes (\(unstaged.count))", unstaged.isEmpty ? nil : "Stage All")
+        case .mixed: ("Changes (\(changed.filter(\.isStaged).count)/\(changed.count))", nil)
         }
         var label = UIListContentConfiguration.groupedHeader()
         label.text = title
@@ -878,9 +949,33 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return stack
         }
         let firstFiles = sections.first { $0 != .commit } == section
+        let listButtons = firstFiles ? [layoutButton(), sectionsButton()] : []
+        if section == .mixed {
+            // 見出しのチェック: すべてを含める・外す（macOS の一覧の頭のチェック）。
+            let check = Check(changed)
+            let all = UIButton(type: .system)
+            all.setImage(UIImage(systemName: check.symbol), for: .normal)
+            all.tintColor = check.tint
+            all.accessibilityLabel = "Include All"
+            all.accessibilityValue = check.help
+            all.isEnabled = !changed.isEmpty
+            all.addAction(UIAction { [weak self] _ in self.map { $0.toggle($0.changed) } }, for: .touchUpInside)
+            all.setContentHuggingPriority(.required, for: .horizontal)
+            label.directionalLayoutMargins.leading = 8
+            header.configuration = label
+            header.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let stack = UIStackView(arrangedSubviews: [all, header] + listButtons)
+            stack.spacing = 16
+            stack.setCustomSpacing(0, after: all)
+            stack.alignment = .center
+            stack.isLayoutMarginsRelativeArrangement = true
+            stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 22, bottom: 0, trailing: 20)
+            return stack
+        }
         guard let action else {
             guard firstFiles else { return header }
-            let stack = UIStackView(arrangedSubviews: [header, layoutButton()])
+            let stack = UIStackView(arrangedSubviews: [header] + listButtons)
+            stack.spacing = 16
             stack.alignment = .center
             stack.isLayoutMarginsRelativeArrangement = true
             stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
@@ -893,7 +988,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             guard let self else { return }
             section == .staged ? unstage(staged) : stage(unstaged)
         }, for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: firstFiles ? [header, layoutButton(), button] : [header, button])
+        let stack = UIStackView(arrangedSubviews: [header] + listButtons + [button])
         stack.spacing = 16
         stack.alignment = .center
         stack.isLayoutMarginsRelativeArrangement = true
@@ -959,8 +1054,16 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             var folder = UIListContentConfiguration.cell()
             folder.text = name + "/"
             folder.textProperties.color = .secondaryLabel
-            folder.image = UIImage(systemName: "folder")
-            folder.imageProperties.tintColor = .secondaryLabel
+            if section == .mixed {
+                let check = Check(files(under: path, in: .mixed))
+                folder.image = UIImage(systemName: check.symbol)
+                folder.imageProperties.tintColor = check.tint
+                cell.accessibilityValue = check.help
+            } else {
+                folder.image = UIImage(systemName: "folder")
+                folder.imageProperties.tintColor = .secondaryLabel
+                cell.accessibilityValue = nil
+            }
             folder.directionalLayoutMargins.leading += CGFloat(depth) * 16
             cell.contentConfiguration = folder
             cell.selectionStyle = .default
@@ -988,20 +1091,31 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         content.directionalLayoutMargins.leading += CGFloat(depth) * 16
         content.secondaryTextProperties.color = .secondaryLabel
         let (symbol, color) = Self.mark(item, staged: section == .staged)
-        content.image = UIImage(systemName: symbol)
-        content.imageProperties.tintColor = color
+        // Mixed では左にチェック（押すと含める・外す）、変わり方の印は右に小さく。
+        let check = section == .mixed && item.kind != .unmerged ? Check(item) : nil
+        content.image = UIImage(systemName: check?.symbol ?? symbol)
+        content.imageProperties.tintColor = check?.tint ?? color
+        cell.accessibilityValue = check?.help
         cell.contentConfiguration = content
         cell.selectionStyle = .default
         cell.accessoryType = .disclosureIndicator
-        let stat = section == .staged ? stagedStats[item.path] : section == .unstaged ? unstagedStats[item.path] : nil
-        if let text = Self.statText(stat) {
+        let stat = switch section {
+        case .staged: stagedStats[item.path]
+        case .unstaged: unstagedStats[item.path]
+        case .mixed: mixedStats[item.path]
+        default: nil as (added: Int?, removed: Int?)?
+        }
+        let markView = check == nil ? nil : UIImageView(image: UIImage(systemName: symbol,
+                                                                     withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small)))
+        markView?.tintColor = color
+        if let text = Self.statText(stat) ?? (markView == nil ? nil : NSAttributedString()) {
             // 数の右に、ほかの行と同じ ›（accessoryView は › を置き換えるので、自分で並べる）。
             let label = UILabel()
             label.attributedText = text
             let chevron = UIImageView(image: UIImage(systemName: "chevron.forward",
                                                      withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote, scale: .small)))
             chevron.tintColor = .tertiaryLabel
-            let stack = UIStackView(arrangedSubviews: [label, chevron])
+            let stack = UIStackView(arrangedSubviews: [markView, label, chevron].compactMap { $0 })
             stack.spacing = 8
             stack.alignment = .center
             stack.frame.size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
@@ -1028,7 +1142,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         switch sections[indexPath.section] {
         case .commit: nil
         case let section:
-            if case let .file(item, _) = row(at: indexPath) { (item, section == .staged) } else { nil }
+            if case let .file(item, _) = row(at: indexPath) {
+                // Mixed では、作業ツリーに変更が残っていなければ stage した側を見る。
+                (item, section == .staged || section == .mixed && item.isStaged && !item.isUnstaged)
+            } else { nil }
         }
     }
 
@@ -1266,7 +1383,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             guard section != .conflicts, !under.isEmpty else { return nil }
             return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
                 UIMenu(children: [
-                    section == .staged
+                    section == .staged || section == .mixed && Check(under) == .on
                         ? UIAction(title: "Unstage \(under.count) Files", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage(under) }
                         : UIAction(title: "Stage \(under.count) Files", image: UIImage(systemName: "plus.circle")) { _ in self?.stage(under) },
                     UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path },
@@ -1492,4 +1609,23 @@ final class RecallTextView: UITextView {
 
     @objc private func recallOlder() { onRecall?(true) }
     @objc private func recallNewer() { onRecall?(false) }
+}
+
+extension WorkingCopyViewController: UIGestureRecognizerDelegate {
+    /// Mixed の行の左のチェックを押したときだけ（ほかは行を押したことにする）。
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard gesture === checkTap, !isEditing else { return false }
+        let point = gesture.location(in: tableView)
+        guard let indexPath = tableView.indexPathForRow(at: point), sections[indexPath.section] == .mixed,
+              let cell = tableView.cellForRow(at: indexPath) else { return false }
+        let depth: Int
+        switch row(at: indexPath) {
+        case let .file(item, d): guard item.kind != .unmerged else { return false }; depth = d
+        case let .folder(_, _, d): depth = d
+        case nil: return false
+        }
+        // チェックの絵（行の左の余白 + 字下げ + 絵の幅）の辺り。
+        let x = cell.convert(point, from: tableView).x
+        return x < cell.directionalLayoutMargins.leading + CGFloat(depth) * 16 + 44
+    }
 }
