@@ -367,6 +367,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 if let merged { sidebar.show(mergedPullRequests: merged) } else if target == nil { sidebar.show(mergedPullRequests: []) }
                 if let statuses {
                     history.ciStatus = statuses.ci
+                    Avatars.shared.useGitHub(statuses.avatars)
                 } else if target == nil {
                     history.ciStatus = [:]
                 }
@@ -2237,6 +2238,13 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.register(MessageCell.self, forCellReuseIdentifier: "message")
         updateTitle()
+        // 作者のアバターを読み終えたら、その行を描き直す。
+        Avatars.shared.onLoad.append { [weak self] email in
+            guard let self, isViewLoaded, info?.authorEmail.lowercased() == email,
+                  tableView.numberOfSections > Section.header.rawValue, tableView.numberOfRows(inSection: Section.header.rawValue) > 1
+            else { return }
+            tableView.reloadRows(at: [IndexPath(row: 1, section: Section.header.rawValue)], with: .none)
+        }
         // Find inside the details（macOS の ⌘F）: 件名・作者・本文・ファイル名の一致に色を付け、最初の一致へ送る。
         let search = UISearchController(searchResultsController: nil)
         search.searchResultsUpdater = self
@@ -2637,7 +2645,9 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 content = .subtitleCell()
                 content.text = info.author
                 content.secondaryText = "\(info.authorEmail) · \(dates.string(from: Date(timeIntervalSince1970: TimeInterval(info.authorTime))))"
-                content.image = UIImage(systemName: "person.crop.circle")
+                // 作者のアバター（GitHub か Gravatar。読むまでは頭文字の丸。macOS の詳細と同じ）。
+                content.image = Avatars.shared.circle(for: info.authorEmail, name: info.author, size: 32)
+                content.imageProperties.maximumSize = CGSize(width: 32, height: 32)
             case 2:
                 content.text = "Commit"
                 content.secondaryText = info.oid

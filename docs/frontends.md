@@ -270,7 +270,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Huge histories in chunks with the persistent cache | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | Search with match count, next / previous, matching only | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: With the engine.<br>CLI: `log <query>` lists the matches.<br>TUI: `/`, `n` `N`, `&` for matching only.<br>iOS: In the bar under History after Search. |
 | Display: order, one line, row items, fold merged, highlight ancestors | ✓ | ✓ | ✓ | ✓ | △ | △ | — | macOS, GTK4: Any merge folds on its own (a +N badge, its context menu, ←/→), kept per repository.<br>VSCode: Order, folding and highlighting with the engine. Any merge folds on its own (its context menu, ←/→), kept per repository and shared with the apps.<br>CLI: `--topo-order`, `--fold`.<br>Windows: In View.<br>TUI: `o` order, for the run only; `z` folds every merge and `Z` one, kept per repository and shared with the apps; `I` the row items, for the run only; always one line. |
-| Avatars | ✓ | ✓ | ✓ | — | n/a | — | — |  |
+| Avatars | ✓ | ✓ | ✓ | — | n/a | — | ✓ | iOS: The author's avatar in the commit details (GitHub's, else Gravatar's). |
 | Signature marks on commits | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: With the engine.<br>CLI: In `show`.<br>TUI: The mark before the subject; no popover.<br>iOS: Checked with the SSH host's keys; the mark sits after the author and date. |
 | CI status per commit with a checks popover | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: Marks on the recent commits of the current and default branches; tapping one opens the checks popover. |
 | Worktree HEAD labels (✎ ⌂ ⑂, change counts) | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | TUI: When there are two or more worktrees.<br>iOS: When there are two or more worktrees; the open repository's worktree has no change count. |
@@ -422,7 +422,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Branch status popover (CI, pull request) | ✓ | ✓ | ✓ | — | — | — | ✓ | Windows: Opens from the marks at the right edge of a branch's row (merged, gone, ahead/behind) and from the top of its right-click menu; a menu opened from the keyboard shows it as a dialog.<br>iOS: Opens from the marks at the right edge of a branch's row and from Show Status in its long-press menu. |
 | Open on GitHub | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: In the long-press menus of a branch and of the GitHub remote. |
 | `#123` links in messages | ✓ | ✓ | ✓ | — | — | — | — |  |
-| GitHub avatars | ✓ | ✓ | ✓ | — | — | — | — |  |
+| GitHub avatars | ✓ | ✓ | ✓ | — | — | — | ✓ |  |
 
 ## 13. Language
 
