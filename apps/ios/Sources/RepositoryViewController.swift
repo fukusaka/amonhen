@@ -669,7 +669,11 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                     let color: UIColor = ci == .failing ? .systemRed : ci == .passing ? .systemGreen : .secondaryLabel
                     accessories.append(.label(text: badge, options: .init(tintColor: color)))
                 }
-                if !item.marks.isEmpty { accessories.append(.customView(configuration: Self.marks(item.marks))) }
+                if !item.marks.isEmpty {
+                    // ブランチの印は押すと状態の吹き出し（macOS と同じ）。
+                    accessories.append(.customView(configuration: item.section == .branches && item.target != nil
+                        ? self.branchMarkButtons(item) : Self.marks(item.marks)))
+                }
                 if item.hasChildren { accessories.append(.outlineDisclosure(options: .init(style: .cell))) }
                 cell.accessories = select + accessories
             }
@@ -1250,6 +1254,59 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         present(controller, animated: true)
     }
 
+    /// ブランチの行の右端の印（取り込み済み・gone）。押すと状態の吹き出し。
+    private func branchMarkButtons(_ item: Item) -> UICellAccessory.CustomViewConfiguration {
+        let buttons = item.marks.map { mark in
+            let button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: mark.symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
+            button.tintColor = .tertiaryLabel
+            button.accessibilityLabel = mark.help
+            button.addAction(UIAction { [weak self, weak button] _ in
+                if let self, let button { showBranchStatus(item.name, from: button) }
+            }, for: .primaryActionTriggered)
+            return button
+        }
+        let stack = UIStackView(arrangedSubviews: buttons)
+        stack.spacing = 6
+        return .init(customView: stack, placement: .trailing(), reservedLayoutWidth: .actual)
+    }
+
+    /// ブランチの状態の吹き出し（印を押したときと、長押しの Show Status）。
+    private func showBranchStatus(_ name: String, from view: UIView) {
+        guard let actions, let refs, let ref = refs.items.first(where: { $0.kind == .local && $0.name == name }) else { return }
+        var facts = BranchStatusView.Facts(item: ref, branch: branchGroups?.branches.first { $0.name == name },
+                                           base: branchGroups?.base, isHead: name == refs.headBranch)
+        facts.otherWorktree = worktrees.first { $0.branch == name && !$0.current }
+        facts.pullRequest = pullRequests.first { $0.headRefName == name }
+        facts.canCreatePullRequest = actions.canCreatePullRequest(from: name, defaultBranch: defaultBranchName)
+        let repository = actions.repository
+        let predict: (@Sendable () -> MergeForecast?)? = branchGroups?.base.map { base in
+            { try? repository.info(["op": "predictMerge", "ours": base, "theirs": name], as: MergeForecast.self) }
+        }
+        weak var popover: UIViewController?
+        let then = { (work: @escaping () -> Void) in
+            if let popover { popover.dismiss(animated: true, completion: work) } else { work() }
+        }
+        let controller = UIHostingController(rootView: BranchStatusView(
+            facts: facts, predictMergeIntoBase: predict,
+            onDelete: { then { actions.deleteBranch(name) } },
+            onArchive: {
+                then {
+                    actions.perform([["op": "configSet", "key": "branch.\(name).amonhenArchived", "value": "true"]],
+                                    failure: "Couldn’t archive \(name)") { [weak self] in self?.reloadBranchGroups() }
+                }
+            },
+            onOpenWorktree: { path in then { actions.onOpenWorktree?(path) } },
+            onCreatePullRequest: { then { actions.createPullRequest(from: name) } }))
+        popover = controller
+        controller.sizingOptions = .preferredContentSize
+        controller.modalPresentationStyle = .popover
+        controller.popoverPresentationController?.sourceView = view
+        controller.popoverPresentationController?.delegate = self
+        controller.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        present(controller, animated: true)
+    }
+
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
         .none
     }
@@ -1765,6 +1822,10 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         switch item.section {
         case .branches:
             if name != head { checkout(.branch(name)) }
+            children.append(UIAction(title: "Show Status", image: UIImage(systemName: "info.circle")) { [weak self] _ in
+                guard let self, let path = data.indexPath(for: item), let cell = collectionView.cellForItem(at: path) else { return }
+                showBranchStatus(name, from: cell)
+            })
             // 上流の節は Current Branch の節のすぐ下（macOS と同じ並び。下に置くと iPhone ではメニューの外に隠れる）。
             if let upstream = upstreamItems(name, actions: actions) { children.append(upstream) }
             // GitHub の節も上の方に（iPhone では長いメニューの下が隠れる）。
