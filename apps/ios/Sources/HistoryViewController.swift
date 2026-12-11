@@ -384,7 +384,24 @@ final class HistoryViewController: UITableViewController {
                                        provide(self?.selectionMenu().children ?? [])
                                    }]))
         menu.isEnabled = count > 0
-        toolbarItems = [done, .flexibleSpace(), label, .flexibleSpace(), menu]
+        // 2 つ以上なら、まとめた差分（macOS と同じく選び方で取り方が決まる）。
+        let diff = UIBarButtonItem(title: "Show Diff", image: UIImage(systemName: "doc.text.magnifyingglass"),
+                                   primaryAction: UIAction { [weak self] _ in self?.showSelectionDiff() })
+        diff.isEnabled = count >= 2
+        toolbarItems = [done, .flexibleSpace(), label, .flexibleSpace(), diff, menu]
+    }
+
+    /// 選んだコミットのまとめた差分を開く（右の列。1 列のときはそのページへ）。
+    var onShowSelection: ((SelectionDiffViewController) -> Void)?
+
+    private func showSelectionDiff() {
+        guard let history, selectedCommits.count >= 2 else { return }
+        let commits = selectedCommits.compactMap { commit -> SelectionDiffViewController.Commit? in
+            guard let id = Data(hex: commit.hex) else { return nil }
+            let subject = chunk(for: commit.row)?.subject(row: commit.row) ?? String(commit.hex.prefix(10))
+            return .init(row: commit.row, id: id, subject: subject)
+        }
+        onShowSelection?(SelectionDiffViewController(history: history, repository: repository, commits: commits))
     }
 
     /// 選んだコミットの操作（macOS の複数選択の右クリックと同じ並び: ID のコピー、続いていれば 1 つにまとめる、古い順に
@@ -461,7 +478,9 @@ final class HistoryViewController: UITableViewController {
             actions.savePatches(hexes.reversed())
         }
         if commits.contains(where: \.isMerge) { patch.subtitle = "A merge can’t be saved as a patch." }
-        return UIMenu(children: [copies, UIMenu(options: .displayInline, children: combine), picks,
+        let diff = UIAction(title: "Show Diff", image: UIImage(systemName: "doc.text.magnifyingglass"),
+                            attributes: count >= 2 ? [] : .disabled) { [weak self] _ in self?.showSelectionDiff() }
+        return UIMenu(children: [diff, copies, UIMenu(options: .displayInline, children: combine), picks,
                                  UIMenu(options: .displayInline, children: merges),
                                  UIMenu(options: .displayInline, children: [patch, compare])])
     }

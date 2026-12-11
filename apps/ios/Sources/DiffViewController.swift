@@ -27,6 +27,8 @@ final class DiffViewController: UITableViewController {
     var foldsGaps = false
     /// 開いたときにファイル全体を出す（Working Copy の All Files。macOS と同じ）。
     var startsWithWholeFile = false
+    /// 読んだ後に一度だけ、その行を上に出す（複数のコミットの差分で、押したファイルの見出しへ）。
+    var scrollToRow: ((FileDiff) -> Int?)?
     /// 隙間の行（hunk の見出しの代わり）と、その番号。
     private var gapOfRow: [Int: Int] = [:]
     private static let gapStep: UInt32 = 20
@@ -373,6 +375,10 @@ final class DiffViewController: UITableViewController {
         updateWhitespaceButton()
         navigationItem.prompt = diff.added == 0 && diff.removed == 0 ? label : "\(label)  +\(diff.added) −\(diff.removed)"
         tableView.reloadData()
+        if let scroll = scrollToRow, let row = scroll(diff), row < diff.rowCount {
+            scrollToRow = nil
+            tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
+        }
         if let from = selectAfterReload {
             selectAfterReload = nil
             if let next = changeBlocks.firstIndex(where: { $0.lowerBound >= from }) { selectBlock(next) }
@@ -732,7 +738,9 @@ final class DiffViewController: UITableViewController {
         let number = { (n: UInt32) in n == 0 ? String(repeating: " ", count: self.gutterDigits)
             : String(repeating: " ", count: self.gutterDigits - String(n).count) + String(n) }
         let isHunk = kind == UInt8(AmonhenDiffRow_HUNK)
-        let numbers = isHunk ? "" : "\(number(oldNo)) \(number(newNo))"
+        // 複数のコミットの差分の、ファイルの見出しの行（番号の欄は追加・削除の数なので出さない）。
+        let isFile = kind == UInt8(AmonhenDiffRow_FILE)
+        let numbers = isHunk || isFile ? "" : "\(number(oldNo)) \(number(newNo))"
         // All の差分では、番号の欄の頭に stage しているかのチェック（押すと入れる・外す）。
         if (diff as? WorkingFileDiff)?.isCombined == true, whitespace == .exact {
             let gutter = NSMutableAttributedString()
@@ -748,7 +756,7 @@ final class DiffViewController: UITableViewController {
                 setStaged?(diff, check.rows, !check.staged)
             } }
         } else {
-            cell.gutter.text = isHunk ? nil : numbers
+            cell.gutter.text = isHunk || isFile ? nil : numbers
             // 変更のバーの仕方では、行の番号を押すとその行を stage・unstage する（macOS と同じ）。
             cell.onCheck = Self.lineStaging == .bar && selectsLines && Self.isChange(kind) ? { [weak self] in
                 self?.stage([row], selectNext: false)
@@ -758,7 +766,8 @@ final class DiffViewController: UITableViewController {
         let buttons = isHunk ? hunkButtons(row: row) : nil
         cell.setHunkButtons(stage: buttons?.stage, discard: buttons?.discard)
         let attributed = NSMutableAttributedString(string: text, attributes: [
-            .font: Self.font, .foregroundColor: isHunk ? UIColor.secondaryLabel : UIColor.label,
+            .font: isFile ? UIFont.monospacedSystemFont(ofSize: 12, weight: .semibold) : Self.font,
+            .foregroundColor: isHunk ? UIColor.secondaryLabel : UIColor.label,
         ])
         let length = (text as NSString).length
         for span in syntax[row] ?? [] where span.range.upperBound <= length {
@@ -789,6 +798,7 @@ final class DiffViewController: UITableViewController {
         case UInt8(AmonhenDiffRow_ADDED): DiffPalette.added
         case UInt8(AmonhenDiffRow_REMOVED): DiffPalette.removed
         case UInt8(AmonhenDiffRow_HUNK): DiffPalette.hunk
+        case UInt8(AmonhenDiffRow_FILE): .secondarySystemFill
         default: .clear
         }
     }

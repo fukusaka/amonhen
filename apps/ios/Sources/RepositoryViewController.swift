@@ -191,6 +191,18 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
         // 詳細の親・子: History のその行へ（1 列のときは詳細がそのコミットに替わる）。
         details.onGoTo = { [weak self] id in self?.history.select(commit: id) }
+        // 複数のコミットのまとめた差分は右の列に。コミットの行はそのコミットだけの詳細へ。
+        history.onShowSelection = { [weak self] page in
+            page.onSelectCommit = { [weak self] id in
+                guard let self else { return }
+                let detail = CommitDetailViewController()
+                detail.repository = repository
+                detail.fileTools = details.fileTools
+                detail.show(commit: id)
+                right.pushViewController(detail, animated: true)
+            }
+            self?.showRight(page)
+        }
         workingCopy.fileTools = tools
         reflog.actions = actions
         sidebar.actions = actions
