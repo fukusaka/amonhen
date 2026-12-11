@@ -91,8 +91,17 @@ final class InteractiveRebaseViewController: UITableViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// `start` から HEAD までを読んで開く。`start` が HEAD の first-parent の並びになければ知らせる。
-    static func open(from start: String, actions: RepositoryActions, line: [(oid: String, merge: Bool)]?) {
+    /// History でコミットを運んで落としたときの、開いた直後の変え方（macOS の編集モードと同じ）。
+    enum Change {
+        /// `oid` を並びの `to` 番目（新しい順）へ動かす（行の間に落とした）。
+        case move(String, to: Int)
+        /// `oid` を `onto` のすぐ上へ動かし、`onto` にまとめる（行に重ねて落とした）。
+        case squash(String, onto: String)
+    }
+
+    /// `start` から HEAD までを読んで開く。`start` が HEAD の first-parent の並びになければ知らせる。`change` があれば、
+    /// それを済ませた並びで開く（Apply までは変えない）。
+    static func open(from start: String, actions: RepositoryActions, line: [(oid: String, merge: Bool)]?, change: Change? = nil) {
         guard let line, let end = line.firstIndex(where: { $0.oid == start }) else {
             actions.inform("Couldn’t Start Interactive Rebase", "Only commits on HEAD’s first-parent line can be edited.")
             return
@@ -101,6 +110,10 @@ final class InteractiveRebaseViewController: UITableViewController {
             try readRows(line[...end], repository)
         }) { rows in
             let editor = InteractiveRebaseViewController(actions: actions, rows: rows, line: line)
+            if let change, !editor.apply(change) {
+                actions.inform("Couldn’t Move the Commit", "Commits can’t be moved across a merge.")
+                return
+            }
             let navigation = UINavigationController(rootViewController: editor)
             navigation.modalPresentationStyle = .formSheet
             navigation.isModalInPresentation = true
@@ -253,6 +266,26 @@ final class InteractiveRebaseViewController: UITableViewController {
     }
 
     // MARK: - 編集（macOS の HistoryEditController と同じ決まり）
+
+    /// History から運んだ変え方を済ませる。並べ替えられない（merge をまたぐ）などでできなければ false。
+    private func apply(_ change: Change) -> Bool {
+        switch change {
+        case let .move(oid, to):
+            guard reorderable, let from = rows.firstIndex(where: { $0.oid == oid }), rows.indices.contains(to) else { return false }
+            rows.insert(rows.remove(at: from), at: to)
+        case let .squash(oid, target):
+            guard oid != target, let from = rows.firstIndex(where: { $0.oid == oid }), !rows[from].merge,
+                  let at = rows.firstIndex(where: { $0.oid == target }), !rows[at].merge,
+                  from + 1 == at || reorderable else { return false }
+            let row = rows.remove(at: from)
+            let to = from < at ? at - 1 : at
+            rows.insert(row, at: to)
+            set(.squash, at: to)
+            rows[to].newMessage = nil
+        }
+        fixOldest()
+        return true
+    }
 
     private var reorderable: Bool { !rows.contains(where: \.merge) }
 

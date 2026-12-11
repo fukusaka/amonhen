@@ -91,6 +91,10 @@ final class HistoryViewController: UITableViewController {
         tableView.rowHeight = 52
         // 複数のコミットを選ぶ（行の長押しの Select か、2 本指で縦になぞる）。
         tableView.allowsMultipleSelectionDuringEditing = true
+        // コミットを運ぶ: 行の間に落とすと並べ替え、行に重ねるとまとめる（Interactive Rebase の一覧で確かめてから）。
+        tableView.dragDelegate = self
+        tableView.dropDelegate = self
+        tableView.dragInteractionEnabled = true
         if let renderer {
             renderer.metrics.rowHeight = 52
             graphLayer.device = renderer.device
@@ -969,6 +973,86 @@ final class ScrollMeasure: NSObject {
 private final class SealView: UIImageView {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         bounds.insetBy(dx: -12, dy: -12).contains(point)
+    }
+}
+
+// MARK: - コミットを運ぶ（macOS の History のドラッグと同じ: 行の間で並べ替え、行に重ねて squash）
+
+extension HistoryViewController: UITableViewDragDelegate, UITableViewDropDelegate {
+    private static func hex(_ id: Data) -> String { id.map { String(format: "%02x", $0) }.joined() }
+
+    func tableView(_ tableView: UITableView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        // 選んでいる間（複数選択）と、検索や範囲で絞った History では運ばない（並びが HEAD の並びと合わない）。
+        guard actions != nil, !tableView.isEditing, history === baseHistory || baseHistory == nil,
+              let id = history?.commitID(row: indexPath.row) else { return [] }
+        let item = UIDragItem(itemProvider: NSItemProvider())
+        item.localObject = Self.hex(id)
+        return [item]
+    }
+
+    func tableView(_ tableView: UITableView, dragPreviewParametersForRowAt indexPath: IndexPath) -> UIDragPreviewParameters? {
+        let parameters = UIDragPreviewParameters()
+        if let cell = tableView.cellForRow(at: indexPath) {
+            parameters.visiblePath = UIBezierPath(roundedRect: cell.bounds.insetBy(dx: 4, dy: 2), cornerRadius: 10)
+        }
+        return parameters
+    }
+
+    func tableView(_ tableView: UITableView, canHandle session: UIDropSession) -> Bool {
+        session.localDragSession != nil && session.items.first?.localObject is String
+    }
+
+    func tableView(
+        _ tableView: UITableView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath destination: IndexPath?
+    ) -> UITableViewDropProposal {
+        guard session.localDragSession != nil else { return UITableViewDropProposal(operation: .forbidden) }
+        // 行の間なら並べ替え、行の上ならまとめる（どちらになるかは表が指の位置で決める）。
+        return UITableViewDropProposal(operation: .move, intent: .automatic)
+    }
+
+    func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
+        guard let actions, let history, let dragged = coordinator.items.first?.dragItem.localObject as? String else { return }
+        let onto = coordinator.proposal.intent == .insertIntoDestinationIndexPath
+        // 行の間に落としたとき、表が返す位置は運んだ行を抜いた後の位置なので、抜く前の位置に直す。
+        let source = coordinator.items.first?.sourceIndexPath?.row
+        var row = coordinator.destinationIndexPath?.row ?? history.rowCount
+        if !onto, let source, coordinator.destinationIndexPath != nil, row >= source { row += 1 }
+        let target = onto ? history.commitID(row: row).map(Self.hex) : nil
+        // 落とした位置の下にあるコミット（いちばん下なら、なし）。
+        let below = row < history.rowCount ? history.commitID(row: row).map(Self.hex) : nil
+        actions.editableLine { line in
+            guard let line else { return }
+            let chain = line.map(\.oid)
+            guard let from = chain.firstIndex(of: dragged) else {
+                actions.inform("Couldn’t Move the Commit", "Only commits on HEAD’s first-parent line can be moved.")
+                return
+            }
+            if onto {
+                guard let target, target != dragged else { return }
+                guard let to = chain.firstIndex(of: target) else {
+                    actions.inform("Couldn’t Combine the Commits", "Only commits on HEAD’s first-parent line can be combined.")
+                    return
+                }
+                // 範囲は、2 つの古い方から HEAD まで。
+                InteractiveRebaseViewController.open(from: chain[max(from, to)], actions: actions, line: line,
+                                                     change: .squash(dragged, onto: target))
+                return
+            }
+            var to: Int
+            if let below {
+                guard let index = chain.firstIndex(of: below) else {
+                    actions.inform("Couldn’t Move the Commit", "Only commits on HEAD’s first-parent line can be moved.")
+                    return
+                }
+                to = from < index ? index - 1 : index
+            } else {
+                to = chain.count - 1
+            }
+            if from == to { return }
+            // 並べ替えも一覧で確かめてから。範囲は、動かす 2 か所の古い方から HEAD まで。
+            InteractiveRebaseViewController.open(from: chain[max(from, to)], actions: actions, line: line,
+                                                 change: .move(dragged, to: to))
+        }
     }
 }
 
