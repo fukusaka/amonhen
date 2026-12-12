@@ -1,3 +1,4 @@
+import AmonhenKit
 import UIKit
 
 /// アプリ全体の設定（macOS の Settings のうち、iOS に当てはまるもの）。値は macOS と同じ名前で UserDefaults に置く
@@ -31,20 +32,53 @@ final class AppSettingsViewController: UITableViewController {
         })
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 1 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
 
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { general.count }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。
+        section == 0 ? general.count : 1 + HistoryDisplay.entries.count
+    }
 
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { "General" }
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        section == 0 ? "General" : "History"
+    }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        "Repositories you open are added to Bookmarks on the Repositories screen."
+        section == 0
+            ? "Repositories you open are added to Bookmarks on the Repositories screen."
+            : "Also in Display in the menu of a long press on the branch name."
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
         var content = cell.defaultContentConfiguration()
         cell.selectionStyle = .none
+        cell.accessoryView = nil
+        cell.accessoryType = .none
+        if indexPath.section == 1 {
+            if indexPath.row == 0 {
+                content.text = "Order"
+                let button = UIButton(configuration: .plain())
+                button.showsMenuAsPrimaryAction = true
+                button.changesSelectionAsPrimaryAction = true
+                button.menu = UIMenu(children: [HistoryOrder.date, .topo].map { order in
+                    UIAction(title: order.title, state: order == HistoryDisplay.order ? .on : .off) { [weak self] _ in
+                        HistoryDisplay.order = order
+                        // 題の幅が変わるので、行ごと作り直す。
+                        self?.tableView.reloadRows(at: [indexPath], with: .none)
+                    }
+                })
+                button.sizeToFit()
+                cell.accessoryView = button
+            } else {
+                let (item, title) = HistoryDisplay.entries[indexPath.row - 1]
+                content.text = title
+                cell.selectionStyle = .default
+                cell.accessoryType = HistoryDisplay.items.contains(item) ? .checkmark : .none
+            }
+            cell.contentConfiguration = content
+            return cell
+        }
         switch general[indexPath.row] {
         case .autoBookmark:
             content.text = "Bookmark repositories you open"
@@ -57,5 +91,12 @@ final class AppSettingsViewController: UITableViewController {
         }
         cell.contentConfiguration = content
         return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard indexPath.section == 1, indexPath.row > 0 else { return }
+        HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 1].0)
+        tableView.reloadRows(at: [indexPath], with: .none)
     }
 }
