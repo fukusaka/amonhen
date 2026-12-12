@@ -125,6 +125,15 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     var imageBlobs: (() -> (Data?, Data?))?
     /// Quick Look に渡している一時のファイル（閉じたら消す）。
     private var quickLook: QuickLookFile?
+    /// SVG を絵で見せているか（行は出さない）。選びは macOS と同じ鍵で覚える（Text・Picture）。
+    private var showsPicture = false
+    private static let svgKey = "WorkingCopySVGView"
+    /// 前後の中身を読めるか（SVG の絵）。
+    private var blobSource: (() -> (Data?, Data?))? {
+        imageBlobs ?? (diff as? WorkingFileDiff).map { d in { (d.blob(after: false), d.blob(after: true)) } }
+    }
+    /// SVG の Text・Picture を選ぶボタンを出すか（1 つのファイルの差分で、前後を読めるとき）。
+    private var offersPicture: Bool { stackedFiles == nil && SVGPicture.isSVG(path) && blobSource != nil }
 
     /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
@@ -239,6 +248,8 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             file.accessibilityLabel = "File"
             all.append(file)
         }
+        var items = items
+        if offersPicture { items.append(pictureButton()) }
         normalBarItems = all + items
         if findText.isEmpty { navigationItem.rightBarButtonItems = all + items }
     }
@@ -288,6 +299,27 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                                                        + [UIMenu(options: .displayInline, children: [wrapAction()] + openFiles)]))
         context.accessibilityLabel = "Context"
         setBarItems([button, context])
+    }
+
+    /// SVG の見せ方（macOS の帯の Text・Picture）。押すと替え、選びを覚える。
+    private func pictureButton() -> UIBarButtonItem {
+        let picture = UserDefaults.standard.string(forKey: Self.svgKey) != "text"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let choices = [(text, "doc.plaintext", "Show the SVG source", false), ("Picture", "photo", "Draw the SVG", true)]
+        let menu = UIMenu(title: "SVG", children: choices.map { title, image, subtitle, isPicture in
+            UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPicture == picture ? .on : .off) {
+                [weak self] _ in self?.setPicture(isPicture)
+            }
+        })
+        let button = UIBarButtonItem(image: UIImage(systemName: picture ? "photo" : "doc.plaintext"), menu: menu)
+        button.accessibilityLabel = picture ? "Picture" : text
+        return button
+    }
+
+    private func setPicture(_ on: Bool) {
+        UserDefaults.standard.set(on ? "picture" : "text", forKey: Self.svgKey)
+        if canIgnoreWhitespace { updateWhitespaceButton() } else { setBarItems([wrapButton()]) }
+        if let diff { showImages(of: diff) }
     }
 
     /// 「長い行を折り返す」（macOS の Wrap Long Lines。すべての差分・ファイルの中身・マージエディタで共通）。
@@ -522,11 +554,15 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     /// バイナリの画像なら、前後を比べる画面を表の後ろに出す（行はない）。そうでなければ外す。
     private func showImages(of diff: FileDiff) {
-        let working = diff as? WorkingFileDiff
-        let source = imageBlobs ?? working.map { d in { (d.blob(after: false), d.blob(after: true)) } }
-        guard diff.isBinary, ImageCompareView.isImage(path), let source else {
+        let source = blobSource
+        let svg = offersPicture && UserDefaults.standard.string(forKey: Self.svgKey) != "text"
+        guard (diff.isBinary && ImageCompareView.isImage(path)) || svg, let source else {
             if tableView.backgroundView is ImageCompareView || tableView.backgroundView?.tag == Self.quickLookTag {
                 tableView.backgroundView = nil
+            }
+            if showsPicture {
+                showsPicture = false
+                tableView.reloadData()
             }
             tableView.isScrollEnabled = true
             // 画像でないバイナリ: 「Binary file」の下に Quick Look（macOS の All Files の Quick Look と同じ）。
@@ -538,8 +574,10 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             DispatchQueue.main.async { [self] in
                 guard self.diff === diff else { return }
                 message = nil
+                showsPicture = svg
                 tableView.backgroundView = ImageCompareView(
-                    before: before, after: after, top: tableView.tableHeaderView?.frame.height ?? 0)
+                    before: before, after: after, top: tableView.tableHeaderView?.frame.height ?? 0,
+                    decode: svg ? { SVGPicture.image($0) } : { UIImage(data: $0) })
                 tableView.isScrollEnabled = false
                 tableView.reloadData()
             }
@@ -626,6 +664,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             return Dictionary(uniqueKeysWithValues: hunks.enumerated().map { ($1, $0) })
         }
         updateWhitespaceButton()
+        if !canIgnoreWhitespace, offersPicture { setBarItems([wrapButton()]) }
         navigationItem.prompt = diff.added == 0 && diff.removed == 0 ? label : "\(label)  +\(diff.added) −\(diff.removed)"
         if stackedFiles != nil {
             let totals = stackedFiles?.totals ?? (added: 0, removed: 0)
@@ -672,6 +711,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if message != nil { return 1 }
+        if showsPicture { return 0 }
         return diff?.rowCount ?? 0
     }
 

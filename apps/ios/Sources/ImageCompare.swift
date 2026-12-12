@@ -31,9 +31,10 @@ final class ImageCompareView: UIView {
     private let zoomButton = UIButton(type: .system)
     private let baseCaption: String
 
-    /// `top` は上に重なるもの（表の見出しの、見る側の切り替え）の高さ。
-    init(before: Data?, after: Data?, top: CGFloat = 0) {
-        let old = before.flatMap(UIImage.init(data:)), new = after.flatMap(UIImage.init(data:))
+    /// `top` は上に重なるもの（表の見出しの、見る側の切り替え）の高さ。`decode` は中身を絵にする（SVG は
+    /// `SVGPicture.image`）。
+    init(before: Data?, after: Data?, top: CGFloat = 0, decode: (Data) -> UIImage? = { UIImage(data: $0) }) {
+        let old = before.flatMap(decode), new = after.flatMap(decode)
         canvas = ImageCompareCanvas(before: old, after: new)
         baseCaption = "Before: \(Self.describe(before, old))    →    After: \(Self.describe(after, new))"
         super.init(frame: .zero)
@@ -106,7 +107,9 @@ final class ImageCompareView: UIView {
     private static func describe(_ data: Data?, _ image: UIImage?) -> String {
         guard let data else { return "None" }
         let bytes = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
-        guard let cg = image?.cgImage else { return bytes }
+        guard let image, let cg = image.cgImage else { return bytes }
+        // 描いた絵（SVG）は絵の大きさ（pt）で。
+        if image.scale != 1 { return "\(Int(image.size.width.rounded())) × \(Int(image.size.height.rounded())) · \(bytes)" }
         return "\(cg.width) × \(cg.height) px · \(bytes)"
     }
 
