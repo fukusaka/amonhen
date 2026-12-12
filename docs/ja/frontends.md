@@ -120,14 +120,14 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | General: 開いたリポジトリをブックマークする | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: 設定のページはない。設定はアプリと `amonhen run` が変え、TUI は読む。マウスの既定は `settings.json` の `tui.mouse`。<br>iOS: Settings（Repositories の画面の ⚙︎）で。 |
 | General: 起動時に開き直す・既定はタブか窓か | — | — | — | n/a | n/a | n/a | — | macOS: いつも開き直し、切り替えはない。<br>GTK4: いつも開き直し、切り替えはない。 |
 | General: 自動で fetch | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode の `git.autofetch` が代わり。<br>Windows: Windows: 失敗はステータスバーに添える。<br>iOS: リポジトリの Settings の This App に Fetch automatically。アプリが前にある間だけ取る。 |
-| General: 外のエディター | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: コードエディターは desktop のエントリーで macOS 版と同じ順に探す。なければテキストエディター（オフィスのアプリは選ばない）。Other… ではプログラムを選ぶ。<br>Windows: 知っているコードエディタはインストール先か PATH の起動用のスクリプトから、macOS 版の順に探す。なければメモ帳（フォルダは開けない）。その他… で実行ファイルを選べる。<br>TUI: git のエディタ。 |
+| General: 外のエディター | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | GTK4: コードエディターは desktop のエントリーで macOS 版と同じ順に探す。なければテキストエディター（オフィスのアプリは選ばない）。Other… ではプログラムを選ぶ。<br>Windows: 知っているコードエディタはインストール先か PATH の起動用のスクリプトから、macOS 版の順に探す。なければメモ帳（フォルダは開けない）。その他… で実行ファイルを選べる。<br>TUI: git のエディタ。<br>iOS: リポジトリは SSH 先にあり、iOS のエディタではそこを開けない |
 | General: 端末と diff のツール | — | — | — | n/a | n/a | n/a | — |  |
 | Git: 機械全体のページ（Author and Signing・Commits・Operations・Working Copy・Keys and Values） | ✓ | ✓ | ✓ | — | △ | n/a | n/a | CLI: `amonhen run` から。<br>iOS: 端末では git が動かない。SSH 先のページは下の行。 |
 | Git > Commits: 共有のメッセージのテンプレート | ✓ | ✓ | ✓ | — | — | n/a | ✓ | iOS: リポジトリの Commits のページの Shared Templates（機械全体のページがない）。アプリに置き、どのリポジトリでも使う。 |
 | Git > Programs: git・gpg・ssh-keygen・gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | n/a | VSCode: 拡張は、ここで機械に選んだ git を動かし、選んでいなければ VSCode の `git.path`。gpg・ssh-keygen は git の設定で決まる。<br>CLI: `amonhen run`（`programs`・`setMachineGit`）から。<br>Windows: Settings の Git に。<br>iOS: 端末では git・gpg・ssh-keygen を動かさない。SSH 先のものが動く。 |
 | Git > この機械の Environment Variables（渡す・秘密を隠す） | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。<br>iOS: 端末ではプロセスを起動しない。SSH 先の環境変数はそのページにある。 |
 | Environment Variables: ログインシェルのものを使う（Read Again・SSH agent） | ✓ | — | — | n/a | n/a | n/a | n/a | GTK4: 外した。Linux のセッションはすでに持っている。<br>Windows: 外した。Windows はログインシェルを経ずに利用者の環境をアプリに渡す。<br>VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。<br>iOS: 端末にログインシェルはない。SSH 先の切り替えはその環境変数のページにある。 |
-| Git: ローカル（この機械）と SSH 先を 1 つのタブに | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 設定の 1 ページ。ローカルのページは Git と環境変数。 |
+| Git: ローカル（この機械）と SSH 先を 1 つのタブに | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | Windows: 設定の 1 ページ。ローカルのページは Git と環境変数。<br>iOS: Settings > SSH Hosts のホストに、接続・環境変数と、そのホストのすべてのリポジトリの git のページ。ローカルはない（iOS に git はない） |
 | SSH Hosts: + / − の付いたホスト、届かないものは薄く | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: Remote-SSH が受け持つ。<br>iOS: アプリの Settings の SSH Hosts。Add an SSH Host…、スワイプで Forget（リポジトリがあれば聞く）、つながらないものは薄く。SSH 先を開くと接続・環境変数・すべてのリポジトリの git のページ |
 | SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Settings の All Repositories on（ホスト名）の Connection に、状態・Check Connection・使っているエンジン・When none fits。使うエンジンは選べない。 |
 | SSH Hosts > Connection: 署名の確かめ方 | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | iOS: 端末に gpg・ssh-keygen がない。署名は SSH 先の git と鍵で検証する。 |
