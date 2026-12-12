@@ -143,8 +143,8 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Diff & Merge: resolve unambiguous conflicts on open | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: The safe rules run when a file opens (Settings > This App can turn it off); the note says how many and that Undo brings them back. |
 | Diff & Merge: unified/split, whitespace, context, wrap, tab width | — | — | — | — | n/a | n/a | — |  |
 | AI: backend, CLI location and version, model, language, per-repository permission | ✓ | ✓ | — | — | n/a | — | — | Neither app reads the CLI's login state; a missing CLI says to install it and sign in. |
-| AI prompts per purpose (edit, Restore Default, Try) | ✓ | ✓ | — | — | n/a | — | — |  |
-| AI prompts: a tab per purpose, edited in place | ✓ | ✓ | — | — | n/a | — | — |  |
+| AI prompts per purpose (edit, Restore Default, Try) | ✓ | ✓ | — | — | n/a | — | ✓ |  |
+| AI prompts: a tab per purpose, edited in place | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | Performance: commit-graph, shared daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | △ | VSCode: `amonhen.writeCommitGraph`, `amonhen.daemon.enabled` and `amonhen.daemon.path` as VSCode settings.<br>iOS: Write commit-graph automatically in Settings (on opening and after Fetch and Pull, on the SSH host); there is no shared daemon |
 | Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | n/a | GTK4: On Linux and the BSDs, uses Watchman through the engine as git's fsmonitor hook (`amonhen fsmonitor-watchman`); disabled when Watchman isn't installed or git is older than 2.26 (hook protocol 2).<br>VSCode: `amonhen.fsmonitor` as a VSCode setting, on by default.<br>iOS: Repositories are on SSH hosts only; the device runs no git. |
 | Performance: persistent cache location, size, clearing | ✓ | ✓ | ✓ | — | △ | n/a | △ | History and AI results, one row each with its size and Clear. CLI: `log --rebuild`, `daemon rebuild`.<br>Windows: History only (there is no AI).<br>iOS: Caches in Settings: History with its size and Clear (there is no AI); the cache stays in the app’s own Caches folder |
@@ -351,16 +351,16 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | Claude Code and Codex | ✓ | ✓ | — | — | — | — | — |  |
-| Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — | — |  |
+| Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — | ✓ |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — | — |  |
 | Translate in one click (Translate at the end of the subject, a shortcut) | ✓ | ✓ | — | — | — | — | — |  |
 | Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a | — |  |
 | Translation shown in place of the message, with Show Original | ✓ | ✓ | — | — | — | — | — |  |
-| Explain a commit or a selection | ✓ | ✓ | — | — | — | — | — |  |
-| Suggest a commit message | ✓ | ✓ | — | — | — | — | — |  |
+| Explain a commit or a selection | ✓ | ✓ | — | — | — | — | △ | iOS: One commit, from the History row or the commit details; not a selection of commits. |
+| Suggest a commit message | ✓ | ✓ | — | — | — | — | ✓ |  |
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — | — |  |
 | Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — | — |  |
-| Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — | — |  |
+| Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — | ✓ |  |
 | AI conversations beside the main view (right column or floating card) | ✓ | — | — | — | — | — | — |  |
 | New AI conversations with free questions about the repository | ✓ | — | — | — | — | — | — |  |
 | AI reads the repository's files (whole file of an explained hunk, read-only tools) | ✓ | — | — | — | — | — | — |  |
