@@ -1,8 +1,11 @@
+import AmonhenKit
 import UIKit
 
 /// Settings > AI > Prompts（macOS の Settings > AI の用途のタブ）。用途を上で選び、その場でプロンプトを書き換える。
 /// Restore Default で組み込みのものに戻し、Try で見本の値を差し込んで送ってみる。
 final class PromptsViewController: UIViewController, UITextViewDelegate {
+    /// Try で CLI を動かすリポジトリ（開いているもの。なければ Claude Code・Codex は試せない）。
+    var repository: Repository?
     private let purposes = AssistPurpose.allCases
     private var purpose = AssistPurpose.allCases[0]
     private let picker = UISegmentedControl()
@@ -76,9 +79,10 @@ final class PromptsViewController: UIViewController, UITextViewDelegate {
     private func tryPrompt() {
         let panel = AssistantViewController(title: purpose.title)
         present(UINavigationController(rootViewController: panel), animated: true)
-        let purpose = purpose
+        let purpose = purpose, repository = repository
         panel.start { conversation, onText in
-            try await Assistant.run(purpose, variables: purpose.sampleVariables, conversation: conversation, useCache: false, onText: onText)
+            try await Assistant.run(purpose, variables: purpose.sampleVariables, conversation: conversation, useCache: false,
+                                    repository: repository, onText: onText)
         }
     }
 }

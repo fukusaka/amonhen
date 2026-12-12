@@ -716,7 +716,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     @objc func keyNewTag() { actions.newTag(at: "HEAD") }
     @objc func keyWrapLongLines() { DiffWrap.on.toggle() }
     @objc func keyAppSettings() {
-        present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
+        let settings = AppSettingsViewController()
+        settings.repository = repository
+        present(UINavigationController(rootViewController: settings), animated: true)
     }
     /// 左の列（ブランチの一覧）を出す・隠す。
     @objc func keyShowSidebar() {

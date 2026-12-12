@@ -325,17 +325,17 @@ enum AssistSettings {
     // MARK: - 実行
 
     /// `purpose` のプロンプトに `variables` を差し込んで送り、返事を流しながら `onText` に渡す（それまでの全文）。
-    /// `conversation` を渡すと、その問答の続きとして聞く。`remote` は SSH 先の CLI を動かす口（Claude Code・Codex）。
+    /// `conversation` を渡すと、その問答の続きとして聞く。Claude Code・Codex は `repository` の SSH 先で動かす。
     static func run(
         _ purpose: AssistPurpose, variables: [String: String], conversation: AssistConversation? = nil,
-        files: [AssistFile] = [], useCache: Bool = true, remote: ((AssistantCLI, String, String) async throws -> String)? = nil,
+        files: [AssistFile] = [], useCache: Bool = true, repository: Repository?,
         onText: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         let cli = AssistSettings.assistant
         switch cli {
         case .none: throw Failure(description: L("AI isn’t turned on (Settings > AI)."))
         case .apple: if let reason = AppleModel.unavailableReason { throw Failure(description: reason) }
-        case .claude, .codex: if remote == nil { throw Failure(description: L("No AI CLI is selected, or it can’t be found (Settings > AI).")) }
+        case .claude, .codex: if repository == nil { throw Failure(description: L("Open a repository to use the CLI on its SSH host.")) }
         }
         var vars = variables
         vars["language"] = vars["language"] ?? AssistSettings.language
@@ -373,12 +373,98 @@ enum AssistSettings {
         if cli == .apple {
             result = try await AppleModel.stream(prompt: prompt, purpose: purpose, onText: onText)
         } else {
-            result = try await remote!(cli, model, prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+            result = try await runCLI(cli, model: model, prompt: prompt, in: repository!).trimmingCharacters(in: .whitespacesAndNewlines)
             await onText(result)
         }
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         try? result.write(to: cacheFile, atomically: true, encoding: .utf8)
         return result
+    }
+}
+
+extension Assistant {
+    private struct CLIOutput: Decodable {
+        let found: Bool
+        let status: Int?
+        let stdout: String?
+        let stderr: String?
+    }
+
+    /// SSH 先の Claude Code・Codex に `prompt` を渡して、答えの全文を返す（エンジンの `assistant`。macOS と同じ
+    /// 引数で、ツールは使わせない・プロジェクトの設定は読まない・Codex は読み取りだけ）。
+    nonisolated static func runCLI(_ cli: AssistantCLI, model: String, prompt: String, in repository: Repository) async throws -> String {
+        var args: [String]
+        switch cli {
+        case .claude:
+            args = ["-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--no-session-persistence",
+                    "--setting-sources", "user"]
+            if !model.isEmpty { args += ["--model", model] }
+        case .codex:
+            args = ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
+            if !model.isEmpty { args += ["-m", model] }
+            args.append("-")
+        case .none, .apple:
+            throw Failure(description: L("No AI CLI is selected."))
+        }
+        let output = try await Task.detached(priority: .userInitiated) {
+            try repository.info(["op": "assistant", "program": cli.rawValue, "args": args, "input": prompt], as: CLIOutput.self)
+        }.value
+        guard output.found else {
+            throw Failure(description: L("%@ isn’t installed on the SSH host. Install it there and sign in.", cli.title))
+        }
+        var final: String?
+        var failure: String?
+        for line in (output.stdout ?? "").split(separator: "\n") {
+            guard let data = line.data(using: .utf8),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            if let text = finalText(json, cli: cli) { final = text }
+            if let text = errorText(json, cli: cli) { failure = text }
+        }
+        if let final, output.status == 0 { return final }
+        let stderr = (output.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        throw Failure(description: failure ?? (stderr.isEmpty ? L("%@ ended without an answer.", cli.title) : stderr))
+    }
+
+    /// 最後の全文。Claude Code は `result`、Codex は `item.completed` の `agent_message`（macOS と同じ）。
+    nonisolated private static func finalText(_ json: [String: Any], cli: AssistantCLI) -> String? {
+        switch cli {
+        case .claude:
+            guard json["type"] as? String == "result", json["is_error"] as? Bool != true else { return nil }
+            return json["result"] as? String
+        case .codex:
+            if let item = json["item"] as? [String: Any], (item["type"] as? String)?.contains("message") == true {
+                return item["text"] as? String
+            }
+            if let msg = json["msg"] as? [String: Any], msg["type"] as? String == "agent_message" {
+                return msg["message"] as? String
+            }
+            return nil
+        case .none, .apple:
+            return nil
+        }
+    }
+
+    /// CLI が出した失敗の文言（macOS と同じ）。
+    nonisolated private static func errorText(_ json: [String: Any], cli: AssistantCLI) -> String? {
+        switch cli {
+        case .claude:
+            guard json["type"] as? String == "result", json["is_error"] as? Bool == true else { return nil }
+            if let result = json["result"] as? String, !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return result
+            }
+            if let errors = json["errors"] as? [String], !errors.isEmpty { return errors.joined(separator: "\n") }
+            return json["subtype"] as? String
+        case .codex:
+            switch json["type"] as? String {
+            case "error": return json["message"] as? String
+            case "turn.failed": return (json["error"] as? [String: Any])?["message"] as? String
+            default:
+                guard let msg = json["msg"] as? [String: Any], msg["type"] as? String == "error" else { return nil }
+                return msg["message"] as? String
+            }
+        case .none, .apple:
+            return nil
+        }
     }
 }
 

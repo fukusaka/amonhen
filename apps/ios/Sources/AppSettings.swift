@@ -60,6 +60,8 @@ enum AppSettings {
 
 /// Settings の画面（リポジトリの一覧の ⚙︎）。macOS の Settings の窓のページを節にする。
 final class AppSettingsViewController: UITableViewController {
+    /// 開いているリポジトリ（AI の Try で SSH 先の CLI を動かす）。
+    var repository: Repository?
     private enum Row: CaseIterable { case autoBookmark }
     private let general: [Row] = [.autoBookmark]
     /// SSH Hosts の節（macOS の Settings > SSH Hosts の一覧）。
@@ -576,7 +578,9 @@ final class AppSettingsViewController: UITableViewController {
         }
         if indexPath.section == Self.themeSection, indexPath.row == 3 { return importTheme() }
         if indexPath.section == Self.aiSection, indexPath.row == 3 {
-            return navigationController?.pushViewController(PromptsViewController(), animated: true) ?? ()
+            let prompts = PromptsViewController()
+            prompts.repository = repository
+            return navigationController?.pushViewController(prompts, animated: true) ?? ()
         }
         if indexPath.section == Self.themeSection, indexPath.row == 4 + SyntaxTheme.imported.count { return chooseBackdropImage() }
         guard indexPath.section == 1, indexPath.row > 2 else { return }

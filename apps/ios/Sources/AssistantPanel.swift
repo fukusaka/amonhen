@@ -179,7 +179,7 @@ extension AssistantViewController {
             }.value
             return try await Assistant.run(
                 .explainCommit, variables: ["message": message, "diff": diff, "files": files.joined(separator: "\n")],
-                conversation: conversation, onText: onText)
+                conversation: conversation, repository: repository, onText: onText)
         }
     }
 }

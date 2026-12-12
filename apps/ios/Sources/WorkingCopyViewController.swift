@@ -856,7 +856,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 let final = try await Assistant.run(
                     .suggestMessage,
                     variables: ["diff": diff, "files": staged.map(\.path).joined(separator: "\n"), "recent_messages": recent],
-                    useCache: useCache
+                    useCache: useCache, repository: repository
                 ) { [weak self] partial in
                     guard let self, suggestTask != nil, !Task.isCancelled else { return }
                     putSuggestion(partial)
