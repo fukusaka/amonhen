@@ -130,7 +130,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Git: Local (this machine) and the SSH hosts in one tab | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: One page of Settings, with Git and Environment Variables for Local. |
 | SSH Hosts: hosts with + / −, unreachable dimmed | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: Remote-SSH takes this role. |
 | SSH Hosts > Connection: state, Check Connection, engine | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Connection under All Repositories on the host in Settings: the state, Check Connection, the engine in use and When none fits. The engine to use can't be chosen. |
-| SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | iOS: The device has no gpg or ssh-keygen; signatures are checked with the host's git and keys. |
 | SSH Hosts > Connection: folders to scan | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts: git pages for every repository on the host | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: All Repositories on the host in Settings: Author and Signing, Commits, Operations, Working Copy and Keys and Values, written to the host's ~/.gitconfig. |
 | SSH Hosts: the host's Environment Variables (login shell switch) | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Environment Variables under All Repositories on the host in Settings: the login shell switch and the engine's variables, searchable, secrets hidden until tapped. |
