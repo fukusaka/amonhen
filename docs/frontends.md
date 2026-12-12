@@ -133,7 +133,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: folders to scan | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts: git pages for every repository on the host | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: All Repositories on the host in Settings: Author and Signing, Commits, Operations, Working Copy and Keys and Values, written to the host's ~/.gitconfig. |
-| SSH Hosts: the host's Environment Variables (login shell switch) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts: the host's Environment Variables (login shell switch) | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Environment Variables under All Repositories on the host in Settings: the login shell switch and the engine's variables, searchable, secrets hidden until tapped. |
 | Path picker in columns for a host or this machine | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Repositories' Add Repositories and Add a Folder to Scan, and folders on SSH hosts; File > Open… and Clone keep the system dialog. |
 | Accounts: GitHub (CI status, avatars) | ✓ | ✓ | ✓ | — | n/a | — | — |  |
 | Appearance: History order, one line, row items, avatars | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `o` and `z` change the order and folding for the run.<br>iOS: Settings > History: the order, one line per commit, avatars and the row items. |

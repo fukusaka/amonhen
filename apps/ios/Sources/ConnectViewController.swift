@@ -482,7 +482,7 @@ final class Session: @unchecked Sendable {
                     UserDefaults.standard.set(true, forKey: Self.pushKey(consent.host))
                     return try attempt(Self.hostOptions(for: location))
                 case .once:
-                    return try attempt(#"{"sendEngine":"\#(consent.hash)"}"#)
+                    return try attempt(Self.hostOptions(for: location, sendEngine: consent.hash))
                 }
             }
         }
@@ -493,22 +493,36 @@ final class Session: @unchecked Sendable {
     /// SSH 先ごとの「聞かずに送る」の鍵（`user@host:port`）。
     static func pushKey(_ host: String) -> String { "sendEngineWithoutAsking." + host }
 
-    /// `location` の SSH 先の選択（JSON）。聞かずに送ると答えた SSH 先なら `push`、ほかは聞く（nil）。
-    static func hostOptions(for location: String) -> String? {
+    /// `location` の SSH 先の選択（JSON。コアの `HostOptions`）。合うエンジンがないときに送るか（決めていなければ聞く）、
+    /// ログインシェルの環境で動かすか、送ってよいと答えたエンジン。何もなければ nil。
+    static func hostOptions(for location: String, sendEngine: String? = nil) -> String? {
         guard let authority = authority(of: location) else { return nil }
+        var options: [String: Any] = [:]
         // 試験用: 聞かずに送る（AMONHEN_PUSH）・SSH 先のこのエンジンを使う（AMONHEN_ENGINE。偽の gh を渡す包みなど）。
         let environment = ProcessInfo.processInfo.environment
-        if let engine = environment["AMONHEN_ENGINE"], !engine.isEmpty,
-           let data = try? JSONSerialization.data(withJSONObject: ["engine": engine, "push": true]) {
-            return String(decoding: data, as: UTF8.self)
+        if let engine = environment["AMONHEN_ENGINE"], !engine.isEmpty {
+            options["engine"] = engine
+            options["push"] = true
+        } else if environment["AMONHEN_PUSH"] == "1" {
+            options["push"] = true
+        } else if let push = push(for: authority) {
+            // 送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
+            options["push"] = push
         }
-        if environment["AMONHEN_PUSH"] == "1" { return #"{"push":true}"# }
-        // 決めていなければ聞く（nil）。送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
-        switch push(for: authority) {
-        case true?: return #"{"push":true}"#
-        case false?: return #"{"push":false}"#
-        case nil: return nil
-        }
+        if loginShell(for: authority) { options["loginShell"] = true }
+        if let sendEngine { options["sendEngine"] = sendEngine }
+        guard !options.isEmpty, let data = try? JSONSerialization.data(withJSONObject: options) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// SSH 先のエンジンをログインシェル経由で起動するか（`~/.profile` などの PATH・`GIT_*` を受け取る）。
+    static func loginShell(for authority: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "loginShell." + authority)
+    }
+
+    static func setLoginShell(_ on: Bool, for authority: String) {
+        if on { UserDefaults.standard.set(true, forKey: "loginShell." + authority) }
+        else { UserDefaults.standard.removeObject(forKey: "loginShell." + authority) }
     }
 
     /// `location` の SSH 先（`user@host:port`）。

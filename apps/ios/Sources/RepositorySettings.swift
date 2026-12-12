@@ -324,6 +324,8 @@ struct SettingsPagesView: View {
     let open: (SettingsPage, Bool) -> Void
     /// SSH 先の「接続」のページを開く。
     var openConnection: () -> Void = {}
+    /// SSH 先の「環境変数」のページを開く。
+    var openEnvironment: () -> Void = {}
     @State private var showingForm: String?
 
     var body: some View {
@@ -356,6 +358,13 @@ struct SettingsPagesView: View {
                     Button(action: openConnection) {
                         HStack {
                             Label("Connection", systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Color.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+                        }
+                    }
+                    Button(action: openEnvironment) {
+                        HStack {
+                            Label("Environment Variables", systemImage: "terminal").foregroundStyle(Color.primary)
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
                         }
@@ -970,6 +979,12 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
             guard let self, let location, let host else { return }
             let page = UIHostingController(rootView: HostConnectionView(location: location, repository: repository))
             page.title = "Connection"
+            page.navigationItem.prompt = host
+            self.onOpen?(page)
+        }, openEnvironment: { [weak self] in
+            guard let self, let location, let host else { return }
+            let page = UIHostingController(rootView: HostEnvironmentView(location: location, repository: repository))
+            page.title = "Environment Variables"
             page.navigationItem.prompt = host
             self.onOpen?(page)
         })
