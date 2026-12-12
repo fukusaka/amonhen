@@ -75,6 +75,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: "Add Bookmark", image: UIImage(systemName: "plus"),
             primaryAction: UIAction { [weak self] _ in self?.addBookmark() })
+        table.allowsMultipleSelectionDuringEditing = true
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(true) })
+        navigationController?.toolbar.isHidden = true
         NotificationCenter.default.addObserver(forName: .bookmarksChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadList() }
         }
@@ -168,6 +172,68 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         status.text = text
     }
 
+    // MARK: - 選んだリポジトリの fetch
+
+    /// Select: 行を選んで、まとめて fetch する（macOS の一覧で選んだ行の Fetch）。
+    private func setSelecting(_ on: Bool) {
+        table.setEditing(on, animated: true)
+        let toggle = UIBarButtonItem(title: on ? "Done" : "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(!on) })
+        toggle.style = on ? .done : .plain
+        navigationItem.leftBarButtonItem = toggle
+        navigationController?.setToolbarHidden(!on, animated: true)
+        updateSelectionBar()
+    }
+
+    func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
+        if tableView.isEditing { updateSelectionBar() }
+    }
+
+    private var selectedPaths: [String] {
+        (table.indexPathsForSelectedRows ?? []).sorted().map { sections[$0.section].paths[$0.row] }
+    }
+
+    private func updateSelectionBar() {
+        let count = selectedPaths.count
+        let fetch = UIBarButtonItem(title: count == 0 ? "Fetch" : "Fetch \(count)", image: nil,
+                                    primaryAction: UIAction { [weak self] _ in self?.fetchSelected() })
+        fetch.isEnabled = count > 0
+        let label = UIBarButtonItem(title: count == 0 ? "Select Repositories" : "\(count) Selected")
+        label.isEnabled = false
+        toolbarItems = [label, .flexibleSpace(), fetch]
+    }
+
+    /// 選んだリポジトリを 1 つずつ開いて fetch する（開いたものは終えたら閉じる）。終えたら結果をまとめて知らせる。
+    private func fetchSelected() {
+        let paths = selectedPaths
+        guard !paths.isEmpty else { return }
+        setSelecting(false)
+        let store = Bookmarks.shared
+        let progress = UIAlertController(title: "Fetching \(paths.count) Repositories…", message: nil, preferredStyle: .alert)
+        present(progress, animated: true)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failures: [(String, String)] = []
+            for (index, path) in paths.enumerated() {
+                DispatchQueue.main.async { progress.message = "\(index + 1) of \(paths.count): \(store.displayName(path))" }
+                do {
+                    let repository = try Session.shared.open(path)
+                    _ = try repository.run(json: #"{"op":"fetch"}"#)
+                } catch {
+                    failures.append((store.displayName(path), (error as? AmonhenError)?.description ?? "\(error)"))
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                progress.dismiss(animated: true) {
+                    let done = paths.count - failures.count
+                    let alert = UIAlertController(
+                        title: failures.isEmpty ? "Fetched \(done) Repositories" : "Fetched \(done) of \(paths.count) Repositories",
+                        message: failures.map { "\($0.0): \($0.1)" }.joined(separator: "\n\n"), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self?.present(alert, animated: true)
+                }
+            }
+        }
+    }
+
     // MARK: - 一覧
 
     /// 節を作り直す。絞っている間は、お気に入り・ブックマーク・最近のものを合わせて合い方の良い順に（名前で合えば
@@ -239,6 +305,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if tableView.isEditing { return updateSelectionBar() }
         tableView.deselectRow(at: indexPath, animated: true)
         location.text = sections[indexPath.section].paths[indexPath.row]
         if search.isActive { search.isActive = false }
