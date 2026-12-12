@@ -114,7 +114,15 @@ final class HistoryViewController: UITableViewController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.applyRowHeight()
-                if HistoryDisplay.order != (self.appliedOrder ?? .date) { self.load() } else { self.tableView.reloadData() }
+                if HistoryDisplay.order != (self.appliedOrder ?? .date) {
+                    self.load()
+                } else {
+                    // 描き直しても選んだ行はそのまま。
+                    let selected = self.tableView.indexPathsForSelectedRows ?? []
+                    self.tableView.reloadData()
+                    for path in selected { self.tableView.selectRow(at: path, animated: false, scrollPosition: .none) }
+                }
+                self.updateLineage()
             }
         }
         load()
@@ -379,11 +387,29 @@ final class HistoryViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         if isEditing { return updateSelectionBar() }
         guard let commit = history?.commitID(row: indexPath.row) else { return }
+        updateLineage()
         onSelect?(commit)
+    }
+
+    /// 選んだコミットの祖先を強調する（グラフのほかの線と点を薄くする。macOS と同じ）。
+    func updateLineage() {
+        guard let renderer else { return }
+        let row = isEditing ? nil : tableView.indexPathForSelectedRow?.row
+        guard HistoryDisplay.highlightAncestors, let history, let row, row < history.rowCount else {
+            if renderer.lineage != nil {
+                renderer.lineage = nil
+                redrawGraph()
+            }
+            return
+        }
+        if let current = renderer.lineage, current.history === history, current.row == row { return }
+        renderer.lineage = history.lineage(of: row)
+        redrawGraph()
     }
 
     override func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
         if isEditing { updateSelectionBar() }
+        updateLineage()
     }
 
     override func tableView(_ tableView: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
@@ -774,11 +800,13 @@ final class HistoryViewController: UITableViewController {
             graphWidth = width
             for case let cell as CommitCell in tableView.visibleCells { cell.leading.constant = width }
         }
-        if renderer.isAnimating, animation == nil {
+        // 祖先の強調は描く行の分だけ求める。残りがあれば次のフレームで続ける。
+        let animating = renderer.isAnimating || renderer.lineagePending
+        if animating, animation == nil {
             let link = CADisplayLink(target: self, selector: #selector(animate(_:)))
             link.add(to: .main, forMode: .common)
             animation = link
-        } else if !renderer.isAnimating {
+        } else if !animating {
             animation?.invalidate()
             animation = nil
         }

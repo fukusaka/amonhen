@@ -53,6 +53,15 @@ enum HistoryDisplay {
         }
     }
 
+    /// 選んだコミットの祖先を強調する（macOS の Highlight Ancestors。既定はする）。
+    static var highlightAncestors: Bool {
+        get { UserDefaults.standard.object(forKey: "highlightAncestors") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "highlightAncestors")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
     /// 1 行で出すか（作者・日時・ID をどれも出さないときも 1 行。macOS と同じ）。
     static var oneLineRows: Bool { oneLine || items.isDisjoint(with: [.author, .date, .id]) }
 
@@ -80,7 +89,12 @@ enum HistoryDisplay {
         let oneLine = UIAction(title: "One Line per Commit", state: Self.oneLine ? .on : .off) { _ in Self.oneLine.toggle() }
         return UIMenu(title: "Display", image: UIImage(systemName: "slider.horizontal.3"), children: [
             UIMenu(title: "Order", options: .displayInline, children: orders),
-            UIMenu(options: .displayInline, children: [oneLine]),
+            UIMenu(options: .displayInline, children: [
+                oneLine,
+                UIAction(title: "Highlight Ancestors", state: Self.highlightAncestors ? .on : .off) { _ in
+                    Self.highlightAncestors.toggle()
+                },
+            ]),
             UIMenu(title: "Items", options: .displayInline, children: items),
         ])
     }
