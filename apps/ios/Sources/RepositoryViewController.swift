@@ -449,11 +449,34 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     /// 前に GitHub を読んだとき（History を読み直すたびに読むが、30 秒は読み直さない。macOS と同じ）。
     private var gitHubLoadedAt: Date?
+    /// GitHub のアバターの URL を読んだか（Settings の Read avatar URLs only once なら 2 回目から読まない）。
+    private var gitHubAvatarsRead = false
+    private var gitHubObserver: NSObjectProtocol?
+
+    /// Settings の GitHub を変えたら読み直す（切ったものは消す）。
+    private func observeGitHubSettings() {
+        guard gitHubObserver == nil else { return }
+        gitHubObserver = NotificationCenter.default.addObserver(forName: AppSettings.gitHubChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !AppSettings.gitHubCIStatus { self.history.ciStatus = [:] }
+                if !AppSettings.gitHubAvatars { Avatars.shared.dropGitHub() }
+                self.gitHubAvatarsRead = false
+                self.gitHubLoadedAt = nil
+                self.loadGitHub()
+            }
+        }
+    }
 
     /// origin が GitHub なら、SSH 先の gh で開いているプルリクエストを読んでサイドバーに出す。gh がなければ出さない。
     private func loadGitHub() {
+        observeGitHubSettings()
         if let at = gitHubLoadedAt, Date().timeIntervalSince(at) < 30 { return }
         gitHubLoadedAt = Date()
+        let options = StatusOptions(
+            ci: AppSettings.gitHubCIStatus,
+            avatars: AppSettings.gitHubAvatars && !(AppSettings.gitHubAvatarsOnce && gitHubAvatarsRead),
+            defaultBranch: AppSettings.gitHubCIDefaultBranch, count: AppSettings.gitHubCICommits)
         DispatchQueue.global(qos: .utility).async { [repository] in
             var target: PullRequestTarget?
             var list: [PullRequest]?
@@ -465,7 +488,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 list = target.flatMap { try? GitHub.pullRequests($0, in: repository) }
                 merged = target.flatMap { try? GitHub.mergedPullRequests($0, in: repository) }
             }
-            let statuses = target == nil ? nil : link.flatMap { Self.commitStatuses($0, in: repository) }
+            let statuses = target == nil ? nil : link.flatMap { Self.commitStatuses($0, options, in: repository) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 // gh で読めないときは GitHub の操作を出さない（macOS と同じ）。
@@ -476,8 +499,11 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 // マージされたものが変わったら、ブランチの分け方を読み直して印を出す。
                 if let merged { sidebar.show(mergedPullRequests: merged) } else if target == nil { sidebar.show(mergedPullRequests: []) }
                 if let statuses {
-                    history.ciStatus = statuses.ci
-                    Avatars.shared.useGitHub(statuses.avatars)
+                    if options.ci { history.ciStatus = statuses.ci }
+                    if options.avatars {
+                        gitHubAvatarsRead = true
+                        Avatars.shared.useGitHub(statuses.avatars)
+                    }
                 } else if target == nil {
                     history.ciStatus = [:]
                 }
@@ -507,10 +533,19 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     /// 今のブランチと既定のブランチの、直近のコミットの CI の状態（History の行の印）と作者のアバター（macOS と同じ。
     /// 裏のスレッドで呼ぶ）。読み始めるのは GitHub の先と、手元の先・その上流の先（手元が遅れていても History に
     /// 出ている行に、進んでいても push した分に印が付く）。
-    nonisolated private static func commitStatuses(_ link: GitHubLink, in repository: Repository)
+    /// GitHub から読むもの（Settings の GitHub）。
+    private struct StatusOptions: Sendable {
+        let ci: Bool
+        let avatars: Bool
+        let defaultBranch: Bool
+        let count: Int
+    }
+
+    nonisolated private static func commitStatuses(_ link: GitHubLink, _ options: StatusOptions, in repository: Repository)
         -> (ci: [Data: PullRequest.CI], avatars: [String: URL])? {
-        guard let refs = try? repository.loadRefs() else { return nil }
-        let branches = Array(Set([refs.headBranch, GitHub.defaultBranch(link.repo, in: repository)].compactMap { $0 })).sorted()
+        guard options.ci || options.avatars, let refs = try? repository.loadRefs() else { return nil }
+        let defaultBranch = options.defaultBranch ? GitHub.defaultBranch(link.repo, in: repository) : nil
+        let branches = Array(Set([refs.headBranch, defaultBranch].compactMap { $0 })).sorted()
         func target(_ kind: RefKind, _ name: String) -> Data? { refs.items.first { $0.kind == kind && $0.name == name }?.target }
         var tips: [Data] = []
         for branch in branches {
@@ -520,7 +555,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
         var seen = Set<Data>()
         let hexes = tips.filter { seen.insert($0).inserted }.map { $0.map { String(format: "%02x", $0) }.joined() }
-        guard let read = try? GitHub.commitStatuses(link.repo, branches: branches, tips: hexes, in: repository) else { return nil }
+        guard let read = try? GitHub.commitStatuses(link.repo, branches: branches, tips: hexes, count: options.count,
+                                                         ci: options.ci, avatars: options.avatars, in: repository) else { return nil }
         let ci = Dictionary(read.ci.compactMap { key, value in Data(hex: key).map { ($0, value) } }, uniquingKeysWith: { a, _ in a })
         return (ci, read.avatars)
     }

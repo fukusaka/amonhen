@@ -30,6 +30,17 @@ final class Avatars {
         for key in changed { for f in onLoad { f(key) } }
     }
 
+    /// GitHub のアバターを使うのをやめる（Settings で切ったとき）。Gravatar で読み直す。
+    func dropGitHub() {
+        let keys = Array(gitHub.keys)
+        gitHub = [:]
+        for key in keys {
+            images[key] = nil
+            failed.remove(key)
+        }
+        for key in keys { for f in onLoad { f(key) } }
+    }
+
     /// 覚えていれば画像を返す。まだなら取りに行き、nil を返す。
     func image(for email: String) -> UIImage? {
         let key = email.trimmingCharacters(in: .whitespaces).lowercased()

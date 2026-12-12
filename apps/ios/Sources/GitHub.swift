@@ -348,10 +348,13 @@ enum GitHub {
     /// 個まで）の CI の状態と、作者の GitHub のアバターの URL（メールアドレス → URL）。GraphQL で 1 回に読む（macOS と
     /// 同じ）。GitHub にないブランチ・コミット（push していない）は飛ばす。
     static func commitStatuses(
-        _ repo: GitHubRepository, branches: [String], tips: [String], count: Int = 100, in repository: Repository
+        _ repo: GitHubRepository, branches: [String], tips: [String], count: Int = 100,
+        ci readsCI: Bool = true, avatars readsAvatars: Bool = true, in repository: Repository
     ) throws -> (ci: [String: PullRequest.CI], avatars: [String: URL]) {
-        guard !branches.isEmpty || !tips.isEmpty else { return ([:], [:]) }
-        let history = "... on Commit { history(first: \(count)) { nodes { oid author { email avatarUrl(size: 96) } statusCheckRollup { state } } } }"
+        guard !branches.isEmpty || !tips.isEmpty, readsCI || readsAvatars else { return ([:], [:]) }
+        // 読まないものは問い合わせに入れない（macOS の Accounts の設定と同じ）。
+        let wanted = (readsAvatars ? " author { email avatarUrl(size: 96) }" : "") + (readsCI ? " statusCheckRollup { state }" : "")
+        let history = "... on Commit { history(first: \(count)) { nodes { oid\(wanted) } } }"
         // ブランチ・コミットごとに別名を付けて並べる（b0・b1 …、c0・c1 …）。
         let fields = branches.indices.map { "b\($0): ref(qualifiedName: $r\($0)) { target { \(history) } }" }
             + tips.indices.map { "c\($0): object(oid: $o\($0)) { \(history) }" }
