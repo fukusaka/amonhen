@@ -11,6 +11,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private let workingCopy: WorkingCopyViewController
     private let stashes: StashesViewController
     private let reflog: ReflogViewController
+    /// Activity（macOS の Window > Activity。iOS ではサイドバーのページ）。
+    private let activityModel: ActivityModel
+    private let activity: UIViewController
     /// 開いている Range Diff（閉じたら nil）。
     private var rangeDiff: RangeDiffViewController?
     private let settings: RepositorySettingsViewController
@@ -50,6 +53,9 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy = WorkingCopyViewController(repository: repository, location: location)
         stashes = StashesViewController(repository: repository)
         reflog = ReflogViewController(repository: repository)
+        activityModel = ActivityModel(repository: repository, host: URL(string: location)?.host)
+        activity = UIHostingController(rootView: ActivityView(model: activityModel))
+        activity.title = "Activity"
         settings = RepositorySettingsViewController(repository: repository, host: URL(string: location)?.host)
         sidebar.signatureHost = URL(string: location)?.host ?? ""
         right = UINavigationController(rootViewController: details)
@@ -227,6 +233,16 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
         workingCopy.fileTools = tools
         reflog.actions = actions
+        activityModel.onSelect = { [weak self] record in
+            guard let self else { return }
+            let page = UIHostingController(rootView: ActivityRecordView(record: record, host: activityModel.host))
+            page.title = "Operation"
+            showRight(page)
+        }
+        activityModel.onUndo = { [weak self] count in
+            guard let self, let first = activityModel.undoEntries.first else { return }
+            actions.undo(count: count, label: first.label)
+        }
         sidebar.actions = actions
         sidebar.onShowChecks = { [weak self] ci, sha, repo, view in
             guard let self else { return }
@@ -535,6 +551,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         case .workingCopy: workingCopy
         case .stashes: stashes
         case .reflog: reflog
+        case .activity: activity
         case .settings: settings
         }
         if middle.viewControllers.first !== target {
@@ -546,6 +563,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             case .workingCopy: placeholderPage("No File Selected")
             case .stashes: placeholderPage("No Stash Selected")
             case .reflog: placeholderPage("No Entry Selected")
+            case .activity: placeholderPage("No Operation Selected")
             case .settings: settings.page(.author)
             }
             right.setViewControllers([first], animated: false)
@@ -634,7 +652,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     /// Workspace の行の長押しのメニューの操作。
     weak var actions: RepositoryActions?
 
-    enum Page { case workingCopy, history, stashes, rangeDiff, reflog, settings }
+    enum Page { case workingCopy, history, stashes, rangeDiff, reflog, activity, settings }
     /// Range Diff を開いている（Workspace に行を出す。macOS と同じ）。
     private var showsRangeDiff = false
 
@@ -775,6 +793,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
         case .rangeDiff: Item(section: .workspace, name: "Range Diff", target: nil, isHead: false, detail: nil)
         case .reflog: Item(section: .workspace, name: "Reflog", target: nil, isHead: false, detail: nil)
+        case .activity: Item(section: .workspace, name: "Activity", target: nil, isHead: false, detail: nil)
         case .settings: Item(section: .workspace, name: "Settings", target: nil, isHead: false, detail: nil)
         }
     }
@@ -784,6 +803,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         case "History": .history
         case "Stashes": .stashes
         case "Reflog": .reflog
+        case "Activity": .activity
         case "Range Diff": .rangeDiff
         case "Settings": .settings
         default: .workingCopy
@@ -930,7 +950,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let workingCopy = workspaceItem(.workingCopy)
         apply(section: .workspace, [workingCopy, workspaceItem(.history)] + (conflicts > 0 ? [conflictsItem] : [])
             + (showsStashes ? [workspaceItem(.stashes)] : []) + (showsRangeDiff ? [workspaceItem(.rangeDiff)] : [])
-            + [workspaceItem(.reflog)] + (pullRequests.isEmpty ? [] : [pullRequestsItem]) + [workspaceItem(.settings)])
+            + [workspaceItem(.reflog)] + (pullRequests.isEmpty ? [] : [pullRequestsItem]) + [workspaceItem(.activity), workspaceItem(.settings)])
         // worktree が 2 つ以上なら、Working Copy の下に並べる（macOS と同じ）。
         if worktrees.count > 1 || !pullRequests.isEmpty {
             var snapshot = data.snapshot(for: .workspace)
@@ -972,6 +992,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             case .workingCopy: "square.and.pencil"
             case .stashes: "archivebox"
             case .reflog: "clock.arrow.circlepath"
+            case .activity: "list.bullet.rectangle"
             case .rangeDiff: "arrow.left.arrow.right"
             case .settings: "gearshape"
             }
