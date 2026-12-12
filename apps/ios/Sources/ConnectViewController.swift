@@ -7,6 +7,10 @@ final class ConnectViewController: UIViewController {
     private let open = UIButton(configuration: .filled())
     private let status = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    /// つないでいる間の Cancel（macOS のつなぐ途中のタブと同じ）。つなぐ処理は止められないので、答えを捨てる。
+    private let cancel = UIButton(configuration: .gray())
+    /// 何回目のつなぎか。Cancel したら進め、前のつなぎの答えを捨てる。
+    private var attempt = 0
     /// 開いたらすぐつなぐ場所（この窓が前に開いていたもの、新しい窓で開くよう頼まれたもの）。
     private let initial: String?
 
@@ -31,10 +35,13 @@ final class ConnectViewController: UIViewController {
             ?? UserDefaults.standard.string(forKey: "location")
         open.setTitle("Open", for: .normal)
         open.addAction(UIAction { [weak self] _ in self?.connect() }, for: .touchUpInside)
+        cancel.setTitle("Cancel", for: .normal)
+        cancel.isHidden = true
+        cancel.addAction(UIAction { [weak self] _ in self?.cancelConnecting() }, for: .touchUpInside)
         status.numberOfLines = 0
         status.font = .preferredFont(forTextStyle: .footnote)
         status.textColor = .secondaryLabel
-        let stack = UIStackView(arrangedSubviews: [location, open, spinner, status])
+        let stack = UIStackView(arrangedSubviews: [location, open, cancel, spinner, status])
         stack.axis = .vertical
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -57,11 +64,15 @@ final class ConnectViewController: UIViewController {
     private func connect() {
         guard let text = location.text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return }
         UserDefaults.standard.set(text, forKey: "location")
-        setBusy(true, "Connecting…")
+        setBusy(true, "Connecting to \(URL(string: text)?.host ?? text)…")
         let started = Date()
+        attempt += 1
+        let attempt = attempt
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try Session.shared.open(text) }
             DispatchQueue.main.async { [self] in
+                // Cancel した後に届いた答え（つながっていても使わない。リポジトリは捨てると閉じる）。
+                guard attempt == self.attempt else { return }
                 setBusy(false, "")
                 switch result {
                 case let .success(repository):
@@ -85,11 +96,19 @@ final class ConnectViewController: UIViewController {
         }
     }
 
+    private func cancelConnecting() {
+        attempt += 1
+        setBusy(false, "Canceled.")
+        open.setTitle("Try Again", for: .normal)
+    }
+
     private func failed(_ error: Error, location text: String) {
         let message = (error as? AmonhenError)?.description ?? "\(error)"
         print("open failed: \(message)")
         guard message.contains("SHA256:") else {
             status.text = message
+            // 同じ場所でやり直す（macOS のつなぐ途中のタブの Try Again）。場所を直してから押してもよい。
+            open.setTitle("Try Again", for: .normal)
             return
         }
         // 知らない SSH 先。指紋を見せ、確かめたら覚えてつなぎ直す。
@@ -114,6 +133,9 @@ final class ConnectViewController: UIViewController {
 
     private func setBusy(_ busy: Bool, _ text: String) {
         open.isEnabled = !busy
+        open.isHidden = busy
+        cancel.isHidden = !busy
+        if busy { open.setTitle("Open", for: .normal) }
         busy ? spinner.startAnimating() : spinner.stopAnimating()
         status.text = text
     }

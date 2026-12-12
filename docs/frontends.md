@@ -86,7 +86,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Repository tabs in a window | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Tabs in the back keep their repository open; coming back redraws the page they were on.<br>TUI: No tabs or windows; Enter on another worktree and Quick Open reopen the TUI there. |
 | Separate windows (New Window) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: New Window opens one on the current repository showing Repositories; tabs are dragged between windows or out into a new one, and the Window menu lists the windows. |
 | Open windows and tabs restored at launch | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Each window’s repository is opened again in that window (on iPad, one per window; closing a repository forgets it). |
-| Connecting tab for SSH and daemon repositories (Cancel, Try Again) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| Connecting tab for SSH and daemon repositories (Cancel, Try Again) | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: The connect screen (no tabs): Cancel while connecting, Try Again after a failure or a cancel. |
 | Title shows uncommitted ● and ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: On the tab names.<br>Windows: On the window title and each tab's name.<br>TUI: The top line shows the branch with ahead and behind.<br>iOS: On the sidebar's title and the scene's title (the repository name). |
 | App keeps running after its last window closes | ✓ | — | — | n/a | n/a | n/a | — | GTK4: Quits, as GTK apps do by default.<br>Windows: Quits, as Windows apps do. |
 
