@@ -39,6 +39,49 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         if tracking.behind > 0 { title += " ↓\(tracking.behind)" }
         sidebar.title = title
         view.window?.windowScene?.title = title
+        // 名前を押すと、ほかのリポジトリに切り替える（macOS のツールバーのリポジトリの名前と同じ）。
+        sidebar.navigationItem.titleView = switcherButton(title)
+        history.navigationItem.titleView = switcherButton(RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location)
+    }
+
+    private func switcherButton(_ title: String) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.title = title
+        config.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+        config.imagePlacement = .trailing
+        config.imagePadding = 4
+        config.baseForegroundColor = .label
+        config.titleLineBreakMode = .byTruncatingTail
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var attributes = $0
+            attributes.font = .preferredFont(forTextStyle: .headline)
+            return attributes
+        }
+        let button = UIButton(configuration: config)
+        button.showsMenuAsPrimaryAction = true
+        button.accessibilityHint = "Switches to another repository"
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.switcherMenu() ?? []) }])
+        return button
+    }
+
+    /// お気に入り・ブックマーク・最近のリポジトリ（Repositories の画面と同じ並び）と、Repositories の画面に戻る項目。
+    private func switcherMenu() -> [UIMenuElement] {
+        let store = Bookmarks.shared
+        let recent = store.recent.map(\.path).filter { store.bookmark($0) == nil }
+        let groups = [store.items.filter(\.favorite).map(\.path), store.items.filter { !$0.favorite }.map(\.path), recent]
+        let titles = ["Favorites", "Bookmarks", "Recent"]
+        var menus: [UIMenuElement] = zip(titles, groups).filter { !$0.1.isEmpty }.map { title, paths in
+            UIMenu(title: title, options: .displayInline, children: paths.map { path in
+                let action = UIAction(title: store.displayName(path), subtitle: Bookmarks.detail(path),
+                                      state: path == location ? .on : .off) { [weak self] _ in
+                    guard let self, path != self.location else { return }
+                    self.replace(with: path, waiting: "Opening “\(store.displayName(path))”…", failure: "Couldn’t Open")
+                }
+                return action
+            })
+        }
+        menus.append(UIAction(title: "All Repositories…", image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in self?.close() })
+        return menus
     }
     private let close: () -> Void
 
