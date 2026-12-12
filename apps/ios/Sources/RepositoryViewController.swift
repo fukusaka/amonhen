@@ -624,6 +624,23 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
+        // 背景画像を中身の上に薄く重ね、ツールバーに色を敷く（macOS の Settings > Theme）。
+        backdrop.frame = view.bounds
+        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(backdrop)
+        applyBackdrop()
+        backdropObserver = NotificationCenter.default.addObserver(forName: .backdropChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyBackdrop() }
+        }
+    }
+
+    private let backdrop = BackdropOverlay()
+    private var backdropObserver: NSObjectProtocol?
+
+    private func applyBackdrop() {
+        backdrop.update()
+        view.bringSubviewToFront(backdrop)
+        for nav in [sidebar.navigationController, middle, right] { nav?.applyBackdropToolbar() }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {

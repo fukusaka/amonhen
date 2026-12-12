@@ -185,7 +185,7 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count, 5, hosts.count + 1, 1, 1][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 1, 1, 1][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -196,7 +196,7 @@ final class AppSettingsViewController: UITableViewController {
         [
             "Repositories you open are added to Bookmarks on the Repositories screen.",
             "Also in Display in the menu of a long press on the branch name.",
-            "Colors for syntax and diffs, a theme for each appearance. Swipe an imported theme to remove it.",
+            "Colors for syntax and diffs, a theme for each appearance. Swipe an imported theme to remove it. The background image is laid thinly over the window.",
             "Read with gh on the SSH host, signed in there.",
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
             "Writes to .git on the SSH host when a repository opens and after Fetch and Pull, except in repositories git maintenance looks after.",
@@ -238,12 +238,98 @@ final class AppSettingsViewController: UITableViewController {
             content.text = "Import VSCode Theme…"
             content.textProperties.color = tableView.tintColor
             cell.selectionStyle = .default
+        case let row where row >= 4 + SyntaxTheme.imported.count:
+            backdropCell(cell, &content, row: row - 4 - SyntaxTheme.imported.count)
         default:
             let theme = SyntaxTheme.imported[row - 4]
             content.text = theme.name
             content.secondaryText = theme.dark ? "Dark" : "Light"
             content.prefersSideBySideTextAndSecondaryText = true
         }
+    }
+
+    /// 背景の行の数（画像・置き方・画像の透過率・ツールバーの色・ツールバーの不透明度）。
+    private static let backdropRows = 5
+
+    /// 窓の背景の行（macOS の Settings > Theme の背景画像とツールバーの色。iOS は窓の後ろを透かせないので透過はない）。
+    private func backdropCell(_ cell: UITableViewCell, _ content: inout UIListContentConfiguration, row: Int) {
+        func slider(_ title: String, _ value: Double, _ range: ClosedRange<Float>, enabled: Bool, _ set: @escaping (Double) -> Void) {
+            content.text = title
+            content.textProperties.color = enabled ? .label : .secondaryLabel
+            let slider = UISlider(frame: CGRect(x: 0, y: 0, width: 200, height: 30))
+            slider.minimumValue = range.lowerBound
+            slider.maximumValue = range.upperBound
+            slider.value = Float(value)
+            slider.isEnabled = enabled
+            slider.addAction(UIAction { action in set(Double((action.sender as? UISlider)?.value ?? 0)) }, for: .valueChanged)
+            cell.accessoryView = slider
+        }
+        let image = Backdrop.image
+        switch row {
+        case 0:
+            content.text = "Background Image"
+            content.secondaryText = image?.lastPathComponent ?? "None"
+            content.prefersSideBySideTextAndSecondaryText = true
+            cell.selectionStyle = .default
+            if image != nil {
+                let clear = UIButton(type: .close)
+                clear.addAction(UIAction { [weak self] _ in
+                    try? Backdrop.setImage(from: nil)
+                    self?.tableView.reloadSections([Self.themeSection], with: .none)
+                }, for: .touchUpInside)
+                clear.sizeToFit()
+                cell.accessoryView = clear
+            }
+        case 1:
+            content.text = "Image Placement"
+            content.textProperties.color = image != nil ? .label : .secondaryLabel
+            let button = UIButton(configuration: .plain())
+            button.showsMenuAsPrimaryAction = true
+            button.changesSelectionAsPrimaryAction = true
+            button.isEnabled = image != nil
+            button.menu = UIMenu(children: Backdrop.Placement.allCases.map { placement in
+                UIAction(title: placement.title, state: placement == Backdrop.placement ? .on : .off) { _ in Backdrop.placement = placement }
+            })
+            button.sizeToFit()
+            cell.accessoryView = button
+        case 2:
+            slider("Image Transparency", Backdrop.imageTransparency, 0.5...0.95, enabled: image != nil) { Backdrop.imageTransparency = $0 }
+        case 3:
+            content.text = "Toolbar Color"
+            let well = UIColorWell()
+            well.supportsAlpha = false
+            well.selectedColor = Backdrop.toolbarColor.flatMap(Backdrop.color(hex:))
+            well.addAction(UIAction { [weak self] action in
+                Backdrop.toolbarColor = (action.sender as? UIColorWell)?.selectedColor.map(Backdrop.hex)
+                self?.tableView.reloadSections([Self.themeSection], with: .none)
+            }, for: .valueChanged)
+            var views: [UIView] = [well]
+            if Backdrop.toolbarColor != nil {
+                let clear = UIButton(type: .close)
+                clear.addAction(UIAction { [weak self] _ in
+                    Backdrop.toolbarColor = nil
+                    self?.tableView.reloadSections([Self.themeSection], with: .none)
+                }, for: .touchUpInside)
+                views.insert(clear, at: 0)
+            }
+            let stack = UIStackView(arrangedSubviews: views)
+            stack.spacing = 12
+            stack.alignment = .center
+            stack.frame.size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            cell.accessoryView = stack
+        default:
+            slider("Toolbar Opacity", Backdrop.toolbarOpacity, 0.05...1, enabled: Backdrop.toolbarColor != nil) { Backdrop.toolbarOpacity = $0 }
+        }
+    }
+
+    /// 背景画像を選ぶ（ファイル App から。写して使う）。
+    private var pickingBackdrop = false
+
+    private func chooseBackdropImage() {
+        pickingBackdrop = true
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
+        picker.delegate = self
+        present(picker, animated: true)
     }
 
     /// VSCode のテーマ（JSON）をファイルから読み込む（macOS の Import VSCode Theme…）。
@@ -431,6 +517,7 @@ final class AppSettingsViewController: UITableViewController {
             return
         }
         if indexPath.section == Self.themeSection, indexPath.row == 3 { return importTheme() }
+        if indexPath.section == Self.themeSection, indexPath.row == 4 + SyntaxTheme.imported.count { return chooseBackdropImage() }
         guard indexPath.section == 1, indexPath.row > 2 else { return }
         HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 3].0)
         tableView.reloadRows(at: [indexPath], with: .none)
@@ -438,11 +525,11 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
         indexPath.section == Self.hostSection && indexPath.row < hosts.count
-            || indexPath.section == Self.themeSection && indexPath.row > 3
+            || indexPath.section == Self.themeSection && indexPath.row > 3 && indexPath.row < 4 + SyntaxTheme.imported.count
     }
 
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        if indexPath.section == Self.themeSection, indexPath.row > 3 {
+        if indexPath.section == Self.themeSection, indexPath.row > 3, indexPath.row < 4 + SyntaxTheme.imported.count {
             let name = SyntaxTheme.imported[indexPath.row - 4].name
             return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Remove") { [weak self] _, _, done in
                 SyntaxTheme.imported.removeAll { $0.name == name }
@@ -484,7 +571,21 @@ enum HistoryCache {
 }
 
 extension AppSettingsViewController: UIDocumentPickerDelegate {
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { pickingBackdrop = false }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if pickingBackdrop {
+            pickingBackdrop = false
+            do {
+                try Backdrop.setImage(from: urls.first)
+            } catch {
+                let alert = UIAlertController(title: "Couldn’t use the image", message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                present(alert, animated: true)
+            }
+            tableView.reloadSections([Self.themeSection], with: .none)
+            return
+        }
         // macOS と同じく、同じ名前は置き換え、読み込んだテーマをその外観で使う。
         var failures: [String] = []
         for url in urls {
