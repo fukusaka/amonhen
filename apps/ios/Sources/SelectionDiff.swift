@@ -85,8 +85,20 @@ final class SelectionDiffViewController: UITableViewController {
 
     /// つながらない 2 つのときだけ、取り方を選ぶボタン（macOS の A..B・Reverse・From the merge-base）。
     private func updatePairButton() {
+        // 選んだコミットをまとめて AI で解説する（macOS の複数選択の AI: Explain This Commit）。
+        var items: [UIBarButtonItem] = []
+        if let stacked, AssistSettings.assistant != .none {
+            let explain = UIBarButtonItem(image: UIImage(systemName: "sparkles"), primaryAction: UIAction { [weak self] _ in
+                guard let self else { return }
+                AssistantViewController.explainSelection(
+                    subjects: commits.map { "\($0.id.prefix(4).map { String(format: "%02x", $0) }.joined()) \($0.subject)" },
+                    files: files.map(\.name), diff: { DiffText.make(stacked.view(collapsed: [])) }, in: repository, from: self)
+            })
+            explain.accessibilityLabel = L("AI: Explain This Commit")
+            items.append(explain)
+        }
         guard kind == .pair else {
-            navigationItem.rightBarButtonItem = nil
+            navigationItem.rightBarButtonItems = items
             return
         }
         let options: [(PairMode, String)] = [(.forward, "A..B"), (.reverse, L("Reverse")), (.mergeBase, L("From the merge-base (A...B)"))]
@@ -97,7 +109,7 @@ final class SelectionDiffViewController: UITableViewController {
                 load()
             }
         })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Diff"), image: UIImage(systemName: "arrow.left.arrow.right"), menu: menu)
+        navigationItem.rightBarButtonItems = items + [UIBarButtonItem(title: L("Diff"), image: UIImage(systemName: "arrow.left.arrow.right"), menu: menu)]
     }
 
     private var explanation: String {
