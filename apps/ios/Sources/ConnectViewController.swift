@@ -20,6 +20,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private var sections: [(title: String, paths: [String])] = []
     /// 探すフォルダの節（節の番号 → フォルダ）。
     private var scanSections: [Int: String] = [:]
+    /// グループの節（節の番号からグループの名前）。
+    private var groupSections: [Int: String] = [:]
     /// 探すフォルダの節の木（macOS の Places の下のフォルダの木）: 行の段と、フォルダの行ならその名前。
     private var treeRows: [String: (depth: Int, folder: String?)] = [:]
     /// たたんだフォルダの行（起動の間だけ覚える）。
@@ -267,10 +269,17 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let bookmarks = store.items.map(\.path)
         let recent = store.recent.map(\.path).filter { store.bookmark($0) == nil }
         treeRows = [:]
+        groupSections = [:]
         if query.isEmpty {
-            sections = [
-                ("Favorites", store.items.filter(\.favorite).map(\.path)),
-                ("Bookmarks", store.items.filter { !$0.favorite }.map(\.path)),
+            // お気に入り、グループ（空でも出す。macOS のサイドバーと同じ）、グループのないブックマーク、最近。
+            sections = [("Favorites", store.items.filter(\.favorite).map(\.path))].filter { !$0.paths.isEmpty }
+            for group in store.groups {
+                groupSections[sections.count] = group
+                sections.append((group, store.items.filter { !$0.favorite && $0.group == group }.map(\.path)))
+            }
+            let grouped = Set(store.groups)
+            sections += [
+                ("Bookmarks", store.items.filter { !$0.favorite && !($0.group.map(grouped.contains) ?? false) }.map(\.path)),
                 ("Recent", recent),
             ].filter { !$0.paths.isEmpty }
             // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
@@ -359,6 +368,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].paths.count }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if groupSections[section] != nil, sections[section].paths.isEmpty { return "Use Group in a repository’s menu to put it here." }
         guard let root = scanSections[section] else { return nil }
         let store = Bookmarks.shared
         if let error = store.scanErrors[root] { return error }
@@ -370,9 +380,34 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        if let group = groupSections[section] {
+            return header(group, menu: UIMenu(children: [
+                UIAction(title: "Rename Group…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameGroup(group) },
+                UIAction(title: "Delete Group", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    Bookmarks.shared.removeGroup(group)
+                },
+            ]))
+        }
         guard let root = scanSections[section] else { return nil }
+        let depth = Bookmarks.shared.scanRoots.first { $0.path == root }?.depth ?? 3
+        return header(Bookmarks.detail(root), menu: UIMenu(children: [
+            UIAction(title: "Scan Again", image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
+            UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
+                UIAction(title: n == 1 ? "1 level" : "\(n) levels", state: n == depth ? .on : .off) { _ in
+                    Bookmarks.shared.setDepth(n, of: root)
+                }
+            }),
+            UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = root },
+            UIAction(title: "Remove Folder", image: UIImage(systemName: "minus.circle"), attributes: .destructive) { _ in
+                Bookmarks.shared.removeScanRoot(root)
+            },
+        ]))
+    }
+
+    /// 節の見出し（押すとその節のメニュー）。
+    private func header(_ title: String, menu: UIMenu) -> UIView {
         var config = UIButton.Configuration.plain()
-        config.title = Bookmarks.detail(root)
+        config.title = title
         config.image = UIImage(systemName: "ellipsis.circle")
         config.imagePlacement = .trailing
         config.imagePadding = 6
@@ -386,19 +421,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         button.tintColor = .secondaryLabel
         button.contentHorizontalAlignment = .leading
         button.showsMenuAsPrimaryAction = true
-        let depth = Bookmarks.shared.scanRoots.first { $0.path == root }?.depth ?? 3
-        button.menu = UIMenu(children: [
-            UIAction(title: "Scan Again", image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
-            UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
-                UIAction(title: n == 1 ? "1 level" : "\(n) levels", state: n == depth ? .on : .off) { _ in
-                    Bookmarks.shared.setDepth(n, of: root)
-                }
-            }),
-            UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = root },
-            UIAction(title: "Remove Folder", image: UIImage(systemName: "minus.circle"), attributes: .destructive) { _ in
-                Bookmarks.shared.removeScanRoot(root)
-            },
-        ])
+        button.menu = menu
         let container = UIView()
         button.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(button)
@@ -506,6 +529,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 store.update(path) { $0.favorite.toggle() }
             },
             UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(path) },
+            groupMenu(path, current: bookmark?.group),
             colors,
         ]
         var keep: [UIMenuElement] = []
@@ -522,6 +546,40 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let copy = UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path }
         return [UIMenu(options: .displayInline, children: open), UIMenu(options: .displayInline, children: edit),
                 UIMenu(options: .displayInline, children: keep), copy]
+    }
+
+    /// 行のグループ（macOS の一覧の Group）: なし・あるグループ・新しいグループ。
+    private func groupMenu(_ path: String, current: String?) -> UIMenu {
+        let store = Bookmarks.shared
+        let choices = [UIAction(title: "None", state: current == nil ? .on : .off) { _ in store.move(path, to: nil) }]
+            + store.groups.map { group in
+                UIAction(title: group, state: current == group ? .on : .off) { _ in store.move(path, to: group) }
+            }
+        let new = UIAction(title: "New Group…", image: UIImage(systemName: "folder.badge.plus")) { [weak self] _ in
+            self?.askGroupName(title: "New Group", initial: "", ok: "Create") { name in
+                store.addGroup(name)
+                store.move(path, to: name)
+            }
+        }
+        return UIMenu(title: "Group", image: UIImage(systemName: "folder"), children: [
+            UIMenu(options: .displayInline, children: choices), UIMenu(options: .displayInline, children: [new]),
+        ])
+    }
+
+    private func renameGroup(_ group: String) {
+        askGroupName(title: "Rename Group", initial: group, ok: "Rename") { Bookmarks.shared.renameGroup(group, to: $0) }
+    }
+
+    /// グループの名前を聞く（空なら何もしない）。
+    private func askGroupName(title: String, initial: String, ok: String, done: @escaping (String) -> Void) {
+        let alert = UIAlertController(title: title, message: "Group name", preferredStyle: .alert)
+        alert.addTextField { $0.text = initial }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: ok, style: .default) { [weak alert] _ in
+            let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            if !name.isEmpty { done(name) }
+        })
+        present(alert, animated: true)
     }
 
     /// 表示名を変える（空にするとフォルダの名前に戻る）。名前を付けるとブックマークになる（macOS と同じ）。

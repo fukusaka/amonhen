@@ -191,6 +191,39 @@ final class Bookmarks {
         saveRecent()
     }
 
+    // MARK: グループ（macOS の Repositories のグループ。同じ bookmarks.json の groups）
+
+    var groups: [String] { data.groups }
+
+    func move(_ path: String, to group: String?) { update(path) { $0.group = group } }
+
+    func addGroup(_ name: String) {
+        guard !data.groups.contains(name) else { return }
+        data.groups.append(name)
+        save()
+    }
+
+    /// グループの名前を変える（すでにある名前にすれば、そのグループに合わさる。macOS と同じ）。
+    func renameGroup(_ old: String, to new: String) {
+        guard old != new else { return }
+        if data.groups.contains(new) {
+            data.groups.removeAll { $0 == old }
+        } else if let i = data.groups.firstIndex(of: old) {
+            data.groups[i] = new
+        } else {
+            data.groups.append(new)
+        }
+        for i in data.items.indices where data.items[i].group == old { data.items[i].group = new }
+        save()
+    }
+
+    /// グループを消す（中のリポジトリはグループなしに戻す）。
+    func removeGroup(_ name: String) {
+        data.groups.removeAll { $0 == name }
+        for i in data.items.indices where data.items[i].group == name { data.items[i].group = nil }
+        save()
+    }
+
     func forget(_ path: String) {
         recentData.repositories.removeAll { $0.path == path }
         saveRecent()
