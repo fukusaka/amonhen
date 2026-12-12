@@ -343,7 +343,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Editable Result with undo per conflict | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `e` opens the file in git's editor.<br>iOS: Result shows the conflict markers; each choice under Resolve is one Undo (long-press Undo for Redo). |
 | Resolve a file with Current / Incoming | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: Via `amonhen run`.<br>TUI: `o` `t` in the list.<br>iOS: A conflicted file's long press (with Open in Merge Editor and Mark Resolved), and the merge editor's ⋯; asks first when no markers are left. |
 | Open in an external merge tool | — | — | — | n/a | n/a | — | — |  |
-| Pop out the editor into a window | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: A new window opens the same file; unsaved edits go with it. |
+| Pop out the editor into a window | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | Windows: A new window opens the same file; unsaved edits go with it.<br>iOS: iPad only: Open in New Window in the editor's ⋯ menu moves it, edits and all, to its own window; closing the editor closes that window |
 | Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: On the sidebar's in-progress row; Skip and Abort don't ask first, as in the app.<br>CLI: Via `amonhen run`.<br>TUI: `C` `K` `A`.<br>iOS: In the band at the bottom of the window; Skip and Abort don't ask first, as in the app. |
 
 ## 9. AI

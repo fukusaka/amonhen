@@ -77,6 +77,12 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         applyWraps()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 別の窓に移ったら、メニューから Open in New Window を外す。
+        updateBar()
+    }
+
     private func applyWraps() {
         for host in hosts.values where host.wraps != DiffWrap.on { host.wraps = DiffWrap.on }
     }
@@ -479,6 +485,12 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         more.append(UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
             UIPasteboard.general.string = self?.path
         })
+        // iPad では、エディタを別の窓に出せる（macOS の Open in New Window）。
+        if SceneDelegate.canOpenWindows, !inOwnWindow {
+            more.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus")) { [weak self] _ in
+                self?.popOut()
+            })
+        }
         let moreButton = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: UIMenu(children: more))
         moreButton.isEnabled = enabled
         navigationItem.rightBarButtonItems = [resolveButton, moreButton]
@@ -595,7 +607,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
             saved = text
             if stage {
                 onResolved?()
-                dismiss(animated: true)
+                close()
             } else {
                 note.text = "Saved. The file still has to be marked resolved."
                 updateBar()
@@ -616,7 +628,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     private func takeSide(ours: Bool) {
         run(["op": "takeSide", "path": path, "ours": ours], failure: "Couldn’t Take the Side") { [weak self] _ in
             self?.onResolved?()
-            self?.dismiss(animated: true)
+            self?.close()
         }
     }
 
@@ -628,10 +640,34 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         }
     }
 
+    /// 別の窓に出したエディタか（窓の根にいる）。
+    private var inOwnWindow: Bool {
+        navigationController?.presentingViewController == nil && view.window?.rootViewController === navigationController
+    }
+
+    /// エディタを閉じる。別の窓に出したものは、その窓ごと閉じる。
+    private func close() {
+        if inOwnWindow, let session = view.window?.windowScene?.session {
+            UIApplication.shared.requestSceneSessionDestruction(session, options: nil)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+
+    /// 重ねていたエディタを、編集の途中のまま新しい窓に移す。
+    private func popOut() {
+        guard let navigation = navigationController else { return }
+        let toolbarHidden = navigation.isToolbarHidden
+        navigation.dismiss(animated: true) {
+            navigation.setViewControllers([], animated: false)
+            SceneDelegate.openInNewWindow(editor: self, toolbarHidden: toolbarHidden)
+        }
+    }
+
     @objc private func closeTapped() {
-        guard changed else { return dismiss(animated: true) }
+        guard changed else { return close() }
         let ask = UIAlertController(title: "Close without saving?", message: "Your changes to Result are lost.", preferredStyle: .alert)
-        ask.addAction(UIAlertAction(title: "Close", style: .destructive) { [weak self] _ in self?.dismiss(animated: true) })
+        ask.addAction(UIAlertAction(title: "Close", style: .destructive) { [weak self] _ in self?.close() })
         ask.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(ask, animated: true)
     }

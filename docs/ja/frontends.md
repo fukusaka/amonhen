@@ -343,7 +343,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 直せる Result とコンフリクトごとの Undo | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `e` でファイルを git のエディタで開く。<br>iOS: Result はコンフリクトのマーカーごと見せる。Resolve の選択は 1 つずつ Undo できる（Undo の長押しで Redo）。 |
 | ファイルを Current / Incoming で解く | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | CLI: `amonhen run` から。<br>TUI: 一覧で `o` `t`。<br>iOS: コンフリクトのファイルの長押し（Open in Merge Editor・Mark Resolved も）と、マージエディタの ⋯。マーカーが残っていなければ先に確かめる。 |
 | 外のマージツールで開く | — | — | — | n/a | n/a | — | — |  |
-| エディターを別の窓に出す | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 新しい窓で同じファイルを開く。保存していない編集も持って行く。 |
+| エディターを別の窓に出す | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | Windows: 新しい窓で同じファイルを開く。保存していない編集も持って行く。<br>iOS: iPad だけ。エディタの ⋯ の Open in New Window で、編集の途中のまま別の窓に移す。エディタを閉じるとその窓も閉じる |
 | Continue / Skip / Abort | ✓ | ✓ | ✓ | ✓ | △ | ✓ | ✓ | VSCode: サイドバーの進行中の行に出る。Skip と Abort は、アプリと同じく先に尋ねない。<br>CLI: `amonhen run` から。<br>TUI: `C` `K` `A`。<br>iOS: 窓の下の帯に出る。Skip と Abort は、アプリと同じく先に尋ねない。 |
 
 ## 9. AI

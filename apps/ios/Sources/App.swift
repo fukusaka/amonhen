@@ -106,6 +106,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let requested = connectionOptions.userActivities.first { $0.activityType == Self.openActivity }
         // 試しの起動の場所（AMONHEN_LOCATION）は、覚えている場所より先にする。
         // New Window で開いた窓（場所なし）は、Repositories の画面から始める。
+        // エディタを出す窓（マージエディタの Open in New Window）。覚えて開き直す窓にはしない。
+        if let id = requested?.userInfo?["editor"] as? String, let editor = Self.pendingEditors.removeValue(forKey: id) {
+            sessionID = ""
+            let window = UIWindow(windowScene: scene)
+            let navigation = UINavigationController(rootViewController: editor)
+            navigation.isToolbarHidden = requested?.userInfo?["toolbarHidden"] as? Bool ?? false
+            window.rootViewController = navigation
+            scene.title = editor.title
+            window.makeKeyAndVisible()
+            self.window = window
+            return
+        }
         let initial = requested.map { $0.userInfo?["location"] as? String }
             ?? ProcessInfo.processInfo.environment["AMONHEN_LOCATION"]
             ?? windows[sessionID]
@@ -122,6 +134,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let activity = NSUserActivity(activityType: openActivity)
         activity.userInfo = ["location": location]
         UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil)
+    }
+
+    /// 新しい窓に渡すのを待っている画面（窓の要求の userInfo の "editor" から）。
+    private static var pendingEditors: [String: UIViewController] = [:]
+
+    /// iPad で、`editor` を新しい窓に出す（同じプロセスなので、つないだリポジトリをそのまま使う）。
+    static func openInNewWindow(editor: UIViewController, toolbarHidden: Bool = true) {
+        let id = UUID().uuidString
+        pendingEditors[id] = editor
+        let activity = NSUserActivity(activityType: openActivity)
+        activity.userInfo = ["editor": id, "toolbarHidden": toolbarHidden]
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { _ in
+            pendingEditors[id] = nil
+        }
     }
 
     /// iPad で、新しい窓を Repositories の画面で開く（macOS の New Window）。
