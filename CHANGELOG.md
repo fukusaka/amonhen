@@ -7,7 +7,10 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.3.9] - 2026-12-13
+
+On the Mac, the app no longer crashes while Working Copy's list of changes or the sidebar updates, which could happen
+in 0.3.8.
 
 #### Fixed
 
