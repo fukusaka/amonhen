@@ -1407,6 +1407,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         page.foldsGaps = !showsAllFiles
         page.startsWithWholeFile = showsAllFiles
         configureSide(of: page, item: item, staged: staged)
+        // 整形した Markdown の中の画像は作業ツリーから読む（macOS と同じ）。
+        let repository = repository
+        page.previewImage = { repository.worktreeFile($0) }
         page.onMoveFile = { [weak self] step in self?.moveFile(by: step) }
         page.fileMenu = { [weak self] in
             (self?.historyMenu(for: item) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in

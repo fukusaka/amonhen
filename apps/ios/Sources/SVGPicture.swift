@@ -32,13 +32,15 @@ enum SVGPicture {
 
     /// `data` の SVG を、絵の大きさ（pt）の `scale` 倍のピクセルで描いた画像（画素を比べられるようにビットマップに
     /// する）。大きさのない絵は 300 × 150（ブラウザの既定）。
-    static func image(_ data: Data, scale: CGFloat = 2) -> UIImage? {
+    /// `size` を渡せば、その大きさ（pt）に伸ばして描く（数式）。
+    static func image(_ data: Data, scale: CGFloat = 2, size target: CGSize? = nil) -> UIImage? {
         guard let functions, let document = functions.create(data as CFData, nil) else { return nil }
         defer { functions.release(document) }
-        var size = functions.size(document)
-        if !(size.width > 0 && size.height > 0) || !size.width.isFinite || !size.height.isFinite {
-            size = CGSize(width: 300, height: 150)
+        var canvas = functions.size(document)
+        if !(canvas.width > 0 && canvas.height > 0) || !canvas.width.isFinite || !canvas.height.isFinite {
+            canvas = CGSize(width: 300, height: 150)
         }
+        let size = target.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? canvas
         // 大きすぎる絵はピクセルを抑える（1 辺 4096 px まで）。
         let pixels = max(size.width, size.height) * scale
         let format = UIGraphicsImageRendererFormat()
@@ -48,7 +50,7 @@ enum SVGPicture {
             // CoreSVG は CG の向き（下が原点）で描くので、上下を返す。
             let cg = context.cgContext
             cg.translateBy(x: 0, y: size.height)
-            cg.scaleBy(x: 1, y: -1)
+            cg.scaleBy(x: size.width / canvas.width, y: -size.height / canvas.height)
             functions.draw(cg, document)
         }
     }

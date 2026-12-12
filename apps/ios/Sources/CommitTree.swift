@@ -131,6 +131,25 @@ final class CommitTreeViewController: UITableViewController {
             let oid = entry.oid
             page.imageBlobs = { (nil, repository.blob(oid: oid)) }
         }
+        page.previewImage = Self.fileReader(repository: repository, commit: commit)
         navigationController?.pushViewController(page, animated: true)
+    }
+
+    /// このコミットのファイルの中身を、リポジトリの根からのパスで読む（整形した Markdown の画像。macOS と同じ）。
+    /// パスと blob の対応は最初に読んだときに一度だけ引く。裏のスレッドで呼ぶ。
+    static func fileReader(repository: Repository, commit: Data) -> (String) -> Data? {
+        let lock = NSLock()
+        var blobs: [String: String]?
+        let hex = commit.map { String(format: "%02x", $0) }.joined()
+        return { path in
+            lock.lock()
+            if blobs == nil {
+                let entries = (try? repository.treePaths(commit: hex)) ?? []
+                blobs = Dictionary(entries.filter { !$0.isFolder }.map { ($0.name, $0.oid) }, uniquingKeysWith: { a, _ in a })
+            }
+            let oid = blobs?[path]
+            lock.unlock()
+            return oid.flatMap { repository.blob(oid: $0) }
+        }
     }
 }

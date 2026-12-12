@@ -134,6 +134,13 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     }
     /// SVG の Text・Picture を選ぶボタンを出すか（1 つのファイルの差分で、前後を読めるとき）。
     private var offersPicture: Bool { stackedFiles == nil && SVGPicture.isSVG(path) && blobSource != nil }
+    /// Markdown の Diff・Preview を選ぶボタンを出すか。
+    private var offersMarkdown: Bool { stackedFiles == nil && MarkdownBlock.isMarkdown(path) && blobSource != nil }
+    private static let markdownKey = "WorkingCopyMarkdownView"
+    /// Markdown を整形して見せるか（既定は整形。macOS と同じ鍵）。
+    private static var markdownPreview: Bool { UserDefaults.standard.string(forKey: markdownKey) != "diff" }
+    /// 整形した Markdown の中の画像を、リポジトリの根からのパスで読む（裏のスレッドで呼ぶ）。nil なら画像は代わりの文。
+    var previewImage: ((String) -> Data?)?
 
     /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
@@ -250,6 +257,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         var items = items
         if offersPicture { items.append(pictureButton()) }
+        if offersMarkdown { items.append(markdownButton()) }
         normalBarItems = all + items
         if findText.isEmpty { navigationItem.rightBarButtonItems = all + items }
     }
@@ -327,6 +335,29 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let button = UIBarButtonItem(image: UIImage(systemName: shown.2), menu: menu)
         button.accessibilityLabel = shown.1
         return button
+    }
+
+    /// Markdown の見せ方（macOS の帯の Diff・Preview）を選ぶボタン。選びは覚える。
+    private func markdownButton() -> UIBarButtonItem {
+        let preview = Self.markdownPreview
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let choices = [(false, text, "doc.plaintext", "Show the Markdown source"), (true, "Preview", "doc.richtext", "Show the Markdown formatted")]
+        let menu = UIMenu(title: "Markdown", children: choices.map { isPreview, title, image, subtitle in
+            UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPreview == preview ? .on : .off) {
+                [weak self] _ in
+                UserDefaults.standard.set(isPreview ? "preview" : "diff", forKey: Self.markdownKey)
+                self?.refreshPreviewChoice()
+            }
+        })
+        let shown = choices[preview ? 1 : 0]
+        let button = UIBarButtonItem(image: UIImage(systemName: shown.2), menu: menu)
+        button.accessibilityLabel = shown.1
+        return button
+    }
+
+    private func refreshPreviewChoice() {
+        if canIgnoreWhitespace { updateWhitespaceButton() } else { setBarItems([wrapButton()]) }
+        if let diff { showImages(of: diff) }
     }
 
     private func setSVGView(_ key: String) {
@@ -570,9 +601,10 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let source = blobSource
         let svg = offersPicture && Self.svgView != "text"
         let mobile = svg && Self.svgView == "mobile"
-        guard (diff.isBinary && ImageCompareView.isImage(path)) || svg, let source else {
+        let markdown = offersMarkdown && Self.markdownPreview
+        guard (diff.isBinary && ImageCompareView.isImage(path)) || svg || markdown, let source else {
             if tableView.backgroundView is ImageCompareView || tableView.backgroundView is MobileCheckView
-                || tableView.backgroundView?.tag == Self.quickLookTag {
+                || tableView.backgroundView is MarkdownPreviewView || tableView.backgroundView?.tag == Self.quickLookTag {
                 tableView.backgroundView = nil
             }
             if showsPicture {
@@ -584,6 +616,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             if diff.isBinary, let source { showQuickLookButton(source) }
             return
         }
+        if markdown { return showMarkdown(of: diff, source: source) }
         DispatchQueue.global(qos: .userInitiated).async {
             let (before, after) = source()
             DispatchQueue.main.async { [self] in
@@ -605,6 +638,31 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     }
 
     private static let quickLookTag = 0x514c
+
+    /// 整形した Markdown を表の後ろに出す（macOS の Preview）。変えたファイルは、変わったブロックに印を付ける。
+    private func showMarkdown(of diff: FileDiff, source: @escaping () -> (Data?, Data?)) {
+        let changed = !(diff.added == 0 && diff.removed == 0)
+        let (path, image) = (path, previewImage)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (before, after) = source()
+            let text = { (data: Data?) in data.map { String(decoding: $0, as: UTF8.self) } }
+            let reader: (@Sendable (String) -> Data?)? = image.map { read in { read($0) } }
+            let entries: [MarkdownPreviewView.Entry] = changed
+                ? MarkdownBlock.diff(before: text(before) ?? "", after: text(after) ?? "", timeZone: .current, path: path, image: reader)
+                    .map { .init(block: $0.block, change: $0.change) }
+                : MarkdownBlock.parse(text(after ?? before) ?? "", timeZone: .current, path: path, image: reader)
+                    .map { .init(block: $0, change: nil) }
+            DispatchQueue.main.async { [self] in
+                guard self.diff === diff else { return }
+                message = nil
+                showsPicture = true
+                tableView.backgroundView = MarkdownPreviewView(
+                    entries: entries, path: path, top: tableView.tableHeaderView?.frame.height ?? 0, image: image)
+                tableView.isScrollEnabled = false
+                tableView.reloadData()
+            }
+        }
+    }
 
     private func showQuickLookButton(_ source: @escaping () -> (Data?, Data?)) {
         message = nil
@@ -684,7 +742,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             return Dictionary(uniqueKeysWithValues: hunks.enumerated().map { ($1, $0) })
         }
         updateWhitespaceButton()
-        if !canIgnoreWhitespace, offersPicture { setBarItems([wrapButton()]) }
+        if !canIgnoreWhitespace, offersPicture || offersMarkdown { setBarItems([wrapButton()]) }
         navigationItem.prompt = diff.added == 0 && diff.removed == 0 ? label : "\(label)  +\(diff.added) −\(diff.removed)"
         if stackedFiles != nil {
             let totals = stackedFiles?.totals ?? (added: 0, removed: 0)
