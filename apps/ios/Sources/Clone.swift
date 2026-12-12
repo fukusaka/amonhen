@@ -38,6 +38,30 @@ struct CloneView: View {
         let depth: Int
         let sparse: Bool
         let submodules: Bool
+        /// bundle に HEAD がないとき取り出すブランチ（短い名前）。
+        var branch: String?
+    }
+
+    /// SSH 先の bundle のファイルの見出し（エンジンの `bundleFile`）。
+    struct BundleFile: Decodable, Equatable {
+        let refs: [String]
+        let head: Bool
+        let prerequisites: Int
+
+        /// 取り出すブランチを選ぶか（HEAD がなく、clone できるとき）。
+        var choosesBranch: Bool { !head && !refs.isEmpty && prerequisites == 0 }
+
+        static func short(_ ref: String) -> String {
+            ref.hasPrefix("refs/heads/") ? String(ref.dropFirst(11))
+                : ref.hasPrefix("refs/tags/") ? String(ref.dropFirst(10)) : ref
+        }
+
+        /// 選ばなければ取り出すもの（エンジンの `bundle_default_branch` と同じ: main、master、最初のブランチ、最初の ref）。
+        var defaultBranch: String? {
+            let pick = ["refs/heads/main", "refs/heads/master"].first(where: refs.contains)
+                ?? refs.first { $0.hasPrefix("refs/heads/") } ?? refs.first
+            return pick.map(Self.short)
+        }
     }
 
     private struct Repo: Decodable, Hashable {
@@ -65,6 +89,10 @@ struct CloneView: View {
     /// 一部のフォルダだけ取り出せない理由（SSH 先の git が古い）。
     @State private var sparseUnavailable: String?
     @State private var choosingFolder = false
+    @State private var choosingBundle = false
+    /// URL の欄が SSH 先の bundle のファイルを指していれば、その見出し。
+    @State private var bundle: BundleFile?
+    @State private var branch = ""
 
     /// `again` は、失敗して戻ってきたときに入れてあったもの（macOS と同じく、入れたものを残してシートに戻る）。
     init(repository: Repository, host: String?, folder: String, again: Answer? = nil, done: @escaping (Answer?) -> Void) {
@@ -80,6 +108,7 @@ struct CloneView: View {
             _depth = State(initialValue: again.depth)
             _sparse = State(initialValue: again.sparse)
             _submodules = State(initialValue: again.submodules)
+            _branch = State(initialValue: again.branch ?? "")
             if !([1] + DeepenControls.moreChoices.map(\.1)).contains(again.depth) {
                 _depthChoices = State(initialValue: ([1] + DeepenControls.moreChoices.map(\.1) + [again.depth]).sorted())
             }
@@ -105,7 +134,12 @@ struct CloneView: View {
         return parent.hasSuffix("/") ? parent + folderName : parent + "/" + folderName
     }
 
-    private var canClone: Bool { !trimmed(url).isEmpty && !folderName.isEmpty && !trimmed(folder).isEmpty }
+    private var canClone: Bool {
+        !trimmed(url).isEmpty && !folderName.isEmpty && !trimmed(folder).isEmpty && (bundle?.prerequisites ?? 0) == 0
+    }
+
+    /// 取得する範囲（bundle からは、git は中身をすべて写す）。
+    private var chosenDownload: Download { bundle == nil ? download : .everything }
 
     private static func depthTitle(_ n: Int) -> String {
         n == 1 ? "1 Commit" : "\(NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal)) Commits"
@@ -115,11 +149,16 @@ struct CloneView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://github.com/owner/repo.git or git@host:owner/repo.git", text: $url)
+                    TextField("https://github.com/owner/repo.git, git@host:owner/repo.git or a bundle file", text: $url)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if !noGh { mine }
+                    Button {
+                        choosingBundle = true
+                    } label: {
+                        Label("Choose Bundle…", systemImage: "shippingbox")
+                    }
                 } header: {
                     Text("URL")
                 }
@@ -145,10 +184,16 @@ struct CloneView: View {
                     }
                 }
                 Section {
-                    Picker("Download", selection: $download) {
+                    if let bundle, bundle.choosesBranch {
+                        Picker("Branch", selection: $branch) {
+                            ForEach(bundle.refs, id: \.self) { Text(BundleFile.short($0)).tag(BundleFile.short($0)) }
+                        }
+                    }
+                    Picker("Download", selection: Binding(get: { chosenDownload }, set: { download = $0 })) {
                         ForEach(Download.allCases) { Text($0.title).tag($0) }
                     }
-                    if download == .recentHistory {
+                    .disabled(bundle != nil)
+                    if chosenDownload == .recentHistory {
                         Picker("Commits", selection: Binding(get: { depth }, set: { value in
                             if value == -1 {
                                 typedDepth = "\(depth)"
@@ -162,7 +207,14 @@ struct CloneView: View {
                         }
                     }
                 } footer: {
-                    Text(download.help)
+                    if let bundle, bundle.prerequisites > 0 {
+                        Text("⚠ This bundle has only the commits after ones it doesn’t include, so it can’t be cloned.")
+                            .foregroundStyle(.orange)
+                    } else if bundle != nil {
+                        Text("From a bundle file, everything in it is copied.")
+                    } else {
+                        Text(download.help)
+                    }
                 }
                 Section {
                     Toggle("Check out only some folders", isOn: $sparse)
@@ -182,8 +234,9 @@ struct CloneView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Clone") {
-                        done(Answer(url: trimmed(url), path: destination, download: download, depth: depth,
-                                    sparse: sparse && sparseUnavailable == nil, submodules: submodules))
+                        done(Answer(url: trimmed(url), path: destination, download: chosenDownload, depth: depth,
+                                    sparse: sparse && sparseUnavailable == nil, submodules: submodules,
+                                    branch: bundle?.choosesBranch == true && !branch.isEmpty ? branch : nil))
                     }
                     .disabled(!canClone)
                 }
@@ -203,7 +256,12 @@ struct CloneView: View {
                 HostFilePicker(repository: repository, title: "Clone Location", host: host, current: folder,
                                prompt: "Folder", choosesFolder: true) { folder = $0 }
             }
+            .sheet(isPresented: $choosingBundle) {
+                HostFilePicker(repository: repository, title: "Choose Bundle", host: host,
+                               current: bundle == nil ? folder : trimmed(url), prompt: "Bundle File") { url = $0 }
+            }
         }
+        .task(id: trimmed(url)) { await readBundle() }
         .task { await loadRepos() }
         .task { await checkGit() }
     }
@@ -243,6 +301,26 @@ struct CloneView: View {
                 reposProblem = "\(error)"
                 repos = []
             }
+        }
+    }
+
+    /// URL の欄が SSH 先のファイルのパス（`/`・`~` で始まる）なら、bundle かどうかを読む（打つたびに読み直す）。
+    private func readBundle() async {
+        let path = trimmed(url)
+        guard path.hasPrefix("/") || path.hasPrefix("~") else {
+            bundle = nil
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let repository = repository
+        let read = await Task.detached(priority: .userInitiated) {
+            try? repository.info(["op": "bundleFile", "path": path], as: BundleFile?.self)
+        }.value
+        guard !Task.isCancelled, read != bundle else { return }
+        bundle = read ?? nil
+        if let bundle, !bundle.refs.map(BundleFile.short).contains(branch) {
+            branch = bundle.defaultBranch ?? ""
         }
     }
 
@@ -290,6 +368,7 @@ extension RepositoryActions {
     private func clone(_ answer: CloneView.Answer) {
         var command: [String: Any] = ["op": "cloneRepository", "url": answer.url, "path": answer.path,
                                       "sparse": answer.sparse, "recurseSubmodules": answer.submodules]
+        if let branch = answer.branch { command["branch"] = branch }
         switch answer.download {
         case .everything: break
         case .contentsWhenNeeded: command["filter"] = "blob:none"
