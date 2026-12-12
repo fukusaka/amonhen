@@ -263,9 +263,19 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             guard let self else { return }
             if foldsGaps { openAllGaps(!whole) } else { setContext(whole ? 3 : .max) }
         }
+        // 縦に並べた差分では、次に開くコミットで先頭から開くファイルの数も（macOS の Settings > Diff & Merge）。
+        let openFiles = stackedFiles == nil ? [] : [UIMenu(
+            title: "Files to Open Together", subtitle: "\(DiffOpenFiles.count) from the top, when a commit’s diff opens",
+            image: UIImage(systemName: "rectangle.stack"),
+            children: DiffOpenFiles.choices.map { n in
+                UIAction(title: "\(n)", state: n == DiffOpenFiles.count ? .on : .off) { [weak self] _ in
+                    DiffOpenFiles.count = n
+                    self?.updateWhitespaceButton()
+                }
+            })]
         let context = UIBarButtonItem(image: UIImage(systemName: "arrow.up.and.down.text.horizontal"),
                                       menu: UIMenu(children: (foldsGaps ? [wholeFile] : [more, wholeFile])
-                                                       + [UIMenu(options: .displayInline, children: [wrapAction()])]))
+                                                       + [UIMenu(options: .displayInline, children: [wrapAction()] + openFiles)]))
         context.accessibilityLabel = "Context"
         setBarItems([button, context])
     }
@@ -1433,8 +1443,17 @@ final class StackedFiles: @unchecked Sendable {
         if stacked == nil || options.whitespace != whitespace {
             let fresh = try changes.stacked(whitespace: options.whitespace)
             if stacked == nil {
-                let generated = (0..<fresh.count).map { fresh.isGenerated($0) && $0 != opening }
-                DispatchQueue.main.sync { if collapsed.isEmpty { collapsed = generated } }
+                // 先頭から「一度に開いて並べるファイル」の数だけ開く（macOS と同じ。変更が多いファイルと生成物は
+                // 畳む）。押したファイルはいつも開く。
+                let sizes = fresh.view(collapsed: [Bool](repeating: true, count: fresh.count)).withRows { rows in
+                    rows.filter { $0.kind == UInt8(AmonhenDiffRow_FILE) }.map { Int($0.old_no) + Int($0.new_no) }
+                }
+                let limit = DiffOpenFiles.count
+                let folded = (0..<fresh.count).map { file in
+                    file != opening && (fresh.isGenerated(file) || file >= limit
+                        || (file < sizes.count && sizes[file] > DiffOpenFiles.collapseAbove))
+                }
+                DispatchQueue.main.sync { if collapsed.isEmpty { collapsed = folded } }
             }
             stacked = fresh
             whitespace = options.whitespace
@@ -1466,6 +1485,21 @@ final class StackedFiles: @unchecked Sendable {
     }
 }
 
+
+/// コミットの差分で、先頭から開いて並べるファイルの数（この端末。macOS の Files to open together と同じキー
+/// `diffOpenFiles`・同じ選択肢）。残りは見出しだけで、押すと開く。
+enum DiffOpenFiles {
+    static let choices = [5, 10, 20, 50, 100]
+    /// これより多く変わったファイルは、数の内でも畳んでおく（macOS と同じ）。
+    static let collapseAbove = 1000
+    static var count: Int {
+        get {
+            let value = UserDefaults.standard.integer(forKey: "diffOpenFiles")
+            return choices.contains(value) ? value : 20
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "diffOpenFiles") }
+    }
+}
 
 /// 差分の長い行を折り返すか（この端末。macOS と同じキー `wrapDiffLines`）。iPhone・iPad では折り返すのを既定にする。
 enum DiffWrap {
