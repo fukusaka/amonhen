@@ -985,6 +985,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
     }
 
+    @objc private func commitFromKey() { commit() }
+    @objc private func commitAndPushFromKey() { commit(thenPush: true) }
+
     private func commit(thenPush: Bool = false) {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canCommit else { return }
@@ -1728,14 +1731,20 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     // MARK: - キーボード（macOS と同じく、Space で stage・unstage、⌫ で変更を捨てる）
 
     override var keyCommands: [UIKeyCommand]? {
+        // ⌘Return で Commit、⇧⌘Return で Commit and Push（macOS と同じキー。メッセージの欄にいても効く）。
+        let commit = UIKeyCommand(title: "Commit", action: #selector(commitFromKey), input: "\r", modifierFlags: .command)
+        let push = UIKeyCommand(title: "Commit and Push", action: #selector(commitAndPushFromKey), input: "\r",
+                                modifierFlags: [.command, .shift])
+        commit.wantsPriorityOverSystemBehavior = true
+        push.wantsPriorityOverSystemBehavior = true
         // 文字を打っている欄（メッセージ・絞り込み）では、Space と ⌫ はその欄のもの。
         guard !message.isFirstResponder, navigationItem.searchController?.searchBar.searchTextField.isFirstResponder != true
-        else { return super.keyCommands }
+        else { return (super.keyCommands ?? []) + [commit, push] }
         let toggle = UIKeyCommand(title: "Stage or Unstage", action: #selector(toggleSelectedFiles), input: " ")
         let discard = UIKeyCommand(title: "Discard Changes…", action: #selector(discardSelectedFile), input: "\u{8}")
         toggle.wantsPriorityOverSystemBehavior = true
         discard.wantsPriorityOverSystemBehavior = true
-        return (super.keyCommands ?? []) + [toggle, discard]
+        return (super.keyCommands ?? []) + [commit, push, toggle, discard]
     }
 
     /// 選んでいるファイル（選んでいる間はそのすべて、そうでなければ開いている 1 つ）。
@@ -1745,6 +1754,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(commitFromKey) || action == #selector(commitAndPushFromKey) { return canCommit }
         if action == #selector(toggleSelectedFiles) {
             return !busy && keyboardTargets.contains { $0.0.kind != .unmerged || !$0.1 }
         }
