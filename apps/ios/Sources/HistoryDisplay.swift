@@ -44,6 +44,21 @@ enum HistoryDisplay {
         }
     }
 
+    /// コミットを 1 行で出す（macOS の One Line per Commit。既定は 2 行）。
+    static var oneLine: Bool {
+        get { UserDefaults.standard.bool(forKey: "compactHistoryRows") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "compactHistoryRows")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    /// 1 行で出すか（作者・日時・ID をどれも出さないときも 1 行。macOS と同じ）。
+    static var oneLineRows: Bool { oneLine || items.isDisjoint(with: [.author, .date, .id]) }
+
+    /// 行の高さ（表とグラフで共通）。1 行でも指で押せる高さは残す。
+    static var rowHeight: CGFloat { oneLineRows ? 40 : 52 }
+
     /// 行に出す項目と見出し（出す順。macOS と同じ）。
     static let entries: [(HistoryItems, String)] = [
         (.refs, "Branches and Tags"), (.author, "Author"), (.date, "Date"), (.id, "Commit ID"),
@@ -62,8 +77,10 @@ enum HistoryDisplay {
                 Self.items.formSymmetricDifference(item)
             }
         }
+        let oneLine = UIAction(title: "One Line per Commit", state: Self.oneLine ? .on : .off) { _ in Self.oneLine.toggle() }
         return UIMenu(title: "Display", image: UIImage(systemName: "slider.horizontal.3"), children: [
             UIMenu(title: "Order", options: .displayInline, children: orders),
+            UIMenu(options: .displayInline, children: [oneLine]),
             UIMenu(title: "Items", options: .displayInline, children: items),
         ])
     }

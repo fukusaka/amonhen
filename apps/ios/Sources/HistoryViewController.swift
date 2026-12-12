@@ -90,7 +90,7 @@ final class HistoryViewController: UITableViewController {
         super.viewDidLoad()
         title = RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location
         tableView.register(CommitCell.self, forCellReuseIdentifier: "commit")
-        tableView.rowHeight = 52
+        tableView.rowHeight = HistoryDisplay.rowHeight
         // 複数のコミットを選ぶ（行の長押しの Select か、2 本指で縦になぞる）。
         tableView.allowsMultipleSelectionDuringEditing = true
         // コミットを運ぶ: 行の間に落とすと並べ替え、行に重ねるとまとめる（Interactive Rebase の一覧で確かめてから）。
@@ -98,7 +98,7 @@ final class HistoryViewController: UITableViewController {
         tableView.dropDelegate = self
         tableView.dragInteractionEnabled = true
         if let renderer {
-            renderer.metrics.rowHeight = 52
+            renderer.metrics.rowHeight = Float(HistoryDisplay.rowHeight)
             graphLayer.device = renderer.device
             graphLayer.pixelFormat = .bgra8Unorm
             graphLayer.isOpaque = false
@@ -113,6 +113,7 @@ final class HistoryViewController: UITableViewController {
         NotificationCenter.default.addObserver(forName: HistoryDisplay.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.applyRowHeight()
                 if HistoryDisplay.order != (self.appliedOrder ?? .date) { self.load() } else { self.tableView.reloadData() }
             }
         }
@@ -242,6 +243,7 @@ final class HistoryViewController: UITableViewController {
             return cell
         }
         let items = HistoryDisplay.items
+        cell.setOneLine(HistoryDisplay.oneLineRows)
         cell.subject.text = chunk.subject(row: row)
         // 作者・日時の行は、選んだ項目だけ（macOS の History の Items）。
         var meta: [String] = []
@@ -732,6 +734,15 @@ final class HistoryViewController: UITableViewController {
     }
 
     /// 見えている範囲のグラフを描く。レーンの位置が動いている間は、止まるまで毎フレーム描き直す。
+    /// 1 行・2 行に合わせて、行の高さ（表とグラフで共通）を決める。
+    private func applyRowHeight() {
+        let height = HistoryDisplay.rowHeight
+        guard tableView.rowHeight != height else { return }
+        tableView.rowHeight = height
+        renderer?.metrics.rowHeight = Float(height)
+        DispatchQueue.main.async { [weak self] in self?.redrawGraph() }
+    }
+
     func redrawGraph() {
         guard let renderer, let history else { return }
         // ナビゲーションバーの下から描く（バーの下に透けて重ならないように）。
@@ -858,6 +869,8 @@ final class CommitCell: UITableViewCell {
     /// グラフの列の右に文字を置く（列の幅は見えているレーンで変わる）。
     private(set) var leading: NSLayoutConstraint!
     private let line = UIStackView()
+    /// 件名の行と作者・日時の行（1 行の表示では横に並べる）。
+    private let stack = UIStackView()
     /// 札は 3 つまで、残りは「+N」（macOS と同じ）。
     private static let names = 3
 
@@ -882,7 +895,8 @@ final class CommitCell: UITableViewCell {
         meta.axis = .horizontal
         meta.spacing = 4
         meta.alignment = .center
-        let stack = UIStackView(arrangedSubviews: [line, meta])
+        stack.addArrangedSubview(line)
+        stack.addArrangedSubview(meta)
         stack.axis = .vertical
         stack.alignment = .leading
         stack.spacing = 2
@@ -915,6 +929,13 @@ final class CommitCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func sealTapped() { onSeal?(seal) }
+
+    /// 1 行の表示（作者・日時を件名の右に並べる。macOS の One Line per Commit）。
+    func setOneLine(_ on: Bool) {
+        stack.axis = on ? .horizontal : .vertical
+        stack.alignment = on ? .firstBaseline : .leading
+        stack.spacing = on ? 8 : 2
+    }
 
     /// 札を押したとき（すべての名前の吹き出しを開く）。
     var onLabels: ((UIView) -> Void)?
