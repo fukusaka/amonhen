@@ -18,7 +18,7 @@ final class StashSheet: UITableViewController, UIAdaptivePresentationControllerD
     init(paths: [String] = [], untrackedChosen: Bool = false) {
         self.paths = paths
         super.init(style: .insetGrouped)
-        title = paths.isEmpty ? "Stash Changes"
+        title = paths.isEmpty ? L("Stash Changes")
             : paths.count == 1 ? "Stash Changes in \((paths[0] as NSString).lastPathComponent)" : "Stash Changes in \(paths.count) Files"
         untracked = untrackedChosen
     }
@@ -42,7 +42,7 @@ final class StashSheet: UITableViewController, UIAdaptivePresentationControllerD
         heading.adjustsFontSizeToFitWidth = true
         heading.minimumScaleFactor = 0.8
         navigationItem.titleView = heading
-        field.placeholder = "Message (optional)"
+        field.placeholder = L("Message (optional)")
         field.clearButtonMode = .whileEditing
         field.returnKeyType = .done
         field.addAction(UIAction { [weak self] _ in self?.field.resignFirstResponder() }, for: .editingDidEndOnExit)
@@ -144,7 +144,7 @@ extension RepositoryActions {
         let sheet = StashSheet(paths: paths, untrackedChosen: untrackedChosen)
         sheet.completion = { [weak self] command in
             guard let command else { return }
-            self?.perform([command], failure: "Couldn’t Stash")
+            self?.perform([command], failure: L("Couldn’t Stash"))
         }
         sheet.present(on: host)
     }

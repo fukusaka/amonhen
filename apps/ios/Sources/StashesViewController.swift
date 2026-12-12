@@ -147,14 +147,14 @@ final class StashesViewController: UITableViewController {
         // 土台が今の HEAD の履歴にない（ほかの系統で作った）と、戻すときに重なりやすい。
         if let b = bases[stash.item.name] {
             if b.behind > 0 {
-                part("not in HEAD’s history", .systemOrange)
+                part(L("not in HEAD’s history"), .systemOrange)
             } else {
                 part(b.ahead == 0 ? "at HEAD" : "\(b.ahead) behind HEAD")
             }
         }
         if let info = infos[stash.id] {
             part(Self.relative.localizedString(for: Date(timeIntervalSince1970: TimeInterval(info.committerTime)), relativeTo: Date()))
-            if info.parents.count > 2 { part("with untracked files") }
+            if info.parents.count > 2 { part(L("with untracked files")) }
             if let base = info.parents.first { part(String(base.prefix(7))) }
         }
         content.secondaryAttributedText = sub
@@ -192,7 +192,7 @@ final class StashesViewController: UITableViewController {
             done(true)
         }
         pop.backgroundColor = .systemBlue
-        let apply = UIContextualAction(style: .normal, title: "Apply") { [weak self] _, _, done in
+        let apply = UIContextualAction(style: .normal, title: L("Apply")) { [weak self] _, _, done in
             self?.actions?.applyStash(stash.item.name, message: stash.item.detail, pop: false)
             done(true)
         }
@@ -234,7 +234,7 @@ final class StashesViewController: UITableViewController {
                         self?.actions?.dropStash(name, message: stash.item.detail)
                     },
                 ]),
-                UIAction(title: "Copy Name", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIAction(title: L("Copy Name"), image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = name
                 },
             ])
@@ -245,11 +245,11 @@ final class StashesViewController: UITableViewController {
 extension RepositoryActions {
     /// stash を作業ツリーに戻す前に、どの stash かを見せる。`pop` なら一覧から消す（コンフリクトしたら残す）。
     func applyStash(_ name: String, message: String?, pop: Bool) {
-        let what = pop ? "Applies it to the working tree and removes it from the list."
-            : "Applies it to the working tree. It stays in the list."
+        let what = pop ? L("Applies it to the working tree and removes it from the list.")
+            : L("Applies it to the working tree. It stays in the list.")
         ask(pop ? "Pop \(name)?" : "Apply the stash \(name)?", (message.map { "“\($0)”\n" } ?? "") + what, actions: [
-            (pop ? "Pop" : "Apply", .default, { [self] in
-                perform([["op": "stashApply", "name": name, "pop": pop]], failure: pop ? "Couldn’t Pop the Stash" : "Couldn’t Apply the Stash")
+            (pop ? "Pop" : L("Apply"), .default, { [self] in
+                perform([["op": "stashApply", "name": name, "pop": pop]], failure: pop ? "Couldn’t Pop the Stash" : L("Couldn’t Apply the Stash"))
             }),
         ])
     }
@@ -265,15 +265,15 @@ extension RepositoryActions {
     func branchFromStash(_ name: String) {
         let alert = UIAlertController(
             title: "New Branch from \(name)",
-            message: "Created where the stash was made, checked out, and the stash applied there (then dropped).",
+            message: L("Created where the stash was made, checked out, and the stash applied there (then dropped)."),
             preferredStyle: .alert)
         alert.addTextField { field in
-            field.placeholder = "Name"
+            field.placeholder = L("Name")
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Create", style: .default) { [self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Create"), style: .default) { [self, weak alert] _ in
             let branch = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard !branch.isEmpty else { return }
             perform([["op": "stashBranch", "name": name, "branch": branch]], failure: "Couldn’t Create the Branch")

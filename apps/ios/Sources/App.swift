@@ -26,55 +26,55 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let view = [
             section([
                 key("Working Copy", "1", .command, #selector(R.keyWorkingCopy)),
-                key("History", "2", .command, #selector(R.keyHistory)),
+                key(L("History"), "2", .command, #selector(R.keyHistory)),
                 key("Stashes", "4", .command, #selector(R.keyStashes)),
                 key("Reflog", "5", .command, #selector(R.keyReflog)),
             ]),
             section([
-                key("Show Sidebar", "s", [.command, .control], #selector(R.keyShowSidebar)),
-                key("Wrap Long Lines", "z", .alternate, #selector(R.keyWrapLongLines)),
+                key(L("Show Sidebar"), "s", [.command, .control], #selector(R.keyShowSidebar)),
+                key(L("Wrap Long Lines"), "z", .alternate, #selector(R.keyWrapLongLines)),
             ]),
             section([
-                key("Refresh", "r", .command, #selector(R.keyRefresh)),
-                key("Rebuild History", nil, [], #selector(R.keyRebuildHistory)),
-                key("Verify Signatures Again", nil, [], #selector(R.keyVerifySignaturesAgain)),
+                key(L("Refresh"), "r", .command, #selector(R.keyRefresh)),
+                key(L("Rebuild History"), nil, [], #selector(R.keyRebuildHistory)),
+                key(L("Verify Signatures Again"), nil, [], #selector(R.keyVerifySignaturesAgain)),
             ]),
         ]
         for menu in view.reversed() { builder.insertChild(menu, atStartOfMenu: .view) }
         let navigate = UIMenu(title: "Navigate", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).navigate"), children: [
             section([
-                key("Filter Branches…", "f", [.command, .alternate], #selector(R.keyFilterBranches)),
-                key("Switch Branch…", "b", [.command, .shift], #selector(R.keySwitchBranch)),
+                key(L("Filter Branches…"), "f", [.command, .alternate], #selector(R.keyFilterBranches)),
+                key(L("Switch Branch…"), "b", [.command, .shift], #selector(R.keySwitchBranch)),
             ]),
             section([
-                key("Go to HEAD", "h", [.command, .shift], #selector(R.keyGoToHead)),
-                key("Find in History…", "f", [.command, .shift], #selector(R.keyFindInHistory)),
+                key(L("Go to HEAD"), "h", [.command, .shift], #selector(R.keyGoToHead)),
+                key(L("Find in History…"), "f", [.command, .shift], #selector(R.keyFindInHistory)),
             ]),
         ])
         let repository = UIMenu(title: "Repository", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).repository"), children: [
             section([
                 key("Fetch…", "f", [.command, .control], #selector(R.keyFetch)),
-                key("Pull…", "l", [.command, .control], #selector(R.keyPull)),
+                key(L("Pull…"), "l", [.command, .control], #selector(R.keyPull)),
                 key("Push…", "p", [.command, .control], #selector(R.keyPush)),
             ]),
             section([
-                key("New Branch…", "b", [.command, .alternate], #selector(R.keyNewBranch)),
-                key("New Tag…", "t", [.command, .alternate], #selector(R.keyNewTag)),
+                key(L("New Branch…"), "b", [.command, .alternate], #selector(R.keyNewBranch)),
+                key(L("New Tag…"), "t", [.command, .alternate], #selector(R.keyNewTag)),
             ]),
             section([
-                key("Apply Patch…", nil, [], #selector(R.keyApplyPatch)),
-                key("Save Repository as Bundle…", nil, [], #selector(R.keySaveBundle)),
-                key("Fetch from Bundle…", nil, [], #selector(R.keyFetchBundle)),
+                key(L("Apply Patch…"), nil, [], #selector(R.keyApplyPatch)),
+                key(L("Save Repository as Bundle…"), nil, [], #selector(R.keySaveBundle)),
+                key(L("Fetch from Bundle…"), nil, [], #selector(R.keyFetchBundle)),
             ]),
             section([
                 key("Stash…", "s", [.command, .alternate], #selector(R.keyStash)),
                 key("Pop…", "s", [.command, .alternate, .shift], #selector(R.keyPop)),
             ]),
             section([key("Undo…", "z", [.command, .alternate], #selector(R.keyUndo))]),
-            section([key("Repository Settings", ";", .command, #selector(R.keySettings))]),
+            section([key(L("Repository Settings"), ";", .command, #selector(R.keySettings))]),
         ])
         // アプリの設定（macOS の Settings…）。
-        builder.insertSibling(UIMenu(options: .displayInline, children: [key("Settings…", ",", .command, #selector(R.keyAppSettings))]),
+        builder.insertSibling(UIMenu(options: .displayInline, children: [key(L("Settings…"), ",", .command, #selector(R.keyAppSettings))]),
                               afterMenu: .about)
         builder.insertSibling(navigate, afterMenu: .view)
         builder.insertSibling(repository, afterMenu: navigate.identifier)
@@ -174,7 +174,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// New Window の項目（窓をいくつも開ける iPad だけ）。
     static var newWindowAction: UIAction? {
         guard canOpenWindows else { return nil }
-        return UIAction(title: "New Window", image: UIImage(systemName: "macwindow.badge.plus")) { _ in openNewWindow() }
+        return UIAction(title: L("New Window"), image: UIImage(systemName: "macwindow.badge.plus")) { _ in openNewWindow() }
     }
 
     /// 窓をいくつも開けるか（iPad。iPhone は 1 つ）。

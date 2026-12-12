@@ -32,7 +32,7 @@ final class ArchiveSheet: UITableViewController, UIAdaptivePresentationControlle
         let remembered = UserDefaults.standard.string(forKey: "archiveFormat") ?? "zip"
         format = Self.formats.contains { $0.format == remembered } ? remembered : "zip"
         super.init(style: .insetGrouped)
-        title = "Export Archive"
+        title = L("Export Archive")
         top.text = name
     }
 
@@ -43,7 +43,7 @@ final class ArchiveSheet: UITableViewController, UIAdaptivePresentationControlle
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(nil) })
-        let button = UIBarButtonItem(title: "Export…", primaryAction: UIAction { [weak self] _ in
+        let button = UIBarButtonItem(title: L("Export…"), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             UserDefaults.standard.set(format, forKey: "archiveFormat")
             let prefix = (top.text ?? "").trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "/")))
@@ -51,7 +51,7 @@ final class ArchiveSheet: UITableViewController, UIAdaptivePresentationControlle
         })
         button.style = .done
         navigationItem.rightBarButtonItem = button
-        top.placeholder = "None"
+        top.placeholder = L("None")
         top.clearButtonMode = .whileEditing
         top.autocapitalizationType = .none
         top.autocorrectionType = .no
@@ -87,7 +87,7 @@ final class ArchiveSheet: UITableViewController, UIAdaptivePresentationControlle
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { folder == nil ? 3 : 4 }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        "The files of this commit, as git archive writes them; .gitattributes decides what is left out (export-ignore)."
+        L("The files of this commit, as git archive writes them; .gitattributes decides what is left out (export-ignore).")
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -96,7 +96,7 @@ final class ArchiveSheet: UITableViewController, UIAdaptivePresentationControlle
         switch indexPath.row {
         case 0:
             cell.selectionStyle = .none
-            content.text = "Format"
+            content.text = L("Format")
             let control = UISegmentedControl(items: Self.formats.map(\.format))
             control.selectedSegmentIndex = Self.formats.firstIndex { $0.format == format } ?? 0
             control.addAction(UIAction { [weak self, weak control] _ in
@@ -107,15 +107,15 @@ final class ArchiveSheet: UITableViewController, UIAdaptivePresentationControlle
             control.sizeToFit()
         case 1:
             cell.selectionStyle = .none
-            content.text = "Top folder"
+            content.text = L("Top folder")
             top.frame = CGRect(x: 0, y: 0, width: 200, height: 34)
             cell.accessoryView = top
         case 2:
-            content.text = "Folder"
-            content.secondaryText = folder ?? "All files"
+            content.text = L("Folder")
+            content.secondaryText = folder ?? L("All files")
             cell.accessoryType = .disclosureIndicator
         default:
-            content.text = "All Files"
+            content.text = L("All Files")
             content.textProperties.color = .tintColor
         }
         cell.contentConfiguration = content
@@ -165,12 +165,12 @@ final class CommitFolderPicker: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         if !path.isEmpty {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Choose", primaryAction: UIAction { [weak self] _ in
+            navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Choose"), primaryAction: UIAction { [weak self] _ in
                 guard let self else { return }
                 chosen(path)
             })
         }
-        message = "Loading…"
+        message = L("Loading…")
         DispatchQueue.global(qos: .userInitiated).async { [repository, commit, path] in
             let result = Result { try repository.treeEntries(commit: commit, path: path) }
             DispatchQueue.main.async { [self] in
@@ -235,9 +235,9 @@ extension RepositoryActions {
             }) { [self] need in
                 let write = { self.writeArchive(commit: commit, name: name, options: options, paths: paths) }
                 guard need.count > 0 else { return write() }
-                self.ask("Fetch File Contents First?",
+                self.ask(L("Fetch File Contents First?"),
                     "This is a partial clone: the contents of \(need.more ? "\(need.count)+" : "\(need.count)") files in the archive aren’t here yet. They are fetched from the remote in one go before the archive is written.",
-                    actions: [("Fetch and Export", .default, write)])
+                    actions: [(L("Fetch and Export"), .default, write)])
             }
         }
         sheet.present(on: host)

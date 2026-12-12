@@ -89,7 +89,7 @@ final class SelectionDiffViewController: UITableViewController {
             navigationItem.rightBarButtonItem = nil
             return
         }
-        let options: [(PairMode, String)] = [(.forward, "A..B"), (.reverse, "Reverse"), (.mergeBase, "From the merge-base (A...B)")]
+        let options: [(PairMode, String)] = [(.forward, "A..B"), (.reverse, L("Reverse")), (.mergeBase, L("From the merge-base (A...B)"))]
         let menu = UIMenu(title: "Diff of the Two", children: options.map { mode, title in
             UIAction(title: title, state: mode == pair ? .on : .off) { [weak self] _ in
                 guard let self, pair != mode else { return }
@@ -97,21 +97,21 @@ final class SelectionDiffViewController: UITableViewController {
                 load()
             }
         })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Diff", image: UIImage(systemName: "arrow.left.arrow.right"), menu: menu)
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Diff"), image: UIImage(systemName: "arrow.left.arrow.right"), menu: menu)
     }
 
     private var explanation: String {
         if let failure { return "Couldn’t load the diff: \(failure)" }
         switch kind {
-        case .range?: return "They are consecutive, so this is the diff from the parent of the oldest to the newest (the same as squashing them into one)."
+        case .range?: return L("They are consecutive, so this is the diff from the parent of the oldest to the newest (the same as squashing them into one).")
         case .pair?:
             switch pair {
-            case .forward: return "Two non-consecutive commits, so this is the diff from the older to the newer (A..B)."
-            case .reverse: return "The diff of the two non-consecutive commits from the newer to the older (reversed)."
-            case .mergeBase: return "The diff of the two non-consecutive commits from their common ancestor to the newer (A...B: only the changes on the newer side)."
+            case .forward: return L("Two non-consecutive commits, so this is the diff from the older to the newer (A..B).")
+            case .reverse: return L("The diff of the two non-consecutive commits from the newer to the older (reversed).")
+            case .mergeBase: return L("The diff of the two non-consecutive commits from their common ancestor to the newer (A...B: only the changes on the newer side).")
             }
-        case .each?: return "They are not contiguous, so each commit’s diff is listed file by file (headed by the path and short ID)."
-        case nil: return "Loading the diff…"
+        case .each?: return L("They are not contiguous, so each commit’s diff is listed file by file (headed by the path and short ID).")
+        case nil: return L("Loading the diff…")
         }
     }
 

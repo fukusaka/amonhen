@@ -53,7 +53,7 @@ struct HostFilePicker: View {
                                choosesFolder: choosesFolder, pick: pick)
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Type a Path…") {
                         text = current
@@ -73,8 +73,8 @@ struct HostFilePicker: View {
                 .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Set") {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Set")) {
                 let value = text.trimmingCharacters(in: .whitespaces)
                 if !value.isEmpty { pick(value) }
             }
@@ -169,7 +169,7 @@ private struct HostFolderList: View {
                 Toggle("Hidden Files", isOn: $showHidden).toggleStyle(.button)
             }
             if choosesFolder, let folder {
-                ToolbarItem(placement: .confirmationAction) { Button("Choose") { pick(tilde(folder.path)) } }
+                ToolbarItem(placement: .confirmationAction) { Button(L("Choose")) { pick(tilde(folder.path)) } }
             }
         }
         .task(id: path) { await load() }

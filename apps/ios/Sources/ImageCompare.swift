@@ -41,8 +41,8 @@ final class ImageCompareView: UIView {
         super.init(frame: .zero)
         backgroundColor = .systemBackground
         let items: [(String, String)] = [
-            ("rectangle.split.2x1", "2-Up"), ("rectangle.righthalf.inset.filled", "Swipe"),
-            ("circle.lefthalf.filled", "Onion Skin"), ("plus.forwardslash.minus", "Difference"),
+            ("rectangle.split.2x1", L("2-Up")), ("rectangle.righthalf.inset.filled", L("Swipe")),
+            ("circle.lefthalf.filled", L("Onion Skin")), ("plus.forwardslash.minus", L("Difference")),
         ]
         for (i, item) in items.enumerated() {
             let image = UIImage(systemName: item.0)
@@ -67,13 +67,13 @@ final class ImageCompareView: UIView {
         caption.numberOfLines = 0
         canvas.onPosition = { [weak self] value in self?.slider.value = Float(value) }
         zoomButton.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 15, weight: .regular)
-        zoomButton.accessibilityHint = "Actual Size (100%) or Zoom to Fit"
+        zoomButton.accessibilityHint = L("Actual Size (100%) or Zoom to Fit")
         zoomButton.addTarget(self, action: #selector(zoomTapped), for: .touchUpInside)
         zoomButton.menu = UIMenu(children: [
-            UIAction(title: "Zoom In", image: UIImage(systemName: "plus.magnifyingglass")) { [weak self] _ in self?.canvas.zoom(by: 1.5) },
-            UIAction(title: "Zoom Out", image: UIImage(systemName: "minus.magnifyingglass")) { [weak self] _ in self?.canvas.zoom(by: 1 / 1.5) },
+            UIAction(title: L("Zoom In"), image: UIImage(systemName: "plus.magnifyingglass")) { [weak self] _ in self?.canvas.zoom(by: 1.5) },
+            UIAction(title: L("Zoom Out"), image: UIImage(systemName: "minus.magnifyingglass")) { [weak self] _ in self?.canvas.zoom(by: 1 / 1.5) },
             UIAction(title: "Actual Size", image: UIImage(systemName: "1.magnifyingglass")) { [weak self] _ in self?.canvas.setZoom(1) },
-            UIAction(title: "Zoom to Fit", image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass")) { [weak self] _ in
+            UIAction(title: L("Zoom to Fit"), image: UIImage(systemName: "arrow.up.left.and.down.right.magnifyingglass")) { [weak self] _ in
                 self?.canvas.setZoom(nil)
             },
         ])
@@ -106,7 +106,7 @@ final class ImageCompareView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     private static func describe(_ data: Data?, _ image: UIImage?) -> String {
-        guard let data else { return "None" }
+        guard let data else { return L("None") }
         let bytes = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
         guard let image, let cg = image.cgImage else { return bytes }
         // 描いた絵（SVG）は絵の大きさ（pt）で。
@@ -139,7 +139,7 @@ final class ImageCompareView: UIView {
     }
 
     private func updateChecker() {
-        let title = canvas.darkChecker ? "Lighten the Checkerboard" : "Darken the Checkerboard"
+        let title = canvas.darkChecker ? "Lighten the Checkerboard" : L("Darken the Checkerboard")
         checker.accessibilityLabel = title
         checker.toolTip = title
         var configuration = UIButton.Configuration.plain()
@@ -263,8 +263,8 @@ final class ImageCompareCanvas: UIView {
 
     var differenceSummary: String {
         let d = difference
-        guard d.total > 0 else { return "Nothing to compare" }
-        return String(format: "%ld of %ld pixels differ (%.1f%%)", d.changed, d.total, Double(d.changed) * 100 / Double(d.total))
+        guard d.total > 0 else { return L("Nothing to compare") }
+        return String(format: L("%ld of %ld pixels differ (%.1f%%)"), d.changed, d.total, Double(d.changed) * 100 / Double(d.total))
     }
 
     @objc private func dragged(_ recognizer: UIGestureRecognizer) {
@@ -334,7 +334,7 @@ final class ImageCompareCanvas: UIView {
         switch mode {
         case .twoUp:
             let half = (bounds.width - 12) / 2
-            for (i, (image, title)) in [(before, "Before"), (after, "After")].enumerated() {
+            for (i, (image, title)) in [(before, L("Before")), (after, L("After"))].enumerated() {
                 let column = CGRect(x: CGFloat(i) * (half + 12), y: 0, width: half, height: bounds.height)
                 label(title, at: CGPoint(x: column.minX, y: 0))
                 let area = column.inset(by: UIEdgeInsets(top: titleHeight, left: 0, bottom: 0, right: 0))
@@ -346,17 +346,17 @@ final class ImageCompareCanvas: UIView {
                     image.draw(in: frame)
                     context.restoreGState()
                 } else {
-                    label("None", at: CGPoint(x: area.midX - 16, y: area.midY - 8))
+                    label(L("None"), at: CGPoint(x: area.midX - 16, y: area.midY - 8))
                 }
             }
         case .swipe, .onion:
             let area = bounds.inset(by: UIEdgeInsets(top: titleHeight, left: 0, bottom: 0, right: 0))
             let frame = fitted(pictureSize, in: area)
             let shown = frame.intersection(area)
-            label("Before", at: CGPoint(x: max(0, shown.minX), y: 0))
-            let after = "After" as NSString
+            label(L("Before"), at: CGPoint(x: max(0, shown.minX), y: 0))
+            let after = L("After") as NSString
             let width = after.size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption1)]).width
-            label("After", at: CGPoint(x: min(bounds.width, shown.maxX) - width, y: 0))
+            label(L("After"), at: CGPoint(x: min(bounds.width, shown.maxX) - width, y: 0))
             UIGraphicsGetCurrentContext()?.clip(to: area)
             drawChecker(frame)
             if mode == .onion {

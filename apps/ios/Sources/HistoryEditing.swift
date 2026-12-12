@@ -15,7 +15,7 @@ final class EditDrawingView: GraphDrawingView {
     init(_ drawing: RewritePreview.EditDrawing, current: String?) {
         self.drawing = drawing
         self.current = current
-        super.init(afterTitle: "After the edit")
+        super.init(afterTitle: L("After the edit"))
     }
 
     override func column(after: Bool, width: CGFloat, measure: Bool) -> CGFloat {
@@ -39,7 +39,7 @@ final class EditDrawingView: GraphDrawingView {
                 switch step.action {
                 case "drop":
                     row.hollow = true
-                    row.note = "dropped"
+                    row.note = L("dropped")
                     row.noteColor = .systemRed
                 case "squash", "fixup": row.note = "combined with the one below"
                 case "reword": row.note = "new message"
@@ -87,7 +87,7 @@ extension RepositoryActions {
     func editMessage(_ oid: String, line: [(oid: String, merge: Bool)]?) {
         let short = String(oid.prefix(8))
         editWithSheet(
-            title: "Edit Message of \(short)", ok: "Change", label: "Reword \(short)", failure: "Couldn’t Edit the Message",
+            title: "Edit Message of \(short)", ok: L("Change"), label: "Reword \(short)", failure: "Couldn’t Edit the Message",
             message: { repository in try Self.commitMessage(oid, repository) }, subjectOID: oid,
             preview: { Self.plan(line, oldest: oid, oid: oid, action: "reword", message: $0) }
         ) { message in ["kind": "reword", "oid": oid, "message": message ?? ""] }
@@ -131,7 +131,7 @@ extension RepositoryActions {
     func split(_ oid: String) {
         let short = String(oid.prefix(8))
         editWithSheet(title: "Split \(short)?", ok: "Split", label: "Split \(short)", failure: "Couldn’t Split",
-                      lead: "Its changes go back to the working tree; commit them in parts, then Continue.",
+                      lead: L("Its changes go back to the working tree; commit them in parts, then Continue."),
                       message: nil, subjectOID: nil,
                       // 絵は出さない（いくつに分けるかは後で決まるので、後の絵が描けない。macOS も確かめだけ）。
                       preview: { _ in nil }

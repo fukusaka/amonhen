@@ -72,7 +72,7 @@ final class AppSettingsViewController: UITableViewController {
 
     init() {
         super.init(style: .insetGrouped)
-        title = "Settings"
+        title = L("Settings")
     }
 
     @available(*, unavailable)
@@ -124,8 +124,8 @@ final class AppSettingsViewController: UITableViewController {
             $0.autocorrectionType = .no
             $0.keyboardType = .URL
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Add"), style: .default) { [weak self, weak alert] _ in
             guard let host = SSHHosts.normalize(alert?.textFields?.first?.text ?? "") else { return }
             if !SSHHosts.added.contains(host) { SSHHosts.added.append(host) }
             self?.reloadHosts()
@@ -149,7 +149,7 @@ final class AppSettingsViewController: UITableViewController {
             title: "Forget \(host)?",
             message: "Its \(parts.joined(separator: " and ")) will be removed from Repositories. Nothing on the host is changed.",
             preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: "Forget", style: .destructive) { [weak self] _ in
             SSHHosts.forget(host)
             self?.reloadHosts()
@@ -189,7 +189,7 @@ final class AppSettingsViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        ["General", "History", "Theme", "GitHub", "SSH Hosts", "Performance", "Caches"][section]
+        [L("General"), L("History"), L("Theme"), "GitHub", "SSH Hosts", L("Performance"), L("Caches")][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -200,7 +200,7 @@ final class AppSettingsViewController: UITableViewController {
             "Read with gh on the SSH host, signed in there.",
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
             "Writes to .git on the SSH host when a repository opens and after Fetch and Pull, except in repositories git maintenance looks after.",
-            "Opens History right away next time. Cleared, it is read from git again.",
+            L("Opens History right away next time. Cleared, it is read from git again."),
         ][section]
     }
 
@@ -224,10 +224,10 @@ final class AppSettingsViewController: UITableViewController {
             cell.accessoryView = button
         }
         switch row {
-        case 0: menu("Light appearance", dark: false, current: ThemeSettings.syntaxThemeLight) { ThemeSettings.syntaxThemeLight = $0 }
-        case 1: menu("Dark appearance", dark: true, current: ThemeSettings.syntaxThemeDark) { ThemeSettings.syntaxThemeDark = $0 }
+        case 0: menu(L("Light appearance"), dark: false, current: ThemeSettings.syntaxThemeLight) { ThemeSettings.syntaxThemeLight = $0 }
+        case 1: menu(L("Dark appearance"), dark: true, current: ThemeSettings.syntaxThemeDark) { ThemeSettings.syntaxThemeDark = $0 }
         case 2:
-            content.text = "Use standard colors for diffs"
+            content.text = L("Use standard colors for diffs")
             let toggle = UISwitch()
             toggle.isOn = ThemeSettings.diffStandardColors
             toggle.addAction(UIAction { action in
@@ -235,7 +235,7 @@ final class AppSettingsViewController: UITableViewController {
             }, for: .valueChanged)
             cell.accessoryView = toggle
         case 3:
-            content.text = "Import VSCode Theme…"
+            content.text = L("Import VSCode Theme…")
             content.textProperties.color = tableView.tintColor
             cell.selectionStyle = .default
         case let row where row >= 4 + SyntaxTheme.imported.count:
@@ -243,7 +243,7 @@ final class AppSettingsViewController: UITableViewController {
         default:
             let theme = SyntaxTheme.imported[row - 4]
             content.text = theme.name
-            content.secondaryText = theme.dark ? "Dark" : "Light"
+            content.secondaryText = theme.dark ? "Dark" : L("Light")
             content.prefersSideBySideTextAndSecondaryText = true
         }
     }
@@ -267,8 +267,8 @@ final class AppSettingsViewController: UITableViewController {
         let image = Backdrop.image
         switch row {
         case 0:
-            content.text = "Background Image"
-            content.secondaryText = image?.lastPathComponent ?? "None"
+            content.text = L("Background Image")
+            content.secondaryText = image?.lastPathComponent ?? L("None")
             content.prefersSideBySideTextAndSecondaryText = true
             cell.selectionStyle = .default
             if image != nil {
@@ -369,11 +369,11 @@ final class AppSettingsViewController: UITableViewController {
             cell.accessoryView = button
         }
         switch row {
-        case 0: toggle("Show each commit’s CI status in History", AppSettings.gitHubCIStatus) { AppSettings.gitHubCIStatus = $0 }
-        case 1: toggle("Use commit authors’ GitHub avatars", AppSettings.gitHubAvatars) { AppSettings.gitHubAvatars = $0 }
+        case 0: toggle(L("Show each commit’s CI status in History"), AppSettings.gitHubCIStatus) { AppSettings.gitHubCIStatus = $0 }
+        case 1: toggle(L("Use commit authors’ GitHub avatars"), AppSettings.gitHubAvatars) { AppSettings.gitHubAvatars = $0 }
         case 2:
-            menu("Branches to read CI for", [("Current and default branch", AppSettings.gitHubCIDefaultBranch),
-                                             ("Current branch only", !AppSettings.gitHubCIDefaultBranch)]) {
+            menu(L("Branches to read CI for"), [(L("Current and default branch"), AppSettings.gitHubCIDefaultBranch),
+                                             (L("Current branch only"), !AppSettings.gitHubCIDefaultBranch)]) {
                 AppSettings.gitHubCIDefaultBranch = $0 == 0
             }
         case 3:
@@ -412,7 +412,7 @@ final class AppSettingsViewController: UITableViewController {
             return cell
         }
         if indexPath.section == 5 {
-            content.text = "Write commit-graph automatically"
+            content.text = L("Write commit-graph automatically")
             let toggle = UISwitch()
             toggle.isOn = AppSettings.writeCommitGraph
             toggle.addAction(UIAction { [weak toggle] _ in AppSettings.writeCommitGraph = toggle?.isOn ?? false }, for: .valueChanged)
@@ -428,17 +428,17 @@ final class AppSettingsViewController: UITableViewController {
         if indexPath.section == 6 {
             // キャッシュ（macOS の Performance > Caches の History）: 大きさと Clear。
             let bytes = HistoryCache.size()
-            content.text = "History"
+            content.text = L("History")
             let format = ByteCountFormatter()
             format.countStyle = .file
             format.allowsNonnumericFormatting = false  // 0 も「Zero KB」でなく数で（macOS と同じ）
             content.secondaryText = format.string(fromByteCount: bytes)
             content.prefersSideBySideTextAndSecondaryText = true
-            let clear = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Clear") { [weak self] _ in
+            let clear = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Clear")) { [weak self] _ in
                 do {
                     try HistoryCache.clear()
                 } catch {
-                    let alert = UIAlertController(title: "Couldn’t clear the cache", message: error.localizedDescription, preferredStyle: .alert)
+                    let alert = UIAlertController(title: L("Couldn’t clear the cache"), message: error.localizedDescription, preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     self?.present(alert, animated: true)
                 }
@@ -457,7 +457,7 @@ final class AppSettingsViewController: UITableViewController {
         }
         if indexPath.section == 1 {
             if indexPath.row == 0 {
-                content.text = "Order"
+                content.text = L("Order")
                 let button = UIButton(configuration: .plain())
                 button.showsMenuAsPrimaryAction = true
                 button.changesSelectionAsPrimaryAction = true
@@ -471,7 +471,7 @@ final class AppSettingsViewController: UITableViewController {
                 button.sizeToFit()
                 cell.accessoryView = button
             } else if indexPath.row == 1 {
-                content.text = "One Line per Commit"
+                content.text = L("One Line per Commit")
                 let toggle = UISwitch()
                 toggle.isOn = HistoryDisplay.oneLine
                 toggle.addAction(UIAction { action in
@@ -480,7 +480,7 @@ final class AppSettingsViewController: UITableViewController {
                 cell.accessoryView = toggle
             } else if indexPath.row == 2 {
                 // 詳細の作者のアバター（macOS の Show Avatars。切ると Gravatar・GitHub に取りに行かない）。
-                content.text = "Show Avatars"
+                content.text = L("Show Avatars")
                 let toggle = UISwitch()
                 toggle.isOn = HistoryDisplay.showAvatars
                 toggle.addAction(UIAction { action in
@@ -498,7 +498,7 @@ final class AppSettingsViewController: UITableViewController {
         }
         switch general[indexPath.row] {
         case .autoBookmark:
-            content.text = "Bookmark repositories you open"
+            content.text = L("Bookmark repositories you open")
             let toggle = UISwitch()
             toggle.isOn = AppSettings.autoBookmark
             toggle.addAction(UIAction { action in
@@ -531,7 +531,7 @@ final class AppSettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         if indexPath.section == Self.themeSection, indexPath.row > 3, indexPath.row < 4 + SyntaxTheme.imported.count {
             let name = SyntaxTheme.imported[indexPath.row - 4].name
-            return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Remove") { [weak self] _, _, done in
+            return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: L("Remove")) { [weak self] _, _, done in
                 SyntaxTheme.imported.removeAll { $0.name == name }
                 self?.tableView.reloadSections([Self.themeSection], with: .automatic)
                 done(true)

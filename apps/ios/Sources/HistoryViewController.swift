@@ -561,18 +561,18 @@ final class HistoryViewController: UITableViewController {
             }]
         }
         // 2 つなら、それぞれを先端とする 2 つの版として比べられる（rebase の前と後など）。
-        let compare = UIAction(title: "Compare as Two Versions (Range Diff)", image: UIImage(systemName: "rectangle.split.2x1"),
+        let compare = UIAction(title: L("Compare as Two Versions (Range Diff)"), image: UIImage(systemName: "rectangle.split.2x1"),
                                attributes: count == 2 ? [] : .disabled) { _ in
             actions.onRangeDiff?(["\(hexes[1])...\(hexes[0])"], nil)
         }
-        if count != 2 { compare.subtitle = "Select exactly two commits." }
+        if count != 2 { compare.subtitle = L("Select exactly two commits.") }
         // マージはパッチにできない（git format-patch は飛ばす）。古い順に書き出す。
         let patch = UIAction(title: count == 1 ? "Save as Patch…" : "Save \(count) Commits as Patches…",
                              image: UIImage(systemName: "doc.text"),
                              attributes: commits.contains(where: \.isMerge) ? .disabled : []) { _ in
             actions.savePatches(hexes.reversed())
         }
-        if commits.contains(where: \.isMerge) { patch.subtitle = "A merge can’t be saved as a patch." }
+        if commits.contains(where: \.isMerge) { patch.subtitle = L("A merge can’t be saved as a patch.") }
         let diff = UIAction(title: "Show Diff", image: UIImage(systemName: "doc.text.magnifyingglass"),
                             attributes: count >= 2 ? [] : .disabled) { [weak self] _ in self?.showSelectionDiff() }
         return UIMenu(children: [diff, copies, UIMenu(options: .displayInline, children: combine), picks,
@@ -596,7 +596,7 @@ final class HistoryViewController: UITableViewController {
         let names = (labels[row] ?? []).prefix(5)
         return UIContextMenuConfiguration(actionProvider: { _ in
             var copies: [UIMenuElement] = [
-                UIAction(title: "Copy Commit ID", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = hex },
+                UIAction(title: L("Copy Commit ID"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = hex },
             ]
             for label in names {
                 let name = label.name
@@ -614,9 +614,9 @@ final class HistoryViewController: UITableViewController {
                     guard let self else { return provide([]) }
                     self.related(of: hex) { parent, child in
                         provide([
-                            UIAction(title: "Go to Parent", image: UIImage(systemName: "arrow.down"),
+                            UIAction(title: L("Go to Parent"), image: UIImage(systemName: "arrow.down"),
                                      attributes: parent == nil ? .disabled : []) { [weak self] _ in self?.goTo(parent) },
-                            UIAction(title: "Go to Child", image: UIImage(systemName: "arrow.up"),
+                            UIAction(title: L("Go to Child"), image: UIImage(systemName: "arrow.up"),
                                      attributes: child == nil ? .disabled : []) { [weak self] _ in self?.goTo(child) },
                         ])
                     }
@@ -643,18 +643,18 @@ final class HistoryViewController: UITableViewController {
                         let index = line?.firstIndex { $0.oid == hex }
                         guard line == nil || index != nil else { return provide([]) }
                         var items: [UIMenuElement] = [
-                            UIAction(title: "Edit Message…", image: UIImage(systemName: "pencil")) { _ in actions.editMessage(hex, line: line) },
+                            UIAction(title: L("Edit Message…"), image: UIImage(systemName: "pencil")) { _ in actions.editMessage(hex, line: line) },
                         ]
                         if let line, let index, index + 1 < line.count, !line[index + 1].merge {
                             let parent = line[index + 1].oid
-                            items.append(UIAction(title: "Squash into Previous…", image: UIImage(systemName: "arrow.down.to.line")) { _ in
+                            items.append(UIAction(title: L("Squash into Previous…"), image: UIImage(systemName: "arrow.down.to.line")) { _ in
                                 actions.squashIntoPrevious(hex, parent: parent, line: line)
                             })
                         }
                         items.append(UIAction(title: "Drop…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                             actions.drop(hex, line: line)
                         })
-                        items.append(UIAction(title: "Interactive Rebase from Here…", image: UIImage(systemName: "list.bullet.indent")) { _ in
+                        items.append(UIAction(title: L("Interactive Rebase from Here…"), image: UIImage(systemName: "list.bullet.indent")) { _ in
                             InteractiveRebaseViewController.open(from: hex, actions: actions, line: line)
                         })
                         // 分ける（止めてから Working Copy で分けてコミットする）。上に merge があると止められない。
@@ -679,12 +679,12 @@ final class HistoryViewController: UITableViewController {
                 // 既定の名前はタグ、なければローカルのブランチ、なければ短い ID（macOS と同じ）。
                 UIMenu(options: .displayInline, children: [
                     {
-                        let patch = UIAction(title: "Save as Patch…", image: UIImage(systemName: "doc.text"),
+                        let patch = UIAction(title: L("Save as Patch…"), image: UIImage(systemName: "doc.text"),
                                              attributes: isMerge ? .disabled : []) { _ in actions.savePatches([hex]) }
-                        if isMerge { patch.subtitle = "A merge can’t be saved as a patch." }
+                        if isMerge { patch.subtitle = L("A merge can’t be saved as a patch.") }
                         return patch
                     }(),
-                    UIAction(title: "Export Archive…", image: UIImage(systemName: "archivebox")) { _ in
+                    UIAction(title: L("Export Archive…"), image: UIImage(systemName: "archivebox")) { _ in
                         let label = names.first { $0.kind == .tag } ?? names.first { $0.kind == .local && !$0.worktree }
                         actions.exportArchive(commit: hex, label: label?.name ?? short)
                     },
@@ -703,11 +703,11 @@ final class HistoryViewController: UITableViewController {
         }
         if isFolded(id) {
             // たたんでいるが、取り込んだコミットはどれもほかの枝から見えている。
-            let action = UIAction(title: "Fold Merged Commits", image: UIImage(systemName: "chevron.up"), attributes: .disabled) { _ in }
-            action.subtitle = "Every commit this merge brought in is shown on another branch."
+            let action = UIAction(title: L("Fold Merged Commits"), image: UIImage(systemName: "chevron.up"), attributes: .disabled) { _ in }
+            action.subtitle = L("Every commit this merge brought in is shown on another branch.")
             return action
         }
-        return UIAction(title: "Fold Merged Commits", image: UIImage(systemName: "chevron.up")) { [weak self] _ in
+        return UIAction(title: L("Fold Merged Commits"), image: UIImage(systemName: "chevron.up")) { [weak self] _ in
             self?.toggleMerge(id)
         }
     }
@@ -735,10 +735,10 @@ final class HistoryViewController: UITableViewController {
     /// Display のメニューの、すべてたたむ・すべて開く。
     func foldMenu() -> [UIMenuElement] {
         [
-            UIAction(title: "Fold All Merged Commits", image: UIImage(systemName: "chevron.up")) { [weak self] _ in
+            UIAction(title: L("Fold All Merged Commits"), image: UIImage(systemName: "chevron.up")) { [weak self] _ in
                 self?.setAllMerges(folded: true)
             },
-            UIAction(title: "Show All Merged Commits", image: UIImage(systemName: "chevron.down"),
+            UIAction(title: L("Show All Merged Commits"), image: UIImage(systemName: "chevron.down"),
                      attributes: foldsAny ? [] : .disabled) { [weak self] _ in self?.setAllMerges(folded: false) },
         ]
     }
@@ -797,9 +797,9 @@ final class HistoryViewController: UITableViewController {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        let parent = UIKeyCommand(title: "Go to Parent", action: #selector(goToParent), input: UIKeyCommand.inputDownArrow,
+        let parent = UIKeyCommand(title: L("Go to Parent"), action: #selector(goToParent), input: UIKeyCommand.inputDownArrow,
                                   modifierFlags: [.command, .alternate])
-        let child = UIKeyCommand(title: "Go to Child", action: #selector(goToChild), input: UIKeyCommand.inputUpArrow,
+        let child = UIKeyCommand(title: L("Go to Child"), action: #selector(goToChild), input: UIKeyCommand.inputUpArrow,
                                  modifierFlags: [.command, .alternate])
         return (super.keyCommands ?? []) + [parent, child]
     }
@@ -1059,10 +1059,10 @@ final class CommitCell: UITableViewCell {
         trailingToCI.isActive = status != nil
         guard let status else { return }
         let (symbol, color, label): (String, UIColor, String) = switch status {
-        case .passing: ("checkmark.circle.fill", .systemGreen, "CI: passed")
-        case .failing: ("xmark.circle.fill", .systemRed, "CI: failed")
-        case .pending: ("circle.fill", .systemOrange, "CI: running")
-        case .none: ("circle", .secondaryLabel, "No CI")
+        case .passing: ("checkmark.circle.fill", .systemGreen, L("CI: passed"))
+        case .failing: ("xmark.circle.fill", .systemRed, L("CI: failed"))
+        case .pending: ("circle.fill", .systemOrange, L("CI: running"))
+        case .none: ("circle", .secondaryLabel, L("No CI"))
         }
         ci.setImage(UIImage(systemName: symbol), for: .normal)
         ci.tintColor = color

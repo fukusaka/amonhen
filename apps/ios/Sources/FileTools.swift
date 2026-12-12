@@ -37,8 +37,8 @@ extension RepositoryActions {
         let run = { [weak self] (staged: Bool) in
             self?.perform([["op": "restoreFiles", "rev": rev, "paths": paths, "staged": staged]], failure: "Couldn’t Restore")
         }
-        ask(title, "Replaces the file in the working tree with that version (git restore); a file that version doesn’t have is deleted. Undo brings back the file as it is now.",
-            actions: [("Restore", .default, { run(false) }), ("Restore and Stage", .default, { run(true) })])
+        ask(title, L("Replaces the file in the working tree with that version (git restore); a file that version doesn’t have is deleted. Undo brings back the file as it is now."),
+            actions: [(L("Restore"), .default, { run(false) }), ("Restore and Stage", .default, { run(true) })])
     }
 }
 
@@ -85,7 +85,7 @@ final class FileHistoryViewController: UITableViewController {
     }
 
     private func updateMenu() {
-        let toggle = UIAction(title: "Show Merge Commits", state: merges ? .on : .off) { [weak self] _ in
+        let toggle = UIAction(title: L("Show Merge Commits"), state: merges ? .on : .off) { [weak self] _ in
             guard let self else { return }
             merges.toggle()
             UserDefaults.standard.set(merges, forKey: Self.mergesKey)
@@ -157,7 +157,7 @@ final class FileHistoryViewController: UITableViewController {
         var content = UIListContentConfiguration.subtitleCell()
         guard rows.indices.contains(indexPath.row) else {
             content = .cell()
-            content.text = failure ?? "No commits changed this file."
+            content.text = failure ?? L("No commits changed this file.")
             content.textProperties.color = .secondaryLabel
             cell.contentConfiguration = content
             return cell
@@ -177,7 +177,7 @@ final class FileHistoryViewController: UITableViewController {
             cell.accessoryType = .disclosureIndicator
         case .loading:
             content = .cell()
-            content.text = "Loading…"
+            content.text = L("Loading…")
             content.textProperties.color = .secondaryLabel
             content.textProperties.alignment = .center
         }
@@ -199,7 +199,7 @@ final class FileHistoryViewController: UITableViewController {
         let page = DiffViewController(path: path, label: "\(entry.oid.prefix(8)) — \(entry.subject)") {
             let changes = try repository.changes(of: id)
             guard let index = changes.items.firstIndex(where: { $0.path == path }) else {
-                throw NSError(domain: "amonhen", code: 0, userInfo: [NSLocalizedDescriptionKey: "Can’t read the diff"])
+                throw NSError(domain: "amonhen", code: 0, userInfo: [NSLocalizedDescriptionKey: L("Can’t read the diff")])
             }
             return try changes.diff(at: index)
         }
@@ -214,23 +214,23 @@ final class FileHistoryViewController: UITableViewController {
         return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
             guard let self else { return nil }
             var first: [UIMenuElement] = [
-                UIAction(title: "Show in History", image: UIImage(systemName: "clock")) { [host] _ in host.showInHistory(id) },
+                UIAction(title: L("Show in History"), image: UIImage(systemName: "clock")) { [host] _ in host.showInHistory(id) },
                 UIAction(title: "Blame at \(short)", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) {
                     [host, repository] _ in host.blame(entry.path, rev: entry.oid, repository: repository)
                 },
             ]
             // 作業ツリーのファイルと同じ名前の版だけ（名前を変える前の版を戻すと、元の名前のファイルができてしまう）。
             if entry.path == current {
-                first.append(UIAction(title: "Restore This Version…", image: UIImage(systemName: "arrow.uturn.backward")) {
+                first.append(UIAction(title: L("Restore This Version…"), image: UIImage(systemName: "arrow.uturn.backward")) {
                     [host] _ in host.restore(current, [current], entry.oid, false)
                 })
             }
             return UIMenu(children: [
                 UIMenu(options: .displayInline, children: first),
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Copy Commit ID", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = entry.oid },
-                    UIAction(title: "Copy Short ID") { _ in UIPasteboard.general.string = short },
-                    UIAction(title: "Copy Path") { _ in UIPasteboard.general.string = entry.path },
+                    UIAction(title: L("Copy Commit ID"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = entry.oid },
+                    UIAction(title: L("Copy Short ID")) { _ in UIPasteboard.general.string = short },
+                    UIAction(title: L("Copy Path")) { _ in UIPasteboard.general.string = entry.path },
                 ]),
             ])
         })
@@ -267,7 +267,7 @@ final class BlameViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Blame" + (rev.map { " @ \($0.prefix(8))" } ?? "")
+        title = L("Blame") + (rev.map { " @ \($0.prefix(8))" } ?? "")
         navigationItem.prompt = path
         tableView.register(BlameCell.self, forCellReuseIdentifier: "line")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
@@ -358,7 +358,7 @@ final class BlameViewController: UITableViewController {
         guard let blame else {
             let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
             var content = UIListContentConfiguration.cell()
-            content.text = failure ?? "Loading…"
+            content.text = failure ?? L("Loading…")
             content.textProperties.color = .secondaryLabel
             cell.contentConfiguration = content
             cell.selectionStyle = .none
@@ -398,11 +398,11 @@ final class BlameViewController: UITableViewController {
         let short = String(commit.oid.prefix(8))
         return UIContextMenuConfiguration(actionProvider: { [host] _ in
             UIMenu(title: commit.summary, children: [
-                UIAction(title: "Show in History", image: UIImage(systemName: "clock")) { _ in host.showInHistory(id) },
+                UIAction(title: L("Show in History"), image: UIImage(systemName: "clock")) { _ in host.showInHistory(id) },
                 UIAction(title: "Show Commit", image: UIImage(systemName: "doc.text")) { _ in host.openCommit(id) },
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Copy Commit ID", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = commit.oid },
-                    UIAction(title: "Copy Short ID") { _ in UIPasteboard.general.string = short },
+                    UIAction(title: L("Copy Commit ID"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = commit.oid },
+                    UIAction(title: L("Copy Short ID")) { _ in UIPasteboard.general.string = short },
                 ]),
             ])
         })

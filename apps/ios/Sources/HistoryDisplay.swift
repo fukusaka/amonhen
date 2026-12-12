@@ -79,8 +79,8 @@ enum HistoryDisplay {
 
     /// 行に出す項目と見出し（出す順。macOS と同じ）。
     static let entries: [(HistoryItems, String)] = [
-        (.refs, "Branches and Tags"), (.author, "Author"), (.date, "Date"), (.id, "Commit ID"),
-        (.signature, "Signature"), (.ci, "CI Status"),
+        (.refs, L("Branches and Tags")), (.author, L("Author")), (.date, L("Date")), (.id, L("Commit ID")),
+        (.signature, L("Signature")), (.ci, L("CI Status")),
     ]
 
     /// 並び順と項目のメニュー（ブランチの名前の長押しの Display）。
@@ -95,19 +95,19 @@ enum HistoryDisplay {
                 Self.items.formSymmetricDifference(item)
             }
         }
-        let oneLine = UIAction(title: "One Line per Commit", state: Self.oneLine ? .on : .off) { _ in Self.oneLine.toggle() }
+        let oneLine = UIAction(title: L("One Line per Commit"), state: Self.oneLine ? .on : .off) { _ in Self.oneLine.toggle() }
         return UIMenu(title: "Display", image: UIImage(systemName: "slider.horizontal.3"), children: [
-            UIMenu(title: "Order", options: .displayInline, children: orders),
+            UIMenu(title: L("Order"), options: .displayInline, children: orders),
             UIMenu(options: .displayInline, children: [
                 oneLine,
-                UIAction(title: "Highlight Ancestors", state: Self.highlightAncestors ? .on : .off) { _ in
+                UIAction(title: L("Highlight Ancestors"), state: Self.highlightAncestors ? .on : .off) { _ in
                     Self.highlightAncestors.toggle()
                 },
-                UIAction(title: "Show Avatars", subtitle: "Sends a hash of the email address to gravatar.com",
+                UIAction(title: L("Show Avatars"), subtitle: "Sends a hash of the email address to gravatar.com",
                          state: Self.showAvatars ? .on : .off) { _ in Self.showAvatars.toggle() },
             ]),
             UIMenu(options: .displayInline, children: folds),
-            UIMenu(title: "Items", options: .displayInline, children: items),
+            UIMenu(title: L("Items"), options: .displayInline, children: items),
         ])
     }
 }

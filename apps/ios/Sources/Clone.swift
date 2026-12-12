@@ -16,17 +16,17 @@ struct CloneView: View {
 
         var title: String {
             switch self {
-            case .everything: "Everything"
-            case .contentsWhenNeeded: "File contents when needed"
-            case .recentHistory: "Recent history only"
+            case .everything: L("Everything")
+            case .contentsWhenNeeded: L("File contents when needed")
+            case .recentHistory: L("Recent history only")
             }
         }
 
         var help: String {
             switch self {
-            case .everything: "The whole history and the contents of every file, as git does by default."
-            case .contentsWhenNeeded: "Good for large repositories: file contents are fetched when a diff or file needs them."
-            case .recentHistory: "Older history can be fetched later from the end of History."
+            case .everything: L("The whole history and the contents of every file, as git does by default.")
+            case .contentsWhenNeeded: L("Good for large repositories: file contents are fetched when a diff or file needs them.")
+            case .recentHistory: L("Older history can be fetched later from the end of History.")
             }
         }
     }
@@ -217,9 +217,9 @@ struct CloneView: View {
                     }
                 }
                 Section {
-                    Toggle("Check out only some folders", isOn: $sparse)
+                    Toggle(L("Check out only some folders"), isOn: $sparse)
                         .disabled(sparseUnavailable != nil)
-                    Toggle("Check out submodules too", isOn: $submodules)
+                    Toggle(L("Check out submodules too"), isOn: $submodules)
                 } footer: {
                     if let sparseUnavailable {
                         Text("⚠ " + sparseUnavailable).foregroundStyle(.orange)
@@ -231,7 +231,7 @@ struct CloneView: View {
             .navigationTitle("Clone Repository")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { done(nil) } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Clone") {
                         done(Answer(url: trimmed(url), path: destination, download: chosenDownload, depth: depth,
@@ -241,10 +241,10 @@ struct CloneView: View {
                     .disabled(!canClone)
                 }
             }
-            .alert("Recent History", isPresented: $askingDepth) {
+            .alert(L("Recent History"), isPresented: $askingDepth) {
                 TextField("Commits", text: $typedDepth).keyboardType(.numberPad)
-                Button("Cancel", role: .cancel) {}
-                Button("Choose") {
+                Button(L("Cancel"), role: .cancel) {}
+                Button(L("Choose")) {
                     guard let n = Int(typedDepth), n >= 1 else { return }
                     if !depthChoices.contains(n) { depthChoices = (depthChoices + [n]).sorted() }
                     depth = n
@@ -253,8 +253,8 @@ struct CloneView: View {
                 Text("How many recent commits to fetch (git clone --depth).")
             }
             .sheet(isPresented: $choosingFolder) {
-                HostFilePicker(repository: repository, title: "Clone Location", host: host, current: folder,
-                               prompt: "Folder", choosesFolder: true) { folder = $0 }
+                HostFilePicker(repository: repository, title: L("Clone Location"), host: host, current: folder,
+                               prompt: L("Folder"), choosesFolder: true) { folder = $0 }
             }
             .sheet(isPresented: $choosingBundle) {
                 HostFilePicker(repository: repository, title: "Choose Bundle", host: host,
@@ -270,7 +270,7 @@ struct CloneView: View {
     private var mine: some View {
         Menu {
             if let repos {
-                if repos.isEmpty { Text(reposProblem ?? "None found") }
+                if repos.isEmpty { Text(reposProblem ?? L("None found")) }
                 ForEach(repos, id: \.self) { repo in
                     Button(repo.nameWithOwner) {
                         url = repo.url + ".git"
@@ -426,7 +426,7 @@ extension RepositoryActions {
     private func chooseFolder(in cloned: Repository, done: @escaping () -> Void) {
         let picker = UIHostingController(rootView: TreeFolderPicker(
             repository: cloned, first: true,
-            note: "Only the files at the top are checked out. Choose a folder to check out too; add more later in Settings > Fetching and Folders."
+            note: L("Only the files at the top are checked out. Choose a folder to check out too; add more later in Settings > Fetching and Folders.")
         ) { [weak self] folder in
             self?.host?.dismiss(animated: true) {
                 guard let folder else { return done() }

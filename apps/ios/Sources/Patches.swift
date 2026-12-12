@@ -32,7 +32,7 @@ final class PatchSheet: UITableViewController, UIAdaptivePresentationControllerD
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(nil) })
-        let button = UIBarButtonItem(title: "Save…", primaryAction: UIAction { [weak self] _ in
+        let button = UIBarButtonItem(title: L("Save…"), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             UserDefaults.standard.set(single, forKey: "patchSingleFile")
             UserDefaults.standard.set(coverLetter, forKey: "patchCoverLetter")
@@ -89,14 +89,14 @@ final class PatchSheet: UITableViewController, UIAdaptivePresentationControllerD
             cell.accessoryType = (indexPath.row == 1) == single ? .checkmark : .none
         } else if indexPath.row == 0 {
             cell.selectionStyle = .none
-            content.text = "Cover letter"
+            content.text = L("Cover letter")
             let toggle = UISwitch()
             toggle.isOn = coverLetter
             toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.coverLetter = toggle?.isOn ?? false }, for: .valueChanged)
             cell.accessoryView = toggle
         } else {
             cell.selectionStyle = .none
-            content.text = "Version (-v)"
+            content.text = L("Version (-v)")
             cell.accessoryView = version
         }
         cell.contentConfiguration = content
@@ -187,7 +187,7 @@ final class ApplyPatchSheet: UITableViewController, UIAdaptivePresentationContro
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(false) })
-        let button = UIBarButtonItem(title: "Apply", primaryAction: UIAction { [weak self] _ in self?.finish(true) })
+        let button = UIBarButtonItem(title: L("Apply"), primaryAction: UIAction { [weak self] _ in self?.finish(true) })
         button.style = .done
         navigationItem.rightBarButtonItem = button
         let heading = UILabel()
@@ -279,12 +279,12 @@ final class ApplyPatchSheet: UITableViewController, UIAdaptivePresentationContro
         if indexPath.section == optionsSection {
             let toggle = UISwitch()
             if indexPath.row == 0 {
-                content.text = "3-way merge where it doesn’t apply"
+                content.text = L("3-way merge where it doesn’t apply")
                 content.secondaryText = nil
                 toggle.isOn = threeWay
                 toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.threeWay = toggle?.isOn ?? false }, for: .valueChanged)
             } else {
-                content.text = "Stage the changes too (--index)"
+                content.text = L("Stage the changes too (--index)")
                 toggle.isOn = index
                 toggle.addAction(UIAction { [weak self, weak toggle] _ in self?.index = toggle?.isOn ?? false }, for: .valueChanged)
             }
@@ -338,7 +338,7 @@ extension RepositoryActions {
         let paths = urls.map(\.path).sorted { ($0 as NSString).lastPathComponent.localizedStandardCompare(($1 as NSString).lastPathComponent) == .orderedAscending }
         let discard = { for url in urls { _ = try? FileManager.default.removeItem(at: url) } }
         let repository = self.repository
-        read("Couldn’t Apply the Patch", {
+        read(L("Couldn’t Apply the Patch"), {
             let summary = try repository.info(["op": "readPatch", "paths": paths], as: PatchSummary.self)
             let preview = summary.isMailbox
                 ? try? repository.info(["op": "pickPreview", "oids": [String](), "revert": false,
@@ -348,7 +348,7 @@ extension RepositoryActions {
         }) { [self] summary, preview, branch in
             if summary.patches.allSatisfy(\.files.isEmpty) {
                 discard()
-                return inform("Couldn’t Apply the Patch", "There are no changes in the patch.")
+                return inform(L("Couldn’t Apply the Patch"), L("There are no changes in the patch."))
             }
             let names = urls.map(\.lastPathComponent)
             let onto = branch ?? "HEAD"
@@ -370,7 +370,7 @@ extension RepositoryActions {
                     ? ["op": "am", "paths": paths, "threeWay": threeWay]
                     : ["op": "applyPatch", "paths": paths, "index": index, "threeWay": threeWay]
                 guard let self else { return discard() }
-                self.perform([command], failure: "Couldn’t Apply the Patch", done: { discard() })
+                self.perform([command], failure: L("Couldn’t Apply the Patch"), done: { discard() })
             }
             if let host { sheet.present(on: host) } else { discard() }
         }

@@ -236,7 +236,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             return
         }
         let control = (tableView.tableHeaderView?.subviews.first as? UISegmentedControl) ?? {
-            let control = UISegmentedControl(items: ["Unstaged", "Staged", "All"])
+            let control = UISegmentedControl(items: ["Unstaged", "Staged", L("All")])
             control.addAction(UIAction { [weak self, weak control] _ in
                 guard let self, let control else { return }
                 self.sideSwitch?.selected = control.selectedSegmentIndex
@@ -262,7 +262,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         if let fileMenu {
             let file = UIBarButtonItem(image: UIImage(systemName: "ellipsis"),
                                        menu: UIMenu(title: path, children: [UIDeferredMenuElement.uncached { done in done(fileMenu()) }]))
-            file.accessibilityLabel = "File"
+            file.accessibilityLabel = L("File")
             all.append(file)
         }
         var items = items
@@ -287,7 +287,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let note = rowActions == nil ? [] : [UIAction(title: "Lines can’t be staged or discarded while whitespace is ignored",
                                                        attributes: .disabled) { _ in }]
         let button = UIBarButtonItem(image: UIImage(systemName: "space"),
-                                     menu: UIMenu(title: "Whitespace", children: [UIMenu(options: .displayInline, children: modes)] + note))
+                                     menu: UIMenu(title: L("Whitespace"), children: [UIMenu(options: .displayInline, children: modes)] + note))
         button.accessibilityLabel = "Whitespace: \(Self.title(whitespace))"
         if whitespace != .exact {
             if #available(iOS 26.0, *) { button.style = .prominent } else { button.image = UIImage(systemName: "space")?.withTintColor(.tintColor) }
@@ -299,7 +299,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                             image: UIImage(systemName: "arrow.up.and.down"), attributes: whole ? .disabled : []) { [weak self] _ in
             self?.setContext(min(UInt32.max - 1, (self?.options.context ?? 3) + 20))
         }
-        let wholeFile = UIAction(title: "Show Whole File", image: UIImage(systemName: "doc.text"), state: whole ? .on : .off) { [weak self] _ in
+        let wholeFile = UIAction(title: L("Show Whole File"), image: UIImage(systemName: "doc.text"), state: whole ? .on : .off) { [weak self] _ in
             guard let self else { return }
             if foldsGaps { openAllGaps(!whole) } else { setContext(whole ? 3 : .max) }
         }
@@ -334,8 +334,8 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let current = Self.svgView
         let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
         let choices = [
-            ("text", text, "doc.plaintext", "Show the SVG source"), ("picture", "Picture", "photo", "Draw the SVG"),
-            ("mobile", "Mobile", "iphone", "Check for mobile: list what breaks on Android, iOS, Flutter and React Native"),
+            ("text", text, "doc.plaintext", L("Show the SVG source")), ("picture", L("Picture"), "photo", L("Draw the SVG")),
+            ("mobile", L("Mobile"), "iphone", L("Check for mobile: list what breaks on Android, iOS, Flutter and React Native")),
         ]
         let menu = UIMenu(title: "SVG", children: choices.map { key, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: key == current ? .on : .off) {
@@ -352,7 +352,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     private func markdownButton() -> UIBarButtonItem {
         let preview = Self.markdownPreview
         let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
-        let choices = [(false, text, "doc.plaintext", "Show the Markdown source"), (true, "Preview", "doc.richtext", "Show the Markdown formatted")]
+        let choices = [(false, text, "doc.plaintext", L("Show the Markdown source")), (true, L("Preview"), "doc.richtext", L("Show the Markdown formatted"))]
         let menu = UIMenu(title: "Markdown", children: choices.map { isPreview, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPreview == preview ? .on : .off) {
                 [weak self] _ in
@@ -370,7 +370,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     private func drawableButton() -> UIBarButtonItem {
         let picture = Self.drawablePreview
         let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
-        let choices = [(false, text, "doc.plaintext", "Show the XML source"), (true, "Picture", "photo", "Draw the VectorDrawable")]
+        let choices = [(false, text, "doc.plaintext", L("Show the XML source")), (true, L("Picture"), "photo", L("Draw the VectorDrawable"))]
         let menu = UIMenu(title: "VectorDrawable", children: choices.map { isPicture, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPicture == picture ? .on : .off) {
                 [weak self] _ in
@@ -414,7 +414,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     /// 「長い行を折り返す」（macOS の Wrap Long Lines。すべての差分・ファイルの中身・マージエディタで共通）。
     private func wrapAction() -> UIAction {
-        UIAction(title: "Wrap Long Lines", image: UIImage(systemName: "arrow.turn.down.left"),
+        UIAction(title: L("Wrap Long Lines"), image: UIImage(systemName: "arrow.turn.down.left"),
                  state: wrapsLines ? .on : .off) { [weak self] _ in self?.setWraps(!DiffWrap.on) }
     }
 
@@ -423,7 +423,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let button = UIBarButtonItem(image: UIImage(systemName: "arrow.turn.down.left"), primaryAction: UIAction { [weak self] _ in
             self?.setWraps(!DiffWrap.on)
         })
-        button.accessibilityLabel = "Wrap Long Lines"
+        button.accessibilityLabel = L("Wrap Long Lines")
         button.isSelected = wrapsLines
         return button
     }
@@ -571,7 +571,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             })
         }
         if shown > 0 {
-            items.append(UIAction(title: "Collapse", image: UIImage(systemName: "arrow.down.and.line.horizontal.and.arrow.up")) { _ in
+            items.append(UIAction(title: L("Collapse"), image: UIImage(systemName: "arrow.down.and.line.horizontal.and.arrow.up")) { _ in
                 set(nil)
             })
         }
@@ -586,16 +586,16 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     static func title(_ mode: DiffWhitespace) -> String {
         switch mode {
-        case .exact: "Compare Whitespace"
-        case .atEol: "Ignore Whitespace at Line Ends"
-        case .change: "Ignore Changes in Whitespace"
-        case .all: "Ignore All Whitespace"
+        case .exact: L("Compare Whitespace")
+        case .atEol: L("Ignore Whitespace at Line Ends")
+        case .change: L("Ignore Changes in Whitespace")
+        case .all: L("Ignore All Whitespace")
         }
     }
 
     private static func detail(_ mode: DiffWhitespace) -> String {
         switch mode {
-        case .exact: "Lines that differ only in whitespace are changes"
+        case .exact: L("Lines that differ only in whitespace are changes")
         case .atEol: "git diff --ignore-space-at-eol"
         case .change: "git diff -b"
         case .all: "git diff -w"
@@ -751,10 +751,10 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     private func showQuickLookButton(_ source: @escaping () -> (Data?, Data?)) {
         message = nil
         let label = UILabel()
-        label.text = "Binary file"
+        label.text = L("Binary file")
         label.font = .preferredFont(forTextStyle: .body)
         label.textColor = .secondaryLabel
-        let button = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Quick Look", image: UIImage(systemName: "eye")) {
+        let button = UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Quick Look"), image: UIImage(systemName: "eye")) {
             [weak self] _ in self?.openQuickLook(source)
         })
         let stack = UIStackView(arrangedSubviews: [label, button])
@@ -812,7 +812,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         self.diff = diff
         message = nil
         syntax = [:]
-        if diff.isBinary { message = "Binary file" }
+        if diff.isBinary { message = L("Binary file") }
         showImages(of: diff)
         var byRow: [Int: [Range<Int>]] = [:]
         diff.withHighlights { all in
@@ -1345,7 +1345,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             let changes = hunkChanges(below: header)
             if !changes.isEmpty { menus.append(items(changes, "Hunk")) }
         }
-        if diff.withRows({ Self.isChange($0[row]) }) { menus.append(items([row], "This Line")) }
+        if diff.withRows({ Self.isChange($0[row]) }) { menus.append(items([row], L("This Line"))) }
         guard !menus.isEmpty else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menus) })
     }
@@ -1385,7 +1385,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             let changes = hunkChanges(below: header)
             if !changes.isEmpty { items.append(item(changes, "Hunk")) }
         }
-        if diff.withRows({ Self.isChange($0[row]) }) { items.append(item([row], "This Line")) }
+        if diff.withRows({ Self.isChange($0[row]) }) { items.append(item([row], L("This Line"))) }
         guard !items.isEmpty else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
     }

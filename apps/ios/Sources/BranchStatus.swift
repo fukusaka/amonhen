@@ -51,7 +51,7 @@ struct BranchStatusView: View {
                     "Pull request #\(pr) was merged into \(base) by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete.")
         }
         if merged, item.gone {
-            return ("arrow.triangle.merge", .green, "Merged and cleaned up on the remote",
+            return ("arrow.triangle.merge", .green, L("Merged and cleaned up on the remote"),
                     "All of this branch’s commits are in \(base), and its upstream \(upstream) has been deleted on the remote (typically after the pull request was merged). It is safe to delete.")
         }
         if merged {
@@ -59,7 +59,7 @@ struct BranchStatusView: View {
                     "All of this branch’s commits are reachable from \(base) (found in the local history, not from GitHub). A branch merged by squash or rebase on GitHub does not count, because its commits were rewritten.")
         }
         if item.gone {
-            return ("icloud.slash", .orange, "Upstream is gone",
+            return ("icloud.slash", .orange, L("Upstream is gone"),
                     "This branch tracks \(upstream), which no longer exists on the remote. Its commits are not in \(base) in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting.")
         }
         if let other = facts.otherWorktree {
@@ -81,24 +81,24 @@ struct BranchStatusView: View {
 
     private var rows: [(String, String, Color)] {
         let item = facts.item
-        var rows: [(String, String, Color)] = [("Branch", item.name, .primary)]
+        var rows: [(String, String, Color)] = [(L("Branch"), item.name, .primary)]
         if let target = item.target {
-            rows.append(("Tip", String(target.map { String(format: "%02x", $0) }.joined().prefix(12)), .primary))
+            rows.append((L("Tip"), String(target.map { String(format: "%02x", $0) }.joined().prefix(12)), .primary))
         }
         if let time = facts.branch?.time {
-            rows.append(("Last commit", Self.dates.string(from: Date(timeIntervalSince1970: TimeInterval(time))), .primary))
+            rows.append((L("Last commit"), Self.dates.string(from: Date(timeIntervalSince1970: TimeInterval(time))), .primary))
         }
         if let upstream = item.detail {
             let state = item.gone ? "\(upstream) (deleted on the remote)"
                 : [item.ahead > 0 ? "\(item.ahead) ahead" : nil, item.behind > 0 ? "\(item.behind) behind" : nil]
                     .compactMap { $0 }.joined(separator: ", ")
-            rows.append(("Upstream", state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
+            rows.append((L("Upstream"), state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
                          item.gone ? .orange : .primary))
         }
-        if let parent = facts.branch?.parent { rows.append(("Built on", parent, .primary)) }
-        if merged { rows.append(("Merged into", base, .green)) }
+        if let parent = facts.branch?.parent { rows.append((L("Built on"), parent, .primary)) }
+        if merged { rows.append((L("Merged into"), base, .green)) }
         if let pr = facts.pullRequest {
-            rows.append(("Pull Request", "#\(pr.number) \(pr.title)" + (pr.isDraft ? " (draft)" : ""), .primary))
+            rows.append((L("Pull Request"), "#\(pr.number) \(pr.title)" + (pr.isDraft ? " (draft)" : ""), .primary))
         }
         return rows
     }
@@ -129,7 +129,7 @@ struct BranchStatusView: View {
                             .foregroundStyle(.secondary)
                             .gridColumnAlignment(.trailing)
                         Text(rows[i].1)
-                            .font(rows[i].0 == "Tip" ? .caption.monospaced() : .footnote)
+                            .font(rows[i].0 == L("Tip") ? .caption.monospaced() : .footnote)
                             .foregroundStyle(rows[i].2)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -140,7 +140,7 @@ struct BranchStatusView: View {
                         Text("Merging into \(base)")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Text(forecast ?? "Checking for conflicts…")
+                        Text(forecast ?? L("Checking for conflicts…"))
                             .font(.footnote)
                             .foregroundStyle(forecast == nil ? Color.secondary : forecastConflicts ? Color.orange : Color.primary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -154,7 +154,7 @@ struct BranchStatusView: View {
         .task {
             guard checksForecast, let predict = predictMergeIntoBase else { return }
             let answer = await Task.detached { predict() }.value
-            forecast = answer?.text ?? "Couldn’t check for conflicts."
+            forecast = answer?.text ?? L("Couldn’t check for conflicts.")
             forecastConflicts = answer?.conflicts?.isEmpty == false
         }
     }
@@ -164,11 +164,11 @@ struct BranchStatusView: View {
         let item = facts.item
         HStack(spacing: 8) {
             if let other = facts.otherWorktree {
-                Button("Open Worktree") { onOpenWorktree(other.path) }.buttonStyle(.borderedProminent)
+                Button(L("Open Worktree")) { onOpenWorktree(other.path) }.buttonStyle(.borderedProminent)
             }
             if !facts.isHead, facts.otherWorktree == nil {
-                if merged { Button("Delete Branch", action: onDelete).buttonStyle(.borderedProminent) }
-                if facts.branch?.archived != true { Button("Archive", action: onArchive).buttonStyle(.bordered) }
+                if merged { Button(L("Delete Branch"), action: onDelete).buttonStyle(.borderedProminent) }
+                if facts.branch?.archived != true { Button(L("Archive"), action: onArchive).buttonStyle(.bordered) }
             }
             // プルリクエスト: 開いていればそれを開く。なければ、push 済み（上流があり先行コミットがない）で未マージの
             // ときに作る（macOS と同じ）。
@@ -178,7 +178,7 @@ struct BranchStatusView: View {
                 }
                 .buttonStyle(.borderedProminent)
             } else if facts.canCreatePullRequest, !merged, item.detail != nil, !item.gone, item.ahead == 0 {
-                Button("Create Pull Request…", action: onCreatePullRequest).buttonStyle(.bordered)
+                Button(L("Create Pull Request…"), action: onCreatePullRequest).buttonStyle(.bordered)
             }
         }
         .controlSize(.small)

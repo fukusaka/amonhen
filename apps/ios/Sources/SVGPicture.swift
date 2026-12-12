@@ -94,7 +94,7 @@ final class MobileCheckView: UIView {
             view.setContentHuggingPriority(.defaultLow, for: .vertical)
             view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         }
-        leftTitle.text = "Original"
+        leftTitle.text = L("Original")
         left.image = original
         caption.font = .preferredFont(forTextStyle: .footnote)
         caption.textColor = .secondaryLabel
@@ -171,7 +171,7 @@ final class MobileCheckView: UIView {
         if out.length > 0 { out.append(NSAttributedString(string: "\n", attributes: body)) }
         guard !issues.isEmpty else {
             out.append(NSAttributedString(
-                string: "Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg.",
+                string: L("Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg."),
                 attributes: body))
             return out
         }

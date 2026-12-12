@@ -46,9 +46,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         location.keyboardType = .URL
         location.text = ProcessInfo.processInfo.environment["AMONHEN_LOCATION"]
             ?? UserDefaults.standard.string(forKey: "location")
-        open.setTitle("Open", for: .normal)
+        open.setTitle(L("Open"), for: .normal)
         open.addAction(UIAction { [weak self] _ in self?.connect() }, for: .touchUpInside)
-        cancel.setTitle("Cancel", for: .normal)
+        cancel.setTitle(L("Cancel"), for: .normal)
         cancel.isHidden = true
         cancel.addAction(UIAction { [weak self] _ in self?.cancelConnecting() }, for: .touchUpInside)
         status.numberOfLines = 0
@@ -81,7 +81,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
         navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(title: "Add", image: UIImage(systemName: "plus"), menu: UIMenu(children: [
+            UIBarButtonItem(title: L("Add"), image: UIImage(systemName: "plus"), menu: UIMenu(children: [
                 UIAction(title: "Add Bookmark…", image: UIImage(systemName: "bookmark")) { [weak self] _ in self?.addBookmark() },
                 UIAction(title: "Add a Folder to Scan…", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
                     self?.addScanRoot()
@@ -89,7 +89,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 UIMenu(options: .displayInline, children: [SceneDelegate.newWindowAction].compactMap { $0 }),
             ])),
             sortButton(),
-            UIBarButtonItem(title: "Settings", image: UIImage(systemName: "gearshape"),
+            UIBarButtonItem(title: L("Settings"), image: UIImage(systemName: "gearshape"),
                             primaryAction: UIAction { [weak self] _ in
                                 self?.present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
                             }),
@@ -156,7 +156,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private func cancelConnecting() {
         attempt += 1
         setBusy(false, "Canceled.")
-        open.setTitle("Try Again", for: .normal)
+        open.setTitle(L("Try Again"), for: .normal)
     }
 
     private func failed(_ error: Error, location text: String) {
@@ -165,13 +165,13 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         guard message.contains("SHA256:") else {
             status.text = message
             // 同じ場所でやり直す（macOS のつなぐ途中のタブの Try Again）。場所を直してから押してもよい。
-            open.setTitle("Try Again", for: .normal)
+            open.setTitle(L("Try Again"), for: .normal)
             return
         }
         // 知らない SSH 先。指紋を見せ、確かめたら覚えてつなぎ直す。
         let alert = UIAlertController(title: "Unknown SSH Host", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Trust", style: .default) { [self] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Trust"), style: .default) { [self] _ in
             do {
                 _ = try Session.shared.ssh().trustHost(location: text)
                 connect()
@@ -192,7 +192,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         open.isEnabled = !busy
         open.isHidden = busy
         cancel.isHidden = !busy
-        if busy { open.setTitle("Open", for: .normal) }
+        if busy { open.setTitle(L("Open"), for: .normal) }
         busy ? spinner.startAnimating() : spinner.stopAnimating()
         status.text = text
     }
@@ -266,7 +266,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     /// 節に効く。Manual は加えた順（ドラッグで並べた順）。Recent はいつも開いた順。
     private enum SortOrder: String, CaseIterable {
         case manual, name, opened
-        var title: String { switch self { case .manual: "Manual"; case .name: "Name"; case .opened: "Last Opened" } }
+        var title: String { switch self { case .manual: "Manual"; case .name: L("Name"); case .opened: "Last Opened" } }
     }
     private static let sortKey = "repositoriesSort"
     private var sortOrder: SortOrder {
@@ -322,7 +322,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         groupSections = [:]
         if query.isEmpty {
             // お気に入り、グループ（空でも出す。macOS のサイドバーと同じ）、グループのないブックマーク、最近。
-            sections = [("Favorites", sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty }
+            sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty }
             for group in store.groups {
                 groupSections[sections.count] = group
                 sections.append((group, sorted(store.items.filter { !$0.favorite && $0.group == group }.map(\.path))))
@@ -351,7 +351,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         table.reloadData()
         table.backgroundView = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty)) ? emptyLabel(query.isEmpty
             ? "Repositories you open and bookmark are listed here."
-            : "No Matches") : nil
+            : L("No Matches")) : nil
     }
 
     /// 見つけたリポジトリを、探すフォルダの下の木の並びにする。リポジトリのない 1 本道のフォルダは 1 行にまとめ
@@ -433,7 +433,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         if let group = groupSections[section] {
             return header(group, menu: UIMenu(children: [
                 UIAction(title: "Rename Group…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renameGroup(group) },
-                UIAction(title: "Delete Group", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                UIAction(title: L("Delete Group"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                     Bookmarks.shared.removeGroup(group)
                 },
             ]))
@@ -561,16 +561,16 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private func menu(for path: String) -> [UIMenuElement] {
         let store = Bookmarks.shared
         let bookmark = store.bookmark(path)
-        var open: [UIMenuElement] = [UIAction(title: "Open", image: UIImage(systemName: "arrow.right.circle")) { [weak self] _ in
+        var open: [UIMenuElement] = [UIAction(title: L("Open"), image: UIImage(systemName: "arrow.right.circle")) { [weak self] _ in
             self?.location.text = path
             self?.connect()
         }]
         if SceneDelegate.canOpenWindows {
-            open.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus")) { _ in
+            open.append(UIAction(title: L("Open in New Window"), image: UIImage(systemName: "macwindow.badge.plus")) { _ in
                 SceneDelegate.openInNewWindow(path)
             })
         }
-        let colors = UIMenu(title: "Color Label", image: UIImage(systemName: "circle.fill"), children:
+        let colors = UIMenu(title: L("Color Label"), image: UIImage(systemName: "circle.fill"), children:
             [UIAction(title: "None", state: bookmark?.color == nil ? .on : .off) { _ in store.update(path) { $0.color = nil } }]
             + Bookmarks.colors.map { color in
                 UIAction(title: color.title, image: UIImage(systemName: "circle.fill")?.withTintColor(color.color, renderingMode: .alwaysOriginal),
@@ -581,7 +581,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                      image: UIImage(systemName: bookmark?.favorite == true ? "star.slash" : "star")) { _ in
                 store.update(path) { $0.favorite.toggle() }
             },
-            UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(path) },
+            UIAction(title: L("Rename…"), image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(path) },
             groupMenu(path, current: bookmark?.group),
             colors,
         ]
@@ -608,26 +608,26 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             + store.groups.map { group in
                 UIAction(title: group, state: current == group ? .on : .off) { _ in store.move(path, to: group) }
             }
-        let new = UIAction(title: "New Group…", image: UIImage(systemName: "folder.badge.plus")) { [weak self] _ in
-            self?.askGroupName(title: "New Group", initial: "", ok: "Create") { name in
+        let new = UIAction(title: L("New Group…"), image: UIImage(systemName: "folder.badge.plus")) { [weak self] _ in
+            self?.askGroupName(title: L("New Group"), initial: "", ok: L("Create")) { name in
                 store.addGroup(name)
                 store.move(path, to: name)
             }
         }
-        return UIMenu(title: "Group", image: UIImage(systemName: "folder"), children: [
+        return UIMenu(title: L("Group"), image: UIImage(systemName: "folder"), children: [
             UIMenu(options: .displayInline, children: choices), UIMenu(options: .displayInline, children: [new]),
         ])
     }
 
     private func renameGroup(_ group: String) {
-        askGroupName(title: "Rename Group", initial: group, ok: "Rename") { Bookmarks.shared.renameGroup(group, to: $0) }
+        askGroupName(title: L("Rename Group"), initial: group, ok: L("Rename")) { Bookmarks.shared.renameGroup(group, to: $0) }
     }
 
     /// グループの名前を聞く（空なら何もしない）。
     private func askGroupName(title: String, initial: String, ok: String, done: @escaping (String) -> Void) {
-        let alert = UIAlertController(title: title, message: "Group name", preferredStyle: .alert)
+        let alert = UIAlertController(title: title, message: L("Group name"), preferredStyle: .alert)
         alert.addTextField { $0.text = initial }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: ok, style: .default) { [weak alert] _ in
             let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             if !name.isEmpty { done(name) }
@@ -643,8 +643,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             field.placeholder = Bookmarks.folderName(path)
             field.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Rename", style: .default) { [weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Rename"), style: .default) { [weak alert] _ in
             let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             Bookmarks.shared.update(path) { $0.name = name.isEmpty ? nil : name }
         })
@@ -661,8 +661,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Add"), style: .default) { [weak self, weak alert] _ in
             let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard text.hasPrefix("ssh://"), URL(string: text)?.host != nil else {
                 self?.status.text = "Not an ssh:// location"
@@ -675,8 +675,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     /// SSH 先のフォルダを、リポジトリを探すフォルダに足す（macOS の Add a Folder to Scan）。
     private func addScanRoot() {
-        let alert = UIAlertController(title: "Add a Folder to Scan",
-                                      message: "The engine on the host searches up to 3 levels below the folder.", preferredStyle: .alert)
+        let alert = UIAlertController(title: L("Add a Folder to Scan"),
+                                      message: L("The engine on the host searches up to 3 levels below the folder."), preferredStyle: .alert)
         alert.addTextField { [location] field in
             field.placeholder = "ssh://user@host/path/to/folder"
             if let text = location.text, let url = URL(string: text), url.host != nil {
@@ -686,8 +686,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Add"), style: .default) { [weak self, weak alert] _ in
             var text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             while text.count > 1, text.hasSuffix("/") { text.removeLast() }
             guard text.hasPrefix("ssh://"), URL(string: text)?.host != nil else {
@@ -855,9 +855,9 @@ struct EngineConsent: Decodable {
                 message: "To open repositories on this host, Amon Hen puts its engine (amonhen, \(size) MB, \(consent.platform)) on the host and runs it there.",
                 preferredStyle: .alert)
             let finish = { (chosen: Answer) in answer = chosen; done.signal() }
-            alert.addAction(UIAlertAction(title: "Send", style: .default) { _ in finish(.once) })
+            alert.addAction(UIAlertAction(title: L("Send"), style: .default) { _ in finish(.once) })
             alert.addAction(UIAlertAction(title: "Always Send to This Host", style: .default) { _ in finish(.always) })
-            alert.addAction(UIAlertAction(title: "Don’t Send", style: .cancel) { _ in finish(.dontSend) })
+            alert.addAction(UIAlertAction(title: L("Don’t Send"), style: .cancel) { _ in finish(.dontSend) })
             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
             var top = scene?.keyWindow?.rootViewController
             while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }

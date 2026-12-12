@@ -97,13 +97,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     enum Layout: Int, CaseIterable {
         case list, tree, fileName
         static let key = "workingCopyLayout"
-        var title: String { switch self { case .list: "List"; case .tree: "Tree"; case .fileName: "File Name" } }
+        var title: String { switch self { case .list: L("List"); case .tree: L("Tree"); case .fileName: L("File Name") } }
         var symbol: String { switch self { case .list: "list.bullet"; case .tree: "list.bullet.indent"; case .fileName: "doc.text" } }
         var help: String {
             switch self {
-            case .list: "Show files as a list of paths"
-            case .tree: "Show files as a directory tree"
-            case .fileName: "Show the file name first and the parent directory dimmed"
+            case .list: L("Show files as a list of paths")
+            case .tree: L("Show files as a directory tree")
+            case .fileName: L("Show the file name first and the parent directory dimmed")
             }
         }
     }
@@ -124,7 +124,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private var treeHead: String?
     private var treeFiles: [String]?
     private lazy var contentSwitch: UISegmentedControl = {
-        let control = UISegmentedControl(items: ["Changes", "All Files"])
+        let control = UISegmentedControl(items: [L("Changes"), L("All Files")])
         control.selectedSegmentIndex = 0
         control.addAction(UIAction { [weak self] _ in self?.contentSwitchChanged() }, for: .valueChanged)
         return control
@@ -242,8 +242,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private func sectionsButton() -> UIButton {
         let button = UIButton(type: .system)
         button.setImage(UIImage(systemName: showsSections ? "rectangle.split.1x2.fill" : "rectangle.split.1x2"), for: .normal)
-        button.accessibilityLabel = "Staged and Unstaged"
-        button.accessibilityValue = showsSections ? "On" : "Off"
+        button.accessibilityLabel = L("Staged and Unstaged")
+        button.accessibilityValue = showsSections ? "On" : L("Off")
         button.addAction(UIAction { [weak self] _ in self?.toggleSections() }, for: .touchUpInside)
         return button
     }
@@ -322,7 +322,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             placeholder.leadingAnchor.constraint(equalTo: message.leadingAnchor, constant: message.textContainer.lineFragmentPadding),
             placeholder.topAnchor.constraint(equalTo: message.topAnchor, constant: message.textContainerInset.top),
         ])
-        commitButton.setTitle("Commit", for: .normal)
+        commitButton.setTitle(L("Commit"), for: .normal)
         commitButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
         commitMenuButton.configuration?.image = UIImage(systemName: "chevron.down")
         commitMenuButton.showsMenuAsPrimaryAction = true
@@ -332,7 +332,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             guard let self else { return done([]) }
             let push = UIAction(title: amending ? "Amend and Push" : "Commit and Push", image: UIImage(systemName: "arrow.up"),
                                 attributes: canCommit ? [] : .disabled) { [weak self] _ in self?.commit(thenPush: true) }
-            let amend = UIAction(title: "Amend Last Commit", image: UIImage(systemName: "pencil"),
+            let amend = UIAction(title: L("Amend Last Commit"), image: UIImage(systemName: "pencil"),
                                  state: amending ? .on : .off) { [weak self] _ in self?.toggleAmend() }
             done([push, amend])
         }])
@@ -643,9 +643,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             }
         }
         return UIMenu(children: [
-            UIMenu(title: "Conventional Commits Type", image: UIImage(systemName: "tag"), children: types),
+            UIMenu(title: L("Conventional Commits Type"), image: UIImage(systemName: "tag"), children: types),
             UIMenu(title: "Co-authored-by", image: UIImage(systemName: "person.2"), children: [authors]),
-            UIAction(title: "Signed-off-by (Me)", image: UIImage(systemName: "signature")) { [weak self] _ in self?.addSignOff() },
+            UIAction(title: L("Signed-off-by (Me)"), image: UIImage(systemName: "signature")) { [weak self] _ in self?.addSignOff() },
             // Commit が押せないとき（メッセージが空）にも出せるよう、ここに置く（macOS は Commit ▾）。
             fixupMenu(),
         ])
@@ -714,8 +714,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             ])
         }
         return UIMenu(options: .displayInline, children: [
-            submenu("Fixup Commit For", "fixup! ", keepBody: false),
-            submenu("Squash Commit For", "squash! ", keepBody: true),
+            submenu(L("Fixup Commit For"), "fixup! ", keepBody: false),
+            submenu(L("Squash Commit For"), "squash! ", keepBody: true),
         ])
     }
 
@@ -823,11 +823,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         commitMenuButton.isEnabled = !busy
         var configuration = commitButton.configuration
         configuration?.showsActivityIndicator = busy
-        configuration?.title = amending ? "Amend Commit" : "Commit"
+        configuration?.title = amending ? "Amend Commit" : L("Commit")
         // 押せない理由をボタンの下の行に（macOS はツールチップ）。
         var reasons: [String] = []
         if !busy, !hasStaged, !amending { reasons.append("No files are staged") }
-        if !busy, text.isEmpty { reasons.append("Write a commit message") }
+        if !busy, text.isEmpty { reasons.append(L("Write a commit message")) }
         configuration?.subtitle = reasons.isEmpty ? nil : reasons.joined(separator: " · ")
         configuration?.titleAlignment = .center
         commitButton.configuration = configuration
@@ -912,7 +912,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     // hooks で止まったときは出力が長いので、読めるシートで出す（macOS と同じ）。
                     HookOutputSheet.show(title: failureSheet, text: Self.describe(error), on: view.window == nil ? (openedPage ?? self) : self)
                 } else if case let .failure(error) = result {
-                    let alert = UIAlertController(title: "Failed", message: Self.describe(error), preferredStyle: .alert)
+                    let alert = UIAlertController(title: L("Failed"), message: Self.describe(error), preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     // 差分のページからの操作なら、見えているそのページに出す（iPhone では Working Copy は隠れている）。
                     let host: UIViewController = view.window == nil ? (openedPage ?? self) : self
@@ -940,7 +940,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// （rerere・ほかのエディタ）を片側で上書きしてしまうので確かめる（macOS と同じ）。
     private func takeSide(_ path: String, ours: Bool) {
         let repository = self.repository
-        let title = ours ? "Take Current File" : "Take Incoming File"
+        let title = ours ? "Take Current File" : L("Take Incoming File")
         let take: () -> Void = { [weak self] in
             self?.perform { _ = try repository.run(["op": "takeSide", "path": path, "ours": ours]) } then: { self?.actions?.refresh() }
         }
@@ -951,10 +951,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             DispatchQueue.main.async { [weak self] in
                 guard let self, markers == 0 else { return take() }
                 let ask = UIAlertController(title: "Replace the resolved content of \(path)?",
-                                            message: "No conflict markers are left, so it may already be resolved. It becomes one side’s whole file.",
+                                            message: L("No conflict markers are left, so it may already be resolved. It becomes one side’s whole file."),
                                             preferredStyle: .alert)
                 ask.addAction(UIAlertAction(title: title, style: .destructive) { _ in take() })
-                ask.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                ask.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
                 present(ask, animated: true)
             }
         }
@@ -1005,7 +1005,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             output.text = records().last(where: {
                 $0.seq > before && $0.kind == "git" && $0.label.hasPrefix("git commit") && $0.ok == true
             })?.output
-        }, committed: true, failureSheet: "Couldn’t Commit") { [weak self] in
+        }, committed: true, failureSheet: L("Couldn’t Commit")) { [weak self] in
             guard let self else { return }
             amending = false
             updateCommitButton()
@@ -1013,7 +1013,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             // （macOS の Commit and Push と同じ）。
             let push = { [weak self] in if thenPush { self?.actions?.pushWithoutAsking() } }
             guard let text = output.text, !text.isEmpty else { return push() }
-            HookOutputSheet.show(title: "Committed (hooks output)", text: text,
+            HookOutputSheet.show(title: L("Committed (hooks output)"), text: text,
                                  on: view.window == nil ? (openedPage ?? self) : self, dismissed: push)
         }
     }
@@ -1042,7 +1042,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let section = sections[section]
         let (title, action): (String, String?) = switch section {
-        case .commit: ("Message", nil)
+        case .commit: (L("Message"), nil)
         case .conflicts: ("Unmerged (\(conflicts.count))", nil)
         case .staged: ("Staged (\(staged.count))", staged.isEmpty ? nil : "Unstage All")
         case .unstaged: ("Changes (\(unstaged.count))", unstaged.isEmpty ? nil : "Stage All")
@@ -1148,7 +1148,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private func sparseButton() -> UIButton? {
         guard let sparse else { return nil }
         var config = UIButton.Configuration.plain()
-        config.title = sparse.cone ? "Only some folders are checked out (\(sparse.folders.count))" : "Only some files are checked out"
+        config.title = sparse.cone ? "Only some folders are checked out (\(sparse.folders.count))" : L("Only some files are checked out")
         config.image = UIImage(systemName: "folder.badge.minus")
         config.imagePadding = 6
         config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
@@ -1370,7 +1370,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         let repository = self.repository
         let page = DiffViewController(path: path, label: path) { try repository.treeFile(commit: head, path: path) }
         page.fileMenu = { [weak self] in
-            (self?.historyMenu(path: path) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+            (self?.historyMenu(path: path) ?? []) + [UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = path
             }]
         }
@@ -1419,7 +1419,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
         page.onMoveFile = { [weak self] step in self?.moveFile(by: step) }
         page.fileMenu = { [weak self] in
-            (self?.historyMenu(for: item) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+            (self?.historyMenu(for: item) ?? []) + [UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = item.path
             }]
         }
@@ -1443,7 +1443,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             let diffs = try shown.compactMap { item, staged -> WorkingFileDiff? in
                 if all {
                     guard options.whitespace == .exact else {
-                        throw DiffNote("All can’t be shown while whitespace is ignored. See Unstaged and Staged.")
+                        throw DiffNote(L("All can’t be shown while whitespace is ignored. See Unstaged and Staged."))
                     }
                     return try status.combinedDiff(of: item, context: options.context)
                 }
@@ -1459,7 +1459,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 guard let self, let status = self.status else { return }
                 self.opened = (item.path, staged)
                 self.onOpen?(self.diffPage(item, staged: staged, in: status))
-            }, UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+            }, UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = item.path
             }]
         }
@@ -1475,16 +1475,16 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         if showsAll {
             return { options in
                 guard options.whitespace == .exact else {
-                    throw DiffNote("All can’t be shown while whitespace is ignored. See Unstaged and Staged.")
+                    throw DiffNote(L("All can’t be shown while whitespace is ignored. See Unstaged and Staged."))
                 }
                 guard let diff = try status.combinedDiff(of: item, context: options.context, openGaps: options.gaps) else {
-                    throw DiffNote("This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged.")
+                    throw DiffNote(L("This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged."))
                 }
                 return diff
             }
         }
         guard item.kind == .unmerged || (staged ? item.isStaged : item.isUnstaged) else {
-            let note = DiffNote(staged ? "No staged changes in this file" : "No unstaged changes in this file")
+            let note = DiffNote(staged ? "No staged changes in this file" : L("No unstaged changes in this file"))
             return { _ in throw note }
         }
         return { try status.diff(of: item, staged: staged, context: $0.context, openGaps: $0.gaps, whitespace: $0.whitespace) }
@@ -1577,7 +1577,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 configureSide(of: page, item: item, staged: opened.staged)
                 page.reload(options: diffLoader(item, staged: opened.staged, in: status))
             } else {
-                page.clear(opened.staged ? "No staged changes" : "No changes")
+                page.clear(opened.staged ? "No staged changes" : L("No changes"))
             }
             return
         }
@@ -1627,7 +1627,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     section == .staged || section == .mixed && Check(under) == .on
                         ? UIAction(title: "Unstage \(under.count) Files", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage(under) }
                         : UIAction(title: "Stage \(under.count) Files", image: UIImage(systemName: "plus.circle")) { _ in self?.stage(under) },
-                    UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path },
+                    UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path },
                 ])
             })
         }
@@ -1652,9 +1652,9 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                     UIAction(title: "Open in Merge Editor", image: UIImage(systemName: "arrow.triangle.merge")) { _ in
                         self?.openMergeEditor(item.path, repository: repository)
                     },
-                    UIAction(title: "Take Current File") { _ in self?.takeSide(item.path, ours: true) },
-                    UIAction(title: "Take Incoming File") { _ in self?.takeSide(item.path, ours: false) },
-                    UIAction(title: "Mark Resolved", image: UIImage(systemName: "checkmark.circle")) { _ in self?.stage([item]) },
+                    UIAction(title: L("Take Current File")) { _ in self?.takeSide(item.path, ours: true) },
+                    UIAction(title: L("Take Incoming File")) { _ in self?.takeSide(item.path, ours: false) },
+                    UIAction(title: L("Mark Resolved"), image: UIImage(systemName: "checkmark.circle")) { _ in self?.stage([item]) },
                 ]
             }
             if item.kind != .unmerged {
@@ -1684,7 +1684,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return UIMenu(children: [
                 UIMenu(options: .displayInline, children: first),
                 UIMenu(options: .displayInline, children: look),
-                UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = item.path
                 },
                 UIAction(title: "Select", image: UIImage(systemName: "checkmark.circle")) { _ in
@@ -1700,7 +1700,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         guard let tools = fileTools else { return [] }
         let repository = self.repository
         return [UIMenu(options: .displayInline, children: [
-            UIAction(title: "Blame", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+            UIAction(title: L("Blame"), image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
                 tools.blame(path, rev: nil, repository: repository)
             },
             UIAction(title: "File History", image: UIImage(systemName: "clock.arrow.circlepath")) { _ in
@@ -1714,7 +1714,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         let repository = self.repository
         var look: [UIMenuElement] = []
         if item.worktreeState != "D", item.indexState != "D" {
-            look.append(UIAction(title: "Blame", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+            look.append(UIAction(title: L("Blame"), image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
                 tools.blame(item.path, rev: nil, repository: repository)
             })
         }
@@ -1742,7 +1742,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     override var keyCommands: [UIKeyCommand]? {
         // ⌘Return で Commit、⇧⌘Return で Commit and Push（macOS と同じキー。メッセージの欄にいても効く）。
-        let commit = UIKeyCommand(title: "Commit", action: #selector(commitFromKey), input: "\r", modifierFlags: .command)
+        let commit = UIKeyCommand(title: L("Commit"), action: #selector(commitFromKey), input: "\r", modifierFlags: .command)
         let push = UIKeyCommand(title: "Commit and Push", action: #selector(commitAndPushFromKey), input: "\r",
                                 modifierFlags: [.command, .shift])
         commit.wantsPriorityOverSystemBehavior = true
@@ -1799,11 +1799,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         guard let actions else { return }
         if item.kind == .untracked {
             actions.ask("Delete \(item.path)?", "It’s untracked. This can’t be undone.", actions: [
-                ("Delete", .destructive, { actions.perform([["op": "deleteUntracked", "paths": [item.path]]], failure: "Couldn’t Delete") }),
+                (L("Delete"), .destructive, { actions.perform([["op": "deleteUntracked", "paths": [item.path]]], failure: "Couldn’t Delete") }),
             ])
         } else {
             actions.ask("Discard changes to \(item.path)?", "You can Undo this.", actions: [
-                ("Discard", .destructive, { actions.perform([["op": "discard", "paths": [item.path]]], failure: "Couldn’t Discard") }),
+                ("Discard", .destructive, { actions.perform([["op": "discard", "paths": [item.path]]], failure: L("Couldn’t Discard")) }),
             ])
         }
     }

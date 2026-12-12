@@ -36,11 +36,11 @@ extension RepositoryActions {
             let modes = MergeMode.allCases.filter { $0 != .fastForwardOnly }
             let sheet = SyncSheet(title: "Merge \(sources.count) into \(target)?", ok: "Merge", other: "Change the Order…")
             sheet.pickers = [
-                .init(title: "Integrate with", options: modes.map(\.title)),
-                .init(title: "Commits", options: ["One Merge Commit", "One by One"]),
+                .init(title: L("Integrate with"), options: modes.map(\.title)),
+                .init(title: L("Commits"), options: ["One Merge Commit", "One by One"]),
             ]
             if let last {
-                sheet.pickers.append(.init(title: "Order", options: ["As Listed", "Put \(revs[last]) Last"]))
+                sheet.pickers.append(.init(title: L("Order"), options: ["As Listed", "Put \(revs[last]) Last"]))
             }
             let drawing = octopus?.drawing.map {
                 OctopusDrawingView($0, current: target, order: revs, subject: Self.mergeMessage(sources, into: branch))
@@ -112,16 +112,16 @@ extension RepositoryActions {
         var command: [String: Any] = ["op": "merge", "rev": revs]
         if oneByOne { command["oneByOne"] = true }
         if mode != .git { command["mode"] = mode.rawValue }
-        perform([command], failure: "Couldn’t Merge", recover: { [self] error in
+        perform([command], failure: L("Couldn’t Merge"), recover: { [self] error in
             guard !oneByOne, (error as? AmonhenError)?.kind == "octopus" else { return false }
-            ask("Can’t Merge Them in One Commit",
+            ask(L("Can’t Merge Them in One Commit"),
                 "git stopped because one of them conflicts before the last, and nothing was changed. Merge them one by one instead? Each makes its own merge commit, and you resolve conflicts as they come. You can Undo them all.",
-                actions: [("Merge One by One", .default, { [self] in merge(revs, oneByOne: true, mode: mode) })])
+                actions: [(L("Merge One by One"), .default, { [self] in merge(revs, oneByOne: true, mode: mode) })])
             return true
         }, finished: { [self] result in
             guard !result.remaining.isEmpty else { return }
             inform("Not merged yet: \(ListFormatter.localizedString(byJoining: result.remaining))",
-                   "Merge them again after resolving these conflicts.")
+                   L("Merge them again after resolving these conflicts."))
         })
     }
 
@@ -173,7 +173,7 @@ final class MergeOrderPage: UITableViewController {
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
             self?.dismiss(animated: true)
         })
-        let button = UIBarButtonItem(title: "Done", primaryAction: UIAction { [weak self] _ in
+        let button = UIBarButtonItem(title: L("Done"), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             let sources = self.sources
             dismiss(animated: true) { self.done(sources) }

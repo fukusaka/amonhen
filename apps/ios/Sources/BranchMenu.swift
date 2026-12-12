@@ -31,27 +31,27 @@ extension RepositoryActions {
                 ("Checkout \(remote)?", ["op": "track", "remoteBranch": remote],
                  "Creates \(String(remote.split(separator: "/", maxSplits: 1).last ?? "")) tracking \(remote).")
             case let .detach(oid, name):
-                ("Checkout \(name)?", ["op": "detach", "oid": oid], "HEAD is detached (on no branch).")
+                ("Checkout \(name)?", ["op": "detach", "oid": oid], L("HEAD is detached (on no branch)."))
             }
             let changed = status.items.filter { $0.kind != .untracked }.count
             let message = [lead, carryNote(changed)].compactMap { $0 }.joined(separator: "\n")
             ask(title, message.isEmpty ? nil : message, actions: [("Checkout", .default, { [self] in
-                perform([command], failure: "Couldn’t Checkout")
+                perform([command], failure: L("Couldn’t Checkout"))
             })])
         }
     }
 
     /// ブランチの名前を変える（Undo で前の名前に戻る）。
     func renameBranch(_ name: String) {
-        let alert = UIAlertController(title: "Rename \(name)", message: "New name of the branch.", preferredStyle: .alert)
+        let alert = UIAlertController(title: "Rename \(name)", message: L("New name of the branch."), preferredStyle: .alert)
         alert.addTextField { field in
             field.text = name
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
             field.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Rename", style: .default) { [self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Rename"), style: .default) { [self, weak alert] _ in
             let to = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard !to.isEmpty, to != name else { return }
             perform([["op": "renameBranch", "from": name, "to": to]], failure: "Couldn’t Rename the Branch")
@@ -79,16 +79,16 @@ extension RepositoryActions {
             return (range, preview)
         }) { [self] range, preview in
             let unmerged = range.count > 0
-            let sheet = SyncSheet(title: "Delete \(name)?", ok: unmerged ? "Delete Anyway" : "Delete", destructive: true)
+            let sheet = SyncSheet(title: "Delete \(name)?", ok: unmerged ? "Delete Anyway" : L("Delete"), destructive: true)
             sheet.note = (unmerged ? "Some commits are on no other branch; they go with the branch. " : "") + "You can Undo this."
             if let drawing = preview?.drawing {
-                sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: "After deleting",
-                                                lostNote: "goes with the branch", lostColor: .systemRed, removes: true)
+                sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: L("After deleting"),
+                                                lostNote: L("goes with the branch"), lostColor: .systemRed, removes: true)
             }
             if unmerged { sheet.lists = [("Commits only on \(name)", range)] }
             sheet.completion = { [self] choice, _ in
                 guard choice == .ok else { return }
-                perform([["op": "deleteBranch", "name": name, "force": unmerged]], failure: "Couldn’t Delete the Branch")
+                perform([["op": "deleteBranch", "name": name, "force": unmerged]], failure: L("Couldn’t Delete the Branch"))
             }
             if let host { sheet.present(on: host) }
         }

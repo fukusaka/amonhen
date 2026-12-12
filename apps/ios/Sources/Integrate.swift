@@ -9,20 +9,20 @@ enum MergeMode: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .git: "Follow git’s settings"
+        case .git: L("Follow git’s settings")
         case .fastForwardOnly: "Fast-Forward Only"
-        case .noFastForward: "Always Create a Merge Commit"
-        case .squash: "Squash into One Commit"
+        case .noFastForward: L("Always Create a Merge Commit")
+        case .squash: L("Squash into One Commit")
         }
     }
 
     /// 選んだときの説明（macOS ではポップアップの項目のツールチップ）。
     var note: String {
         switch self {
-        case .git: "Uses merge.ff, as git merge in a terminal does: fast-forward when possible, otherwise a merge commit."
-        case .fastForwardOnly: "Only moves the branch forward; stops if the branches have diverged (git merge --ff-only)."
-        case .noFastForward: "Makes a merge commit even when the branch could move forward (git merge --no-ff)."
-        case .squash: "Makes one ordinary commit with all the changes (git merge --squash, then commit). The branch isn’t marked as merged."
+        case .git: L("Uses merge.ff, as git merge in a terminal does: fast-forward when possible, otherwise a merge commit.")
+        case .fastForwardOnly: L("Only moves the branch forward; stops if the branches have diverged (git merge --ff-only).")
+        case .noFastForward: L("Makes a merge commit even when the branch could move forward (git merge --no-ff).")
+        case .squash: L("Makes one ordinary commit with all the changes (git merge --squash, then commit). The branch isn’t marked as merged.")
         }
     }
 }
@@ -39,8 +39,8 @@ nonisolated struct MergeForecast: Decodable, Sendable {
     let steps: [Step]?
 
     var text: String {
-        guard let conflicts else { return "Can’t check for conflicts ahead (needs git 2.38 or newer)." }
-        guard !conflicts.isEmpty else { return "No conflicts expected." }
+        guard let conflicts else { return L("Can’t check for conflicts ahead (needs git 2.38 or newer).") }
+        guard !conflicts.isEmpty else { return L("No conflicts expected.") }
         let names = conflicts.prefix(3).joined(separator: ", ") + (conflicts.count > 3 ? ", …" : "")
         return "⚠︎ Conflicts expected in \(conflicts.count) \(conflicts.count == 1 ? "file" : "files"): \(names)"
     }
@@ -58,14 +58,14 @@ extension RepositoryActions {
             var drawing: GraphDrawingView?
             if let preview {
                 if preview.fastForward == true, let move = preview.move?.drawing {
-                    drawing = MoveDrawingView(move, moving: current, kind: "local", afterTitle: "After the merge", lostNote: "", lostColor: nil)
+                    drawing = MoveDrawingView(move, moving: current, kind: "local", afterTitle: L("After the merge"), lostNote: "", lostColor: nil)
                 } else if let merge = preview.drawing {
-                    drawing = MergeDrawingView(merge, current: current, afterTitle: "After the merge")
+                    drawing = MergeDrawingView(merge, current: current, afterTitle: L("After the merge"))
                 }
             }
             let modes = MergeMode.allCases
             let sheet = SyncSheet(title: "Merge \(rev) into \(current)?", ok: "Merge")
-            sheet.pickers = [.init(title: "Integrate with", options: modes.map(\.title))]
+            sheet.pickers = [.init(title: L("Integrate with"), options: modes.map(\.title))]
             sheet.update = { sheet in
                 let mode = modes[sheet.pickers[0].selected]
                 sheet.drawing = mode == .git ? drawing : nil
@@ -76,7 +76,7 @@ extension RepositoryActions {
                 var command: [String: Any] = ["op": "merge", "rev": rev]
                 let mode = modes[sheet.pickers[0].selected]
                 if mode != .git { command["mode"] = mode.rawValue }
-                perform([command], failure: "Couldn’t Merge")
+                perform([command], failure: L("Couldn’t Merge"))
             }
             if let host { sheet.present(on: host) }
         }
@@ -113,7 +113,7 @@ extension RepositoryActions {
                 guard choice == .ok else { return }
                 var command: [String: Any] = ["op": "rebase", "onto": rev]
                 if moves(sheet) != configured { command["updateRefs"] = moves(sheet) }
-                perform([command], failure: "Couldn’t Rebase")
+                perform([command], failure: L("Couldn’t Rebase"))
             }
             if let host { sheet.present(on: host) }
         }

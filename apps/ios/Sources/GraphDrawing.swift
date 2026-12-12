@@ -154,7 +154,7 @@ nonisolated struct RewritePreview: Decodable, Sendable {
                 out.append(conflicts.count == 1 ? "⚠︎ Conflicts expected at \(first.oid.prefix(8)): \(files)"
                     : "⚠︎ Conflicts expected at \(conflicts.count) commits, first at \(first.oid.prefix(8)): \(files)")
             } else {
-                out.append("No conflicts expected.")
+                out.append(L("No conflicts expected."))
             }
         }
         return out
@@ -238,7 +238,7 @@ class GraphDrawingView: UIView {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         let width = bounds.width
         let w = columnWidth(width)
-        heading("Now", at: .zero)
+        heading(L("Now"), at: .zero)
         let now = column(after: false, width: w, measure: false)
         guard !nowOnly else { return }
         let origin = sideBySide(width) ? CGPoint(x: w + 24, y: 0) : CGPoint(x: 0, y: now + 14)
@@ -532,7 +532,7 @@ final class MoveDrawingView: GraphDrawingView {
             if !after, c.hidden == true {
                 row = GraphRow(commit: c, lane: 0, dim: true, y: y)
                 row.hollow = true
-                row.note = "only in Reflog"
+                row.note = L("only in Reflog")
             }
             rows.append(row)
             y += Self.rowHeight
@@ -650,7 +650,7 @@ final class OctopusDrawingView: GraphDrawingView {
         self.current = current
         self.order = order
         self.subject = subject
-        super.init(afterTitle: "After the merge")
+        super.init(afterTitle: L("After the merge"))
     }
 
     /// 描く取り込む側（並べた順、もう取り込んであるものは除く）と、描かないものの数。
@@ -793,7 +793,7 @@ final class PickDrawingView: GraphDrawingView {
         self.current = current
         self.revert = revert
         prime = !revert
-        super.init(afterTitle: revert ? "After the revert" : "After the cherry-pick")
+        super.init(afterTitle: revert ? "After the revert" : L("After the cherry-pick"))
     }
 
     /// パッチを当てる（git am）ときの絵。パッチごとのコミットが今の先端の上に並ぶ。
@@ -802,7 +802,7 @@ final class PickDrawingView: GraphDrawingView {
         self.current = current
         revert = false
         prime = false
-        super.init(afterTitle: "After applying the patches")
+        super.init(afterTitle: L("After applying the patches"))
     }
 
     override func column(after: Bool, width: CGFloat, measure: Bool) -> CGFloat {

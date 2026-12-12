@@ -2,14 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleIdentifier</key>
-	<string>io.github.fukusaka.amonhen.ios.snapshot</string>
-	<key>CFBundleName</key>
-	<string>Amon Hen</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>Amon Hen</string>
 	<key>CFBundleExecutable</key>
 	<string>AmonHen</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.fukusaka.amonhen.ios.snapshot</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>Amon Hen</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -20,11 +27,6 @@
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>17.0</string>
-	<key>UIDeviceFamily</key>
-	<array>
-		<integer>1</integer>
-		<integer>2</integer>
-	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Amon Hen connects to your SSH hosts on the local network to open their repositories.</string>
 	<key>NSUserActivityTypes</key>
@@ -36,6 +38,11 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+		<integer>2</integer>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

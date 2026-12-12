@@ -20,10 +20,10 @@ nonisolated struct SubmoduleState: Decodable, Hashable, Sendable {
 
     /// 行の右端の印（SF Symbols の名前と説明。macOS のサイドバーと同じ）。
     var marks: [(symbol: String, help: String)] {
-        if conflict { return [("exclamationmark.triangle", "In conflict")] }
-        if !initialized { return [("circle.dashed", "Not checked out (Update checks it out)")] }
-        return [moved ? ("arrow.left.arrow.right", "At another commit than the one recorded (Update goes back to it)") : nil,
-                changed ? ("pencil", "Has uncommitted changes inside") : nil].compactMap { $0 }
+        if conflict { return [("exclamationmark.triangle", L("In conflict"))] }
+        if !initialized { return [("circle.dashed", L("Not checked out (Update checks it out)"))] }
+        return [moved ? ("arrow.left.arrow.right", L("At another commit than the one recorded (Update goes back to it)")) : nil,
+                changed ? ("pencil", L("Has uncommitted changes inside")) : nil].compactMap { $0 }
     }
 }
 
@@ -71,19 +71,19 @@ extension RepositoryActions {
     /// Add Submodule…: URL・場所・追うブランチ（なくてもよい）。場所が空なら URL から決める（git の既定）。
     func addSubmodule() {
         let alert = UIAlertController(
-            title: "Add Submodule",
-            message: "Clones the repository into a folder of this one and records it in .gitmodules (git submodule add). Commit to keep it.",
+            title: L("Add Submodule"),
+            message: L("Clones the repository into a folder of this one and records it in .gitmodules (git submodule add). Commit to keep it."),
             preferredStyle: .alert)
-        for placeholder in ["Repository URL", "Folder (from the URL if empty)", "Branch to follow (optional)"] {
+        for placeholder in [L("Repository URL"), "Folder (from the URL if empty)", L("Branch to follow (optional)")] {
             alert.addTextField { field in
                 field.placeholder = placeholder
                 field.autocapitalizationType = .none
                 field.autocorrectionType = .no
-                if placeholder == "Repository URL" { field.keyboardType = .URL }
+                if placeholder == L("Repository URL") { field.keyboardType = .URL }
             }
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Add"), style: .default) { [weak self, weak alert] _ in
             let values = (alert?.textFields ?? []).map { $0.text?.trimmingCharacters(in: .whitespaces) ?? "" }
             guard let self, values.count == 3, !values[0].isEmpty else { return }
             let path = values[1].isEmpty ? Self.defaultSubmodulePath(for: values[0]) : values[1]
@@ -114,7 +114,7 @@ extension RepositoryActions {
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: button, style: .default) { [weak alert] _ in
             let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard allowEmpty || !text.isEmpty else { return }
@@ -126,8 +126,8 @@ extension RepositoryActions {
     /// Edit URL…: `.gitmodules` の URL を変え、このリポジトリの設定にも写す。
     func editSubmoduleURL(_ submodule: SubmoduleState) {
         askText("Edit URL of \(submodule.path)",
-                "Changes the URL in .gitmodules and copies it to this repository’s settings (git submodule set-url). Commit .gitmodules to share it.",
-                initial: submodule.url ?? "", placeholder: "Repository URL", button: "Save", allowEmpty: false) { [weak self] url in
+                L("Changes the URL in .gitmodules and copies it to this repository’s settings (git submodule set-url). Commit .gitmodules to share it."),
+                initial: submodule.url ?? "", placeholder: L("Repository URL"), button: L("Save"), allowEmpty: false) { [weak self] url in
             self?.perform([["op": "changeSubmodule", "change": ["kind": "setUrl", "path": submodule.path, "url": url]]],
                           failure: "Couldn’t Change the URL")
         }
@@ -136,8 +136,8 @@ extension RepositoryActions {
     /// Branch to Follow…: 空なら既定（リモートの HEAD）。
     func setSubmoduleBranch(_ submodule: SubmoduleState) {
         askText("Branch to Follow for \(submodule.path)",
-                "Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Leave it empty for the remote’s default branch.",
-                initial: submodule.branch ?? "", placeholder: "Default branch", button: "Save", allowEmpty: true) { [weak self] branch in
+                L("Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Leave it empty for the remote’s default branch."),
+                initial: submodule.branch ?? "", placeholder: L("Default branch"), button: L("Save"), allowEmpty: true) { [weak self] branch in
             self?.perform([["op": "changeSubmodule",
                             "change": ["kind": "setBranch", "path": submodule.path,
                                        "branch": branch.isEmpty ? NSNull() : branch] as [String: Any]]],
@@ -147,8 +147,8 @@ extension RepositoryActions {
 
     /// Run in Each Submodule…: それぞれの submodule の中で、シェルで命令を動かす。出力は終わってから見せる。
     func runInEachSubmodule() {
-        askText("Run in Each Submodule", "Runs the command with the shell in each submodule’s folder (git submodule foreach).",
-                initial: "", placeholder: "Command", button: "Run", allowEmpty: false) { [weak self] command in
+        askText(L("Run in Each Submodule"), "Runs the command with the shell in each submodule’s folder (git submodule foreach).",
+                initial: "", placeholder: L("Command"), button: L("Run"), allowEmpty: false) { [weak self] command in
             self?.perform([["op": "changeSubmodule", "change": ["kind": "foreach", "command": command, "recursive": false]]],
                           failure: "Couldn’t Run the Command", finished: { [weak self] result in
                 if let text = result.text, !text.isEmpty { self?.inform("Output", text) }
@@ -166,7 +166,7 @@ extension RepositoryActions {
         ask("Remove \(submodule.path)?",
             "Removes the folder and its entry in .gitmodules, and stages that. Commit to keep it. This can’t be undone.\n\n"
                 + "Keeping its repository data (.git/modules/\(submodule.name)) brings back the submodule’s commits and stashes when you add it again, including ones not pushed.",
-            actions: [("Remove Submodule", .destructive, { remove(false) }),
+            actions: [(L("Remove Submodule"), .destructive, { remove(false) }),
                       ("Remove and Delete Its Repository Data", .destructive, { remove(true) })])
     }
 }

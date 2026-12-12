@@ -91,7 +91,7 @@ final class ReflogViewController: UITableViewController {
             sub.append(NSAttributedString(string: text, attributes: [.font: small, .foregroundColor: color]))
         }
         // ブランチから外れたコミットは、ここからしか辿れない（reflog が切れると gc で消える）。
-        if !entry.reachable { part("not on any branch", .systemOrange) }
+        if !entry.reachable { part(L("not on any branch"), .systemOrange) }
         // SSH 先と時計がずれていても「…後」と出さない。
         let now = Date()
         part(Self.relative.localizedString(for: min(Date(timeIntervalSince1970: TimeInterval(entry.time)), now), relativeTo: now))
@@ -144,19 +144,19 @@ final class ReflogViewController: UITableViewController {
             // この時点の HEAD と今の HEAD を、同じ一連のコミットの 2 つの版として比べる（今の HEAD は一番上の行）。
             if indexPath.row > 0, let head = self?.entries.first?.new {
                 sections.append(UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Compare with Current HEAD (Range Diff)", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
+                    UIAction(title: L("Compare with Current HEAD (Range Diff)"), image: UIImage(systemName: "rectangle.split.2x1")) { _ in
                         actions.onRangeDiff?(["\(hex)...\(head)"], nil)
                     },
                 ]))
             }
             if entry.reachable, let id = Data(hex: hex) {
                 sections.append(UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Show in History", image: UIImage(systemName: "clock")) { _ in self?.onShowInHistory?(id) },
+                    UIAction(title: L("Show in History"), image: UIImage(systemName: "clock")) { _ in self?.onShowInHistory?(id) },
                 ]))
             }
             sections.append(UIMenu(options: .displayInline, children: [
-                UIAction(title: "Copy Commit ID", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = hex },
-                UIAction(title: "Copy Name", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = entry.selector },
+                UIAction(title: L("Copy Commit ID"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = hex },
+                UIAction(title: L("Copy Name"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = entry.selector },
             ]))
             return UIMenu(children: sections)
         })
@@ -168,26 +168,26 @@ final class ReflogViewController: UITableViewController {
 extension RepositoryActions {
     /// 名前を聞いて、`start` にブランチを作って切り替える。
     func newBranch(at start: String) {
-        askName("New Branch from \(String(start.prefix(8)))", "Name of the branch. It is checked out.", ok: "Create") { [self] name in
+        askName("New Branch from \(String(start.prefix(8)))", L("Name of the branch. It is checked out."), ok: L("Create")) { [self] name in
             perform([["op": "createBranch", "name": name, "start": start, "checkout": true]], failure: "Couldn’t Create the Branch")
         }
     }
 
     /// 名前を聞いて、`target` にタグを作る。
     func newTag(at target: String) {
-        askName("New Tag at \(String(target.prefix(8)))", "Name of the tag.", ok: "Create") { [self] name in
+        askName("New Tag at \(String(target.prefix(8)))", L("Name of the tag."), ok: L("Create")) { [self] name in
             perform([["op": "createTag", "name": name, "target": target]], failure: "Couldn’t Create the Tag")
         }
     }
 
     /// コミットを detached HEAD で checkout する前に、何が起きるかを見せる。
     func checkoutDetached(_ oid: String) {
-        read("Couldn’t Checkout", { [repository] in
+        read(L("Couldn’t Checkout"), { [repository] in
             (try? repository.loadStatus())?.items.filter { $0.kind != .untracked }.count ?? 0
         }) { [self] changed in
-            let lines = ["HEAD is detached (on no branch)."] + [carryNote(changed)].compactMap { $0 }
+            let lines = [L("HEAD is detached (on no branch).")] + [carryNote(changed)].compactMap { $0 }
             ask("Checkout \(String(oid.prefix(8)))?", lines.joined(separator: " "), actions: [
-                ("Checkout", .default, { [self] in perform([["op": "detach", "oid": oid]], failure: "Couldn’t Checkout") }),
+                ("Checkout", .default, { [self] in perform([["op": "detach", "oid": oid]], failure: L("Couldn’t Checkout")) }),
             ])
         }
     }
@@ -207,8 +207,8 @@ extension RepositoryActions {
             let sheet = SyncSheet(title: "Reset \(name) to \(label ?? String(target.prefix(8)))?", ok: "Reset")
             let modes = ["soft", "mixed", "hard"]
             sheet.pickers = [SyncSheet.Picker(title: "Mode", options: [
-                "Soft: keep the changes staged",
-                "Mixed: keep the changes in the working tree",
+                L("Soft: keep the changes staged"),
+                L("Mixed: keep the changes in the working tree"),
                 "Hard: match the commit",
             ], selected: 1)]
             let files = preview?.files ?? 0
@@ -221,11 +221,11 @@ extension RepositoryActions {
                 case "hard": "Uncommitted changes are stashed first. The working tree matches the commit; the difference from now (\(files) files) goes away."
                 default: "The difference from now (\(files) files) stays in the working tree."
                 }
-                sheet.note = ([files > 0 ? what : nil, "Commits taken off stay in Reflog.", warning].compactMap { $0 }).joined(separator: "\n\n")
+                sheet.note = ([files > 0 ? what : nil, L("Commits taken off stay in Reflog."), warning].compactMap { $0 }).joined(separator: "\n\n")
             }
             if let drawing = preview?.drawing {
-                sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: "After the reset",
-                                                lostNote: "taken off", lostColor: nil)
+                sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: L("After the reset"),
+                                                lostNote: L("taken off"), lostColor: nil)
             }
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok else { return }
@@ -243,7 +243,7 @@ extension RepositoryActions {
     /// 1 つの命令で（`git cherry-pick A B C` と同じく、コンフリクトで止まったら残りは git が覚えていて Continue・Skip で
     /// 続く）。並びは渡した順（cherry-pick は古い順、revert は新しい順）。
     func pick(_ commits: [(hex: String, isMerge: Bool)], revert: Bool) {
-        let failure = revert ? "Couldn’t Revert" : "Couldn’t Cherry-pick"
+        let failure = revert ? "Couldn’t Revert" : L("Couldn’t Cherry-pick")
         let oids = commits.map(\.hex)
         read(failure, { [repository] in
             let command: [String: Any] = ["op": "pickPreview", "oids": oids, "revert": revert]
@@ -272,11 +272,11 @@ extension RepositoryActions {
     private func askName(_ title: String, _ message: String, ok: String, then: @escaping (String) -> Void) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addTextField { field in
-            field.placeholder = "Name"
+            field.placeholder = L("Name")
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: ok, style: .default) { [weak alert] _ in
             let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             if !name.isEmpty { then(name) }

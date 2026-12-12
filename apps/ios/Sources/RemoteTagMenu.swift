@@ -6,7 +6,7 @@ import UIKit
 /// 同じ項目と文言）。
 extension RepositoryActions {
     private static let canUndo = "You can Undo this."
-    private static let cantUndo = "This can’t be undone."
+    private static let cantUndo = L("This can’t be undone.")
 
     // MARK: - リモート
 
@@ -24,7 +24,7 @@ extension RepositoryActions {
 
     /// そのリモートだけから取る（macOS のサイドバーの Fetch <remote> と同じく、聞かずに）。
     func fetch(remote: String) {
-        perform([["op": "fetch", "remote": remote]], failure: "Couldn’t Fetch")
+        perform([["op": "fetch", "remote": remote]], failure: L("Couldn’t Fetch"))
     }
 
     func copyURL(of name: String) {
@@ -70,7 +70,7 @@ extension RepositoryActions {
     func removeRemote(_ name: String) {
         ask("Remove \(name)?",
             "This removes the remote’s settings and its remote-tracking branches (\(name)/…). The remote repository isn’t touched. \(Self.cantUndo)",
-            actions: [("Remove Remote", .destructive, { [self] in
+            actions: [(L("Remove Remote"), .destructive, { [self] in
                 perform([["op": "changeRemote", "change": ["kind": "remove", "name": name]]], failure: "Couldn’t Remove the Remote")
             })])
     }
@@ -113,20 +113,20 @@ extension RepositoryActions {
 
     func pushTag(_ name: String, to remote: String) {
         ask("Push \(name) to \(remote)?", "Everyone who fetches from \(remote) gets it. \(Self.cantUndo)", actions: [("Push", .default, { [self] in
-            perform([["op": "pushTags", "remote": remote, "names": [name]]], failure: "Couldn’t Push")
+            perform([["op": "pushTags", "remote": remote, "names": [name]]], failure: L("Couldn’t Push"))
         })])
     }
 
     func replaceTag(_ name: String, on remote: String) {
         ask("Replace \(name) on \(remote)?",
             "\(remote) has a different tag with this name; yours replaces it for everyone who fetches. \(Self.cantUndo)",
-            actions: [("Replace", .destructive, { [self] in
-                perform([["op": "pushTags", "remote": remote, "names": [name], "force": true]], failure: "Couldn’t Push")
+            actions: [(L("Replace"), .destructive, { [self] in
+                perform([["op": "pushTags", "remote": remote, "names": [name], "force": true]], failure: L("Couldn’t Push"))
             })])
     }
 
     private func deleteTag(_ name: String) {
-        ask("Delete tag \(name)?", "The remotes keep theirs. \(Self.canUndo)", actions: [("Delete", .default, { [self] in
+        ask("Delete tag \(name)?", "The remotes keep theirs. \(Self.canUndo)", actions: [(L("Delete"), .default, { [self] in
             perform([["op": "deleteTag", "name": name]], failure: "Couldn’t Delete the Tag")
         })])
     }
@@ -135,7 +135,7 @@ extension RepositoryActions {
         var message = "Everyone who fetches from \(remote) loses it; yours stays. \(Self.cantUndo)"
         if unchecked { message += " Whether \(remote) has it hasn’t been checked yet (Fetch reads it)." }
         ask("Delete \(name) from \(remote)?", message, actions: [("Delete", .destructive, { [self] in
-            perform([["op": "pushTags", "remote": remote, "names": [name], "delete": true]], failure: "Couldn’t Push")
+            perform([["op": "pushTags", "remote": remote, "names": [name], "delete": true]], failure: L("Couldn’t Push"))
         })])
     }
 }

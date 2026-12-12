@@ -72,23 +72,23 @@ struct DeepenControls: View {
     @State private var askingDate = false
     @State private var since = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
 
-    static let moreChoices = [("100 Commits", 100), ("1,000 Commits", 1_000), ("10,000 Commits", 10_000)]
+    static let moreChoices = [(L("100 Commits"), 100), (L("1,000 Commits"), 1_000), (L("10,000 Commits"), 10_000)]
 
     var body: some View {
         HStack(spacing: 20) {
-            Menu("Fetch More") {
+            Menu(L("Fetch More")) {
                 ForEach(Self.moreChoices, id: \.1) { choice in
                     Button(choice.0) { run(["op": "deepen", "commits": choice.1]) }
                 }
-                Button("Other…") { count = "100"; askingCount = true }
+                Button(L("Other…")) { count = "100"; askingCount = true }
                 Divider()
-                Button("Up to a Date…") { askingDate = true }
+                Button(L("Up to a Date…")) { askingDate = true }
             }
-            Button("Fetch All") { run(["op": "unshallow"]) }
+            Button(L("Fetch All")) { run(["op": "unshallow"]) }
         }
-        .alert("Fetch More History", isPresented: $askingCount) {
+        .alert(L("Fetch More History"), isPresented: $askingCount) {
             TextField("Commits", text: $count).keyboardType(.numberPad)
-            Button("Cancel", role: .cancel) {}
+            Button(L("Cancel"), role: .cancel) {}
             Button("Fetch") {
                 if let n = Int(count), n >= 1 { run(["op": "deepen", "commits": n]) }
             }
@@ -111,7 +111,7 @@ struct DeepenControls: View {
             .navigationTitle("Up to a Date")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { askingDate = false } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { askingDate = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fetch") {
                         askingDate = false
@@ -168,8 +168,8 @@ struct FetchingPage: View {
     // MARK: History（shallow clone）
 
     private var historySection: some View {
-        Section("History") {
-            ActionRow(title: "Older history isn’t fetched (shallow clone)",
+        Section(L("History")) {
+            ActionRow(title: L("Older history isn’t fetched (shallow clone)"),
                       help: "Fetch more of it from the remote.") {
                 DeepenControls { command in
                     model.runOperation(command, failure: command["op"] as? String == "unshallow"
@@ -182,13 +182,13 @@ struct FetchingPage: View {
     // MARK: Contents（partial clone）
 
     private func contentsSection(_ form: RepositoryShape, _ partial: RepositoryShape.Partial) -> some View {
-        Section("Contents") {
-            ActionRow(title: partial.filter.map { "Contents fetched when asked (\($0))" } ?? "Contents fetched when asked",
+        Section(L("Contents")) {
+            ActionRow(title: partial.filter.map { "Contents fetched when asked (\($0))" } ?? L("Contents fetched when asked"),
                       help: "Diffs, blame and contents: searches fetch what they need from \(partial.remote).",
                       disabledReason: form.canFetchAllContents ? nil : model.tooOld("2.36")) {
-                Button("Fetch All Contents…") { confirmingContents = true }
-                    .confirmationDialog("Fetch All Contents?", isPresented: $confirmingContents, titleVisibility: .visible) {
-                        Button("Fetch All Contents") {
+                Button(L("Fetch All Contents…")) { confirmingContents = true }
+                    .confirmationDialog(L("Fetch All Contents?"), isPresented: $confirmingContents, titleVisibility: .visible) {
+                        Button(L("Fetch All Contents")) {
                             model.runOperation(["op": "fetchAllContents"], failure: "Couldn’t Fetch All Contents")
                         }
                     } message: {
@@ -203,11 +203,11 @@ struct FetchingPage: View {
     @ViewBuilder
     private func foldersSection(_ form: RepositoryShape) -> some View {
         let tooOld = form.canSparseCheckout ? nil : model.tooOld("2.25")
-        Section("Folders") {
+        Section(L("Folders")) {
             if let sparse = form.sparse, sparse.cone {
-                ActionRow(title: sparse.folders.isEmpty ? "Only the files at the top are checked out" : "Only these folders are checked out",
+                ActionRow(title: sparse.folders.isEmpty ? "Only the files at the top are checked out" : L("Only these folders are checked out"),
                           help: sparse.folders.isEmpty ? "Add the folders to check out here."
-                              : "Files at the top, and directly in the folders above these, are checked out too.",
+                              : L("Files at the top, and directly in the folders above these, are checked out too."),
                           disabledReason: tooOld) {
                     Button("Add Folder…") { pickingFolder = sparse.folders }
                     Spacer()
@@ -232,8 +232,8 @@ struct FetchingPage: View {
                 }
             } else if let sparse = form.sparse {
                 // cone mode でないパターンは、ここでは変えない（git 2.37 から非推奨）。やめることだけできる。
-                ActionRow(title: "Only the files matching these patterns are checked out",
-                          help: "The patterns aren’t in cone mode, so Amon Hen doesn’t change them.",
+                ActionRow(title: L("Only the files matching these patterns are checked out"),
+                          help: L("The patterns aren’t in cone mode, so Amon Hen doesn’t change them."),
                           disabledReason: tooOld) {
                     checkOutAllButton
                 }
@@ -241,19 +241,19 @@ struct FetchingPage: View {
                     Text(pattern).font(.system(.body, design: .monospaced))
                 }
             } else {
-                ActionRow(title: "All folders are checked out",
-                          help: "In a large repository, you can check out only the folders you work in (sparse checkout).",
+                ActionRow(title: L("All folders are checked out"),
+                          help: L("In a large repository, you can check out only the folders you work in (sparse checkout)."),
                           disabledReason: tooOld) {
-                    Button("Check Out Only Some Folders…") { pickingFolder = [] }
+                    Button(L("Check Out Only Some Folders…")) { pickingFolder = [] }
                 }
             }
         }
     }
 
     private var checkOutAllButton: some View {
-        Button("Check Out All Folders…") { confirmingAll = true }
-            .confirmationDialog("Check Out All Folders?", isPresented: $confirmingAll, titleVisibility: .visible) {
-                Button("Check Out All") {
+        Button(L("Check Out All Folders…")) { confirmingAll = true }
+            .confirmationDialog(L("Check Out All Folders?"), isPresented: $confirmingAll, titleVisibility: .visible) {
+                Button(L("Check Out All")) {
                     model.runOperation(["op": "disableSparseCheckout"], failure: "Couldn’t Check Out All Folders")
                 }
             } message: {
@@ -262,18 +262,18 @@ struct FetchingPage: View {
     }
 
     private func setFolders(_ folders: [String]) {
-        model.runOperation(["op": "sparseCheckout", "folders": folders], failure: "Couldn’t Change the Folders")
+        model.runOperation(["op": "sparseCheckout", "folders": folders], failure: L("Couldn’t Change the Folders"))
     }
 
     // MARK: Maintenance
 
     private func maintenanceSection(_ form: RepositoryShape) -> some View {
-        Section("Maintenance") {
+        Section(L("Maintenance")) {
             let reason = form.canMaintain ? nil : model.tooOld("2.31")
             VStack(alignment: .leading, spacing: 6) {
-                Toggle("Keep this repository maintained in the background",
+                Toggle(L("Keep this repository maintained in the background"),
                        isOn: Binding(get: { form.maintenance },
-                                     set: { model.runOperation(["op": "maintenance", "on": $0], failure: "Couldn’t Change git maintenance") }))
+                                     set: { model.runOperation(["op": "maintenance", "on": $0], failure: L("Couldn’t Change git maintenance")) }))
                     .disabled(reason != nil)
                 Text(model.host.map { "Every hour git prefetches and writes the commit-graph; it’s set in the global git config and the scheduler on \($0) (git maintenance)." }
                     ?? "Every hour git prefetches and writes the commit-graph; it’s set in your global git config and the scheduler (git maintenance).")
@@ -299,11 +299,11 @@ struct TreeFolderPicker: View {
             TreeFolderList(repository: repository, folder: "")
                 .navigationDestination(for: String.self) { TreeFolderList(repository: repository, folder: $0) }
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+                    ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { done(nil) } }
                 }
                 .safeAreaInset(edge: .top) {
-                    Text(note ?? (first ? "Only this folder is checked out, with the files at the top. Others are removed from disk until you check them out again; add more folders here later."
-                        : "Folders in the latest commit, including ones not checked out."))
+                    Text(note ?? (first ? L("Only this folder is checked out, with the files at the top. Others are removed from disk until you check them out again; add more folders here later.")
+                        : L("Folders in the latest commit, including ones not checked out.")))
                         .font(.footnote).foregroundStyle(.secondary)
                         .padding(.horizontal).padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -355,7 +355,7 @@ private struct TreeFolderList: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !folder.isEmpty {
-                ToolbarItem(placement: .confirmationAction) { Button("Choose") { choose(folder) } }
+                ToolbarItem(placement: .confirmationAction) { Button(L("Choose")) { choose(folder) } }
             }
         }
         .task {

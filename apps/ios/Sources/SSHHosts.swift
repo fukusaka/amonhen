@@ -63,11 +63,11 @@ final class HostSettingsViewController: UIHostingController<HostSettingsView> {
             self?.navigationController?.pushViewController(controller, animated: true)
         }, connection: {
             let page = UIHostingController(rootView: HostConnectionView(location: location, repository: repository))
-            page.title = "Connection"
+            page.title = L("Connection")
             return page
         }, environment: {
             let page = UIHostingController(rootView: HostEnvironmentView(location: location, repository: repository))
-            page.title = "Environment Variables"
+            page.title = L("Environment Variables")
             return page
         }, page: { settingsPage in
             let page = UIHostingController(rootView: SettingsPageView(model: model, page: settingsPage))
@@ -92,8 +92,8 @@ struct HostSettingsView: View {
     var body: some View {
         Form {
             Section {
-                row("Connection", "antenna.radiowaves.left.and.right") { open(connection()) }
-                row("Environment Variables", "terminal") { open(environment()) }
+                row(L("Connection"), "antenna.radiowaves.left.and.right") { open(connection()) }
+                row(L("Environment Variables"), "terminal") { open(environment()) }
             }
             Section {
                 ForEach(SettingsPage.hostWide) { p in row(p.title, p.symbol) { open(page(p)) } }

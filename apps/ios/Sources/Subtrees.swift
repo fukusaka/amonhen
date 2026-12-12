@@ -50,12 +50,12 @@ extension RepositoryActions {
     /// Add Subtree…: 別のリポジトリの ref を、このリポジトリのフォルダに取り込む。フォルダが空なら URL から決める。
     func addSubtree() {
         let alert = subtreeAlert(
-            "Add Subtree",
-            "Brings another repository’s branch into a folder of this one as a commit (git subtree add). Pull and Push later use the same repository and branch.",
-            fields: [("Repository URL", ""), ("Branch or tag", ""), ("Folder (from the URL if empty)", "")])
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            L("Add Subtree"),
+            L("Brings another repository’s branch into a folder of this one as a commit (git subtree add). Pull and Push later use the same repository and branch."),
+            fields: [(L("Repository URL"), ""), (L("Branch or tag"), ""), ("Folder (from the URL if empty)", "")])
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         for squash in [false, true] {
-            alert.addAction(UIAlertAction(title: squash ? "Add Squashed (--squash)" : "Add", style: .default) { [weak self, weak alert] _ in
+            alert.addAction(UIAlertAction(title: squash ? "Add Squashed (--squash)" : L("Add"), style: .default) { [weak self, weak alert] _ in
                 let v = Self.values(alert)
                 guard let self, v.count == 3, !v[0].isEmpty, !v[1].isEmpty else { return }
                 let dir = v[2].isEmpty ? Self.defaultSubmodulePath(for: v[0]) : v[2]
@@ -70,10 +70,10 @@ extension RepositoryActions {
     func pullOrPushSubtree(_ subtree: SubtreeInfo, push: Bool) {
         let alert = subtreeAlert(
             push ? "Push \(subtree.dir)" : "Pull \(subtree.dir)",
-            push ? "Sends the commits that changed this folder to the repository’s branch, as that repository’s own history (git subtree push)."
-                : "Merges the repository’s branch into this folder (git subtree pull). Conflicts stop it like a merge.",
-            fields: [("Repository URL", subtree.url ?? ""), ("Branch or tag", (push ? subtree.pushRef ?? subtree.ref : subtree.ref) ?? "")])
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            push ? L("Sends the commits that changed this folder to the repository’s branch, as that repository’s own history (git subtree push).")
+                : L("Merges the repository’s branch into this folder (git subtree pull). Conflicts stop it like a merge."),
+            fields: [(L("Repository URL"), subtree.url ?? ""), (L("Branch or tag"), (push ? subtree.pushRef ?? subtree.ref : subtree.ref) ?? "")])
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         let choices: [Bool?] = push ? [nil] : (subtree.squash == true ? [true, false] : [false, true])
         for squash in choices {
             let title = push ? "Push" : squash == true ? "Pull Squashed (--squash)" : "Pull"
@@ -92,10 +92,10 @@ extension RepositoryActions {
     func splitSubtree(_ subtree: SubtreeInfo) {
         let fallback = (subtree.dir as NSString).lastPathComponent + "-split"
         let alert = subtreeAlert("Split \(subtree.dir)",
-                                 "Creates a branch with only the history of this folder, its files at the top (git subtree split).",
+                                 L("Creates a branch with only the history of this folder, its files at the top (git subtree split)."),
                                  fields: [(fallback, "")])
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Create", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Create"), style: .default) { [weak self, weak alert] _ in
             let name = Self.values(alert).first ?? ""
             self?.runSubtree(["kind": "split", "dir": subtree.dir, "branch": name.isEmpty ? fallback : name],
                              failure: "Couldn’t Split the Subtree")

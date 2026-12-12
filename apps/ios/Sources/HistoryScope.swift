@@ -92,7 +92,7 @@ extension HistoryViewController {
         label.font = .preferredFont(forTextStyle: .footnote)
         label.textColor = .secondaryLabel
         label.lineBreakMode = .byTruncatingMiddle
-        let button = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Show All") { [weak self] _ in
+        let button = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Show All")) { [weak self] _ in
             self?.set(scope: .all)
         })
         button.configuration?.contentInsets = .zero

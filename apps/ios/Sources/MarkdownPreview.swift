@@ -208,7 +208,7 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
             let content = vertical(build(inner, depth: depth, removed: removed), spacing: 10)
             content.isHidden = !open
             let header = DetailsHeader(
-                title: summary.isEmpty ? NSAttributedString(string: "Details", attributes: [.font: UIFont.systemFont(ofSize: bodySize)])
+                title: summary.isEmpty ? NSAttributedString(string: L("Details"), attributes: [.font: UIFont.systemFont(ofSize: bodySize)])
                     : attributed(summary, size: bodySize, removed: removed),
                 open: open)
             header.onToggle = { [weak content] isOpen in

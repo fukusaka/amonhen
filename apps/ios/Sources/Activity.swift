@@ -209,7 +209,7 @@ struct ActivityView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter")
+        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: L("Filter"))
         .toolbar {
             if tab == .operations {
                 ToolbarItem(placement: .primaryAction) {
@@ -219,7 +219,7 @@ struct ActivityView: View {
                             Text("git").tag("git")
                             Text("Commands").tag("command")
                         }
-                        Toggle("Failures Only", isOn: $failuresOnly)
+                        Toggle(L("Failures Only"), isOn: $failuresOnly)
                         Divider()
                         ShareLink(item: ActivityExport(text: model.exportJSON()),
                                   preview: SharePreview("amonhen-activity.json")) {
@@ -273,7 +273,7 @@ struct ActivityView: View {
                     }
                     if r.record.ok == nil, r.record.cancellable {
                         Spacer()
-                        Button("Cancel Operation") { model.cancel(r) }
+                        Button(L("Cancel Operation")) { model.cancel(r) }
                             .buttonStyle(.bordered).controlSize(.small)
                     }
                 }
@@ -395,7 +395,7 @@ struct ActivityRecordView: View {
                 LabeledContent("Duration", value: record.record.duration.map { "\(ms($0)) ms" } ?? "…")
                 if !record.record.repo.isEmpty { LabeledContent("Repository", value: record.record.repo) }
             }
-            Section("Command") {
+            Section(L("Command")) {
                 Text(record.record.label).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
             }
             if let error = record.record.error {
@@ -418,10 +418,10 @@ extension RepositoryActions {
     /// 操作ログの新しいほうから `count` 個を戻す（macOS の Undo・Undo to Here）。先に確かめる。
     func undo(count: Int, label: String) {
         let title = count == 1 ? "Undo “\(label)”?" : "Undo the last \(count) operations?"
-        let alert = UIAlertController(title: title, message: "Returns HEAD and the branches to where they were.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Undo", style: .destructive) { [weak self] _ in
-            self?.perform(Array(repeating: ["op": "undo"], count: count), failure: "Couldn’t Undo")
+        let alert = UIAlertController(title: title, message: L("Returns HEAD and the branches to where they were."), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Undo"), style: .destructive) { [weak self] _ in
+            self?.perform(Array(repeating: ["op": "undo"], count: count), failure: L("Couldn’t Undo"))
         })
         host?.present(alert, animated: true)
     }

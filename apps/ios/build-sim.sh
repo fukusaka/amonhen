@@ -25,6 +25,8 @@ xcrun -sdk iphonesimulator swiftc $flags -parse-as-library -module-name AmonHen 
     -L build/kit -lAmonhenKit -L "$root/target/$target/release" -lamonhen_ffi_c -liconv -lc++ \
     -o "$app/AmonHen" $sources Sources/*.swift
 cp Info.plist "$app/"
+# 画面の訳（macOS のアプリと同じ。鍵はコードの中の英語の文）。
+cp -R $root/apps/macos/Localization/*.lproj "$app/"
 # アイコン: 1024 px の 1 枚から actool が大きさごとの絵を作る（snapshot 版は帯付きの絵。絵は scripts/make-icon.swift --ios）。
 icon=AppIcon
 case "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Info.plist)" in *.snapshot) icon=AppIcon-Snapshot ;; esac

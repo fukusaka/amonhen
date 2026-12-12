@@ -13,11 +13,11 @@ enum Backdrop {
 
         var title: String {
             switch self {
-            case .fill: "Fill the Window"
-            case .topLeft: "Top Left"
-            case .topRight: "Top Right"
-            case .bottomLeft: "Bottom Left"
-            case .bottomRight: "Bottom Right"
+            case .fill: L("Fill the Window")
+            case .topLeft: L("Top Left")
+            case .topRight: L("Top Right")
+            case .bottomLeft: L("Bottom Left")
+            case .bottomRight: L("Bottom Right")
             }
         }
     }

@@ -463,7 +463,7 @@ extension RepositoryActions {
     func checkoutPullRequest(_ pr: PullRequest, target: PullRequestTarget) {
         let alert = UIAlertController(title: "Checkout #\(pr.number)?", message: "“\(pr.title)” is checked out as a local branch.",
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: "Checkout", style: .default) { [self] _ in
             read("Couldn’t Check Out #\(pr.number)", { [repository] in
                 try GitHub.checkout(pr.number, target: target, in: repository)
@@ -519,7 +519,7 @@ extension RepositoryActions {
     /// メッセージから、base は既定のブランチから。
     func createPullRequest(from branch: String, pushed: Bool = false) {
         guard let link = gitHub, let target = link.target else { return }
-        read("Couldn’t Create the Pull Request", { [repository] in
+        read(L("Couldn’t Create the Pull Request"), { [repository] in
             try Self.pullRequestFacts(repository, branch: branch, link: link, target: target)
                 }) { [self] (facts: PullRequestFacts) in
             let (item, there, message, base) = (facts.item, facts.there, facts.message, facts.base)
@@ -535,7 +535,7 @@ extension RepositoryActions {
                                    actions: [("Push", .default, { [self] in
                                        perform([["op": "push", "remote": link.remote, "branch": branch, "remoteBranch": branch,
                                                  "force": false, "setUpstream": item.detail == nil]],
-                                               failure: "Couldn’t Push", succeeded: again)
+                                               failure: L("Couldn’t Push"), succeeded: again)
                                    })])
                     }
                 } else if item?.detail == nil || item?.gone == true {
@@ -553,14 +553,14 @@ extension RepositoryActions {
             ) { [weak self] answer in
                 self?.host?.dismiss(animated: true)
                 guard let self, let answer else { return }
-                read("Couldn’t Create the Pull Request", { [repository] in
+                read(L("Couldn’t Create the Pull Request"), { [repository] in
                     try GitHub.createPullRequest(target, branch: branch, title: answer.title, body: answer.body, base: answer.base,
                                                  draft: answer.draft, in: repository)
                 }) { url in
                     self.onReloadGitHub?()
-                    let done = UIAlertController(title: "Pull Request Created", message: url, preferredStyle: .alert)
-                    done.addAction(UIAlertAction(title: "Close", style: .cancel))
-                    done.addAction(UIAlertAction(title: "Open in Browser", style: .default) { _ in
+                    let done = UIAlertController(title: L("Pull Request Created"), message: url, preferredStyle: .alert)
+                    done.addAction(UIAlertAction(title: L("Close"), style: .cancel))
+                    done.addAction(UIAlertAction(title: L("Open in Browser"), style: .default) { _ in
                         if let link = URL(string: url) { UIApplication.shared.open(link) }
                     })
                     self.host?.present(done, animated: true)
@@ -612,20 +612,20 @@ struct CreatePullRequestView: View {
                 } footer: {
                     Text("From \(branch)")
                 }
-                Section("Body") {
+                Section(L("Body")) {
                     TextEditor(text: $message)
                         .frame(minHeight: 160)
                 }
                 Section {
-                    Toggle("Create as Draft", isOn: $draft)
+                    Toggle(L("Create as Draft"), isOn: $draft)
                 }
             }
             .navigationTitle("Create Pull Request")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { done(nil) } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { done(Answer(title: trimmed(title), body: message, base: trimmed(base), draft: draft)) }
+                    Button(L("Create")) { done(Answer(title: trimmed(title), body: message, base: trimmed(base), draft: draft)) }
                         // 題と base が空の間は押せない（macOS と同じ）。
                         .disabled(trimmed(title).isEmpty || trimmed(base).isEmpty)
                 }
@@ -648,10 +648,10 @@ struct CIChecksView: View {
 
     static func look(_ ci: PullRequest.CI) -> (symbol: String, color: Color, label: String) {
         switch ci {
-        case .passing: ("checkmark.circle.fill", .green, "CI: passed")
-        case .failing: ("xmark.circle.fill", .red, "CI: failed")
-        case .pending: ("circle.fill", .orange, "CI: running")
-        case .none: ("circle", .secondary, "No CI")
+        case .passing: ("checkmark.circle.fill", .green, L("CI: passed"))
+        case .failing: ("xmark.circle.fill", .red, L("CI: failed"))
+        case .pending: ("circle.fill", .orange, L("CI: running"))
+        case .none: ("circle", .secondary, L("No CI"))
         }
     }
 
@@ -715,7 +715,7 @@ struct CIChecksView: View {
             }
             HStack {
                 Spacer()
-                Button("Open on GitHub") {
+                Button(L("Open on GitHub")) {
                     UIApplication.shared.open(repo.webURL.appendingPathComponent("commit/\(sha)/checks"))
                 }
                 .controlSize(.small)

@@ -15,7 +15,7 @@ final class BundleSheet: UITableViewController, UIAdaptivePresentationController
     init(names: [String]) {
         what = names.isEmpty ? "HEAD and all branches and tags" : names.joined(separator: ", ")
         super.init(style: .insetGrouped)
-        title = "Save as Bundle"
+        title = L("Save as Bundle")
     }
 
     @available(*, unavailable)
@@ -25,13 +25,13 @@ final class BundleSheet: UITableViewController, UIAdaptivePresentationController
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.finish(nil) })
-        let button = UIBarButtonItem(title: "Save…", primaryAction: UIAction { [weak self] _ in
+        let button = UIBarButtonItem(title: L("Save…"), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             finish(.some(newer ? baseText : nil))
         })
         button.style = .done
         navigationItem.rightBarButtonItem = button
-        base.placeholder = "Tag, branch or commit"
+        base.placeholder = L("Tag, branch or commit")
         base.autocapitalizationType = .none
         base.autocorrectionType = .no
         base.clearButtonMode = .whileEditing
@@ -82,7 +82,7 @@ final class BundleSheet: UITableViewController, UIAdaptivePresentationController
         var content = cell.defaultContentConfiguration()
         switch indexPath.row {
         case 0:
-            content.text = "All history"
+            content.text = L("All history")
             cell.accessoryType = newer ? .none : .checkmark
         case 1:
             content.text = "Only commits after"
@@ -131,17 +131,17 @@ extension RepositoryActions {
                 try repository.info(["op": "bundlePreview", "refs": refs, "bases": bases], as: Preview.self)
             }) { [self] preview in
                 if preview.commits == 0 {
-                    return self.inform("Nothing to Save", "There are no commits to put in the bundle.")
+                    return self.inform(L("Nothing to Save"), L("There are no commits to put in the bundle."))
                 }
                 if preview.beyondShallow {
-                    return self.inform("Can’t Save the Bundle",
-                        "This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base.")
+                    return self.inform(L("Can’t Save the Bundle"),
+                        L("This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base."))
                 }
                 let write = { self.writeBundle(refs: refs, bases: bases, name: name) }
                 guard preview.contents > 0 else { return write() }
-                self.ask("Fetch File Contents First?",
+                self.ask(L("Fetch File Contents First?"),
                     "This is a partial clone: the contents of \(preview.more ? "\(preview.contents)+" : "\(preview.contents)") files in the bundle aren’t here yet. They are fetched from the remote in one go before the bundle is written.",
-                    actions: [("Fetch and Save", .default, write)])
+                    actions: [(L("Fetch and Save"), .default, write)])
             }
         }
         sheet.present(on: host)
@@ -182,26 +182,26 @@ extension RepositoryActions {
         }) { [self] check in
             if check.missing > 0 {
                 discard()
-                return inform("Can’t Fetch the Bundle",
+                return inform(L("Can’t Fetch the Bundle"),
                               "This repository lacks \(check.missing) commits the bundle needs (it has only the commits after them).")
             }
             let branches = check.refs.filter { $0.hasPrefix("refs/heads/") }.map { String($0.dropFirst(11)) }
             guard !branches.isEmpty else {
                 discard()
-                return inform("Nothing to Fetch", "The bundle has no branches.")
+                return inform(L("Nothing to Fetch"), L("The bundle has no branches."))
             }
             let shown = branches.prefix(5).joined(separator: ", ") + (branches.count > 5 ? ", …" : "")
             let alert = UIAlertController(
-                title: "Fetch from Bundle",
+                title: L("Fetch from Bundle"),
                 message: "\(url.lastPathComponent) has \(branches.count) branches (\(shown)). They are fetched under the name below, like a remote’s branches; tags aren’t fetched.",
                 preferredStyle: .alert)
             alert.addTextField { field in
                 field.text = check.name
-                field.placeholder = "Name"
+                field.placeholder = L("Name")
                 field.autocapitalizationType = .none
                 field.autocorrectionType = .no
             }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in discard() })
+            alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel) { _ in discard() })
             alert.addAction(UIAlertAction(title: "Fetch", style: .default) { [weak self, weak alert] _ in
                 let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
                 guard let self, !name.isEmpty else { return discard() }

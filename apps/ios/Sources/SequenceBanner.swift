@@ -72,7 +72,7 @@ final class SequenceBanner: UIView {
             (workingCopy, "Working Copy", #selector(openWorkingCopy)), (continueButton, "Continue", #selector(continueSequence)),
             (skip, "Skip", #selector(skipStep)), (abort, "Abort", #selector(abortSequence)),
             (retry, "Retry 3-Way", #selector(retryThreeWay)), (markResolved, "", #selector(markWithoutMarkersResolved)),
-            (reconnect, "Reconnect", #selector(reconnectRepository)),
+            (reconnect, L("Reconnect"), #selector(reconnectRepository)),
         ] {
             button.configuration?.title = name
             button.configuration?.buttonSize = .small
@@ -187,14 +187,14 @@ final class SequenceBanner: UIView {
         case let ("merge", branch?, from?): "Merging \(from) into \(branch)"
         case let ("cherry-pick", branch?, _): "Cherry-picking into \(branch)"
         case let ("squash", branch?, from?): "Squashing \(from) into \(branch)"
-        case ("squash", _, _): "Squash in progress"
+        case ("squash", _, _): L("Squash in progress")
         case let ("revert", branch?, _): "Reverting in \(branch)"
         case let ("am", branch?, _): "Applying patches to \(branch)"
-        case ("am", _, _): "Applying patches"
-        case ("rebase", _, _): "Rebase in progress"
-        case ("merge", _, _): "Merge in progress"
-        case ("cherry-pick", _, _): "Cherry-pick in progress"
-        default: "Revert in progress"
+        case ("am", _, _): L("Applying patches")
+        case ("rebase", _, _): L("Rebase in progress")
+        case ("merge", _, _): L("Merge in progress")
+        case ("cherry-pick", _, _): L("Cherry-pick in progress")
+        default: L("Revert in progress")
         }
         guard let current = s.current, let total = s.total else { return title }
         return "\(title) · step \(current) of \(total)"
@@ -224,7 +224,7 @@ final class SequenceBanner: UIView {
                 ? "\(subject ?? "") doesn’t apply. Apply it by hand and Continue, or Skip it."
                 : "\(subject ?? "") doesn’t apply. Retry it with a 3-way merge to resolve conflicts, apply it by hand and Continue, or Skip it."
         }
-        return "Conflicts resolved. Continue to finish, or Abort to go back to where you started."
+        return L("Conflicts resolved. Continue to finish, or Abort to go back to where you started.")
     }
 }
 
@@ -233,7 +233,7 @@ private extension UIFont {
 }
 
 extension RepositoryActions {
-    func continueSequence() { perform([["op": "continue"]], failure: "Couldn’t Continue") }
+    func continueSequence() { perform([["op": "continue"]], failure: L("Couldn’t Continue")) }
     func retryThreeWay() { perform([["op": "amThreeWay"]], failure: "Couldn’t Retry") }
     func skipStep() { perform([["op": "skip"]], failure: "Couldn’t Skip") }
     func abortSequence() { perform([["op": "abort"]], failure: "Couldn’t Abort") }

@@ -99,7 +99,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Close", style: .plain, target: self, action: #selector(closeTapped))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: L("Close"), style: .plain, target: self, action: #selector(closeTapped))
         result.delegate = self
         columns.axis = .horizontal
         columns.distribution = .fillEqually
@@ -195,9 +195,9 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         label.textAlignment = .center
         label.textColor = .secondaryLabel
         var config = UIButton.Configuration.bordered()
-        config.title = "Take Current File"
+        config.title = L("Take Current File")
         let ours = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.takeSide(ours: true) })
-        config.title = "Take Incoming File"
+        config.title = L("Take Incoming File")
         let theirs = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.takeSide(ours: false) })
         let stack = UIStackView(arrangedSubviews: [label, ours, theirs])
         stack.axis = .vertical
@@ -232,7 +232,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         let name = { (label: MergeSides.Label?, fallback: String) in
             label.map { $0.name.isEmpty ? fallback : "\(fallback) · \($0.name)" } ?? fallback
         }
-        panes = [(name(sides.labels?.current, "Current"), current), ("Result", result), (name(sides.labels?.incoming, "Incoming"), incoming)]
+        panes = [(name(sides.labels?.current, L("Current")), current), (L("Result"), result), (name(sides.labels?.incoming, L("Incoming")), incoming)]
         if showsBase, sides.base != nil { panes.insert(("Base", base), at: 0) }
         let wide = traitCollection.horizontalSizeClass == .regular
         let chosen = picker.selectedSegmentIndex
@@ -256,8 +256,8 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         switch view {
         case current: Self.role(sides?.labels?.current)
         case incoming: Self.role(sides?.labels?.incoming)
-        case base: "common ancestor"
-        default: "saved to the file"
+        case base: L("common ancestor")
+        default: L("saved to the file")
         }
     }
 
@@ -427,18 +427,18 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         position.text = count == 0 ? (originals.isEmpty ? "No conflicts" : "✓ All resolved") : "\(selected + 1) of \(count)"
         let enabled = !busy && sides != nil
         let previous = UIBarButtonItem(image: UIImage(systemName: "chevron.up"), primaryAction: UIAction { [weak self] _ in self?.step(-1) })
-        previous.accessibilityLabel = "Previous Conflict"
+        previous.accessibilityLabel = L("Previous Conflict")
         previous.isEnabled = enabled && count > 1
         let next = UIBarButtonItem(image: UIImage(systemName: "chevron.down"), primaryAction: UIAction { [weak self] _ in self?.step(1) })
-        next.accessibilityLabel = "Next Conflict"
+        next.accessibilityLabel = L("Next Conflict")
         next.isEnabled = enabled && count > 1
         let side = { (label: MergeSides.Label?, fallback: String) in label.map { $0.name.isEmpty ? fallback : "\(fallback) (\($0.name))" } ?? fallback }
         var choices: [UIMenuElement] = [
-            UIAction(title: "Take " + side(sides?.labels?.current, "Current")) { [weak self] _ in self?.resolve("ours") },
-            UIAction(title: "Take " + side(sides?.labels?.incoming, "Incoming")) { [weak self] _ in self?.resolve("theirs") },
+            UIAction(title: "Take " + side(sides?.labels?.current, L("Current"))) { [weak self] _ in self?.resolve("ours") },
+            UIAction(title: "Take " + side(sides?.labels?.incoming, L("Incoming"))) { [weak self] _ in self?.resolve("theirs") },
             UIAction(title: "Take Both (Current, Then Incoming)") { [weak self] _ in self?.resolve("both") },
         ]
-        if sides?.base != nil { choices.append(UIAction(title: "Use Base") { [weak self] _ in self?.resolve("base") }) }
+        if sides?.base != nil { choices.append(UIAction(title: L("Use Base")) { [weak self] _ in self?.resolve("base") }) }
         choices.append(UIMenu(options: .displayInline, children: [
             UIAction(title: "Magic Merge This Conflict", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.magicMerge(safe: false, one: true) },
         ]))
@@ -452,24 +452,24 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         let undo = UIBarButtonItem(title: nil, image: UIImage(systemName: "arrow.uturn.backward"), primaryAction: UIAction { [weak self] _ in
             self?.result.undoManager?.undo()
             self?.refresh(scroll: true)
-        }, menu: UIMenu(children: [UIAction(title: "Redo", image: UIImage(systemName: "arrow.uturn.forward"),
+        }, menu: UIMenu(children: [UIAction(title: L("Redo"), image: UIImage(systemName: "arrow.uturn.forward"),
                                              attributes: canRedo ? [] : .disabled) { [weak self] _ in
             self?.result.undoManager?.redo()
             self?.refresh(scroll: true)
         }]))
-        undo.accessibilityLabel = "Undo"
+        undo.accessibilityLabel = L("Undo")
         undo.isEnabled = enabled && (result.undoManager?.canUndo == true || canRedo)
         toolbarItems = [previous, next, .flexibleSpace(), magic, take, .flexibleSpace(), undo]
 
-        let resolveButton = UIBarButtonItem(title: "Mark Resolved", primaryAction: UIAction { [weak self] _ in self?.markResolved() })
+        let resolveButton = UIBarButtonItem(title: L("Mark Resolved"), primaryAction: UIAction { [weak self] _ in self?.markResolved() })
         resolveButton.style = .done
         resolveButton.isEnabled = enabled
         var more: [UIMenuElement] = [
-            UIAction(title: "Save", image: UIImage(systemName: "square.and.arrow.down"),
+            UIAction(title: L("Save"), image: UIImage(systemName: "square.and.arrow.down"),
                      attributes: changed ? [] : .disabled) { [weak self] _ in self?.save(stage: false) },
         ]
         if sides?.base != nil {
-            more.append(UIAction(title: "Show Base Column", state: showsBase ? .on : .off) { [weak self] _ in
+            more.append(UIAction(title: L("Show Base Column"), state: showsBase ? .on : .off) { [weak self] _ in
                 guard let self else { return }
                 showsBase.toggle()
                 picker.selectedSegmentIndex = UISegmentedControl.noSegment
@@ -477,26 +477,26 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
                 refresh(scroll: true)
             })
         }
-        more.append(UIAction(title: "Wrap Long Lines", image: UIImage(systemName: "arrow.turn.down.left"),
+        more.append(UIAction(title: L("Wrap Long Lines"), image: UIImage(systemName: "arrow.turn.down.left"),
                              state: DiffWrap.on ? .on : .off) { [weak self] _ in
             DiffWrap.on.toggle()
             self?.applyWraps()
             self?.updateBar()
         })
         more.append(UIMenu(options: .displayInline, children: [
-            UIAction(title: "Take Current File") { [weak self] _ in self?.confirmTakeSide(ours: true) },
-            UIAction(title: "Take Incoming File") { [weak self] _ in self?.confirmTakeSide(ours: false) },
+            UIAction(title: L("Take Current File")) { [weak self] _ in self?.confirmTakeSide(ours: true) },
+            UIAction(title: L("Take Incoming File")) { [weak self] _ in self?.confirmTakeSide(ours: false) },
         ]))
         if sides?.rerere == true {
-            more.append(UIAction(title: "Forget This Resolution", subtitle: "Brings the conflict back (git rerere forget)",
+            more.append(UIAction(title: L("Forget This Resolution"), subtitle: "Brings the conflict back (git rerere forget)",
                                  image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.forgetResolution() })
         }
-        more.append(UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+        more.append(UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
             UIPasteboard.general.string = self?.path
         })
         // iPad では、エディタを別の窓に出せる（macOS の Open in New Window）。
         if SceneDelegate.canOpenWindows, !inOwnWindow {
-            more.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus")) { [weak self] _ in
+            more.append(UIAction(title: L("Open in New Window"), image: UIImage(systemName: "macwindow.badge.plus")) { [weak self] _ in
                 self?.popOut()
             })
         }
@@ -603,9 +603,9 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         let left = Self.blocks(in: result.text).count
         guard left > 0 else { return save(stage: true) }
         let ask = UIAlertController(title: "Mark as resolved with \(left) \(left == 1 ? "conflict" : "conflicts") left?",
-                                    message: "The conflict markers stay in the file.", preferredStyle: .alert)
-        ask.addAction(UIAlertAction(title: "Mark Resolved", style: .destructive) { [weak self] _ in self?.save(stage: true) })
-        ask.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                                    message: L("The conflict markers stay in the file."), preferredStyle: .alert)
+        ask.addAction(UIAlertAction(title: L("Mark Resolved"), style: .destructive) { [weak self] _ in self?.save(stage: true) })
+        ask.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(ask, animated: true)
     }
 
@@ -625,12 +625,12 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     }
 
     private func confirmTakeSide(ours: Bool) {
-        let name = ours ? "Current" : "Incoming"
+        let name = ours ? "Current" : L("Incoming")
         let ask = UIAlertController(title: "Take the whole \(name) file?",
                                     message: "\(path) becomes the \(name) side and is marked resolved." + (changed ? " Your changes to Result are lost." : ""),
                                     preferredStyle: .alert)
         ask.addAction(UIAlertAction(title: "Take \(name)", style: .destructive) { [weak self] _ in self?.takeSide(ours: ours) })
-        ask.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        ask.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(ask, animated: true)
     }
 
@@ -675,9 +675,9 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
 
     @objc private func closeTapped() {
         guard changed else { return close() }
-        let ask = UIAlertController(title: "Close without saving?", message: "Your changes to Result are lost.", preferredStyle: .alert)
-        ask.addAction(UIAlertAction(title: "Close", style: .destructive) { [weak self] _ in self?.close() })
-        ask.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        let ask = UIAlertController(title: L("Close without saving?"), message: L("Your changes to Result are lost."), preferredStyle: .alert)
+        ask.addAction(UIAlertAction(title: L("Close"), style: .destructive) { [weak self] _ in self?.close() })
+        ask.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(ask, animated: true)
     }
 

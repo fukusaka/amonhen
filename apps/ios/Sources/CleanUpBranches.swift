@@ -40,7 +40,7 @@ extension RepositoryActions {
         }) { [self] cleanup, note in
             let base = cleanup.base ?? "main"
             guard !cleanup.branches.isEmpty else {
-                return inform("No Branches to Clean Up",
+                return inform(L("No Branches to Clean Up"),
                               "No branch is merged into \(base), merged by a pull request, or left without its upstream."
                                   + (note.map { "\n\n" + $0 } ?? ""))
             }
@@ -70,8 +70,8 @@ final class CleanUpBranchesSheet: UITableViewController {
         let base = cleanup.base ?? "main"
         let titles: [(String, String)] = [
             ("merged", "Merged into \(base)"),
-            ("pullRequest", "Merged by a pull request (squash or rebase)"),
-            ("gone", "Upstream gone, not merged (their own commits go with them)"),
+            ("pullRequest", L("Merged by a pull request (squash or rebase)")),
+            ("gone", L("Upstream gone, not merged (their own commits go with them)")),
         ]
         groups = titles.compactMap { reason, title in
             let branches = cleanup.branches.filter { $0.reason == reason }
@@ -87,7 +87,7 @@ final class CleanUpBranchesSheet: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Clean Up Branches"
+        title = L("Clean Up Branches")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "branch")
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
             self?.dismiss(animated: true)

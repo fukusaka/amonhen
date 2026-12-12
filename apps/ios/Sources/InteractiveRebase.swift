@@ -11,12 +11,12 @@ final class InteractiveRebaseViewController: UITableViewController {
 
         var title: String {
             switch self {
-            case .pick: "Keep"
-            case .reword: "Edit Message"
-            case .squash: "Combine with Older"
-            case .fixup: "Combine with Older, Keep Its Message"
-            case .drop: "Remove"
-            case .edit: "Stop to Change Files"
+            case .pick: L("Keep")
+            case .reword: L("Edit Message")
+            case .squash: L("Combine with Older")
+            case .fixup: L("Combine with Older, Keep Its Message")
+            case .drop: L("Remove")
+            case .edit: L("Stop to Change Files")
             }
         }
 
@@ -103,7 +103,7 @@ final class InteractiveRebaseViewController: UITableViewController {
     /// それを済ませた並びで開く（Apply までは変えない）。
     static func open(from start: String, actions: RepositoryActions, line: [(oid: String, merge: Bool)]?, change: Change? = nil) {
         guard let line, let end = line.firstIndex(where: { $0.oid == start }) else {
-            actions.inform("Couldn’t Start Interactive Rebase", "Only commits on HEAD’s first-parent line can be edited.")
+            actions.inform("Couldn’t Start Interactive Rebase", L("Only commits on HEAD’s first-parent line can be edited."))
             return
         }
         actions.read("Couldn’t Start Interactive Rebase", { [repository = actions.repository] in
@@ -134,7 +134,7 @@ final class InteractiveRebaseViewController: UITableViewController {
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
             self?.dismiss(animated: true)
         })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Apply", primaryAction: UIAction { [weak self] _ in
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Apply"), primaryAction: UIAction { [weak self] _ in
             self?.applyClicked()
         })
         navigationItem.rightBarButtonItem?.style = .done
@@ -257,7 +257,7 @@ final class InteractiveRebaseViewController: UITableViewController {
                 self?.editMessage(at: i)
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         if let popover = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
             popover.sourceView = cell
             popover.sourceRect = cell.bounds
@@ -325,7 +325,7 @@ final class InteractiveRebaseViewController: UITableViewController {
         } else {
             initial = rows[i].newMessage ?? rows[i].message
         }
-        let sheet = SyncSheet(title: combining ? "Message of the Combined Commit" : "Edit Message", ok: "Change")
+        let sheet = SyncSheet(title: combining ? "Message of the Combined Commit" : L("Edit Message"), ok: L("Change"))
         sheet.message = initial
         sheet.completion = { [weak self] choice, sheet in
             guard let self, choice == .ok, rows.indices.contains(i) else { return }
@@ -481,9 +481,9 @@ final class InteractiveRebaseViewController: UITableViewController {
         }) { [weak self] first, other in
             guard let self else { return }
             let configured = first?.updateRefs?.configured ?? false
-            let sheet = SyncSheet(title: "Apply These Changes?", ok: "Apply Changes")
+            let sheet = SyncSheet(title: L("Apply These Changes?"), ok: L("Apply Changes"))
             if other != nil {
-                sheet.pickers = [.init(title: "Stacked Branches", options: ["Move Them Too", "Leave Them"],
+                sheet.pickers = [.init(title: L("Stacked Branches"), options: ["Move Them Too", "Leave Them"],
                                        selected: configured ? 0 : 1)]
             }
             let moves = { (sheet: SyncSheet) in sheet.pickers.isEmpty ? configured : sheet.pickers[0].selected == 0 }

@@ -9,7 +9,7 @@ extension RepositoryActions {
         read("Couldn’t List the Ignored Files", { [repository] in
             try repository.info(["op": "ignoredFiles"], as: Ignored.self).paths
         }) { [self] paths in
-            guard !paths.isEmpty else { return inform("No Ignored Files", "Nothing in the working tree matches .gitignore.") }
+            guard !paths.isEmpty else { return inform(L("No Ignored Files"), L("Nothing in the working tree matches .gitignore.")) }
             let sheet = IgnoredFilesSheet(paths: paths) { [self] in
                 perform([["op": "deleteIgnored", "paths": paths]], failure: "Couldn’t Delete the Ignored Files")
             }
@@ -44,7 +44,7 @@ final class IgnoredFilesSheet: UITableViewController {
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
             self?.dismiss(animated: true)
         })
-        let delete = UIBarButtonItem(title: "Delete", primaryAction: UIAction { [weak self] _ in
+        let delete = UIBarButtonItem(title: L("Delete"), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             dismiss(animated: true) { self.onDelete() }
         })

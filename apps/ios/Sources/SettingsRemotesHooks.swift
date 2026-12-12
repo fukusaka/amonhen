@@ -19,7 +19,7 @@ struct RemoteEntry: Decodable, Hashable, Identifiable {
             return name
         }
         if lower.hasPrefix("/") || lower.hasPrefix("./") || lower.hasPrefix("../") || lower.hasPrefix("~") || lower.hasPrefix("file://") {
-            return "A path"
+            return L("A path")
         }
         // Windows のドライブ（C:/x・C:\x）は git でもパス。
         let chars = Array(url.prefix(2))
@@ -147,14 +147,14 @@ struct RemotesPage: View {
                     Button { sheet = SheetTarget(remote: remote) } label: { cell(remote) }
                         .foregroundStyle(Color.primary)
                         .swipeActions {
-                            Button("Remove", role: .destructive) { removing = remote.name }
+                            Button(L("Remove"), role: .destructive) { removing = remote.name }
                             Button("Prune") { pruning = remote.name }.tint(.orange)
                         }
                         .contextMenu {
-                            Button("Edit…", systemImage: "pencil") { sheet = SheetTarget(remote: remote) }
+                            Button(L("Edit…"), systemImage: "pencil") { sheet = SheetTarget(remote: remote) }
                             Button("Prune…", systemImage: "scissors") { pruning = remote.name }
                             Divider()
-                            Button("Remove…", systemImage: "trash", role: .destructive) { removing = remote.name }
+                            Button(L("Remove…"), systemImage: "trash", role: .destructive) { removing = remote.name }
                         }
                 }
                 if model.remotes.isEmpty, model.loaded {
@@ -167,14 +167,14 @@ struct RemotesPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { sheet = SheetTarget(remote: nil) } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add Remote")
+                    .accessibilityLabel(L("Add Remote"))
             }
         }
         .sheet(item: $sheet) { target in
             RemoteSheetView(model: model, remote: target.remote, apply: { model.changeRemote($0, failure: $1) }) { removing = $0 }
         }
         .alert(pruning.map { "Prune \($0)?" } ?? "", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } })) {
-            Button("Cancel", role: .cancel) {}
+            Button(L("Cancel"), role: .cancel) {}
             Button("Prune", role: .destructive) {
                 if let pruning { model.changeRemote([["kind": "prune", "name": pruning]], failure: "Couldn’t Prune") }
             }
@@ -182,8 +182,8 @@ struct RemotesPage: View {
             Text("Removes the remote-tracking branches whose branches are gone from \(pruning ?? "") (git remote prune). This can’t be undone.")
         }
         .alert(removing.map { "Remove \($0)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
-            Button("Cancel", role: .cancel) {}
-            Button("Remove Remote", role: .destructive) {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Remove Remote"), role: .destructive) {
                 if let removing { model.changeRemote([["kind": "remove", "name": removing]], failure: "Couldn’t Remove the Remote") }
             }
         } message: {
@@ -240,13 +240,13 @@ struct RemoteSheetView: View {
         NavigationStack {
             Form {
                 Section {
-                    field("Name", $name, prompt: "origin")
-                    field("Fetch URL", $fetchUrl, prompt: "git@host:owner/repo.git")
-                    field("Push URL", $pushUrl, prompt: "Same as the fetch URL")
+                    field(L("Name"), $name, prompt: "origin")
+                    field(L("Fetch URL"), $fetchUrl, prompt: "git@host:owner/repo.git")
+                    field(L("Push URL"), $pushUrl, prompt: L("Same as the fetch URL"))
                     LabeledContent("Points to", value: RemoteEntry.kind(of: fetchUrl))
                 }
                 Section {
-                    Button("Check Connection") { check() }.disabled(trimmed(fetchUrl).isEmpty || checking)
+                    Button(L("Check Connection")) { check() }.disabled(trimmed(fetchUrl).isEmpty || checking)
                     if checking {
                         HStack { ProgressView(); Text("Connecting…").foregroundStyle(.secondary) }
                     } else if let r = checkResult {
@@ -255,7 +255,7 @@ struct RemoteSheetView: View {
                 }
                 if let remote {
                     Section {
-                        Button("Remove…", role: .destructive) {
+                        Button(L("Remove…"), role: .destructive) {
                             dismiss()
                             remove(remote.name)
                         }
@@ -265,7 +265,7 @@ struct RemoteSheetView: View {
             .navigationTitle(remote == nil ? "Add Remote" : "Edit Remote")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(remote == nil ? "Add" : "Save") { save() }.disabled(!canSave)
                 }
@@ -341,7 +341,7 @@ struct HooksLFSPage: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        Toggle("Enabled", isOn: Binding(get: { hook.enabled }, set: { model.setHookEnabled(hook.name, $0) }))
+                        Toggle(L("Enabled"), isOn: Binding(get: { hook.enabled }, set: { model.setHookEnabled(hook.name, $0) }))
                             .labelsHidden()
                             .disabled(model.writing > 0)
                     }
@@ -349,10 +349,10 @@ struct HooksLFSPage: View {
                 if model.hooks.isEmpty, model.loaded {
                     Text(model.hooksPath.map { $0.hasPrefix("/") || $0.hasPrefix("~")
                         ? "core.hooksPath (\($0)) is outside the working tree, so its contents can’t be shown."
-                        : "No hooks. .sample files aren’t counted." } ?? "No hooks. .sample files aren’t counted.")
+                        : L("No hooks. .sample files aren’t counted.") } ?? L("No hooks. .sample files aren’t counted."))
                         .foregroundStyle(.secondary)
                 }
-                Button("Create Hook…") { creating = true }
+                Button(L("Create Hook…")) { creating = true }
                     .disabled(model.hooks.count == HookEntry.allNames.count || model.writing > 0)
             } header: {
                 Text("Hooks")
@@ -370,14 +370,14 @@ struct HooksLFSPage: View {
                     Text(pattern).font(.system(.body, design: .monospaced))
                         .swipeActions {
                             if model.lfs {
-                                Button("Remove", role: .destructive) { model.lfsTrack(pattern, false) }
+                                Button(L("Remove"), role: .destructive) { model.lfsTrack(pattern, false) }
                             }
                         }
                 }
                 if model.lfsPatterns.isEmpty, model.loaded {
                     Text("No LFS patterns in .gitattributes.").foregroundStyle(.secondary)
                 }
-                Button("Track Pattern…") { pattern = ""; tracking = true }.disabled(!model.lfs || model.writing > 0)
+                Button(L("Track Pattern…")) { pattern = ""; tracking = true }.disabled(!model.lfs || model.writing > 0)
             } header: {
                 Text("LFS")
             }
@@ -387,7 +387,7 @@ struct HooksLFSPage: View {
                 HookScriptView(model: model, name: hook.name) { showing = nil }
             }
         }
-        .confirmationDialog("Create Hook", isPresented: $creating, titleVisibility: .visible) {
+        .confirmationDialog(L("Create Hook"), isPresented: $creating, titleVisibility: .visible) {
             let present = Set(model.hooks.map(\.name))
             ForEach(HookEntry.allNames.filter { !present.contains($0) }, id: \.self) { name in
                 let when = HookEntry.when(name)
@@ -398,13 +398,13 @@ struct HooksLFSPage: View {
         } message: {
             Text("Puts a #!/bin/sh skeleton in place and makes it executable.")
         }
-        .alert("Track Pattern", isPresented: $tracking) {
+        .alert(L("Track Pattern"), isPresented: $tracking) {
             TextField("*.psd", text: $pattern)
                 .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Track") {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Track")) {
                 let p = pattern.trimmingCharacters(in: .whitespaces)
                 if !p.isEmpty { model.lfsTrack(p, true) }
             }
@@ -447,11 +447,11 @@ private struct HookScriptView: View {
         .interactiveDismissDisabled(changed)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(changed ? "Cancel" : "Done") { changed ? (confirmingDiscard = true) : close() }
+                Button(changed ? "Cancel" : L("Done")) { changed ? (confirmingDiscard = true) : close() }
             }
             if original != nil {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button(L("Save")) {
                         saving = true
                         model.saveHook(name, text) { saved in
                             saving = false
@@ -463,7 +463,7 @@ private struct HookScriptView: View {
             }
         }
         .confirmationDialog("Discard your changes to \(name)?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Discard Changes", role: .destructive) { close() }
+            Button(L("Discard Changes"), role: .destructive) { close() }
         }
         .onAppear {
             model.hookText(name) {

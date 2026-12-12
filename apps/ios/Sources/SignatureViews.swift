@@ -85,7 +85,7 @@ enum SignatureStatus: Hashable {
         case .bad: "Bad signature"
         case .noKey: "No key"
         case .unsupported: "Can’t verify"
-        case .pending: "Checking…"
+        case .pending: L("Checking…")
         }
     }
 
@@ -93,20 +93,20 @@ enum SignatureStatus: Hashable {
         switch self {
         case let .verified(trust):
             trust >= 3 ? (tag ? "This tag has a valid signature from a trusted key." : "This commit has a valid signature from a trusted key.")
-                : tag ? "This tag has a valid signature. The key’s trust is marginal (partly trusted)."
-                : "This commit has a valid signature. The key’s trust is marginal (partly trusted)."
-        case .untrusted: "The signature is valid, but the key’s trust isn’t set. Check who owns the key and set its trust to make it Verified."
+                : tag ? L("This tag has a valid signature. The key’s trust is marginal (partly trusted).")
+                : L("This commit has a valid signature. The key’s trust is marginal (partly trusted).")
+        case .untrusted: L("The signature is valid, but the key’s trust isn’t set. Check who owns the key and set its trust to make it Verified.")
         case .signerMismatch:
-            tag ? "The signature is valid, but the tagger’s email address isn’t listed on the signing key. Someone other than the tagger may have signed it."
-                : "The signature is valid, but the committer’s email address isn’t listed on the signing key. Someone other than the committer may have signed it."
-        case .expired: "The signature or the key has expired. It may have been valid when it was signed."
-        case .revoked: "The signing key has been revoked. This signature can’t be trusted."
+            tag ? L("The signature is valid, but the tagger’s email address isn’t listed on the signing key. Someone other than the tagger may have signed it.")
+                : L("The signature is valid, but the committer’s email address isn’t listed on the signing key. Someone other than the committer may have signed it.")
+        case .expired: L("The signature or the key has expired. It may have been valid when it was signed.")
+        case .revoked: L("The signing key has been revoked. This signature can’t be trusted.")
         case .bad:
-            tag ? "The signature is invalid. The tag was changed after it was signed, or the signature is corrupt."
-                : "The signature is invalid. The commit was changed after it was signed, or the signature is corrupt."
-        case .noKey: "There’s no public key to verify the signature (it isn’t in the GPG keyring or the SSH allowed signers)."
-        case .unsupported: "This git can’t verify SSH signatures. It needs git 2.34 or later."
-        case .pending: "Verifying the signature."
+            tag ? L("The signature is invalid. The tag was changed after it was signed, or the signature is corrupt.")
+                : L("The signature is invalid. The commit was changed after it was signed, or the signature is corrupt.")
+        case .noKey: L("There’s no public key to verify the signature (it isn’t in the GPG keyring or the SSH allowed signers).")
+        case .unsupported: L("This git can’t verify SSH signatures. It needs git 2.34 or later.")
+        case .pending: L("Verifying the signature.")
         }
     }
 }
@@ -210,7 +210,7 @@ struct SignatureDetailView: View {
     private var rows: [Row] {
         var rows: [Row] = []
         if let s = signature {
-            if !s.signer.isEmpty { rows.append(Row(label: "Signer", value: s.signer)) }
+            if !s.signer.isEmpty { rows.append(Row(label: L("Signer"), value: s.signer)) }
             let label = tag == nil ? "Committer email" : "Tagger email"
             switch CommitterMatch(emails: s.emails, committerEmail: committerEmail) {
             case let .matched(email):
@@ -221,7 +221,7 @@ struct SignatureDetailView: View {
                 rows.append(Row(label: label, value: "Not listed on the key (\(committerEmail))", color: .orange))
             case .unknown:
                 if !committerEmail.isEmpty {
-                    rows.append(Row(label: label, value: "Can’t check: the key’s email addresses can’t be read", color: .secondary))
+                    rows.append(Row(label: label, value: L("Can’t check: the key’s email addresses can’t be read"), color: .secondary))
                 }
             }
             let others = s.emails.filter { $0.email.lowercased() != committerEmail.lowercased() }
@@ -229,20 +229,20 @@ struct SignatureDetailView: View {
                 let lines = others.map { e in
                     e.validity == "r" ? "\(e.email) (revoked)" : e.validity == "e" ? "\(e.email) (expired)" : e.email
                 }
-                rows.append(Row(label: "Other IDs on the key", value: lines.joined(separator: "\n")))
+                rows.append(Row(label: L("Other IDs on the key"), value: lines.joined(separator: "\n")))
             }
         }
         rows.append(Row(label: "Format", value: kind == "ssh" ? "SSH" : kind == "x509" ? "X.509 (S/MIME)" : "GPG (OpenPGP)"))
         if let s = signature {
             if !s.key.isEmpty { rows.append(Row(label: kind == "ssh" ? "Public Key" : "Key ID", value: s.key, mono: true)) }
             if !s.fingerprint.isEmpty, s.fingerprint != s.key {
-                rows.append(Row(label: "Fingerprint", value: Self.grouped(s.fingerprint), mono: true))
+                rows.append(Row(label: L("Fingerprint"), value: Self.grouped(s.fingerprint), mono: true))
             }
-            if kind != "ssh", !s.trust.isEmpty { rows.append(Row(label: "Trust", value: Self.trustText(s.trust))) }
+            if kind != "ssh", !s.trust.isEmpty { rows.append(Row(label: L("Trust"), value: Self.trustText(s.trust))) }
         }
         let keys = kind == "ssh" ? "allowed signers" : "~/.gnupg"
-        rows.append(Row(label: "Checked on", value: "\(keys) on \(host) (SSH host)"))
-        if let tag, !tag.message.isEmpty { rows.append(Row(label: "Message", value: tag.message)) }
+        rows.append(Row(label: L("Checked on"), value: "\(keys) on \(host) (SSH host)"))
+        if let tag, !tag.message.isEmpty { rows.append(Row(label: L("Message"), value: tag.message)) }
         return rows
     }
 

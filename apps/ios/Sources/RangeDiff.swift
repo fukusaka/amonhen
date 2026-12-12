@@ -38,7 +38,7 @@ final class RangeDiffViewController: UITableViewController {
     }
 
     private func updateBar() {
-        let filter = UIAction(title: "Changes Only", image: UIImage(systemName: "line.3.horizontal.decrease"),
+        let filter = UIAction(title: L("Changes Only"), image: UIImage(systemName: "line.3.horizontal.decrease"),
                               state: changesOnly ? .on : .off) { [weak self] _ in
             guard let self else { return }
             changesOnly.toggle()
@@ -46,7 +46,7 @@ final class RangeDiffViewController: UITableViewController {
             updateBar()
         }
         let edit = UIAction(title: "Edit Ranges…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.editRanges() }
-        let close = UIAction(title: "Close Range Diff", image: UIImage(systemName: "xmark")) { [weak self] _ in self?.onClose?() }
+        let close = UIAction(title: L("Close Range Diff"), image: UIImage(systemName: "xmark")) { [weak self] _ in self?.onClose?() }
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"),
                                                             menu: UIMenu(children: [filter, edit, UIMenu(options: .displayInline, children: [close])]))
     }
@@ -57,7 +57,7 @@ final class RangeDiffViewController: UITableViewController {
     func open(previousOf branch: String?) {
         request += 1
         let request = request, repository = repository
-        show([], ranges: [], summary: "Looking for the previous version…")
+        show([], ranges: [], summary: L("Looking for the previous version…"))
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try repository.previousVersion(branch: branch) }
             DispatchQueue.main.async { [weak self] in
@@ -81,7 +81,7 @@ final class RangeDiffViewController: UITableViewController {
         request += 1
         let request = request, repository = repository
         self.ranges = ranges
-        summary = [text, "Comparing…"].compactMap { $0 }.joined(separator: "\n")
+        summary = [text, L("Comparing…")].compactMap { $0 }.joined(separator: "\n")
         updateHeader(counts: nil)
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try repository.rangeDiff(ranges) }
@@ -105,8 +105,8 @@ final class RangeDiffViewController: UITableViewController {
             field.autocorrectionType = .no
             field.font = .monospacedSystemFont(ofSize: UIFont.systemFontSize, weight: .regular)
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Compare", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Compare"), style: .default) { [weak self, weak alert] _ in
             let ranges = (alert?.textFields?.first?.text ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
             if !ranges.isEmpty { self?.open(ranges: ranges) }
         })
@@ -126,8 +126,8 @@ final class RangeDiffViewController: UITableViewController {
         var count: [RangePair.Status: Int] = [:]
         for p in next { count[p.status, default: 0] += 1 }
         let counts = next.isEmpty && !ranges.isEmpty
-            ? "No commits to compare"
-            : [(RangePair.Status.same, "same"), (.changed, "changed"), (.removed, "removed"), (.added, "added")]
+            ? L("No commits to compare")
+            : [(RangePair.Status.same, L("same")), (.changed, L("changed")), (.removed, L("removed")), (.added, L("added"))]
                 .compactMap { status, word in count[status].map { "\($0) \(word)" } }
                 .joined(separator: " · ")
         updateHeader(counts: counts)
@@ -220,7 +220,7 @@ final class RangeDiffViewController: UITableViewController {
                 guard let side, let id = Data(hex: side.oid) else { continue }
                 items.append(UIAction(title: title, image: UIImage(systemName: "doc.text.magnifyingglass")) { _ in self?.openCommit?(id) })
             }
-            for (title, side) in [("Copy Old Commit ID", pair.old), ("Copy New Commit ID", pair.new)] {
+            for (title, side) in [(L("Copy Old Commit ID"), pair.old), (L("Copy New Commit ID"), pair.new)] {
                 guard let oid = side?.oid else { continue }
                 items.append(UIAction(title: title, image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = oid })
             }

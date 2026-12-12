@@ -24,9 +24,9 @@ enum PullMode: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .git: "Follow git’s settings"
-        case .merge: "Merge"
-        case .rebase: "Rebase"
+        case .git: L("Follow git’s settings")
+        case .merge: L("Merge")
+        case .rebase: L("Rebase")
         case .fastForwardOnly: "Fast-Forward Only"
         }
     }
@@ -296,7 +296,7 @@ final class SyncSheet: UITableViewController {
             content.secondaryTextProperties.color = .secondaryLabel
             cell.accessoryType = .disclosureIndicator
         } else if range.commits.isEmpty {
-            content.text = "None"
+            content.text = L("None")
             content.textProperties.color = .secondaryLabel
         } else if row < range.commits.count {
             let commit = range.commits[row]
@@ -505,7 +505,7 @@ final class RepositoryActions {
             title: status.map { $0.branch ?? "Detached HEAD" } ?? "…",
             primaryAction: UIAction { [weak self] _ in self?.switchBranch() },
             menu: UIMenu(children: [
-                UIAction(title: "Go to HEAD", image: UIImage(systemName: "scope")) { [weak self] _ in self?.onGoToHead?() },
+                UIAction(title: L("Go to HEAD"), image: UIImage(systemName: "scope")) { [weak self] _ in self?.onGoToHead?() },
                 UIDeferredMenuElement.uncached { [weak self] provide in
                     provide([UIMenu(title: "History", options: .displayInline, children: self?.historyScopeMenu?() ?? [])])
                 },
@@ -519,19 +519,19 @@ final class RepositoryActions {
             title: "Fetch", image: UIImage(systemName: "arrow.trianglehead.2.clockwise"),
             primaryAction: UIAction { [weak self] _ in self?.fetch() },
             menu: UIMenu(children: [
-                UIAction(title: "Refresh", image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in self?.onRefresh?() },
-                UIAction(title: "Rebuild History", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
+                UIAction(title: L("Refresh"), image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in self?.onRefresh?() },
+                UIAction(title: L("Rebuild History"), image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
                     self?.onRebuildHistory?()
                 },
-                UIAction(title: "Verify Signatures Again", image: UIImage(systemName: "checkmark.seal")) { [weak self] _ in
+                UIAction(title: L("Verify Signatures Again"), image: UIImage(systemName: "checkmark.seal")) { [weak self] _ in
                     self?.onVerifySignaturesAgain?()
                 },
                 // bundle（macOS の Repository > Save Repository as Bundle…。iOS はメニューバーがないのでここに置く）。
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Save Repository as Bundle…", image: UIImage(systemName: "shippingbox")) { [weak self] _ in
+                    UIAction(title: L("Save Repository as Bundle…"), image: UIImage(systemName: "shippingbox")) { [weak self] _ in
                         self?.saveBundle(refs: [], names: [], label: "all")
                     },
-                    UIAction(title: "Fetch from Bundle…", image: UIImage(systemName: "shippingbox.and.arrow.backward")) { [weak self] _ in
+                    UIAction(title: L("Fetch from Bundle…"), image: UIImage(systemName: "shippingbox.and.arrow.backward")) { [weak self] _ in
                         self?.fetchFromBundle()
                     },
                 ]),
@@ -543,7 +543,7 @@ final class RepositoryActions {
                 ]),
                 // パッチ（macOS の Repository › Apply Patch…）。
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Apply Patch…", image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in
+                    UIAction(title: L("Apply Patch…"), image: UIImage(systemName: "doc.badge.plus")) { [weak self] _ in
                         self?.chooseAndApplyPatches()
                     },
                 ]),
@@ -570,12 +570,12 @@ final class RepositoryActions {
         }
         // 最後の操作を戻す（macOS のツールバーの Undo と同じ。戻すものがなければ押せない）。
         let undo = UIBarButtonItem(
-            title: "Undo", image: UIImage(systemName: "arrow.uturn.backward"),
+            title: L("Undo"), image: UIImage(systemName: "arrow.uturn.backward"),
             primaryAction: UIAction { [weak self] _ in self?.undoWithConfirmation() })
         // 戻すものがないときも同じく、薄く描いて押したら「Nothing to Undo」と言う（undoWithConfirmation が言う）。
         undo.isEnabled = running == 0
         if undoLabel == nil { undo.tintColor = .tertiaryLabel }
-        undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? "Nothing to Undo"
+        undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? L("Nothing to Undo")
         var right = [push, pull, fetch, undo]
         if running > 0 {
             // 実行中の操作の数（macOS の Activity のツールチップと同じ）。2 つ以上なら回るものの横に数も出す。
@@ -678,13 +678,13 @@ final class RepositoryActions {
     /// （ボタン）。git の全文とどうすればよいかは Details。取り消したときは短く。
     func showFailure(_ failure: OperationFailure, title: String) {
         if CoreLanguage.isCancelled(failure.message) {
-            return Toast.show("Operation Cancelled", symbol: "stop.circle", in: (host?.navigationController ?? host)?.view ?? UIView())
+            return Toast.show(L("Operation Cancelled"), symbol: "stop.circle", in: (host?.navigationController ?? host)?.view ?? UIView())
         }
         let alert = UIAlertController(title: title, message: failure.summary, preferredStyle: .alert)
         for remedy in failure.remedies(local: false) {
             alert.addAction(UIAlertAction(title: remedy.title, style: .default) { [weak self] _ in self?.run(remedy, failure, title: title) })
         }
-        alert.addAction(UIAlertAction(title: "Details", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: L("Details"), style: .default) { [weak self] _ in
             let text = [failure.kind == nil ? nil : failure.summary, failure.advice, failure.message]
                 .compactMap { $0 }.joined(separator: "\n\n")
             self?.inform(title, text)
@@ -713,7 +713,7 @@ final class RepositoryActions {
     func ask(_ title: String, _ message: String?, actions: [(String, UIAlertAction.Style, () -> Void)]) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         for (name, style, action) in actions { alert.addAction(UIAlertAction(title: name, style: style) { _ in action() }) }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         host?.present(alert, animated: true)
     }
 
@@ -731,7 +731,7 @@ final class RepositoryActions {
             let result = Result { try repository.run(json: #"{"op":"fetch"}"#) }
             DispatchQueue.main.async { [self] in
                 if case let .failure(error) = result {
-                    showFailure(OperationFailure(error, command: ["op": "fetch"]), title: "Couldn’t Fetch Automatically")
+                    showFailure(OperationFailure(error, command: ["op": "fetch"]), title: L("Couldn’t Fetch Automatically"))
                 } else {
                     updateCommitGraph()
                 }
@@ -744,7 +744,7 @@ final class RepositoryActions {
     /// どこから取るかを確かめてから取る（リモートがいくつもあれば、すべてか 1 つかを選ぶ）。
     func fetch() {
         struct Entries: Decodable { struct Entry: Decodable { let key: String; let value: String }; let entries: [Entry] }
-        read("Couldn’t Fetch", { [repository] in
+        read(L("Couldn’t Fetch"), { [repository] in
             (try self.remotes(), (try? repository.info(["op": "configList"], as: Entries.self))?.entries ?? [])
         }) { [self] remotes, entries in
             guard !remotes.isEmpty else { return inform("Can’t Fetch", "This repository has no remotes.") }
@@ -766,11 +766,11 @@ final class RepositoryActions {
             if remotes.count == 1 {
                 let line = pruneLine(remotes)
                 return ask("Fetch from \(remotes[0])?", line.isEmpty ? nil : line, actions: [("Fetch", .default, { [self] in
-                    perform([["op": "fetch"]], failure: "Couldn’t Fetch")
+                    perform([["op": "fetch"]], failure: L("Couldn’t Fetch"))
                 })])
             }
-            let sheet = SyncSheet(title: "Fetch?", ok: "Fetch")
-            sheet.pickers = [.init(title: "From", options: ["All Remotes (\(remotes.joined(separator: ", ")))"] + remotes)]
+            let sheet = SyncSheet(title: L("Fetch?"), ok: "Fetch")
+            sheet.pickers = [.init(title: L("From"), options: ["All Remotes (\(remotes.joined(separator: ", ")))"] + remotes)]
             sheet.note = pruneLine(remotes)
             sheet.update = { sheet in
                 let picked = sheet.pickers[0].selected
@@ -781,7 +781,7 @@ final class RepositoryActions {
                 var command: [String: Any] = ["op": "fetch"]
                 let picked = sheet.pickers[0].selected
                 if picked > 0 { command["remote"] = remotes[picked - 1] }
-                perform([command], failure: "Couldn’t Fetch")
+                perform([command], failure: L("Couldn’t Fetch"))
             }
             if let host { sheet.present(on: host) }
         }
@@ -831,7 +831,7 @@ final class RepositoryActions {
     /// 取り込むコミットと取り込み方を見せてから取り込む。上流がなければ取り込み元を選び、それを上流にして取り込む。
     func pull() {
         struct Defaults: Decodable { let pull: String; let pullRefuses: String? }
-        read("Couldn’t Pull", { [repository] in
+        read(L("Couldn’t Pull"), { [repository] in
             let state = try self.syncState()
             let defaults = try? repository.info(["op": "syncDefaults"], as: Defaults.self)
             // 取り込み方ごとの前と後の絵の材料（取り込むものがあるときだけ。読めなければ絵なし）。
@@ -854,7 +854,7 @@ final class RepositoryActions {
             }
             return (state, defaults, previews, forecast)
         }) { [self] state, defaults, previews, forecast in
-            guard let branch = state.status.branch else { return inform("Can’t Pull", "HEAD is detached (on no branch).") }
+            guard let branch = state.status.branch else { return inform("Can’t Pull", L("HEAD is detached (on no branch).")) }
             let upstream = state.upstream
             var sources: [String] = []
             if upstream == nil {
@@ -862,7 +862,7 @@ final class RepositoryActions {
                 let same = { (name: String) in name.split(separator: "/", maxSplits: 1).last.map(String.init) == branch }
                 sources = remotes.filter(same) + remotes.filter { !same($0) }
                 guard !sources.isEmpty else {
-                    return inform("No remote branch to pull from", "Fetch, or add a remote in the repository’s settings.")
+                    return inform(L("No remote branch to pull from"), "Fetch, or add a remote in the repository’s settings.")
                 }
             }
             let (outgoing, incoming) = (state.outgoing, state.incoming)
@@ -875,13 +875,13 @@ final class RepositoryActions {
             let title = upstream.map { incoming.count > 0 ? "Pull \(commits(incoming.count)) from \($0)?" : "Pull from \($0)?" }
                 ?? "Pull into \(branch)?"
             let sheet = SyncSheet(title: title, ok: "Pull")
-            if !sources.isEmpty { sheet.pickers.append(.init(title: "From", options: sources)) }
+            if !sources.isEmpty { sheet.pickers.append(.init(title: L("From"), options: sources)) }
             let modes = PullMode.allCases
-            sheet.pickers.append(.init(title: "Integrate with", options: modes.map {
+            sheet.pickers.append(.init(title: L("Integrate with"), options: modes.map {
                 $0 == .git ? "\($0.title) (\(unset ? "not set" : byGit.title))" : $0.title
             }))
             if upstream != nil {
-                sheet.lists = [("Commits to pull", incoming), ("Commits only here", outgoing)]
+                sheet.lists = [(L("Commits to pull"), incoming), (L("Commits only here"), outgoing)]
             }
             let drawings = previews.drawings(branch: branch)
             sheet.update = { sheet in
@@ -892,9 +892,9 @@ final class RepositoryActions {
                 if upstream == nil {
                     lines.append("Sets \(sources[sheet.pickers[0].selected]) as the upstream, then pulls.")
                 } else if mode == .git && refused {
-                    blocked = "git won’t pull: the branches have diverged, and neither pull.rebase nor pull.ff says how to reconcile them. Choose Merge or Rebase for this pull (your settings stay as they are)."
+                    blocked = L("git won’t pull: the branches have diverged, and neither pull.rebase nor pull.ff says how to reconcile them. Choose Merge or Rebase for this pull (your settings stay as they are).")
                 } else if incoming.count == 0 {
-                    lines.append("Nothing new as of the last Fetch (Pull fetches first).")
+                    lines.append(L("Nothing new as of the last Fetch (Pull fetches first)."))
                 } else if outgoing.count == 0 {
                     lines.append("Moves \(branch) forward (fast-forward).")
                 } else {
@@ -926,7 +926,7 @@ final class RepositoryActions {
                     ["op": "configSet", "key": "branch.\(branch).remote", "value": String(picked[..<slash])],
                     ["op": "configSet", "key": "branch.\(branch).merge", "value": "refs/heads/" + String(picked[picked.index(after: slash)...])],
                     pull,
-                ], failure: "Couldn’t Pull")
+                ], failure: L("Couldn’t Pull"))
             }
             if let host { sheet.present(on: host) }
         }
@@ -939,7 +939,7 @@ final class RepositoryActions {
     /// `branch` を渡せば、checkout していないそのブランチを送る（サイドバーのブランチのメニュー）。
     /// `then` は送り終えたとき（Create Pull Request… が、送ってから作る）。
     func push(branch: String? = nil, force: Bool = false, then: (() -> Void)? = nil) {
-        read("Couldn’t Push", { [repository] in
+        read(L("Couldn’t Push"), { [repository] in
             let state = try self.syncState(branch: branch)
             // 送った後の形（上流の札が手元の先端へ。上流から消えるコミットは赤で）。
             let preview = state.upstream.flatMap { upstream in
@@ -967,19 +967,19 @@ final class RepositoryActions {
             }
             return (state, preview, range, warnings)
         }) { [self] state, preview, range, warnings in
-            guard let branch = state.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
+            guard let branch = state.branch else { return inform("Can’t Push", L("HEAD is detached (on no branch).")) }
             guard let upstream = state.upstream else { return publish(branch: branch, state: state, then: then) }
             let (outgoing, incoming) = (state.outgoing, state.incoming)
             let diverged = !force && incoming.count > 0
             guard force || outgoing.count > 0 else {
-                return inform("Nothing to push", "\(branch) has no commits that \(upstream) doesn’t have (as of the last Fetch).")
+                return inform(L("Nothing to push"), "\(branch) has no commits that \(upstream) doesn’t have (as of the last Fetch).")
             }
             let replacing = force || diverged
             let title: String
             var note = ""
             if diverged {
                 title = "\(upstream) has \(commits(incoming.count)) you don’t have"
-                note = "Pull them first, or force push to replace them. Force Push can’t be undone."
+                note = L("Pull them first, or force push to replace them. Force Push can’t be undone.")
             } else if force {
                 title = "Force push \(branch)?"
                 note = incoming.count > 0 ? "\(upstream) loses \(commits(incoming.count)). This can’t be undone."
@@ -992,10 +992,10 @@ final class RepositoryActions {
             sheet.note = note
             if let drawing = preview?.drawing {
                 sheet.drawing = MoveDrawingView(
-                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? "After the force push" : "After the push",
+                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? "After the force push" : L("After the push"),
                     lostNote: "removed from \(upstream)", lostColor: .systemRed)
             }
-            sheet.lists = [("Commits to send", outgoing)]
+            sheet.lists = [(L("Commits to send"), outgoing)]
             sheet.warnings = warnings
             sheet.repository = repository
             if let range { sheet.allChanges = ("All changes to send (\(outgoing.count))", range.base, range.tip) }
@@ -1009,7 +1009,7 @@ final class RepositoryActions {
                         "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": replacing, "setUpstream": false,
                     ]
                     if replacing, let expect = state.upstreamTarget { command["expect"] = expect }
-                    perform([command], failure: "Couldn’t Push", succeeded: then)
+                    perform([command], failure: L("Couldn’t Push"), succeeded: then)
                 case .other: pullBranch(branch)
                 case .cancel: break
                 }
@@ -1053,15 +1053,15 @@ final class RepositoryActions {
     /// Commit and Push の Push（macOS と同じ）: 上流より遅れていなければ聞かずに送る。遅れていれば Push のシート、
     /// 上流がなければ Publish のシート。
     func pushWithoutAsking() {
-        read("Couldn’t Push", { try self.syncState() }) { [self] state in
-            guard let branch = state.branch else { return inform("Can’t Push", "HEAD is detached (on no branch).") }
+        read(L("Couldn’t Push"), { try self.syncState() }) { [self] state in
+            guard let branch = state.branch else { return inform("Can’t Push", L("HEAD is detached (on no branch).")) }
             guard let upstream = state.upstream else { return publish(branch: branch, state: state) }
             guard state.incoming.count == 0, let slash = upstream.firstIndex(of: "/") else { return push() }
             guard state.outgoing.count > 0 else { return }
             perform([[
                 "op": "push", "remote": String(upstream[..<slash]), "branch": branch,
                 "remoteBranch": String(upstream[upstream.index(after: slash)...]), "force": false, "setUpstream": false,
-            ]], failure: "Couldn’t Push")
+            ]], failure: L("Couldn’t Push"))
         }
     }
 
@@ -1075,12 +1075,12 @@ final class RepositoryActions {
     /// コミットがあれば、checkout してから Pull のシートで取り込み方を選ぶ（そう断ってから）。
     func pullBranch(_ name: String) {
         guard name != currentBranch else { return pull() }
-        read("Couldn’t Pull", { try self.syncState(branch: name) }) { [self] before in
+        read(L("Couldn’t Pull"), { try self.syncState(branch: name) }) { [self] before in
             guard let upstream = before.upstream, let slash = upstream.firstIndex(of: "/") else {
                 return inform("Can’t Pull", "\(name) has no upstream. Set one, or Publish it.")
             }
-            perform([["op": "fetch", "remote": String(upstream[..<slash])]], failure: "Couldn’t Fetch", succeeded: { [self] in
-                read("Couldn’t Pull", { [repository] in
+            perform([["op": "fetch", "remote": String(upstream[..<slash])]], failure: L("Couldn’t Fetch"), succeeded: { [self] in
+                read(L("Couldn’t Pull"), { [repository] in
                     let state = try self.syncState(branch: name)
                     let preview = try? repository.info(["op": "movePreview", "from": name, "to": upstream, "branch": name], as: MovePreview.self)
                     return (state, preview)
@@ -1091,10 +1091,10 @@ final class RepositoryActions {
                         let sheet = SyncSheet(title: "Pull \(name) from \(upstream)?", ok: "Pull")
                         sheet.note = "Moves \(name) forward (fast-forward). You can undo this."
                         if let drawing = preview?.drawing {
-                            sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: "After the pull",
+                            sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: L("After the pull"),
                                                             lostNote: "", lostColor: nil)
                         }
-                        sheet.lists = [("Commits to pull", incoming)]
+                        sheet.lists = [(L("Commits to pull"), incoming)]
                         sheet.completion = { [self] choice, _ in
                             if choice == .ok { perform([["op": "fastForward", "branch": name]], failure: "Couldn’t Pull") }
                         }
@@ -1104,7 +1104,7 @@ final class RepositoryActions {
                     ask("Checkout \(name) to Pull?",
                         "\(name) and \(upstream) both have new commits. Merging or rebasing them needs \(name) checked out; Pull then asks how.",
                         actions: [("Checkout", .default, { [self] in
-                            perform([["op": "checkout", "branch": name]], failure: "Couldn’t Checkout", succeeded: { [self] in pull() })
+                            perform([["op": "checkout", "branch": name]], failure: L("Couldn’t Checkout"), succeeded: { [self] in pull() })
                         })])
                 }
             })
@@ -1117,14 +1117,14 @@ final class RepositoryActions {
         read("Couldn’t Publish", { [repository] in
             (try self.remotes(), (try? repository.info(["op": "configList"], as: Entries.self))?.entries ?? [])
         }) { [self] remotes, entries in
-            guard !remotes.isEmpty else { return inform("Can’t Publish", "This repository has no remotes.") }
+            guard !remotes.isEmpty else { return inform(L("Can’t Publish"), "This repository has no remotes.") }
             let value = { (key: String) in entries.last { $0.key.lowercased() == key.lowercased() }?.value }
             let preferred = [value("branch.\(branch).pushRemote"), value("remote.pushDefault"),
                              remotes.count == 1 ? remotes[0] : "origin"].compactMap { $0 }.first { remotes.contains($0) }
             let sheet = SyncSheet(title: "Publish \(branch)?", ok: "Publish")
-            sheet.pickers = [.init(title: "Remote", options: remotes, selected: preferred.flatMap(remotes.firstIndex) ?? 0)]
-            sheet.field = ("Name there", branch)
-            sheet.note = "This creates the branch on the remote and makes it the upstream (where Pull and Push go from now on)."
+            sheet.pickers = [.init(title: L("Remote"), options: remotes, selected: preferred.flatMap(remotes.firstIndex) ?? 0)]
+            sheet.field = (L("Name there"), branch)
+            sheet.note = L("This creates the branch on the remote and makes it the upstream (where Pull and Push go from now on).")
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok, !sheet.fieldText.isEmpty else { return }
                 let remote = remotes[sheet.pickers[0].selected]
@@ -1149,11 +1149,11 @@ final class RepositoryActions {
                     if incoming > 0 {
                         return ask("\(target) already exists",
                                    "It has \(commits(incoming)) that \(branch) doesn’t (as of the last Fetch), so pushing would be refused. Make it the upstream and Pull first.",
-                                   actions: [("Set Upstream", .default, { [self] in perform(setUpstream, failure: "Couldn’t Publish") })])
+                                   actions: [(L("Set Upstream"), .default, { [self] in perform(setUpstream, failure: "Couldn’t Publish") })])
                     }
                     ask("\(target) already exists",
                         outgoing > 0 ? "This pushes \(commits(outgoing)) to it and makes it the upstream." : "It is the same as \(branch). This makes it the upstream.",
-                        actions: [(outgoing > 0 ? "Push" : "Set Upstream", .default, { [self] in
+                        actions: [(outgoing > 0 ? "Push" : L("Set Upstream"), .default, { [self] in
                             perform([push], failure: "Couldn’t Publish", succeeded: then)
                         })])
                 }
@@ -1186,13 +1186,13 @@ final class RepositoryActions {
                 switch target {
                 case let .local(name):
                     ask("Checkout \(name)?", carry, actions: [("Checkout", .default, { [self] in
-                        perform([["op": "checkout", "branch": name]], failure: "Couldn’t Checkout")
+                        perform([["op": "checkout", "branch": name]], failure: L("Couldn’t Checkout"))
                     })])
                 case let .remote(name):
                     let local = String(name.split(separator: "/", maxSplits: 1).last ?? "")
                     ask("Checkout \(name)?", (["Creates \(local) tracking \(name)."] + [carry].compactMap { $0 }).joined(separator: "\n"),
                         actions: [("Checkout", .default, { [self] in
-                            perform([["op": "track", "remoteBranch": name]], failure: "Couldn’t Checkout")
+                            perform([["op": "track", "remoteBranch": name]], failure: L("Couldn’t Checkout"))
                         })])
                 case .new:
                     newBranch()
@@ -1213,12 +1213,12 @@ final class RepositoryActions {
         let alert = UIAlertController(title: "New Branch", message: "Starts at HEAD and checks it out.", preferredStyle: .alert)
         alert.addTextField { field in
             field.text = name
-            field.placeholder = "Name"
+            field.placeholder = L("Name")
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Create", style: .default) { [self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Create"), style: .default) { [self, weak alert] _ in
             let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard !name.isEmpty else { return }
             perform([["op": "createBranch", "name": name, "start": "HEAD", "checkout": true]], failure: "Couldn’t Create the Branch")
@@ -1231,11 +1231,11 @@ extension RepositoryActions {
     /// 履歴のない新しいブランチに切り替える（gh-pages など）。macOS と同じく、既定は git switch --orphan と同じく空から。
     /// 今のファイルを残せば（git checkout --orphan）、stage したまま最初のコミットの材料になる。
     func newOrphanBranch() {
-        let alert = UIAlertController(title: "New Orphan Branch",
-                                      message: "A branch with no history. It is checked out, and is created by its first commit.",
+        let alert = UIAlertController(title: L("New Orphan Branch"),
+                                      message: L("A branch with no history. It is checked out, and is created by its first commit."),
                                       preferredStyle: .alert)
         alert.addTextField { field in
-            field.placeholder = "Name of the branch"
+            field.placeholder = L("Name of the branch")
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
@@ -1244,9 +1244,9 @@ extension RepositoryActions {
             guard !name.isEmpty else { return }
             perform([["op": "createOrphanBranch", "name": name, "keepFiles": keepFiles]], failure: "Couldn’t Create the Branch")
         }
-        alert.addAction(UIAlertAction(title: "Create", style: .default) { _ in create(false) })
+        alert.addAction(UIAlertAction(title: L("Create"), style: .default) { _ in create(false) })
         alert.addAction(UIAlertAction(title: "Create, Keeping the Files", style: .default) { _ in create(true) })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         host?.present(alert, animated: true)
     }
 }
@@ -1279,7 +1279,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
                 && !names.contains(String(item.name.split(separator: "/", maxSplits: 1).last ?? ""))
         }
         super.init(style: .insetGrouped)
-        title = "Branches"
+        title = L("Branches")
         filter()
     }
 
@@ -1291,7 +1291,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "New Branch…", primaryAction: UIAction { [weak self] _ in self?.pick(.new) })
+            title: L("New Branch…"), primaryAction: UIAction { [weak self] _ in self?.pick(.new) })
         let search = UISearchController()
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
@@ -1402,17 +1402,17 @@ nonisolated private struct PullPreviews: Sendable {
     @MainActor
     func drawings(branch: String) -> (merge: GraphDrawingView?, rebase: GraphDrawingView?, now: GraphDrawingView?) {
         if let drawing = move?.drawing {
-            let view = MoveDrawingView(drawing, moving: branch, kind: "local", afterTitle: "After the pull", lostNote: "", lostColor: nil)
+            let view = MoveDrawingView(drawing, moving: branch, kind: "local", afterTitle: L("After the pull"), lostNote: "", lostColor: nil)
             return (view, view, nil)
         }
         var merged: GraphDrawingView?
         var now: GraphDrawingView?
         if let merge {
             if merge.fastForward == true, let drawing = merge.move?.drawing {
-                merged = MoveDrawingView(drawing, moving: branch, kind: "local", afterTitle: "After the pull", lostNote: "", lostColor: nil)
+                merged = MoveDrawingView(drawing, moving: branch, kind: "local", afterTitle: L("After the pull"), lostNote: "", lostColor: nil)
             } else if let drawing = merge.drawing {
-                merged = MergeDrawingView(drawing, current: branch, afterTitle: "After the pull")
-                let only = MergeDrawingView(drawing, current: branch, afterTitle: "After the pull")
+                merged = MergeDrawingView(drawing, current: branch, afterTitle: L("After the pull"))
+                let only = MergeDrawingView(drawing, current: branch, afterTitle: L("After the pull"))
                 only.nowOnly = true
                 now = only
             }
@@ -1427,7 +1427,7 @@ nonisolated private struct PullPreviews: Sendable {
 extension RepositoryActions {
     /// 最後の操作を戻す前に、何を戻すか（記録の名前と種類）と、ブランチが戻るなら前と後の絵を見せる。
     func undoWithConfirmation() {
-        read("Couldn’t Undo", { [repository] () -> (UndoPeek, MovePreview?)? in
+        read(L("Couldn’t Undo"), { [repository] () -> (UndoPeek, MovePreview?)? in
             guard let peek = try repository.undoPeek() else { return nil }
             // 今のブランチを先に。作られた・消されたブランチは描かない。
             let move = peek.moves.first { $0.name == peek.head && $0.from != nil && $0.to != nil }
@@ -1437,21 +1437,21 @@ extension RepositoryActions {
             }
             return (peek, preview)
         }) { [self] found in
-            guard let (peek, preview) = found else { return inform("Nothing to Undo", "There is no operation to undo.") }
+            guard let (peek, preview) = found else { return inform(L("Nothing to Undo"), "There is no operation to undo.") }
             // 何を戻すかは記録による（ファイルだけを戻す記録は、HEAD とブランチに触らない）。
             let what = switch peek.kind {
             case "files": "Puts the files back as they were. HEAD and the index stay."
             case "stash": "Brings back the dropped stash."
             case "rename": "Gives the branch its earlier name back."
-            default: "Returns HEAD and the branches to where they were."
+            default: L("Returns HEAD and the branches to where they were.")
             }
             let sheet = SyncSheet(title: "Undo “\(peek.label)”?", ok: "Undo")
             sheet.note = what
             let move = peek.moves.first { $0.name == peek.head && $0.from != nil && $0.to != nil }
                 ?? peek.moves.first { $0.from != nil && $0.to != nil }
             if let move, let drawing = preview?.drawing {
-                sheet.drawing = MoveDrawingView(drawing, moving: move.name, kind: "local", afterTitle: "After the undo",
-                                                lostNote: "taken off", lostColor: nil)
+                sheet.drawing = MoveDrawingView(drawing, moving: move.name, kind: "local", afterTitle: L("After the undo"),
+                                                lostNote: L("taken off"), lostColor: nil)
             }
             sheet.completion = { [self] choice, _ in
                 if choice == .ok { perform([["op": "undo"]], failure: "Couldn’t Undo") }

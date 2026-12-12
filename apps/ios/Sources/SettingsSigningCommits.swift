@@ -127,13 +127,13 @@ struct SigningKeyRow: View {
                 }
             }
         }
-        .alert("Key", isPresented: $typing) {
+        .alert(L("Key"), isPresented: $typing) {
             TextField(format == "ssh" ? "~/.ssh/id_ed25519.pub" : "Fingerprint or key ID", text: $text)
                 .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Set") {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Set")) {
                 let value = text.trimmingCharacters(in: .whitespaces)
                 if value != current { model.set(key, value.isEmpty ? nil : value) }
             }
@@ -230,7 +230,7 @@ struct CommitsPage: View {
 
     var body: some View {
         Form {
-            Section("Message") {
+            Section(L("Message")) {
                 TemplateRow(model: model)
                 switch TemplateRow.choice(model) {
                 case .own:
@@ -242,7 +242,7 @@ struct CommitsPage: View {
                     HStack {
                         Button("Revert") { draft = nil }.disabled(draft == nil || draft == saved)
                         Spacer()
-                        Button("Save") {
+                        Button(L("Save")) {
                             if let draft { model.saveCommitTemplate(draft) }
                             draft = nil
                         }
@@ -288,7 +288,7 @@ private struct SharedTemplatesSection: View {
             }
             .onDelete { library.templates.remove(atOffsets: $0) }
             Button {
-                let t = CommitTemplate(name: "Untitled", text: "")
+                let t = CommitTemplate(name: L("Untitled"), text: "")
                 library.templates.append(t)
                 editing = t.id
             } label: {
@@ -314,11 +314,11 @@ private struct TemplateSheet: View {
         NavigationStack {
             Form {
                 if let i = library.templates.firstIndex(where: { $0.id == id }) {
-                    Section("Name") {
+                    Section(L("Name")) {
                         TextField("Name", text: $library.templates[i].name)
                             .textInputAutocapitalization(.never)
                     }
-                    Section("Message") {
+                    Section(L("Message")) {
                         TextEditor(text: $library.templates[i].text)
                             .font(.system(.footnote, design: .monospaced))
                             .textInputAutocapitalization(.never)
@@ -330,7 +330,7 @@ private struct TemplateSheet: View {
             .navigationTitle("Shared Template")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } }
             }
         }
     }
@@ -381,9 +381,9 @@ struct TemplateRow: View {
     }
 
     private func describe(_ value: String) -> String {
-        if value.isEmpty { return "None" }
+        if value.isEmpty { return L("None") }
         if TemplateLibrary.shared.text(named: value) != nil { return value }
-        if Self.isOwn(value, model) { return "This repository’s own" }
+        if Self.isOwn(value, model) { return L("This repository’s own") }
         return value
     }
 
@@ -398,7 +398,7 @@ struct TemplateRow: View {
                     Text("Shared: \(n)").tag("lib:" + n)
                 }
                 if !templates.isEmpty {
-                    Section("Shared") { ForEach(templates) { Text($0.name).tag("lib:" + $0.name) } }
+                    Section(L("Shared")) { ForEach(templates) { Text($0.name).tag("lib:" + $0.name) } }
                 }
                 if !model.hostWide { Text("This repository’s own").tag(Self.own) }
                 if case .file(let f) = choice { Text("File: \((f as NSString).lastPathComponent)").tag("file:" + f) }
@@ -409,7 +409,7 @@ struct TemplateRow: View {
         }
         .sheet(isPresented: $browsing) {
             let file: String = if case .file(let f) = choice { f } else { "" }
-            HostFilePicker(repository: model.repository, title: "Message template", host: model.host, current: file,
+            HostFilePicker(repository: model.repository, title: L("Message template"), host: model.host, current: file,
                            prompt: "~/.gitmessage") { value in
                 var writes: [(key: String, value: String?)] = [(Self.fileKey, value)]
                 if model.local(Self.libraryKey) != nil { writes.append((Self.libraryKey, nil)) }

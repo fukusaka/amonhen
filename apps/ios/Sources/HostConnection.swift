@@ -26,7 +26,7 @@ struct HostConnectionView: View {
 
     var body: some View {
         Form {
-            Section("Connection") {
+            Section(L("Connection")) {
                 LabeledContent("Host") { Text(authority).textSelection(.enabled) }
                 LabeledContent("State") { stateText }
                 Button("Check Connection") { check() }.disabled(state == .checking)
@@ -69,11 +69,11 @@ struct HostConnectionView: View {
                 Text("The engine on the host searches these for repositories, which the Repositories screen lists under each folder.")
             }
         }
-        .alert("Add a Folder to Scan", isPresented: $adding) {
+        .alert(L("Add a Folder to Scan"), isPresented: $adding) {
             TextField("/path/to/folder", text: $newFolder)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Add") {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Add")) {
                 var path = newFolder.trimmingCharacters(in: .whitespaces)
                 while path.count > 1, path.hasSuffix("/") { path.removeLast() }
                 guard path.hasPrefix("/") || path.hasPrefix("~") else { return }
@@ -162,7 +162,7 @@ struct HostEnvironmentView: View {
         List {
             if !onWindows {
                 Section {
-                    Toggle("Use the login shell’s environment variables", isOn: Binding(get: { loginShell }, set: { on in
+                    Toggle(L("Use the login shell’s environment variables"), isOn: Binding(get: { loginShell }, set: { on in
                         loginShell = on
                         Session.setLoginShell(on, for: authority)
                         reload()
@@ -193,7 +193,7 @@ struct HostEnvironmentView: View {
                 if vars.contains(where: { SecretNames.isSecret($0.name) }) { Text("Tap a hidden value to show it.") }
             }
         }
-        .searchable(text: $filter, prompt: "Search by name or value")
+        .searchable(text: $filter, prompt: L("Search by name or value"))
         .onAppear {
             loginShell = Session.loginShell(for: authority)
             load(from: repository)

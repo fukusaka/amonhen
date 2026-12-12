@@ -93,7 +93,7 @@ extension RepositoryActions {
     func newWorktree(from start: String = "HEAD", existingBranch: Bool = false) {
         let shown = start.count == 40 ? String(start.prefix(8)) : start
         let alert = UIAlertController(
-            title: "New Worktree",
+            title: L("New Worktree"),
             message: existingBranch ? "Checks out \(start) in a new folder."
                 : "Creates a branch from \(shown) and checks it out in a new folder.",
             preferredStyle: .alert)
@@ -106,7 +106,7 @@ extension RepositoryActions {
             return name.isEmpty ? "" : "/\(parent)/\(repoName)-\(name)"
         }
         alert.addTextField { field in
-            field.placeholder = "Branch name"
+            field.placeholder = L("Branch name")
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
             if existingBranch {
@@ -115,7 +115,7 @@ extension RepositoryActions {
             }
         }
         alert.addTextField { field in
-            field.placeholder = existingBranch ? defaultFolder(start) : "Folder"
+            field.placeholder = existingBranch ? defaultFolder(start) : L("Folder")
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
@@ -123,11 +123,11 @@ extension RepositoryActions {
         if let branch = alert.textFields?.first, let folder = alert.textFields?.last, !existingBranch {
             branch.addAction(UIAction { _ in
                 folder.placeholder = defaultFolder(branch.text?.trimmingCharacters(in: .whitespaces) ?? "")
-                if folder.placeholder?.isEmpty ?? true { folder.placeholder = "Folder" }
+                if folder.placeholder?.isEmpty ?? true { folder.placeholder = L("Folder") }
             }, for: .editingChanged)
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Create", style: .default) { [self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Create"), style: .default) { [self, weak alert] _ in
             let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard !name.isEmpty else { return }
             var path = alert?.textFields?.last?.text?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -160,7 +160,7 @@ extension RepositoryActions {
                                       message: "The worktree is created. You can open it now, or later from the sidebar.",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Not Now", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Open", style: .default) { [weak self] _ in self?.onOpenWorktree?(path) })
+        alert.addAction(UIAlertAction(title: L("Open"), style: .default) { [weak self] _ in self?.onOpenWorktree?(path) })
         host?.present(alert, animated: true)
     }
 
@@ -185,7 +185,7 @@ extension RepositoryActions {
                 + " Removing it unlocks it first. " + message
         }
         let alert = UIAlertController(title: "Remove the worktree “\(info.name)”?", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: info.locked != nil ? "Unlock and Remove" : "Remove Worktree", style: .destructive) { [self] _ in
             perform([["op": "worktreeRemove", "path": info.path, "force": changes > 0 || info.locked != nil]],
                     failure: "Couldn’t Remove the Worktree")
@@ -197,11 +197,11 @@ extension RepositoryActions {
     func lockWorktree(_ info: WorktreeInfo) {
         let alert = UIAlertController(
             title: "Lock the Worktree “\(info.name)”?",
-            message: "git then won’t prune, remove or move it, for example while it is on a disk that isn’t always connected (git worktree lock).",
+            message: L("git then won’t prune, remove or move it, for example while it is on a disk that isn’t always connected (git worktree lock)."),
             preferredStyle: .alert)
-        alert.addTextField { $0.placeholder = "Reason (optional)" }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Lock", style: .default) { [self, weak alert] _ in
+        alert.addTextField { $0.placeholder = L("Reason (optional)") }
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Lock"), style: .default) { [self, weak alert] _ in
             let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             perform([["op": "worktreeLock", "path": info.path, "reason": text.isEmpty ? NSNull() : text] as [String: Any]],
                     failure: "Couldn’t Lock the Worktree")
@@ -217,7 +217,7 @@ extension RepositoryActions {
     func moveWorktree(_ info: WorktreeInfo) {
         guard !info.current else { return }
         askFolder(title: "Move the Worktree “\(info.name)”", message: "Moves the folder and tells git where it is now (git worktree move).",
-                  initial: info.path, button: "Move") { [self] to in
+                  initial: info.path, button: L("Move")) { [self] to in
             perform([["op": "worktreeMove", "path": info.path, "to": to]], failure: "Couldn’t Move the Worktree")
         }
     }
@@ -225,8 +225,8 @@ extension RepositoryActions {
     /// フォルダが見つからない worktree: 手で移した先を教えて、つながりを直す（git worktree repair）。
     func locateWorktree(_ info: WorktreeInfo) {
         askFolder(title: "Locate the Worktree “\(info.name)”",
-                  message: "If you moved its folder yourself, give where it is now, and git reconnects it (git worktree repair).",
-                  initial: info.path, button: "Reconnect") { [self] to in
+                  message: L("If you moved its folder yourself, give where it is now, and git reconnects it (git worktree repair)."),
+                  initial: info.path, button: L("Reconnect")) { [self] to in
             perform([["op": "worktreeRepair", "paths": [to]]], failure: "Couldn’t Reconnect the Worktree")
         }
     }
@@ -243,7 +243,7 @@ extension RepositoryActions {
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: button, style: .default) { [weak alert] _ in
             let path = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
             guard !path.isEmpty, path != initial else { return }

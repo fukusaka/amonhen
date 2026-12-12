@@ -16,7 +16,7 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
         searchController.obscuresBackgroundDuringPresentation = false
         searchController.hidesNavigationBarDuringPresentation = false
         let bar = searchController.searchBar
-        bar.placeholder = "Search History"
+        bar.placeholder = L("Search History")
         bar.autocapitalizationType = .none
         bar.autocorrectionType = .no
         bar.returnKeyType = .search
@@ -72,7 +72,7 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
         guard Self.searchesContents(query) else { return runSearch(query, in: base) }
         // partial clone では、中身の検索（git log -G）の前に、要る中身のうち手元にないものを数えて断る。
         let generation = beginSearch()
-        searchProgress = "Checking…"
+        searchProgress = L("Checking…")
         updateSearchBar()
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try base.contentsToFetch(query) }
@@ -98,16 +98,16 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
         let count = NumberFormatter.localizedString(from: NSNumber(value: need.count), number: .decimal)
         if need.more {
             let alert = UIAlertController(
-                title: "Too Many Contents to Fetch",
+                title: L("Too Many Contents to Fetch"),
                 message: "This search needs more than \(count) file contents not fetched yet. Narrow it with path:, after: or before:.",
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
             return present(alert, animated: true)
         }
-        let alert = UIAlertController(title: "Search the Contents?", message: "This search fetches \(count) file contents not fetched yet.",
+        let alert = UIAlertController(title: L("Search the Contents?"), message: "This search fetches \(count) file contents not fetched yet.",
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Search", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Search"), style: .default) { [weak self] _ in
             guard let self, (baseHistory ?? history) === base else { return }
             runSearch(query, in: base)
         })
@@ -137,7 +137,7 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
     /// History にして出す。
     private func runSearch(_ query: String, in base: History) {
         let generation = beginSearch()
-        searchProgress = "Searching…"
+        searchProgress = L("Searching…")
         updateSearchBar()
         // 検索バーを閉じて（問い合わせは残る）、下に件数・前と次の帯を出す。
         closeSearchField()
@@ -288,7 +288,7 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
         previous.isEnabled = !searchRows.isEmpty
         next.isEnabled = !searchRows.isEmpty
         let text = searchProgress ?? {
-            guard let i = searchIndex else { return "No Matches" }
+            guard let i = searchIndex else { return L("No Matches") }
             return "\(i + 1) / \(searchRows.count)"
         }()
         let label = UIBarButtonItem(title: text)

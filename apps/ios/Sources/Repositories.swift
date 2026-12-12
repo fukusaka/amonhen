@@ -251,9 +251,9 @@ final class Bookmarks {
 
     /// 色ラベルの名前と色（macOS と同じ、Finder のタグの並び）。
     static let colors: [(name: String, title: String, color: UIColor)] = [
-        ("red", "Red", .systemRed), ("orange", "Orange", .systemOrange), ("yellow", "Yellow", .systemYellow),
-        ("green", "Green", .systemGreen), ("blue", "Blue", .systemBlue), ("purple", "Purple", .systemPurple),
-        ("gray", "Gray", .systemGray),
+        ("red", L("Red"), .systemRed), ("orange", L("Orange"), .systemOrange), ("yellow", L("Yellow"), .systemYellow),
+        ("green", L("Green"), .systemGreen), ("blue", L("Blue"), .systemBlue), ("purple", L("Purple"), .systemPurple),
+        ("gray", L("Gray"), .systemGray),
     ]
 
     static func color(named name: String?) -> UIColor? { colors.first { $0.name == name }?.color }

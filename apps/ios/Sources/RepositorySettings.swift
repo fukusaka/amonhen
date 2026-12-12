@@ -23,15 +23,15 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .author: "Author and Signing"
-        case .commits: "Commits"
-        case .operations: "Operations"
-        case .branches: "Branches"
+        case .author: L("Author and Signing")
+        case .commits: L("Commits")
+        case .operations: L("Operations")
+        case .branches: L("Branches")
         case .workingCopy: "Working Copy"
-        case .fetching: "Fetching and Folders"
-        case .remotes: "Remotes"
+        case .fetching: L("Fetching and Folders")
+        case .remotes: L("Remotes")
         case .hooks: "Hooks · LFS"
-        case .config: "Keys and Values"
+        case .config: L("Keys and Values")
         }
     }
 
@@ -210,7 +210,7 @@ final class RepositorySettingsModel {
 
     /// 設定元の言い方とファイル。どこにも書かれていなければ「git の既定」。
     func origin(of key: String) -> (label: String, file: String?) {
-        guard let e = effective(key) else { return ("git’s default", nil) }
+        guard let e = effective(key) else { return (L("git’s default"), nil) }
         let file = e.origin.hasPrefix("file:") ? String(e.origin.dropFirst(5)) : e.origin
         return (scopeLabel(e.scope), file)
     }
@@ -428,7 +428,7 @@ struct SettingsPagesView: View {
                     ForEach(AutoFetch.choices, id: \.self) { Text("Every \($0) minutes").tag($0) }
                 }
                 .onChange(of: autoFetch) { NotificationCenter.default.post(name: AutoFetch.changed, object: nil) }
-                Toggle("Resolve unambiguous conflicts when the merge editor opens", isOn: $autoMagicMerge)
+                Toggle(L("Resolve unambiguous conflicts when the merge editor opens"), isOn: $autoMagicMerge)
                 Picker("Staging lines", selection: $lineStaging) {
                     Text("Select lines, then use the hunk header").tag(DiffViewController.LineStaging.select.rawValue)
                     Text("Tap the change bar or line numbers").tag(DiffViewController.LineStaging.bar.rawValue)
@@ -511,7 +511,7 @@ struct SettingRow<Control: View>: View {
                         .accessibilityLabel("Stop overriding here")
                 }
                 Button { showingDetails = true } label: { Image(systemName: "info.circle") }
-                    .accessibilityLabel("Where the value comes from")
+                    .accessibilityLabel(L("Where the value comes from"))
                     .popover(isPresented: $showingDetails) {
                         details.presentationCompactAdaptation(.popover)
                     }
@@ -641,21 +641,21 @@ private struct AuthorPage: View {
     let model: RepositorySettingsModel
     var body: some View {
         Form {
-            Section("Author") {
-                TextRow(model: model, question: "Name", key: "user.name")
-                TextRow(model: model, question: "Email", key: "user.email", keyboard: .emailAddress)
+            Section(L("Author")) {
+                TextRow(model: model, question: L("Name"), key: "user.name")
+                TextRow(model: model, question: L("Email"), key: "user.email", keyboard: .emailAddress)
             }
-            Section("Signing") {
+            Section(L("Signing")) {
                 SigningRow(model: model)
                 SigningKeyRow(model: model)
-                PathRow(model: model, question: "Allowed signers", help: "Public keys trusted to verify SSH signatures.",
+                PathRow(model: model, question: L("Allowed signers"), help: L("Public keys trusted to verify SSH signatures."),
                         key: "gpg.ssh.allowedSignersFile", prompt: "~/.ssh/allowed_signers")
             }
             Section("mailmap") {
-                SwitchRow(model: model, question: "Use the mailmap",
+                SwitchRow(model: model, question: L("Use the mailmap"),
                           help: "History, the details, File History and search show people by the mailmap’s names and emails, as git log does. Blame always does.",
                           key: "log.mailmap", defaultOn: true)
-                PathRow(model: model, question: "Mailmap file", help: "Read after the repository’s .mailmap.",
+                PathRow(model: model, question: L("Mailmap file"), help: L("Read after the repository’s .mailmap."),
                         key: "mailmap.file", prompt: "~/.mailmap")
             }
         }
@@ -705,28 +705,28 @@ private struct OperationsPage: View {
                 }
             }
             Section("Fetch") {
-                SwitchRow(model: model, question: "Remove remote-tracking branches deleted on the remote", key: "fetch.prune", defaultOn: false)
+                SwitchRow(model: model, question: L("Remove remote-tracking branches deleted on the remote"), key: "fetch.prune", defaultOn: false)
             }
-            Section("Rebase") {
-                SwitchRow(model: model, question: "Stash changes before rebasing", help: "History edits always stash, whatever this says.",
+            Section(L("Rebase")) {
+                SwitchRow(model: model, question: L("Stash changes before rebasing"), help: L("History edits always stash, whatever this says."),
                           key: "rebase.autoStash", defaultOn: false)
-                ChoiceRow(model: model, question: "Move stacked branches along when rebasing or editing History",
-                          help: "Branches whose tips are among the rewritten commits. Undo puts them back.",
-                          key: "rebase.updateRefs", options: [("false", "Leave them"), ("true", "Move them along")],
+                ChoiceRow(model: model, question: L("Move stacked branches along when rebasing or editing History"),
+                          help: L("Branches whose tips are among the rewritten commits. Undo puts them back."),
+                          key: "rebase.updateRefs", options: [("false", L("Leave them")), ("true", L("Move them along"))],
                           defaultValue: "false", bool: true,
                           disabledReason: model.updateRefsSupported ? nil
                               : "Needs git 2.38 or later. This repository’s git is \(model.gitVersion ?? "?")\(model.host.map { " (\($0))" } ?? "").")
             }
-            Section("Merge") {
-                ChoiceRow(model: model, question: "How conflicts are written in files",
-                          help: "With the base (diff3, zdiff3), the merge editor resolves one-sided conflicts by itself.",
+            Section(L("Merge")) {
+                ChoiceRow(model: model, question: L("How conflicts are written in files"),
+                          help: L("With the base (diff3, zdiff3), the merge editor resolves one-sided conflicts by itself."),
                           key: "merge.conflictStyle",
-                          options: [("merge", "Both sides"), ("diff3", "Both sides and the common base"), ("zdiff3", "Both sides and the base, shortened")],
+                          options: [("merge", L("Both sides")), ("diff3", L("Both sides and the common base")), ("zdiff3", L("Both sides and the base, shortened"))],
                           defaultValue: "merge")
-                SwitchRow(model: model, question: "Reuse how conflicts were resolved before",
-                          help: "When the same conflict comes back, git puts the earlier resolution in the file (rerere).",
+                SwitchRow(model: model, question: L("Reuse how conflicts were resolved before"),
+                          help: L("When the same conflict comes back, git puts the earlier resolution in the file (rerere)."),
                           key: "rerere.enabled", defaultOn: !model.hostWide && model.rerereCache)
-                SwitchRow(model: model, question: "Stage files resolved that way", help: "Only while the switch above is on.",
+                SwitchRow(model: model, question: L("Stage files resolved that way"), help: L("Only while the switch above is on."),
                           key: "rerere.autoUpdate", defaultOn: false)
                 if !model.hostWide { forgetAll }
             }
@@ -747,7 +747,7 @@ private struct OperationsPage: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .confirmationDialog("Forget every remembered conflict resolution?", isPresented: $confirmingForget, titleVisibility: .visible) {
-                    Button("Forget All", role: .destructive) { model.forgetAllResolutions { forgot = $0 } }
+                    Button(L("Forget All"), role: .destructive) { model.forgetAllResolutions { forgot = $0 } }
                 } message: {
                     Text("git forgets the resolutions in .git/rr-cache. Undo can’t bring them back.")
                 }
@@ -764,9 +764,9 @@ private struct BranchesPage: View {
     var body: some View {
         let chosen = model.local(key)
         Form {
-            Section("Default branch") {
+            Section(L("Default branch")) {
                 SettingRow(model: model,
-                           help: "Branches measures the others against it. Detected from origin/HEAD, main or master; choose one when there is none.",
+                           help: L("Branches measures the others against it. Detected from origin/HEAD, main or master; choose one when there is none."),
                            keys: [key],
                            disabledReason: nil) {
                     Picker("Default branch", selection: Binding(get: { chosen ?? "" }, set: { model.set(key, $0.isEmpty ? nil : $0) })) {
@@ -790,11 +790,11 @@ private struct WorkingCopyPage: View {
 
     var body: some View {
         Form {
-            Section("Files") {
-                ChoiceRow(model: model, question: "Line endings", key: "core.autocrlf",
-                          options: [("false", "Keep as committed"), ("true", "CRLF in the working tree, LF in commits"), ("input", "LF in commits, no change on checkout")],
+            Section(L("Files")) {
+                ChoiceRow(model: model, question: L("Line endings"), key: "core.autocrlf",
+                          options: [("false", L("Keep as committed")), ("true", L("CRLF in the working tree, LF in commits")), ("input", L("LF in commits, no change on checkout"))],
                           defaultValue: "false")
-                SwitchRow(model: model, question: "Track changes to the executable bit", key: "core.fileMode", defaultOn: true)
+                SwitchRow(model: model, question: L("Track changes to the executable bit"), key: "core.fileMode", defaultOn: true)
             }
             if !model.hostWide { exclude }
         }
@@ -811,7 +811,7 @@ private struct WorkingCopyPage: View {
                 HStack {
                     Button("Revert") { draft = nil }.disabled(draft == nil || draft == model.exclude)
                     Spacer()
-                    Button("Save") {
+                    Button(L("Save")) {
                         if let draft { model.saveExclude(draft) }
                         draft = nil
                     }
@@ -923,7 +923,7 @@ private struct KeysAndValuesPage: View {
                             .foregroundStyle(Color.primary)
                             .swipeActions {
                                 if model.local(row.key) != nil {
-                                    Button("Remove", role: .destructive) { model.set(row.key, nil) }
+                                    Button(L("Remove"), role: .destructive) { model.set(row.key, nil) }
                                 }
                             }
                     }
@@ -933,7 +933,7 @@ private struct KeysAndValuesPage: View {
                 Text(mode == "customized" ? "Nothing is set in \(place)." : "No keys.").foregroundStyle(.secondary)
             }
         }
-        .searchable(text: $filter, prompt: "Search by key or value")
+        .searchable(text: $filter, prompt: L("Search by key or value"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { newKey = ""; newValue = ""; adding = true } label: { Image(systemName: "plus") }
@@ -944,8 +944,8 @@ private struct KeysAndValuesPage: View {
             TextField("Value in \(place)", text: $newValue)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Set") { if let editing { model.set(editing, newValue.isEmpty ? nil : newValue) } }
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Set")) { if let editing { model.set(editing, newValue.isEmpty ? nil : newValue) } }
         } message: {
             Text("Leave it empty to remove it from \(place).")
         }
@@ -957,8 +957,8 @@ private struct KeysAndValuesPage: View {
             TextField("Value", text: $newValue)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) {}
-            Button("Add") {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Add")) {
                 let key = newKey.trimmingCharacters(in: .whitespaces)
                 if !key.isEmpty { model.set(key, newValue) }
             }
@@ -968,7 +968,7 @@ private struct KeysAndValuesPage: View {
     }
 
     /// 書く段の言い方。
-    private var place: String { model.hostWide ? model.scopeLabel("global") : "this repository" }
+    private var place: String { model.hostWide ? model.scopeLabel("global") : L("this repository") }
 
     private func cell(_ row: Row) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -1013,17 +1013,17 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
         rootView = SettingsPagesView(model: model, open: open, openConnection: { [weak self] in
             guard let self, let location, let host else { return }
             let page = UIHostingController(rootView: HostConnectionView(location: location, repository: repository))
-            page.title = "Connection"
+            page.title = L("Connection")
             page.navigationItem.prompt = host
             self.onOpen?(page)
         }, openEnvironment: { [weak self] in
             guard let self, let location, let host else { return }
             let page = UIHostingController(rootView: HostEnvironmentView(location: location, repository: repository))
-            page.title = "Environment Variables"
+            page.title = L("Environment Variables")
             page.navigationItem.prompt = host
             self.onOpen?(page)
         })
-        title = "Settings"
+        title = L("Settings")
         model.partner = hostModel
         hostModel?.partner = model
     }
@@ -1076,11 +1076,11 @@ final class SettingsPageController: UIHostingController<SettingsPageView> {
 
     private func layoutUndo() {
         let undo = model.undo
-        let button = UIBarButtonItem(title: "Undo", image: UIImage(systemName: "arrow.uturn.backward"), primaryAction: UIAction { _ in
+        let button = UIBarButtonItem(title: L("Undo"), image: UIImage(systemName: "arrow.uturn.backward"), primaryAction: UIAction { _ in
             if undo.canUndo { undo.undo() }
-        }, menu: UIMenu(children: [UIAction(title: undo.canRedo ? undo.redoMenuItemTitle : "Redo", image: UIImage(systemName: "arrow.uturn.forward"),
+        }, menu: UIMenu(children: [UIAction(title: undo.canRedo ? undo.redoMenuItemTitle : L("Redo"), image: UIImage(systemName: "arrow.uturn.forward"),
                                             attributes: undo.canRedo ? [] : .disabled) { _ in undo.redo() }]))
-        button.accessibilityLabel = undo.canUndo ? undo.undoMenuItemTitle : "Undo"
+        button.accessibilityLabel = undo.canUndo ? undo.undoMenuItemTitle : L("Undo")
         button.isEnabled = undo.canUndo || undo.canRedo
         navigationItem.rightBarButtonItems = [button]
     }

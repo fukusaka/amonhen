@@ -23,7 +23,7 @@ struct TagMark: Hashable {
             title = "A different tag with this name is on \(different.joined(separator: ", "))"
         } else if checked.allSatisfy({ tagRemotes.state(of: name, on: $0) == .missing }) {
             kind = .missing
-            title = "Not on any remote (as of the last fetch)"
+            title = L("Not on any remote (as of the last fetch)")
         } else {
             return nil
         }
@@ -64,14 +64,14 @@ struct TagStatusView: View {
             }
             .font(.headline)
             Text(mark.kind == .different
-                ? "There, a tag with the same name is a different tag: it points to another commit, or it is another annotated tag on the same commit. Fetch doesn’t overwrite your tag and Push is refused, so the two stay apart until one of them is replaced."
-                : "Tags have no remote copies here the way branches do, so this was read from each remote at the last Fetch. Push doesn’t send tags; push this one to share it.")
+                ? L("There, a tag with the same name is a different tag: it points to another commit, or it is another annotated tag on the same commit. Fetch doesn’t overwrite your tag and Push is refused, so the two stay apart until one of them is replaced.")
+                : L("Tags have no remote copies here the way branches do, so this was read from each remote at the last Fetch. Push doesn’t send tags; push this one to share it."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 5) {
-                field("Tag", Text(name))
-                if let commit { field("Commit", Text(commit).font(.caption.monospaced())) }
+                field(L("Tag"), Text(name))
+                if let commit { field(L("Commit"), Text(commit).font(.caption.monospaced())) }
                 ForEach(rows) { row in field(row.remote, state(row)) }
             }
             let pushes = rows.filter { $0.state == .missing }
@@ -103,10 +103,10 @@ struct TagStatusView: View {
 
     private func state(_ row: Row) -> some View {
         let (text, color): (String, Color) = switch row.state {
-        case .same?: ("Has it", .primary)
-        case .different?: ("Has a different tag with this name", .orange)
-        case .missing?: ("Doesn’t have it", .secondary)
-        case nil: ("Not checked yet (Fetch reads it)", Color(UIColor.tertiaryLabel))
+        case .same?: (L("Has it"), .primary)
+        case .different?: (L("Has a different tag with this name"), .orange)
+        case .missing?: (L("Doesn’t have it"), .secondary)
+        case nil: (L("Not checked yet (Fetch reads it)"), Color(UIColor.tertiaryLabel))
         }
         let when = row.checked.map { " · read " + Self.relative.localizedString(for: $0, relativeTo: Date()) } ?? ""
         return Text(text + when).foregroundStyle(color)
