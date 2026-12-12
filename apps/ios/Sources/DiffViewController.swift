@@ -453,7 +453,13 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if isViewLoaded, wrapsLines != DiffWrap.on { applyWraps() }
+        wrapObserver = wrapObserver ?? NotificationCenter.default.addObserver(forName: DiffWrap.changed, object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.applyWraps() }
+        }
     }
+
+    private var wrapObserver: NSObjectProtocol?
 
     // MARK: - 横に動かす（折り返さないとき）
 
@@ -1797,8 +1803,14 @@ enum DiffOpenFiles {
 enum DiffWrap {
     static var on: Bool {
         get { UserDefaults.standard.object(forKey: "wrapDiffLines") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "wrapDiffLines") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "wrapDiffLines")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
     }
+
+    /// 切り替えた（メニューバーの Wrap Long Lines から。出ている差分・マージエディタがすぐ合わせる）。
+    static let changed = Notification.Name("AMHDiffWrapChanged")
 }
 
 /// Quick Look に渡す一時のファイル。閉じたら消す。

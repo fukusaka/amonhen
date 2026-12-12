@@ -696,6 +696,44 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     @objc func keyActivity() { showMiddle(.activity) }
     @objc func keySettings() { showMiddle(.settings) }
     @objc func keyRepositories() { close() }
+    @objc func keyNewTag() { actions.newTag(at: "HEAD") }
+    @objc func keyWrapLongLines() { DiffWrap.on.toggle() }
+    @objc func keyAppSettings() {
+        present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
+    }
+    /// 左の列（ブランチの一覧）を出す・隠す。
+    @objc func keyShowSidebar() {
+        let shown = [.twoBesideSecondary, .twoOverSecondary, .twoDisplaceSecondary].contains(displayMode)
+        UIView.animate(withDuration: 0.25) { self.preferredDisplayMode = shown ? .oneBesideSecondary : .twoBesideSecondary }
+    }
+    /// 左の列のブランチの絞り込みに入る（macOS の Filter Branches…）。
+    @objc func keyFilterBranches() {
+        show(.primary)
+        if preferredDisplayMode == .oneBesideSecondary || preferredDisplayMode == .secondaryOnly { preferredDisplayMode = .twoBesideSecondary }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [sidebar] in
+            guard let search = sidebar.navigationItem.searchController else { return }
+            search.isActive = true
+            search.searchBar.becomeFirstResponder()
+        }
+    }
+    /// History を出して、その検索に入る（macOS の Find in History…）。
+    @objc func keyFindInHistory() {
+        showMiddle(.history)
+        DispatchQueue.main.async { [history] in
+            history.searchController.isActive = true
+            history.searchController.searchBar.becomeFirstResponder()
+        }
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        switch command.action {
+        case #selector(keyWrapLongLines): command.state = DiffWrap.on ? .on : .off
+        case #selector(keyShowSidebar):
+            command.state = [.twoBesideSecondary, .twoOverSecondary, .twoDisplaceSecondary].contains(displayMode) ? .on : .off
+        default: break
+        }
+    }
 
     /// 真ん中の列を History か Working Copy にする。
     /// Range Diff を閉じて History に戻る。

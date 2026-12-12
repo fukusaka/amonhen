@@ -75,7 +75,16 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         applyWraps()
+        wrapObserver = wrapObserver ?? NotificationCenter.default.addObserver(forName: DiffWrap.changed, object: nil, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyWraps()
+                self?.updateBar()
+            }
+        }
     }
+
+    private var wrapObserver: NSObjectProtocol?
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)

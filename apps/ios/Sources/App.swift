@@ -31,6 +31,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 key("Reflog", "5", .command, #selector(R.keyReflog)),
             ]),
             section([
+                key("Show Sidebar", "s", [.command, .control], #selector(R.keyShowSidebar)),
+                key("Wrap Long Lines", "z", .alternate, #selector(R.keyWrapLongLines)),
+            ]),
+            section([
                 key("Refresh", "r", .command, #selector(R.keyRefresh)),
                 key("Rebuild History", nil, [], #selector(R.keyRebuildHistory)),
                 key("Verify Signatures Again", nil, [], #selector(R.keyVerifySignaturesAgain)),
@@ -38,8 +42,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         ]
         for menu in view.reversed() { builder.insertChild(menu, atStartOfMenu: .view) }
         let navigate = UIMenu(title: "Navigate", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).navigate"), children: [
-            key("Switch Branch…", "b", [.command, .shift], #selector(R.keySwitchBranch)),
-            key("Go to HEAD", "h", [.command, .shift], #selector(R.keyGoToHead)),
+            section([
+                key("Filter Branches…", "f", [.command, .alternate], #selector(R.keyFilterBranches)),
+                key("Switch Branch…", "b", [.command, .shift], #selector(R.keySwitchBranch)),
+            ]),
+            section([
+                key("Go to HEAD", "h", [.command, .shift], #selector(R.keyGoToHead)),
+                key("Find in History…", "f", [.command, .shift], #selector(R.keyFindInHistory)),
+            ]),
         ])
         let repository = UIMenu(title: "Repository", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).repository"), children: [
             section([
@@ -47,7 +57,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 key("Pull…", "l", [.command, .control], #selector(R.keyPull)),
                 key("Push…", "p", [.command, .control], #selector(R.keyPush)),
             ]),
-            section([key("New Branch…", "b", [.command, .alternate], #selector(R.keyNewBranch))]),
+            section([
+                key("New Branch…", "b", [.command, .alternate], #selector(R.keyNewBranch)),
+                key("New Tag…", "t", [.command, .alternate], #selector(R.keyNewTag)),
+            ]),
             section([
                 key("Apply Patch…", nil, [], #selector(R.keyApplyPatch)),
                 key("Save Repository as Bundle…", nil, [], #selector(R.keySaveBundle)),
@@ -60,6 +73,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             section([key("Undo…", "z", [.command, .alternate], #selector(R.keyUndo))]),
             section([key("Repository Settings", ";", .command, #selector(R.keySettings))]),
         ])
+        // アプリの設定（macOS の Settings…）。
+        builder.insertSibling(UIMenu(options: .displayInline, children: [key("Settings…", ",", .command, #selector(R.keyAppSettings))]),
+                              afterMenu: .about)
         builder.insertSibling(navigate, afterMenu: .view)
         builder.insertSibling(repository, afterMenu: navigate.identifier)
         builder.insertChild(section([
