@@ -1067,6 +1067,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     }
 
     private func snapshotList() -> ListSnapshot {
+        // 足し引きの前に表の並びを確かめるので、まだ読んでいない行を前の一覧のうちに読ませておく。
+        files.loadRows()
         var snapshot = ListSnapshot(root: listChildren(of: nil), sections: sections ?? [], tree: tree)
         for entry in entries { snapshot.entries[Self.listKey(entry)] = entry }
         func walk(_ item: AnyObject, side: Int) {
