@@ -734,6 +734,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     private func snapshotSidebar() -> SidebarSnapshot {
+        // 足し引きの前に表の並びを確かめるので、まだ読んでいない行を前の木のうちに読ませておく。
+        outline.loadRows()
         var snapshot = SidebarSnapshot(root: groups)
         var stack = groups
         while let node = stack.popLast() {
