@@ -2389,6 +2389,12 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     /// Files の節の行: フォルダか、ファイル（`changes.items` の番号）。木でなければファイルだけ。
     private enum FileRow { case folder(path: String, name: String, depth: Int, count: Int), file(index: Int, depth: Int) }
     private var fileRows: [FileRow] = []
+    /// メッセージの訳（macOS の Show the Message Translated）。訳している途中・訳・失敗。nil なら原文。
+    private enum Translation { case working, done(String), failed(String) }
+    private var translation: Translation?
+    private var translationTask: Task<Void, Never>?
+    /// Apple の翻訳の口（iOS 18 から。型は `AppleTranslationHost`）。
+    private var appleTranslation: AnyObject?
     private let dates: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .medium
@@ -2407,6 +2413,13 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         super.viewDidLoad()
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.register(MessageCell.self, forCellReuseIdentifier: "message")
+        if #available(iOS 18.0, *) {
+            let host = AppleTranslationHost()
+            addChild(host.controller)
+            tableView.addSubview(host.controller.view)
+            host.controller.didMove(toParent: self)
+            appleTranslation = host
+        }
         updateTitle()
         // 作者のアバターを読み終えたら、その行を描き直す。
         Avatars.shared.onLoad.append { [weak self] email in
@@ -2550,13 +2563,9 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     private func messageText(current: Bool) -> NSAttributedString {
         let font = UIFont.preferredFont(forTextStyle: .callout)
         let text = NSMutableAttributedString()
-        let body = self.body ?? ""
         let trailers = info?.trailers ?? []
-        var main = body
-        if !trailers.isEmpty {
-            // トレーラーは本文の最後の段落。
-            main = body.range(of: "\n\n", options: .backwards).map { String(body[..<$0.lowerBound]) } ?? ""
-        }
+        // トレーラーは本文の最後の段落（訳しているときは訳した本文）。
+        let main = mainBody
         if !main.isEmpty {
             text.append(marked(main.trimmingCharacters(in: .newlines), font: font, current: current))
         }
@@ -2651,6 +2660,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         guard commit != self.commit || stash != self.stash, let repository else { return }
         self.commit = commit
         self.stash = stash
+        resetTranslation()
         info = nil
         changes = nil
         fileRows = []
@@ -2686,7 +2696,68 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         title = info.map { String($0.oid.prefix(10)) } ?? (commit == nil ? "No Commit Selected" : nil)
     }
 
-    private var subject: String { info.map { $0.message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" } ?? "" }
+    private var subject: String {
+        if case let .done(text) = translation { return text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
+        return info.map { $0.message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" } ?? ""
+    }
+
+    /// 本文のうちトレーラーの前まで（訳すのはここと件名。トレーラーはそのまま）。
+    private var mainBody: String {
+        if case let .done(text) = translation {
+            let parts = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            return parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        }
+        let body = self.body ?? ""
+        guard !(info?.trailers ?? []).isEmpty else { return body }
+        return body.range(of: "\n\n", options: .backwards).map { String(body[..<$0.lowerBound]) } ?? ""
+    }
+
+    // MARK: - 翻訳
+
+    /// 訳せるとき（Apple の翻訳がある iOS で、stash ではないコミットを出している）。
+    private var canTranslate: Bool { appleTranslation != nil && info != nil && !stash }
+
+    private func resetTranslation() {
+        translationTask?.cancel()
+        translationTask = nil
+        translation = nil
+    }
+
+    /// 件名の「訳す」・長押し・⌃⌘T: 訳して出す。訳を出していれば原文に戻す。
+    @objc func translateMessage() {
+        if translation != nil {
+            resetTranslation()
+            tableView.reloadData()
+            return
+        }
+        guard canTranslate, let info else { return }
+        let original = mainBody
+        let message = subject + (original.isEmpty ? "" : "\n\n" + original)
+        guard #available(iOS 18.0, *), let host = appleTranslation as? AppleTranslationHost, !message.isEmpty else { return }
+        let oid = info.oid
+        translation = .working
+        tableView.reloadData()
+        translationTask = Task { [weak self] in
+            let result: Translation
+            do {
+                result = .done(try await host.translate(message))
+            } catch {
+                guard !(error is CancellationError) else { return }
+                result = .failed((error as? Translator.Failure)?.description ?? error.localizedDescription)
+            }
+            guard let self, !Task.isCancelled, self.info?.oid == oid, self.translation != nil else { return }
+            translation = result
+            tableView.reloadData()
+        }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard canTranslate else { return super.keyCommands }
+        let command = UIKeyCommand(
+            title: translation == nil ? "Show the Message Translated" : "Show Original",
+            action: #selector(translateMessage), input: "t", modifierFlags: [.command, .control])
+        return (super.keyCommands ?? []) + [command]
+    }
 
     private var body: String? {
         guard let message = info?.message else { return nil }
@@ -2811,6 +2882,20 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 content = .cell()
                 content.text = subject
                 content.textProperties.font = .preferredFont(forTextStyle: .headline)
+                // 訳している間と訳した後は、件名の下に状態を出す（macOS の件名の上の一行）。
+                switch translation {
+                case .working: content.secondaryText = "Translating…"
+                case .done: content.secondaryText = "Translated with Apple Translation"
+                case let .failed(message):
+                    content.secondaryText = message
+                    content.secondaryTextProperties.color = .systemRed
+                case nil: break
+                }
+                if translation != nil, content.secondaryTextProperties.color != .systemRed {
+                    content.secondaryTextProperties.color = .secondaryLabel
+                }
+                content.secondaryTextProperties.font = .preferredFont(forTextStyle: .footnote)
+                cell.accessoryView = canTranslate ? translateButton() : nil
             case 1:
                 content = .subtitleCell()
                 content.text = info.author
@@ -2918,8 +3003,28 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
 
     /// ファイルの長押し: Blame（このコミットの版）・File History・このコミットの版かその前の版に戻す・パスのコピー。
     /// 戻すのは stash ではないコミットだけ。このコミットで消したファイルには、このコミットの版はない。
+    /// 件名の行末の「訳す」（訳していれば「原文に戻す」）。macOS では件名にマウスが乗ると出る。
+    private func translateButton() -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = translation == nil ? "Translate" : "Show Original"
+        configuration.image = translation == nil ? UIImage(systemName: "translate") : nil
+        configuration.imagePadding = 4
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 0)
+        configuration.buttonSize = .small
+        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in self?.translateMessage() })
+        button.sizeToFit()
+        return button
+    }
+
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
+        if info != nil, canTranslate, Section(rawValue: indexPath.section) == .message
+            || (Section(rawValue: indexPath.section) == .header && indexPath.row == 0) {
+            let title = translation == nil ? "Show the Message Translated" : "Show Original"
+            return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+                UIMenu(children: [UIAction(title: title, image: UIImage(systemName: "translate")) { _ in self?.translateMessage() }])
+            })
+        }
         guard info != nil, Section(rawValue: indexPath.section) == .files, let index = fileIndex(indexPath.row),
               let menu = fileMenu(index) else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menu) })
