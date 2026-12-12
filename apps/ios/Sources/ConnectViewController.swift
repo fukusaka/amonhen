@@ -84,6 +84,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 UIAction(title: "Add a Folder to Scan…", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
                     self?.addScanRoot()
                 },
+                UIMenu(options: .displayInline, children: [SceneDelegate.newWindowAction].compactMap { $0 }),
             ])),
             UIBarButtonItem(title: "Settings", image: UIImage(systemName: "gearshape"),
                             primaryAction: UIAction { [weak self] _ in

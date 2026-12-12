@@ -84,7 +84,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | 窓の中のリポジトリのタブ | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 後ろのタブもリポジトリを開いたまま。戻ると、離れたときの画面を描き直す。<br>TUI: タブも窓もない。ほかの worktree で Enter、Quick Open で、TUI をそこで開き直す。 |
-| 別の窓（New Window） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: New Window は今のリポジトリの窓を開き、Repositories を出す。タブは引いてほかの窓へ移すか、外へ引き出して新しい窓にする。Window のメニューに窓が並ぶ。 |
+| 別の窓（New Window） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | Windows: New Window は今のリポジトリの窓を開き、Repositories を出す。タブは引いてほかの窓へ移すか、外へ引き出して新しい窓にする。Window のメニューに窓が並ぶ。<br>iOS: iPad で、リポジトリ名のメニューと Repositories の + の New Window が Repositories の画面の窓を開く。リポジトリの行は Open in New Window |
 | 起動時に窓とタブを戻す | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: 窓ごとに開いていたリポジトリをその窓で開き直す（iPad は窓ごと。リポジトリを閉じると忘れる）。 |
 | SSH・daemon のリポジトリのつなぎ中のタブ（Cancel・Try Again） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: 接続の画面（タブはない）。つないでいる間は Cancel、失敗・取り消しの後は Try Again。 |
 | 題に未コミットの ● と ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: タブの名前に出る。<br>Windows: 窓のタイトルとそれぞれのタブの名前に。<br>TUI: 一番上の行にブランチと ahead/behind。<br>iOS: サイドバーの題と scene の題（リポジトリの名前）に。 |

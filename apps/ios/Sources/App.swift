@@ -47,7 +47,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let windows = UserDefaults.standard.dictionary(forKey: Self.windowsKey) as? [String: String] ?? [:]
         let requested = connectionOptions.userActivities.first { $0.activityType == Self.openActivity }
         // 試しの起動の場所（AMONHEN_LOCATION）は、覚えている場所より先にする。
-        let initial = requested?.userInfo?["location"] as? String
+        // New Window で開いた窓（場所なし）は、Repositories の画面から始める。
+        let initial = requested.map { $0.userInfo?["location"] as? String }
             ?? ProcessInfo.processInfo.environment["AMONHEN_LOCATION"]
             ?? windows[sessionID]
             ?? (windows.isEmpty && UIApplication.shared.openSessions.count == 1
@@ -63,6 +64,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let activity = NSUserActivity(activityType: openActivity)
         activity.userInfo = ["location": location]
         UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil)
+    }
+
+    /// iPad で、新しい窓を Repositories の画面で開く（macOS の New Window）。
+    static func openNewWindow() {
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: NSUserActivity(activityType: openActivity), options: nil)
+    }
+
+    /// New Window の項目（窓をいくつも開ける iPad だけ）。
+    static var newWindowAction: UIAction? {
+        guard canOpenWindows else { return nil }
+        return UIAction(title: "New Window", image: UIImage(systemName: "macwindow.badge.plus")) { _ in openNewWindow() }
     }
 
     /// 窓をいくつも開けるか（iPad。iPhone は 1 つ）。

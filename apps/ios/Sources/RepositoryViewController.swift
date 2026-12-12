@@ -81,6 +81,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
             })
         }
         menus.append(UIAction(title: "All Repositories…", image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in self?.close() })
+        if let newWindow = SceneDelegate.newWindowAction { menus.append(newWindow) }
         return menus
     }
     private let close: () -> Void
