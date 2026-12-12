@@ -301,23 +301,36 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         setBarItems([button, context])
     }
 
-    /// SVG の見せ方（macOS の帯の Text・Picture）。押すと替え、選びを覚える。
+    /// SVG の見せ方（macOS の帯の Text・Picture・Mobile）。`text`・`picture`・`mobile`（既定は絵）。
+    private static var svgView: String {
+        switch UserDefaults.standard.string(forKey: svgKey) {
+        case "text": "text"
+        case "mobile": "mobile"
+        default: "picture"
+        }
+    }
+
+    /// SVG の見せ方を選ぶボタン。選びは覚える。
     private func pictureButton() -> UIBarButtonItem {
-        let picture = UserDefaults.standard.string(forKey: Self.svgKey) != "text"
+        let current = Self.svgView
         let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
-        let choices = [(text, "doc.plaintext", "Show the SVG source", false), ("Picture", "photo", "Draw the SVG", true)]
-        let menu = UIMenu(title: "SVG", children: choices.map { title, image, subtitle, isPicture in
-            UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPicture == picture ? .on : .off) {
-                [weak self] _ in self?.setPicture(isPicture)
+        let choices = [
+            ("text", text, "doc.plaintext", "Show the SVG source"), ("picture", "Picture", "photo", "Draw the SVG"),
+            ("mobile", "Mobile", "iphone", "Check for mobile: list what breaks on Android, iOS, Flutter and React Native"),
+        ]
+        let menu = UIMenu(title: "SVG", children: choices.map { key, title, image, subtitle in
+            UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: key == current ? .on : .off) {
+                [weak self] _ in self?.setSVGView(key)
             }
         })
-        let button = UIBarButtonItem(image: UIImage(systemName: picture ? "photo" : "doc.plaintext"), menu: menu)
-        button.accessibilityLabel = picture ? "Picture" : text
+        let shown = choices.first { $0.0 == current }!
+        let button = UIBarButtonItem(image: UIImage(systemName: shown.2), menu: menu)
+        button.accessibilityLabel = shown.1
         return button
     }
 
-    private func setPicture(_ on: Bool) {
-        UserDefaults.standard.set(on ? "picture" : "text", forKey: Self.svgKey)
+    private func setSVGView(_ key: String) {
+        UserDefaults.standard.set(key, forKey: Self.svgKey)
         if canIgnoreWhitespace { updateWhitespaceButton() } else { setBarItems([wrapButton()]) }
         if let diff { showImages(of: diff) }
     }
@@ -555,9 +568,11 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// バイナリの画像なら、前後を比べる画面を表の後ろに出す（行はない）。そうでなければ外す。
     private func showImages(of diff: FileDiff) {
         let source = blobSource
-        let svg = offersPicture && UserDefaults.standard.string(forKey: Self.svgKey) != "text"
+        let svg = offersPicture && Self.svgView != "text"
+        let mobile = svg && Self.svgView == "mobile"
         guard (diff.isBinary && ImageCompareView.isImage(path)) || svg, let source else {
-            if tableView.backgroundView is ImageCompareView || tableView.backgroundView?.tag == Self.quickLookTag {
+            if tableView.backgroundView is ImageCompareView || tableView.backgroundView is MobileCheckView
+                || tableView.backgroundView?.tag == Self.quickLookTag {
                 tableView.backgroundView = nil
             }
             if showsPicture {
@@ -575,9 +590,14 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                 guard self.diff === diff else { return }
                 message = nil
                 showsPicture = svg
-                tableView.backgroundView = ImageCompareView(
-                    before: before, after: after, top: tableView.tableHeaderView?.frame.height ?? 0,
-                    decode: svg ? { SVGPicture.image($0) } : { UIImage(data: $0) })
+                let top = tableView.tableHeaderView?.frame.height ?? 0
+                // モバイルの確認は後の中身（消したファイルなら前）を見る。
+                if mobile, let shown = after ?? before {
+                    tableView.backgroundView = MobileCheckView(svg: shown, top: top)
+                } else {
+                    tableView.backgroundView = ImageCompareView(
+                        before: before, after: after, top: top, decode: svg ? { SVGPicture.image($0) } : { UIImage(data: $0) })
+                }
                 tableView.isScrollEnabled = false
                 tableView.reloadData()
             }
