@@ -1,8 +1,9 @@
 import AmonhenKit
 import UIKit
 
-/// SSH 先の場所を入れて開く画面。知らない SSH 先なら指紋を見せ、確かめたら覚える。
-final class ConnectViewController: UIViewController {
+/// リポジトリの一覧（macOS の Repositories のページと Quick Open）と、SSH 先の場所を入れて開く欄。一覧はお気に入り・
+/// ブックマーク・最近開いたもので、上の検索で名前・場所をあいまいに絞る。知らない SSH 先なら指紋を見せ、確かめたら覚える。
+final class ConnectViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
     private let location = UITextField()
     private let open = UIButton(configuration: .filled())
     private let status = UILabel()
@@ -13,6 +14,10 @@ final class ConnectViewController: UIViewController {
     private var attempt = 0
     /// 開いたらすぐつなぐ場所（この窓が前に開いていたもの、新しい窓で開くよう頼まれたもの）。
     private let initial: String?
+    private let table = UITableView(frame: .zero, style: .insetGrouped)
+    private let search = UISearchController(searchResultsController: nil)
+    /// 一覧の節（見出しと場所の並び）。
+    private var sections: [(title: String, paths: [String])] = []
 
     init(initial: String? = nil) {
         self.initial = initial
@@ -24,8 +29,8 @@ final class ConnectViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Amon Hen"
-        view.backgroundColor = .systemBackground
+        title = "Repositories"
+        view.backgroundColor = .systemGroupedBackground
         location.placeholder = "ssh://user@host/path/to/repo"
         location.borderStyle = .roundedRect
         location.autocapitalizationType = .none
@@ -46,11 +51,34 @@ final class ConnectViewController: UIViewController {
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        table.translatesAutoresizingMaskIntoConstraints = false
+        table.dataSource = self
+        table.delegate = self
+        table.keyboardDismissMode = .onDrag
+        view.addSubview(table)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             stack.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
+            table.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 4),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
+        // Quick Open: 名前・場所をあいまいに絞る（macOS の Quick Open と同じ点の付け方）。
+        search.searchResultsUpdater = self
+        search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = "Quick Open"
+        search.searchBar.autocapitalizationType = .none
+        navigationItem.searchController = search
+        navigationItem.hidesSearchBarWhenScrolling = false
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "Add Bookmark", image: UIImage(systemName: "plus"),
+            primaryAction: UIAction { [weak self] _ in self?.addBookmark() })
+        NotificationCenter.default.addObserver(forName: .bookmarksChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadList() }
+        }
+        reloadList()
         if let open = initial {
             // 前に開いたまま終えたリポジトリ（窓ごと）か、新しい窓で開くもの。つなげなければこの画面に残る（Open で
             // やり直せる）。
@@ -139,6 +167,182 @@ final class ConnectViewController: UIViewController {
         busy ? spinner.startAnimating() : spinner.stopAnimating()
         status.text = text
     }
+
+    // MARK: - 一覧
+
+    /// 節を作り直す。絞っている間は、お気に入り・ブックマーク・最近のものを合わせて合い方の良い順に（名前で合えば
+    /// 場所だけで合うものより上）。
+    private func reloadList() {
+        let store = Bookmarks.shared
+        let query = (search.searchBar.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        let bookmarks = store.items.map(\.path)
+        let recent = store.recent.map(\.path).filter { store.bookmark($0) == nil }
+        if query.isEmpty {
+            sections = [
+                ("Favorites", store.items.filter(\.favorite).map(\.path)),
+                ("Bookmarks", store.items.filter { !$0.favorite }.map(\.path)),
+                ("Recent", recent),
+            ].filter { !$0.paths.isEmpty }
+        } else {
+            let found = (bookmarks + recent).compactMap { path -> (String, Int)? in
+                if let s = Bookmarks.score(query, in: store.displayName(path).lowercased()) { return (path, s + 1000) }
+                return Bookmarks.score(query, in: path.lowercased()).map { (path, $0) }
+            }
+            sections = [("Results", found.sorted { $0.1 > $1.1 }.map(\.0))]
+        }
+        table.reloadData()
+        table.backgroundView = sections.allSatisfy(\.paths.isEmpty) ? emptyLabel(query.isEmpty
+            ? "Repositories you open and bookmark are listed here."
+            : "No Matches") : nil
+    }
+
+    private func emptyLabel(_ text: String) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.textColor = .secondaryLabel
+        label.font = .preferredFont(forTextStyle: .footnote)
+        return label
+    }
+
+    func updateSearchResults(for searchController: UISearchController) { reloadList() }
+
+    func numberOfSections(in tableView: UITableView) -> Int { sections.count }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        sections.count == 1 && sections[0].title == "Results" ? nil : sections[section].title
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].paths.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let path = sections[indexPath.section].paths[indexPath.row]
+        let cell = tableView.dequeueReusableCell(withIdentifier: "repo") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "repo")
+        var content = UIListContentConfiguration.subtitleCell()
+        content.text = Bookmarks.shared.displayName(path)
+        content.secondaryText = Bookmarks.detail(path)
+        content.secondaryTextProperties.color = .secondaryLabel
+        content.secondaryTextProperties.font = .preferredFont(forTextStyle: .footnote)
+        let bookmark = Bookmarks.shared.bookmark(path)
+        if let color = Bookmarks.color(named: bookmark?.color) {
+            content.image = UIImage(systemName: "circle.fill")
+            content.imageProperties.tintColor = color
+            content.imageProperties.maximumSize = CGSize(width: 12, height: 12)
+        } else {
+            content.image = UIImage(systemName: bookmark?.favorite == true ? "star.fill" : "folder")
+            content.imageProperties.tintColor = bookmark?.favorite == true ? .systemYellow : .secondaryLabel
+        }
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        location.text = sections[indexPath.section].paths[indexPath.row]
+        if search.isActive { search.isActive = false }
+        connect()
+    }
+
+    func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
+        -> UIContextMenuConfiguration? {
+        let path = sections[indexPath.section].paths[indexPath.row]
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in UIMenu(children: self?.menu(for: path) ?? []) })
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
+        -> UISwipeActionsConfiguration? {
+        let path = sections[indexPath.section].paths[indexPath.row]
+        let bookmarked = Bookmarks.shared.bookmark(path) != nil
+        let remove = UIContextualAction(style: .destructive, title: bookmarked ? "Remove" : "Forget") { _, _, done in
+            bookmarked ? Bookmarks.shared.remove(path) : Bookmarks.shared.forget(path)
+            done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [remove])
+    }
+
+    /// 行の長押し: 開く・新しい窓で開く、お気に入り・表示名・色ラベル、ブックマークに足す・外す、最近から消す、場所のコピー
+    /// （macOS の一覧の右クリックと同じ並び）。
+    private func menu(for path: String) -> [UIMenuElement] {
+        let store = Bookmarks.shared
+        let bookmark = store.bookmark(path)
+        var open: [UIMenuElement] = [UIAction(title: "Open", image: UIImage(systemName: "arrow.right.circle")) { [weak self] _ in
+            self?.location.text = path
+            self?.connect()
+        }]
+        if SceneDelegate.canOpenWindows {
+            open.append(UIAction(title: "Open in New Window", image: UIImage(systemName: "macwindow.badge.plus")) { _ in
+                SceneDelegate.openInNewWindow(path)
+            })
+        }
+        let colors = UIMenu(title: "Color Label", image: UIImage(systemName: "circle.fill"), children:
+            [UIAction(title: "None", state: bookmark?.color == nil ? .on : .off) { _ in store.update(path) { $0.color = nil } }]
+            + Bookmarks.colors.map { color in
+                UIAction(title: color.title, image: UIImage(systemName: "circle.fill")?.withTintColor(color.color, renderingMode: .alwaysOriginal),
+                         state: bookmark?.color == color.name ? .on : .off) { _ in store.update(path) { $0.color = color.name } }
+            })
+        let edit: [UIMenuElement] = [
+            UIAction(title: bookmark?.favorite == true ? "Remove from Favorites" : "Add to Favorites",
+                     image: UIImage(systemName: bookmark?.favorite == true ? "star.slash" : "star")) { _ in
+                store.update(path) { $0.favorite.toggle() }
+            },
+            UIAction(title: "Rename…", image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(path) },
+            colors,
+        ]
+        var keep: [UIMenuElement] = []
+        if bookmark == nil {
+            keep.append(UIAction(title: "Add Bookmark", image: UIImage(systemName: "bookmark")) { _ in store.add(path) })
+        } else {
+            keep.append(UIAction(title: "Remove Bookmark", image: UIImage(systemName: "bookmark.slash"), attributes: .destructive) { _ in
+                store.remove(path)
+            })
+        }
+        if store.recent.contains(where: { $0.path == path }) {
+            keep.append(UIAction(title: "Remove from Recent", image: UIImage(systemName: "clock.badge.xmark")) { _ in store.forget(path) })
+        }
+        let copy = UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path }
+        return [UIMenu(options: .displayInline, children: open), UIMenu(options: .displayInline, children: edit),
+                UIMenu(options: .displayInline, children: keep), copy]
+    }
+
+    /// 表示名を変える（空にするとフォルダの名前に戻る）。名前を付けるとブックマークになる（macOS と同じ）。
+    private func rename(_ path: String) {
+        let alert = UIAlertController(title: "Rename “\(Bookmarks.shared.displayName(path))”", message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = Bookmarks.shared.bookmark(path)?.name
+            field.placeholder = Bookmarks.folderName(path)
+            field.clearButtonMode = .whileEditing
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Rename", style: .default) { [weak alert] _ in
+            let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            Bookmarks.shared.update(path) { $0.name = name.isEmpty ? nil : name }
+        })
+        present(alert, animated: true)
+    }
+
+    /// + : SSH 先のリポジトリをブックマークに足す（開かずに。macOS の Add Repository）。欄に入れた場所を初めに出す。
+    private func addBookmark() {
+        let alert = UIAlertController(title: "Add Bookmark", message: "The location of a repository on an SSH host.", preferredStyle: .alert)
+        alert.addTextField { [location] field in
+            field.placeholder = "ssh://user@host/path/to/repo"
+            field.text = location.text
+            field.keyboardType = .URL
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+            let text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard text.hasPrefix("ssh://"), URL(string: text)?.host != nil else {
+                self?.status.text = "Not an ssh:// location"
+                return
+            }
+            Bookmarks.shared.add(text)
+        })
+        present(alert, animated: true)
+    }
 }
 
 /// アプリに 1 つの SSH と、そのファイルの置き場所。
@@ -170,7 +374,10 @@ final class Session: @unchecked Sendable {
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("history")
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let attempt = { (options: String?) in
-            try Repository(location: location, ssh: self.ssh(), daemons: engines, cacheDirectory: cache, hostOptions: options)
+            let repository = try Repository(location: location, ssh: self.ssh(), daemons: engines, cacheDirectory: cache, hostOptions: options)
+            // 開けたものを最近の一覧の先頭に（worktree を開いたとき・Reconnect も）。
+            DispatchQueue.main.async { Bookmarks.shared.opened(location) }
+            return repository
         }
         // SSH 先にエンジンを送る前は聞く（macOS の EngineConsent と同じ）。「いつも送る」は SSH 先ごとに覚える。
         do {

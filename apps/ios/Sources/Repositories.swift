@@ -1,0 +1,160 @@
+import UIKit
+
+/// 個別に登録したリポジトリ（macOS の `Bookmark` と同じ形。iOS では SSH 先の場所 `ssh://user@host/path`）。
+struct Bookmark: Codable, Hashable {
+    var path: String
+    /// 表示名の上書き（なければフォルダの名前）。
+    var name: String?
+    var group: String?
+    var favorite = false
+    /// 色ラベル（`Bookmarks.colors` の名前）。
+    var color: String?
+}
+
+/// ブックマークと最近開いたリポジトリ。macOS と同じ形の `bookmarks.json`・`recent.json` を Application Support に
+/// 置く（この端末のもの。macOS の設定のフォルダとは分かち合えない）。
+final class Bookmarks {
+    static let shared = Bookmarks()
+
+    private struct Data: Codable {
+        var items: [Bookmark] = []
+        var groups: [String] = []
+    }
+
+    private struct RecentEntry: Codable {
+        var path: String
+        var openedAt: Double
+    }
+
+    private struct RecentData: Codable {
+        var repositories: [RecentEntry] = []
+    }
+
+    /// 覚えておく最近のリポジトリの数（macOS と同じ）。
+    private static let recentLimit = 30
+
+    private var data = Data()
+    private var recentData = RecentData()
+
+    private static var directory: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private static var bookmarksFile: URL { directory.appendingPathComponent("bookmarks.json") }
+    private static var recentFile: URL { directory.appendingPathComponent("recent.json") }
+
+    private init() {
+        if let raw = try? Foundation.Data(contentsOf: Self.bookmarksFile),
+           let read = try? JSONDecoder().decode(Data.self, from: raw) { data = read }
+        if let raw = try? Foundation.Data(contentsOf: Self.recentFile),
+           let read = try? JSONDecoder().decode(RecentData.self, from: raw) { recentData = read }
+    }
+
+    var items: [Bookmark] { data.items }
+    var recent: [(path: String, openedAt: Date)] {
+        recentData.repositories.map { ($0.path, Date(timeIntervalSince1970: $0.openedAt)) }
+    }
+
+    func bookmark(_ path: String) -> Bookmark? { data.items.first { $0.path == path } }
+
+    /// 一覧に出す名前: 表示名か、場所の最後のフォルダの名前。
+    func displayName(_ path: String) -> String {
+        if let name = bookmark(path)?.name, !name.isEmpty { return name }
+        return Self.folderName(path)
+    }
+
+    static func folderName(_ path: String) -> String {
+        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        return trimmed.split(separator: "/").last.map(String.init) ?? path
+    }
+
+    /// 一覧の 2 行目: SSH 先とパス（`user@` は省く）。
+    static func detail(_ path: String) -> String {
+        guard let url = URL(string: path), let host = url.host else { return path }
+        return host + (url.port.map { ":\($0)" } ?? "") + ":" + url.path
+    }
+
+    func add(_ path: String) {
+        guard bookmark(path) == nil else { return }
+        data.items.append(Bookmark(path: path))
+        save()
+    }
+
+    func remove(_ path: String) {
+        data.items.removeAll { $0.path == path }
+        save()
+    }
+
+    func update(_ path: String, _ change: (inout Bookmark) -> Void) {
+        if bookmark(path) == nil { data.items.append(Bookmark(path: path)) }
+        guard let index = data.items.firstIndex(where: { $0.path == path }) else { return }
+        change(&data.items[index])
+        save()
+    }
+
+    /// 開いたリポジトリを最近のものの先頭に置く（同じ場所は 1 つ）。
+    func opened(_ path: String) {
+        recentData.repositories.removeAll { $0.path == path }
+        recentData.repositories.insert(RecentEntry(path: path, openedAt: Date().timeIntervalSince1970), at: 0)
+        if recentData.repositories.count > Self.recentLimit {
+            recentData.repositories.removeLast(recentData.repositories.count - Self.recentLimit)
+        }
+        saveRecent()
+    }
+
+    func forget(_ path: String) {
+        recentData.repositories.removeAll { $0.path == path }
+        saveRecent()
+    }
+
+    private func save() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(data).write(to: Self.bookmarksFile, options: .atomic)
+        notify()
+    }
+
+    private func saveRecent() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        try? encoder.encode(recentData).write(to: Self.recentFile, options: .atomic)
+        notify()
+    }
+
+    /// 一覧を描き直してもらう（iPad では窓ごとに一覧がある）。
+    private func notify() {
+        let post = { NotificationCenter.default.post(name: .bookmarksChanged, object: nil) }
+        if Thread.isMainThread { post() } else { DispatchQueue.main.async(execute: post) }
+    }
+
+    /// 色ラベルの名前と色（macOS と同じ、Finder のタグの並び）。
+    static let colors: [(name: String, title: String, color: UIColor)] = [
+        ("red", "Red", .systemRed), ("orange", "Orange", .systemOrange), ("yellow", "Yellow", .systemYellow),
+        ("green", "Green", .systemGreen), ("blue", "Blue", .systemBlue), ("purple", "Purple", .systemPurple),
+        ("gray", "Gray", .systemGray),
+    ]
+
+    static func color(named name: String?) -> UIColor? { colors.first { $0.name == name }?.color }
+
+    /// `query` の文字を `text` の中に順に（飛び飛びでよい）見つけられれば点数、なければ nil（macOS の Quick Open と
+    /// 同じ点の付け方。続いているほど・先頭や区切りの直後ほど高い）。
+    static func score(_ query: String, in text: String) -> Int? {
+        let q = Array(query), t = Array(text)
+        var score = 0, ti = 0, previous = -2
+        for c in q {
+            while ti < t.count, t[ti] != c { ti += 1 }
+            guard ti < t.count else { return nil }
+            if ti == previous + 1 { score += 5 }
+            if ti == 0 || "/-_. ".contains(t[ti - 1]) { score += 8 }
+            previous = ti
+            ti += 1
+        }
+        return score * 100 - t.count
+    }
+}
+
+extension Notification.Name {
+    static let bookmarksChanged = Notification.Name("bookmarksChanged")
+}
