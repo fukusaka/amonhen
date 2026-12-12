@@ -26,5 +26,15 @@ public final class NativeSSH: @unchecked Sendable {
         defer { amonhen_string_free(s) }
         return String(cString: s)
     }
+
+    /// `location`（`ssh://host/path`）の下を `depth` 段まで探し、見つけたリポジトリの場所を返す
+    /// （`RemoteScan.findRepositories` の、この SSH を使う形）。SSH 先のエンジンを用意するので時間がかかる。裏のスレッドで呼ぶ。
+    public func findRepositories(location: String, depth: Int, excludes: [String], daemons: String, hostOptions: String? = nil) throws -> [String] {
+        guard let out = amonhen_find_remote_repositories_native_ssh(
+            raw, location, UInt32(max(0, depth)), excludes.joined(separator: "\n"), daemons, hostOptions)
+        else { throw AmonhenError.last() }
+        defer { amonhen_string_free(out) }
+        return String(cString: out).split(separator: "\n").map(String.init)
+    }
 }
 #endif

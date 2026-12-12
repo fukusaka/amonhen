@@ -2122,6 +2122,24 @@ AmonhenRepo *amonhen_repo_open_native_ssh(const AmonhenNativeSsh *ssh,
                                           const char *host_options);
 #endif
 
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * `location`（`ssh://[user@]host[:port]/path`）の下を `depth` 段まで探し、見つけたリポジトリの場所を改行でつないで
+ * 返す（`amonhen_find_remote_repositories` の、プロセスの中の SSH を使う形。`amonhen_string_free` で解放）。
+ * `excludes` は入らないフォルダの名前を改行でつないだもの。失敗したら NULL（`amonhen_last_error`）。
+ *
+ * # Safety
+ * `ssh` は有効なもの、`location`・`excludes`・`daemons_dir` は NUL 終端の UTF-8、`host_options` は NULL か
+ * NUL 終端の UTF-8 であること。
+ */
+char *amonhen_find_remote_repositories_native_ssh(const AmonhenNativeSsh *ssh,
+                                                  const char *location,
+                                                  uint32_t depth,
+                                                  const char *excludes,
+                                                  const char *daemons_dir,
+                                                  const char *host_options);
+#endif
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus
