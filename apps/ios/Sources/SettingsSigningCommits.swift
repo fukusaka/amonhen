@@ -256,7 +256,7 @@ struct CommitsPage: View {
                     EmptyView()
                 }
             }
-            SharedTemplatesSection(library: TemplateLibrary.shared, editing: $editing)
+            SharedTemplatesSection(library: TemplateLibrary.shared, editing: $editing, hostWide: model.hostWide)
         }
         // シートは Form に付ける（Section に付けると出ない）。
         .sheet(item: Binding(get: { editing.flatMap { id in library.templates.first { $0.id == id } } }, set: { editing = $0?.id })) { t in
@@ -273,6 +273,7 @@ struct CommitsPage: View {
 private struct SharedTemplatesSection: View {
     @Bindable var library: TemplateLibrary
     @Binding var editing: UUID?
+    var hostWide = false
 
     var body: some View {
         Section {
@@ -296,7 +297,9 @@ private struct SharedTemplatesSection: View {
         } header: {
             Text("Shared Templates")
         } footer: {
-            Text("Templates in this app, for every repository. Choose one above as this repository’s message template.")
+            Text(hostWide
+                ? "Templates in this app, for every repository. Choose one above for the host’s repositories that don’t choose their own."
+                : "Templates in this app, for every repository. Choose one above as this repository’s message template.")
         }
     }
 }
@@ -355,7 +358,9 @@ struct TemplateRow: View {
     }
 
     private static func isOwn(_ path: String, _ model: RepositorySettingsModel) -> Bool {
-        path == model.commitTemplate?.path || path.hasSuffix("/amonhen/commit-template")
+        // SSH 先のすべてのリポジトリの段には、リポジトリ専用のテンプレートはない。
+        guard !model.hostWide else { return false }
+        return path == model.commitTemplate?.path || path.hasSuffix("/amonhen/commit-template")
     }
 
     private var choice: Choice { Self.choice(model) }
@@ -395,7 +400,7 @@ struct TemplateRow: View {
                 if !templates.isEmpty {
                     Section("Shared") { ForEach(templates) { Text($0.name).tag("lib:" + $0.name) } }
                 }
-                Text("This repository’s own").tag(Self.own)
+                if !model.hostWide { Text("This repository’s own").tag(Self.own) }
                 if case .file(let f) = choice { Text("File: \((f as NSString).lastPathComponent)").tag("file:" + f) }
                 Divider()
                 Text("A file…").tag(Self.pick)

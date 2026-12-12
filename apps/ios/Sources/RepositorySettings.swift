@@ -50,7 +50,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// SSH 先のすべてのリポジトリの段（`--global`）にもあるページ（macOS のマシンの git のページ）。
-    static let hostWide: [SettingsPage] = [.author, .operations, .workingCopy, .config]
+    static let hostWide: [SettingsPage] = [.author, .commits, .operations, .workingCopy, .config]
 
     /// iOS にまだないページ（一覧に出さない）。
     static let available: [SettingsPage] = [.author, .commits, .operations, .branches, .workingCopy, .fetching, .remotes, .hooks, .config]

@@ -132,7 +132,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: 署名の確かめ方 | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: 探すフォルダー | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
-| SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Settings の All Repositories on（ホスト名）に、Author and Signing・Operations・Working Copy・Keys and Values。SSH 先の ~/.gitconfig に書く。Commits のページはまだない。 |
+| SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Settings の All Repositories on（ホスト名）に、Author and Signing・Commits・Operations・Working Copy・Keys and Values。SSH 先の ~/.gitconfig に書く。 |
 | SSH Hosts: ホストの Environment Variables（ログインシェルの切り替え） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | ホスト・この機械の列で選ぶパスのシート | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Repositories の「リポジトリを追加」「スキャンするフォルダを追加」と SSH 先のフォルダ。ファイル > 開く… と Clone は Windows 標準のダイアログ。 |
 | Accounts: GitHub（CI の状態・アバター） | ✓ | ✓ | ✓ | — | n/a | — | — |  |
