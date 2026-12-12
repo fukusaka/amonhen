@@ -583,6 +583,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         var paths: [String] = []
         for item in stashable where !paths.contains(item.path) { paths.append(item.path) }
         var menu: [UIMenuElement] = []
+        if chosen.count > 1, let status {
+            menu.append(UIAction(title: "Show Diff of \(chosen.count) Files", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in
+                guard let self else { return }
+                setEditing(false, animated: true)
+                onOpen?(stackedPage(chosen, in: status))
+            })
+        }
         if !unstaged.isEmpty {
             menu.append(UIAction(title: unstaged.count == 1 ? "Stage" : "Stage \(unstaged.count) Files", image: UIImage(systemName: "plus.circle")) { [weak self] _ in
                 self?.setEditing(false, animated: true)
@@ -1402,6 +1409,45 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             }]
         }
         openedPage = page
+        return page
+    }
+
+    /// 選んだいくつかのファイルの差分を、見出しでつないで並べる（macOS と同じく上から「一度に開いて並べるファイル」
+    /// の数まで）。Unstaged・Staged の行はその側、All なら両方を合わせた差分。その側に変更のないファイルは並べない。
+    /// 行の stage は 1 つのファイルの差分で（見出しの長押しで開く）。
+    private func stackedPage(_ chosen: [(StatusItem, Bool)], in status: WorkingStatus) -> DiffViewController {
+        let all = showsAll
+        var seen = Set<String>()
+        let candidates = chosen.filter { item, staged in
+            item.kind != .unmerged && (all ? seen.insert(item.path).inserted : staged ? item.isStaged : item.isUnstaged)
+        }
+        let shown = Array(candidates.prefix(DiffOpenFiles.count))
+        var label = "\(chosen.count) Files"
+        if candidates.count > shown.count { label += " (showing the first \(shown.count))" }
+        let page = DiffViewController(path: label, label: label, options: { options in
+            let diffs = try shown.compactMap { item, staged -> WorkingFileDiff? in
+                if all {
+                    guard options.whitespace == .exact else {
+                        throw DiffNote("All can’t be shown while whitespace is ignored. See Unstaged and Staged.")
+                    }
+                    return try status.combinedDiff(of: item, context: options.context)
+                }
+                return try status.diff(of: item, staged: staged, context: options.context, whitespace: options.whitespace)
+            }
+            guard !diffs.isEmpty else { throw DiffNote("No changes in these files") }
+            return WorkingStackedDiff(files: diffs, collapsed: diffs.map { _ in false })
+        })
+        page.stackedFileMenu = { [weak self] file in
+            guard let self, file < shown.count else { return nil }
+            let (item, staged) = shown[file]
+            return [UIAction(title: "Open This File", image: UIImage(systemName: "doc.text")) { [weak self] _ in
+                guard let self, let status = self.status else { return }
+                self.opened = (item.path, staged)
+                self.onOpen?(self.diffPage(item, staged: staged, in: status))
+            }, UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
+                UIPasteboard.general.string = item.path
+            }]
+        }
         return page
     }
 

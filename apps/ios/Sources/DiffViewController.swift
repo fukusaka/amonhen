@@ -535,7 +535,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             let totals = stackedFiles?.totals ?? (added: 0, removed: 0)
             navigationItem.prompt = "\(label)  +\(totals.added) −\(totals.removed)"
         }
-        fileHeaderRows = stackedFiles == nil ? [] : Self.fileHeaders(diff)
+        fileHeaderRows = stackedFiles == nil && stackedFileMenu == nil ? [] : Self.fileHeaders(diff)
         tableView.reloadData()
         if let scroll = scrollToRow, let row = scroll(diff), row < diff.rowCount {
             scrollToRow = nil
@@ -994,8 +994,9 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     override func tableView(
         _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
     ) -> UIContextMenuConfiguration? {
-        // 縦に並べた差分の、ファイルの見出しの長押し: Blame・File History・戻す・パスのコピー。
-        if stackedFiles != nil, let file = fileHeaderRows.firstIndex(of: indexPath.row),
+        // 縦に並べた差分の、ファイルの見出しの長押し: Blame・File History・戻す・パスのコピー（Working Copy で選んだ
+        // ファイルなら、そのファイルの差分を開く・パスのコピー）。
+        if stackedFiles != nil || stackedFileMenu != nil, let file = fileHeaderRows.firstIndex(of: indexPath.row),
            let items = stackedFileMenu?(file), !items.isEmpty {
             return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
         }
