@@ -563,8 +563,12 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
     }
 
+    private lazy var patchDrop = PatchDrop { [weak self] in self?.actions }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        // パッチのファイルを窓に落とすと Apply Patch…（macOS と同じ）。
+        view.addInteraction(UIDropInteraction(delegate: patchDrop))
         banner.isHidden = true
         banner.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(banner)

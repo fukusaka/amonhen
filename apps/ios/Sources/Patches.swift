@@ -334,7 +334,7 @@ extension RepositoryActions {
         host.present(picker, animated: true)
     }
 
-    private func applyPatches(copied urls: [URL]) {
+    func applyPatches(copied urls: [URL]) {
         let paths = urls.map(\.path).sorted { ($0 as NSString).lastPathComponent.localizedStandardCompare(($1 as NSString).lastPathComponent) == .orderedAscending }
         let discard = { for url in urls { _ = try? FileManager.default.removeItem(at: url) } }
         let repository = self.repository
@@ -373,6 +373,55 @@ extension RepositoryActions {
                 self.perform([command], failure: "Couldn’t Apply the Patch", done: { discard() })
             }
             if let host { sheet.present(on: host) } else { discard() }
+        }
+    }
+}
+
+/// 窓にパッチのファイルを落とすと Apply Patch…（macOS で窓にドロップしたときと同じ）。落としたファイルはこのアプリの
+/// 一時の場所に写してから渡す（当て終えたら Apply Patch… の側で消す）。
+final class PatchDrop: NSObject, UIDropInteractionDelegate {
+    private let actions: () -> RepositoryActions?
+
+    init(actions: @escaping () -> RepositoryActions?) {
+        self.actions = actions
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+        session.hasItemsConforming(toTypeIdentifiers: [UTType.item.identifier])
+            && session.items.allSatisfy { $0.itemProvider.registeredTypeIdentifiers.contains { UTType($0)?.conforms(to: .text) == true || UTType($0)?.conforms(to: .data) == true } }
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+        // アプリの中のドラッグ（行・文字）は受けない。ファイルだけ。
+        UIDropProposal(operation: session.localDragSession == nil ? .copy : .forbidden)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dropped-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var copied: [URL] = []
+        for item in session.items {
+            group.enter()
+            let provider = item.itemProvider
+            let type = provider.registeredTypeIdentifiers.first ?? UTType.data.identifier
+            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                defer { group.leave() }
+                guard let url else { return }
+                let target = folder.appendingPathComponent(provider.suggestedName.map { name in
+                    url.pathExtension.isEmpty || name.hasSuffix(".\(url.pathExtension)") ? name : "\(name).\(url.pathExtension)"
+                } ?? url.lastPathComponent)
+                if (try? FileManager.default.copyItem(at: url, to: target)) != nil {
+                    lock.lock()
+                    copied.append(target)
+                    lock.unlock()
+                }
+            }
+        }
+        group.notify(queue: .main) { [actions] in
+            guard !copied.isEmpty, let actions = actions() else { return }
+            actions.applyPatches(copied: copied)
         }
     }
 }
