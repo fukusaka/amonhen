@@ -190,7 +190,7 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 1, 1, 1, 4][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 1, 1, 2, aiRows.count][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -219,7 +219,14 @@ final class AppSettingsViewController: UITableViewController {
         }
     }
 
-    /// AI の節の行: 使うもの・モデル・言語・プロンプト。
+    /// AI の節の行。会話の出し方は iPad だけ（iPhone はいつもシート）。
+    private enum AIRow { case assistant, model, language, prompts, layout, forget, deleteConversations }
+    private var aiRows: [AIRow] {
+        [.assistant, .model, .language, .prompts] + (traitCollection.userInterfaceIdiom == .pad ? [.layout] : [])
+            + [.forget, .deleteConversations]
+    }
+
+    /// AI の節の行: 使うもの・モデル・言語・プロンプト・会話の出し方・リポジトリごとの許可・残した会話。
     private func aiCell(_ cell: UITableViewCell, _ content: inout UIListContentConfiguration, row: Int) {
         func menu(_ title: String, _ choices: [(String, Bool)], enabled: Bool = true, _ pick: @escaping (Int) -> Void) {
             content.text = title
@@ -238,10 +245,15 @@ final class AppSettingsViewController: UITableViewController {
             cell.accessoryView = button
         }
         let current = AssistSettings.assistant
-        switch row {
-        case 0:
+        func action(_ title: String) {
+            content.text = title
+            content.textProperties.color = tableView.tintColor
+            cell.selectionStyle = .default
+        }
+        switch aiRows[row] {
+        case .assistant:
             menu(L("AI"), AssistantCLI.allCases.map { ($0.title, $0 == current) }) { AssistSettings.assistant = AssistantCLI.allCases[$0] }
-        case 1:
+        case .model:
             let models = current.models
             if models.isEmpty {
                 menu(L("Model"), [(L("Default"), true)], enabled: false) { _ in }
@@ -249,13 +261,20 @@ final class AppSettingsViewController: UITableViewController {
                 let chosen = AssistSettings.model(current)
                 menu(L("Model"), models.map { ($0.title, $0.id == chosen) }) { AssistSettings.setModel(models[$0].id, for: current) }
             }
-        case 2:
+        case .language:
             let languages = ["日本語", "English"]
             menu(L("Language"), languages.map { ($0, $0 == AssistSettings.language) }) { AssistSettings.language = languages[$0] }
-        default:
+        case .prompts:
             content.text = L("Prompts")
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
+        case .layout:
+            let layouts = AssistantLayout.allCases
+            menu(L("Show conversations in"), layouts.map { ($0.title, $0 == AssistSettings.layout) }) { AssistSettings.layout = layouts[$0] }
+        case .forget:
+            action(L("Forget Per-Repository Permissions"))
+        case .deleteConversations:
+            action(L("Delete Saved Conversations"))
         }
     }
 
@@ -481,9 +500,10 @@ final class AppSettingsViewController: UITableViewController {
             return cell
         }
         if indexPath.section == 6 {
-            // キャッシュ（macOS の Performance > Caches の History）: 大きさと Clear。
-            let bytes = HistoryCache.size()
-            content.text = L("History")
+            // キャッシュ（macOS の Performance > Caches の History と AI Results）: 大きさと Clear。
+            let ai = indexPath.row == 1
+            let bytes = ai ? Assistant.cacheSize() : HistoryCache.size()
+            content.text = ai ? L("AI Results") : L("History")
             let format = ByteCountFormatter()
             format.countStyle = .file
             format.allowsNonnumericFormatting = false  // 0 も「Zero KB」でなく数で（macOS と同じ）
@@ -491,7 +511,7 @@ final class AppSettingsViewController: UITableViewController {
             content.prefersSideBySideTextAndSecondaryText = true
             let clear = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Clear")) { [weak self] _ in
                 do {
-                    try HistoryCache.clear()
+                    if ai { Assistant.clearCache() } else { try HistoryCache.clear() }
                 } catch {
                     let alert = UIAlertController(title: L("Couldn’t clear the cache"), message: error.localizedDescription, preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
@@ -577,10 +597,25 @@ final class AppSettingsViewController: UITableViewController {
             return
         }
         if indexPath.section == Self.themeSection, indexPath.row == 3 { return importTheme() }
-        if indexPath.section == Self.aiSection, indexPath.row == 3 {
-            let prompts = PromptsViewController()
-            prompts.repository = repository
-            return navigationController?.pushViewController(prompts, animated: true) ?? ()
+        if indexPath.section == Self.aiSection {
+            switch aiRows[indexPath.row] {
+            case .prompts:
+                let prompts = PromptsViewController()
+                prompts.repository = repository
+                navigationController?.pushViewController(prompts, animated: true)
+            case .forget:
+                Assistant.forgetRepositoryDecisions()
+                Toast.show(L("Forgot the per-repository permissions."), in: view)
+            case .deleteConversations:
+                let alert = UIAlertController(title: L("Delete Saved Conversations"),
+                                              message: L("Conversations are kept on this device per repository (the latest 20)."),
+                                              preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
+                alert.addAction(UIAlertAction(title: L("Delete"), style: .destructive) { _ in AssistantStore.removeAll() })
+                present(alert, animated: true)
+            default: break
+            }
+            return
         }
         if indexPath.section == Self.themeSection, indexPath.row == 4 + SyntaxTheme.imported.count { return chooseBackdropImage() }
         guard indexPath.section == 1, indexPath.row > 2 else { return }
