@@ -227,15 +227,50 @@ final class RepositorySettingsModel {
 
     // MARK: 書く
 
+    /// 書き換えの Undo・Redo（macOS の設定のページの ⌘Z と同じ。ページの Undo のボタン・⌘Z・3 本指で戻す）。
+    @ObservationIgnored let undo = UndoManager()
+
+    /// 1 つのキーの書き換え（前と後の、この段のすべての値。空なら書かれていない）。
+    private struct Change {
+        let key: String
+        let old: [String]
+        let new: [String]
+        var inverse: Change { Change(key: key, old: new, new: old) }
+    }
+
+    /// この段に書かれている `key` の値（いくつもあればすべて）。
+    private func localAll(_ key: String) -> [String] {
+        let k = key.lowercased()
+        return entries.filter { $0.key.lowercased() == k && $0.scope == ownScope }.map(\.value)
+    }
+
     /// このリポジトリの値を書く（nil なら消す。上の値に戻る）。1 つの選択で変える 2 つのキーは順に書く。
+    /// すべて書けたら、逆の書き換えを Undo に 1 段として積む（失敗したら積まない）。
     func set(_ writes: [(key: String, value: String?)]) {
-        let commands: [[String: Any]] = writes.map { write in
-            var command: [String: Any] = ["op": "configSet", "key": write.key]
-            command["value"] = write.value ?? NSNull()
-            if hostWide { command["scope"] = "global" }
-            return command
+        let changes = writes.map { Change(key: $0.key, old: localAll($0.key), new: $0.value.map { [$0] } ?? []) }
+            .filter { $0.old != $0.new }
+        guard !changes.isEmpty else { return }
+        let name = changes.count == 1 ? "Change \(changes[0].key)" : "Change Settings"
+        run(changes.map(command), failure: "Couldn’t Change the Setting") { [weak self] result in
+            guard let self, case .success = result else { return }
+            undo.registerUndo(withTarget: self) { m in m.replay(changes.reversed().map(\.inverse), name: name) }
+            undo.setActionName(name)
         }
-        run(commands, failure: "Couldn’t Change the Setting")
+    }
+
+    /// Undo・Redo: 逆の書き換えを書く。その逆はここで積む（Undo の中で積むので Redo になる）。
+    private func replay(_ changes: [Change], name: String) {
+        undo.registerUndo(withTarget: self) { m in m.replay(changes.reversed().map(\.inverse), name: name) }
+        undo.setActionName(name)
+        run(changes.map(command), failure: "Couldn’t Change the Setting")
+    }
+
+    private func command(_ change: Change) -> [String: Any] {
+        var command: [String: Any] = ["op": "configSet", "key": change.key, "value": change.new.last.map { $0 as Any } ?? NSNull()]
+        // いくつもの値はすべて書き戻す（最後の値だけにしない）。
+        if change.new.count > 1 { command["values"] = change.new }
+        if hostWide { command["scope"] = "global" }
+        return command
     }
 
     func set(_ key: String, _ value: String?) { set([(key, value)]) }
@@ -1005,9 +1040,48 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
     /// `page` の画面。`hostWide` なら SSH 先のすべてのリポジトリの段。
     func page(_ page: SettingsPage, hostWide: Bool = false) -> UIViewController {
         let target = hostWide ? hostModel ?? model : model
-        let controller = UIHostingController(rootView: SettingsPageView(model: target, page: page))
+        let controller = SettingsPageController(model: target, rootView: SettingsPageView(model: target, page: page))
         controller.title = page.title
         if hostWide, let host = target.host { controller.navigationItem.prompt = "All Repositories on \(host)" }
         return controller
+    }
+}
+
+/// 設定のページ。書き換えを戻す Undo のボタン（長押しで Redo）を置き、⌘Z・3 本指もモデルの Undo に向ける
+/// （macOS の設定のページの ⌘Z・⇧⌘Z と同じ）。
+final class SettingsPageController: UIHostingController<SettingsPageView> {
+    private let model: RepositorySettingsModel
+
+    init(model: RepositorySettingsModel, rootView: SettingsPageView) {
+        self.model = model
+        super.init(rootView: rootView)
+        for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(undoChanged), name: name, object: model.undo)
+        }
+        layoutUndo()
+    }
+
+    @available(*, unavailable)
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
+
+    override var undoManager: UndoManager? { model.undo }
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        becomeFirstResponder()
+    }
+
+    @objc private func undoChanged() { layoutUndo() }
+
+    private func layoutUndo() {
+        let undo = model.undo
+        let button = UIBarButtonItem(title: "Undo", image: UIImage(systemName: "arrow.uturn.backward"), primaryAction: UIAction { _ in
+            if undo.canUndo { undo.undo() }
+        }, menu: UIMenu(children: [UIAction(title: undo.canRedo ? undo.redoMenuItemTitle : "Redo", image: UIImage(systemName: "arrow.uturn.forward"),
+                                            attributes: undo.canRedo ? [] : .disabled) { _ in undo.redo() }]))
+        button.accessibilityLabel = undo.canUndo ? undo.undoMenuItemTitle : "Undo"
+        button.isEnabled = undo.canUndo || undo.canRedo
+        navigationItem.rightBarButtonItems = [button]
     }
 }
