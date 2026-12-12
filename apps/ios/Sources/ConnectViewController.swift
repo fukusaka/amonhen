@@ -20,6 +20,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private var sections: [(title: String, paths: [String])] = []
     /// 探すフォルダの節（節の番号 → フォルダ）。
     private var scanSections: [Int: String] = [:]
+    /// 探すフォルダの節の木（macOS の Places の下のフォルダの木）: 行の段と、フォルダの行ならその名前。
+    private var treeRows: [String: (depth: Int, folder: String?)] = [:]
+    /// たたんだフォルダの行（起動の間だけ覚える）。
+    private var collapsed: Set<String> = []
 
     init(initial: String? = nil) {
         self.initial = initial
@@ -207,6 +211,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     private var selectedPaths: [String] {
         (table.indexPathsForSelectedRows ?? []).sorted().map { sections[$0.section].paths[$0.row] }
+            .filter { treeRows[$0]?.folder == nil }
     }
 
     private func updateSelectionBar() {
@@ -260,6 +265,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let query = (search.searchBar.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         let bookmarks = store.items.map(\.path)
         let recent = store.recent.map(\.path).filter { store.bookmark($0) == nil }
+        treeRows = [:]
         if query.isEmpty {
             sections = [
                 ("Favorites", store.items.filter(\.favorite).map(\.path)),
@@ -270,7 +276,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             scanSections = [:]
             for root in store.scanRoots {
                 scanSections[sections.count] = root.path
-                sections.append((Bookmarks.detail(root.path), store.found[root.path] ?? []))
+                sections.append((Bookmarks.detail(root.path), tree(store.found[root.path] ?? [], under: root.path)))
             }
         } else {
             scanSections = [:]
@@ -286,6 +292,49 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         table.backgroundView = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty)) ? emptyLabel(query.isEmpty
             ? "Repositories you open and bookmark are listed here."
             : "No Matches") : nil
+    }
+
+    /// 見つけたリポジトリを、探すフォルダの下の木の並びにする。リポジトリのない 1 本道のフォルダは 1 行にまとめ
+    /// （macOS と同じ）、たたんだフォルダの下は出さない。直下だけなら今までどおりの平らな並び。
+    private func tree(_ found: [String], under root: String) -> [String] {
+        final class Node {
+            var children: [String: Node] = [:]
+            var repository: String?
+        }
+        let top = Node()
+        for path in found {
+            guard path.hasPrefix(root + "/") else { continue }
+            var node = top
+            for part in path.dropFirst(root.count + 1).split(separator: "/") {
+                let next = node.children[String(part)] ?? Node()
+                node.children[String(part)] = next
+                node = next
+            }
+            node.repository = path
+        }
+        // 探すフォルダそのものがリポジトリなら先頭に。
+        var rows: [String] = found.contains(root) ? [root] : []
+        func walk(_ node: Node, prefix: String, depth: Int) {
+            for name in node.children.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+                var child = node.children[name]!
+                var label = name
+                while child.repository == nil, child.children.count == 1, let (next, grand) = child.children.first {
+                    label += "/" + next
+                    child = grand
+                }
+                let path = prefix + "/" + label
+                if let repository = child.repository {
+                    rows.append(repository)
+                    treeRows[repository] = (depth, nil)
+                } else {
+                    rows.append(path)
+                    treeRows[path] = (depth, label)
+                }
+                if !collapsed.contains(path) { walk(child, prefix: path, depth: depth + 1) }
+            }
+        }
+        walk(top, prefix: root, depth: 0)
+        return rows
     }
 
     private func emptyLabel(_ text: String) -> UILabel {
@@ -364,7 +413,21 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let path = sections[indexPath.section].paths[indexPath.row]
         let cell = tableView.dequeueReusableCell(withIdentifier: "repo") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "repo")
+        let depth = treeRows[path]?.depth ?? 0
+        if let folder = treeRows[path]?.folder {
+            // フォルダの行: 押すとたたむ・開く。
+            var content = UIListContentConfiguration.cell()
+            content.text = folder
+            content.image = UIImage(systemName: collapsed.contains(path) ? "chevron.right" : "chevron.down")
+            content.imageProperties.tintColor = .secondaryLabel
+            content.imageProperties.maximumSize = CGSize(width: 14, height: 14)
+            content.directionalLayoutMargins.leading += CGFloat(depth) * 20
+            cell.contentConfiguration = content
+            cell.accessoryType = .none
+            return cell
+        }
         var content = UIListContentConfiguration.subtitleCell()
+        content.directionalLayoutMargins.leading += CGFloat(depth) * 20
         content.text = Bookmarks.shared.displayName(path)
         content.secondaryText = Bookmarks.detail(path)
         content.secondaryTextProperties.color = .secondaryLabel
@@ -384,9 +447,15 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let path = sections[indexPath.section].paths[indexPath.row]
+        if treeRows[path]?.folder != nil {
+            tableView.deselectRow(at: indexPath, animated: !tableView.isEditing)
+            if collapsed.remove(path) == nil { collapsed.insert(path) }
+            return reloadList()
+        }
         if tableView.isEditing { return updateSelectionBar() }
         tableView.deselectRow(at: indexPath, animated: true)
-        location.text = sections[indexPath.section].paths[indexPath.row]
+        location.text = path
         if search.isActive { search.isActive = false }
         connect()
     }
@@ -394,12 +463,14 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
         let path = sections[indexPath.section].paths[indexPath.row]
+        if treeRows[path]?.folder != nil { return nil }
         return UIContextMenuConfiguration(actionProvider: { [weak self] _ in UIMenu(children: self?.menu(for: path) ?? []) })
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
         -> UISwipeActionsConfiguration? {
         let path = sections[indexPath.section].paths[indexPath.row]
+        if treeRows[path]?.folder != nil { return nil }
         let bookmarked = Bookmarks.shared.bookmark(path) != nil
         let remove = UIContextualAction(style: .destructive, title: bookmarked ? "Remove" : "Forget") { _, _, done in
             bookmarked ? Bookmarks.shared.remove(path) : Bookmarks.shared.forget(path)
