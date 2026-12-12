@@ -119,6 +119,9 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// 別の行に使われる）。その間に届いた差分は、閉じ終わってから出す。
     private var menuShown = false
     private var pending: (() -> Void)?
+    /// 画像の変更の前後の中身（裏のスレッドで呼ぶ）。あれば、バイナリの画像を比べて見せる（macOS と同じ）。
+    /// Working Copy の差分は差分から読むので要らない。
+    var imageBlobs: (() -> (Data?, Data?))?
 
     /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
@@ -510,6 +513,28 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
     }
 
+    /// バイナリの画像なら、前後を比べる画面を表の後ろに出す（行はない）。そうでなければ外す。
+    private func showImages(of diff: FileDiff) {
+        let working = diff as? WorkingFileDiff
+        let source = imageBlobs ?? working.map { d in { (d.blob(after: false), d.blob(after: true)) } }
+        guard diff.isBinary, ImageCompareView.isImage(path), let source else {
+            if tableView.backgroundView is ImageCompareView { tableView.backgroundView = nil }
+            tableView.isScrollEnabled = true
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (before, after) = source()
+            DispatchQueue.main.async { [self] in
+                guard self.diff === diff else { return }
+                message = nil
+                tableView.backgroundView = ImageCompareView(
+                    before: before, after: after, top: tableView.tableHeaderView?.frame.height ?? 0)
+                tableView.isScrollEnabled = false
+                tableView.reloadData()
+            }
+        }
+    }
+
     private func show(_ diff: FileDiff) {
         if menuShown {
             pending = { [weak self] in self?.show(diff) }
@@ -519,6 +544,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         message = nil
         syntax = [:]
         if diff.isBinary { message = "Binary file" }
+        showImages(of: diff)
         var byRow: [Int: [Range<Int>]] = [:]
         diff.withHighlights { all in
             for h in all where h.start < h.end { byRow[Int(h.row), default: []].append(Int(h.start)..<Int(h.end)) }

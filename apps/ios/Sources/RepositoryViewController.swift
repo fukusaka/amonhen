@@ -2901,6 +2901,12 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             return updateFindButtons()
         }
         guard let index = fileIndex(indexPath.row), let repository else { return }
+        // 画像は前後を比べる画面で見せる（macOS と同じ）。
+        if ImageCompareView.isImage(changes.items[index].path) {
+            let page = DiffViewController(changes: changes, index: index)
+            page.imageBlobs = { (changes.blob(at: index, after: false), changes.blob(at: index, after: true)) }
+            return navigationController?.pushViewController(page, animated: true) ?? ()
+        }
         // macOS と同じく、全ファイルを縦に並べて押したファイルの見出しから見せる（見出しで畳む・開く）。
         let page = DiffViewController(stacking: changes, in: repository,
                                       title: subject.isEmpty ? "Changes" : String(subject.prefix(60)), opening: index)
