@@ -49,6 +49,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// SSH 先のすべてのリポジトリの段（`--global`）にもあるページ（macOS のマシンの git のページ）。
+    static let hostWide: [SettingsPage] = [.author, .operations, .workingCopy, .config]
+
     /// iOS にまだないページ（一覧に出さない）。
     static let available: [SettingsPage] = [.author, .commits, .operations, .branches, .workingCopy, .fetching, .remotes, .hooks, .config]
 }
@@ -58,6 +61,11 @@ final class RepositorySettingsModel {
     @ObservationIgnored let repository: Repository
     /// SSH 先の名前（git の行に出す）。
     let host: String?
+    /// SSH 先のすべてのリポジトリの段（`git config --global`）を読み書きする（macOS の SSH Hosts の git のページ）。
+    /// このときは `.git/config` の段（local・worktree）を見ない。
+    let hostWide: Bool
+    /// このモデルが書く段。
+    var ownScope: String { hostWide ? "global" : "local" }
     private(set) var entries: [ConfigEntry] = []
     private(set) var gitVersion: String?
     /// rebase で積み重ねたブランチを一緒に動かせるか（git 2.38 から）。
@@ -93,12 +101,15 @@ final class RepositorySettingsModel {
     private(set) var writing = 0
     /// 設定を変えた（History などを読み直してもらう）。
     @ObservationIgnored var onChanged: (() -> Void)?
+    /// もう一方の段のモデル（このリポジトリと、SSH 先のすべてのリポジトリ）。書いたら、効いている値が変わるので読み直す。
+    @ObservationIgnored weak var partner: RepositorySettingsModel?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let queue = DispatchQueue(label: "settings.write", qos: .userInitiated)
 
-    init(repository: Repository, host: String?) {
+    init(repository: Repository, host: String?, hostWide: Bool = false) {
         self.repository = repository
         self.host = host
+        self.hostWide = hostWide
     }
 
     // MARK: 読む
@@ -136,7 +147,9 @@ final class RepositorySettingsModel {
                 guard generation == self.generation else { return }
                 loaded = true
                 switch list {
-                case let .success(list): entries = list.entries; error = nil
+                case let .success(list):
+                    entries = hostWide ? list.entries.filter { $0.scope != "local" && $0.scope != "worktree" } : list.entries
+                    error = nil
                 case let .failure(failure): error = "\(failure)"
                 }
                 gitVersion = version?.version
@@ -183,16 +196,16 @@ final class RepositorySettingsModel {
         return entries.last { $0.key.lowercased() == k }
     }
 
-    /// このリポジトリの上書き（`.git/config`）。
+    /// このモデルの段の値（このリポジトリなら `.git/config`、SSH 先のすべてのリポジトリなら `~/.gitconfig`）。
     func local(_ key: String) -> String? {
         let k = key.lowercased()
-        return entries.last { $0.key.lowercased() == k && $0.scope == "local" }?.value
+        return entries.last { $0.key.lowercased() == k && $0.scope == ownScope }?.value
     }
 
-    /// 上書きしなければ効く値。
+    /// この段に書かなければ効く値。
     func inherited(_ key: String) -> ConfigEntry? {
         let k = key.lowercased()
-        return entries.last { $0.key.lowercased() == k && $0.scope != "local" && $0.scope != "worktree" }
+        return entries.last { $0.key.lowercased() == k && $0.scope != ownScope && $0.scope != "local" && $0.scope != "worktree" }
     }
 
     /// 設定元の言い方とファイル。どこにも書かれていなければ「git の既定」。
@@ -219,6 +232,7 @@ final class RepositorySettingsModel {
         let commands: [[String: Any]] = writes.map { write in
             var command: [String: Any] = ["op": "configSet", "key": write.key]
             command["value"] = write.value ?? NSNull()
+            if hostWide { command["scope"] = "global" }
             return command
         }
         run(commands, failure: "Couldn’t Change the Setting")
@@ -247,7 +261,10 @@ final class RepositorySettingsModel {
                 if case let .failure(failure2) = result { error = "\(failure): \(failure2)" } else { error = nil }
                 then?(result)
                 load()
+                partner?.load()
                 onChanged?()
+                // SSH 先の段を書いたら、このリポジトリの画面（History など）にも読み直してもらう。
+                if hostWide { partner?.onChanged?() }
             }
         }
     }
@@ -303,14 +320,15 @@ func normalizedBool(_ value: String) -> String? {
 /// サイドバーの Settings で真ん中に出す、ページの一覧（上に、このリポジトリを動かす git と、リポジトリの形）。
 struct SettingsPagesView: View {
     let model: RepositorySettingsModel
-    let open: (SettingsPage) -> Void
+    /// ページを開く（`true` なら SSH 先のすべてのリポジトリの段）。
+    let open: (SettingsPage, Bool) -> Void
     @State private var showingForm: String?
 
     var body: some View {
         List {
             Section {
                 ForEach(SettingsPage.available) { page in
-                    Button { open(page) } label: {
+                    Button { open(page, false) } label: {
                         HStack {
                             Label(page.title, systemImage: page.symbol).foregroundStyle(Color.primary)
                             Spacer()
@@ -322,13 +340,30 @@ struct SettingsPagesView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("git \(model.gitVersion ?? "?") · \(model.host ?? "This Device")")
                     ForEach(model.form, id: \.title) { item in
-                        Button(item.title) { open(.fetching) }.buttonStyle(.borderless)
+                        Button(item.title) { open(.fetching, false) }.buttonStyle(.borderless)
                     }
                 }
                 .textCase(nil)
             } footer: {
                 if let host = model.host {
                     Text("The git on \(host) runs this repository. Every repository on that host uses it.")
+                }
+            }
+            if let host = model.host {
+                Section {
+                    ForEach(SettingsPage.hostWide) { page in
+                        Button { open(page, true) } label: {
+                            HStack {
+                                Label(page.title, systemImage: page.symbol).foregroundStyle(Color.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+                            }
+                        }
+                    }
+                } header: {
+                    Text("All Repositories on \(host)").textCase(nil)
+                } footer: {
+                    Text("Written to ~/.gitconfig on \(host). A repository’s own settings above win over these.")
                 }
             }
             if let error = model.error {
@@ -637,9 +672,16 @@ private struct OperationsPage: View {
                           defaultValue: "merge")
                 SwitchRow(model: model, question: "Reuse how conflicts were resolved before",
                           help: "When the same conflict comes back, git puts the earlier resolution in the file (rerere).",
-                          key: "rerere.enabled", defaultOn: model.rerereCache)
+                          key: "rerere.enabled", defaultOn: !model.hostWide && model.rerereCache)
                 SwitchRow(model: model, question: "Stage files resolved that way", help: "Only while the switch above is on.",
                           key: "rerere.autoUpdate", defaultOn: false)
+                if !model.hostWide { forgetAll }
+            }
+        }
+    }
+
+    /// 覚えた解決を忘れる（このリポジトリの `.git/rr-cache`）。
+    private var forgetAll: some View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(model.rerereCache ? "Resolutions remembered" : "No resolutions remembered")
@@ -659,8 +701,6 @@ private struct OperationsPage: View {
                 .alert(forgot.map { "Forgot \($0) resolution\($0 == 1 ? "" : "s")" } ?? "", isPresented: Binding(get: { forgot != nil }, set: { if !$0 { forgot = nil } })) {
                     Button("OK") {}
                 }
-            }
-        }
     }
 }
 
@@ -703,6 +743,12 @@ private struct WorkingCopyPage: View {
                           defaultValue: "false")
                 SwitchRow(model: model, question: "Track changes to the executable bit", key: "core.fileMode", defaultOn: true)
             }
+            if !model.hostWide { exclude }
+        }
+    }
+
+    /// このリポジトリだけで無視するもの（`.git/info/exclude`）。
+    private var exclude: some View {
             Section {
                 TextEditor(text: Binding(get: { draft ?? model.exclude }, set: { draft = $0 }))
                     .font(.system(.footnote, design: .monospaced))
@@ -724,7 +770,6 @@ private struct WorkingCopyPage: View {
             } footer: {
                 Text(".git/info/exclude, one pattern per line. Shared patterns go in .gitignore.")
             }
-        }
     }
 }
 
@@ -774,7 +819,7 @@ private struct KeysAndValuesPage: View {
             if byKey[k]!.scope != e.scope { byKey[k]!.values = [] }
             byKey[k]!.scope = e.scope
             byKey[k]!.values.append(e.value)
-            if e.scope == "local" || e.scope == "worktree" { byKey[k]!.local = true }
+            if e.scope == model.ownScope || (!model.hostWide && e.scope == "worktree") { byKey[k]!.local = true }
             if let last = levels[k]?.last, last.scope == e.scope {
                 levels[k]![levels[k]!.count - 1].value += "\n" + e.value
             } else {
@@ -832,24 +877,24 @@ private struct KeysAndValuesPage: View {
                 }
             }
             if rows.isEmpty {
-                Text(mode == "customized" ? "Nothing is set in this repository." : "No keys.").foregroundStyle(.secondary)
+                Text(mode == "customized" ? "Nothing is set in \(place)." : "No keys.").foregroundStyle(.secondary)
             }
         }
         .searchable(text: $filter, prompt: "Search by key or value")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { newKey = ""; newValue = ""; adding = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add a key to this repository")
+                    .accessibilityLabel("Add a key to \(place)")
             }
         }
         .alert(editing ?? "", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("Value in this repository", text: $newValue)
+            TextField("Value in \(place)", text: $newValue)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Cancel", role: .cancel) {}
             Button("Set") { if let editing { model.set(editing, newValue.isEmpty ? nil : newValue) } }
         } message: {
-            Text("Leave it empty to remove it from this repository.")
+            Text("Leave it empty to remove it from \(place).")
         }
         .alert("Add a Key", isPresented: $adding) {
             TextField("Key (section.name)", text: $newKey)
@@ -865,9 +910,12 @@ private struct KeysAndValuesPage: View {
                 if !key.isEmpty { model.set(key, newValue) }
             }
         } message: {
-            Text("Written to this repository’s .git/config.")
+            Text(model.hostWide ? "Written to ~/.gitconfig on \(model.host ?? "the host")." : "Written to this repository’s .git/config.")
         }
     }
+
+    /// 書く段の言い方。
+    private var place: String { model.hostWide ? model.scopeLabel("global") : "this repository" }
 
     private func cell(_ row: Row) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -897,17 +945,22 @@ private struct KeysAndValuesPage: View {
 /// サイドバーの Settings で真ん中に出す画面（ページの一覧）。ページは右の列に出す。
 final class RepositorySettingsViewController: UIHostingController<SettingsPagesView> {
     let model: RepositorySettingsModel
+    /// SSH 先のすべてのリポジトリの段（`--global`）のページのモデル。
+    let hostModel: RepositorySettingsModel?
     /// ページを開く（右の列に出してもらう）。
     var onOpen: ((UIViewController) -> Void)?
 
     init(repository: Repository, host: String?) {
         let model = RepositorySettingsModel(repository: repository, host: host)
         self.model = model
-        var open: (SettingsPage) -> Void = { _ in }
-        super.init(rootView: SettingsPagesView(model: model, open: { open($0) }))
-        open = { [weak self] page in self.map { $0.onOpen?($0.page(page)) } }
+        hostModel = host.map { RepositorySettingsModel(repository: repository, host: $0, hostWide: true) }
+        var open: (SettingsPage, Bool) -> Void = { _, _ in }
+        super.init(rootView: SettingsPagesView(model: model, open: { open($0, $1) }))
+        open = { [weak self] page, hostWide in self.map { $0.onOpen?($0.page(page, hostWide: hostWide)) } }
         rootView = SettingsPagesView(model: model, open: open)
         title = "Settings"
+        model.partner = hostModel
+        hostModel?.partner = model
     }
 
     @available(*, unavailable)
@@ -916,12 +969,15 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         model.load()
+        hostModel?.load()
     }
 
-    /// `page` の画面。
-    func page(_ page: SettingsPage) -> UIViewController {
-        let controller = UIHostingController(rootView: SettingsPageView(model: model, page: page))
+    /// `page` の画面。`hostWide` なら SSH 先のすべてのリポジトリの段。
+    func page(_ page: SettingsPage, hostWide: Bool = false) -> UIViewController {
+        let target = hostWide ? hostModel ?? model : model
+        let controller = UIHostingController(rootView: SettingsPageView(model: target, page: page))
         controller.title = page.title
+        if hostWide, let host = target.host { controller.navigationItem.prompt = "All Repositories on \(host)" }
         return controller
     }
 }

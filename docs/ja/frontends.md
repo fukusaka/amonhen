@@ -122,7 +122,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | General: 自動で fetch | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode の `git.autofetch` が代わり。<br>Windows: Windows: 失敗はステータスバーに添える。<br>iOS: リポジトリの Settings の This App に Fetch automatically。アプリが前にある間だけ取る。 |
 | General: 外のエディター | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: コードエディターは desktop のエントリーで macOS 版と同じ順に探す。なければテキストエディター（オフィスのアプリは選ばない）。Other… ではプログラムを選ぶ。<br>Windows: 知っているコードエディタはインストール先か PATH の起動用のスクリプトから、macOS 版の順に探す。なければメモ帳（フォルダは開けない）。その他… で実行ファイルを選べる。<br>TUI: git のエディタ。 |
 | General: 端末と diff のツール | — | — | — | n/a | n/a | n/a | — |  |
-| Git: 機械全体のページ（Author and Signing・Commits・Operations・Working Copy・Keys and Values） | ✓ | ✓ | ✓ | — | △ | n/a | — | CLI: `amonhen run` から。 |
+| Git: 機械全体のページ（Author and Signing・Commits・Operations・Working Copy・Keys and Values） | ✓ | ✓ | ✓ | — | △ | n/a | n/a | CLI: `amonhen run` から。<br>iOS: 端末では git が動かない。SSH 先のページは下の行。 |
 | Git > Commits: 共有のメッセージのテンプレート | ✓ | ✓ | ✓ | — | — | n/a | ✓ | iOS: リポジトリの Commits のページの Shared Templates（機械全体のページがない）。アプリに置き、どのリポジトリでも使う。 |
 | Git > Programs: git・gpg・ssh-keygen・gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | — | VSCode: 拡張は、ここで機械に選んだ git を動かし、選んでいなければ VSCode の `git.path`。gpg・ssh-keygen は git の設定で決まる。<br>CLI: `amonhen run`（`programs`・`setMachineGit`）から。<br>Windows: Settings の Git に。 |
 | Git > この機械の Environment Variables（渡す・秘密を隠す） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。 |
@@ -132,7 +132,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: 署名の確かめ方 | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: 探すフォルダー | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
-| SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Settings の All Repositories on（ホスト名）に、Author and Signing・Operations・Working Copy・Keys and Values。SSH 先の ~/.gitconfig に書く。Commits のページはまだない。 |
 | SSH Hosts: ホストの Environment Variables（ログインシェルの切り替え） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | ホスト・この機械の列で選ぶパスのシート | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Repositories の「リポジトリを追加」「スキャンするフォルダを追加」と SSH 先のフォルダ。ファイル > 開く… と Clone は Windows 標準のダイアログ。 |
 | Accounts: GitHub（CI の状態・アバター） | ✓ | ✓ | ✓ | — | n/a | — | — |  |

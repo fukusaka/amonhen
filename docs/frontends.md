@@ -122,7 +122,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | General: fetch automatically | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode's own `git.autofetch`.<br>Windows: Windows: A failure is added to the status bar.<br>iOS: Fetch automatically under This App in the repository's Settings; it runs while the app is in front. |
 | General: external editor | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: Code editors are found by their desktop entries, in the macOS order; the fallback is a text editor, never an office app; Other… takes a program.<br>Windows: Known code editors are found in their install folders or by their launchers on PATH, in the macOS order; the fallback is Notepad, which can't open folders; Other… takes a program.<br>TUI: git's editor. |
 | General: terminal and diff tool | — | — | — | n/a | n/a | n/a | — |  |
-| Git: machine-wide pages (Author and Signing, Commits, Operations, Working Copy, Keys and Values) | ✓ | ✓ | ✓ | — | △ | n/a | — | CLI: Via `amonhen run`. |
+| Git: machine-wide pages (Author and Signing, Commits, Operations, Working Copy, Keys and Values) | ✓ | ✓ | ✓ | — | △ | n/a | n/a | CLI: Via `amonhen run`.<br>iOS: No git runs on the device; the SSH host's own pages are in its row below. |
 | Git > Commits: shared message template library | ✓ | ✓ | ✓ | — | — | n/a | ✓ | iOS: Shared Templates on the repository's Commits page (no machine-wide pages); kept in the app for every repository. |
 | Git > Programs: git, gpg, ssh-keygen, gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | — | VSCode: The extension runs the git chosen here for the machine, and VSCode's `git.path` only when none is chosen; gpg and ssh-keygen come from git's settings.<br>CLI: Via `amonhen run` (`programs`, `setMachineGit`).<br>Windows: In Settings > Git. |
 | Git > Environment Variables of this machine (pass, masked secrets) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: VSCode's own environment, which the extension passes to the daemon. |
@@ -132,7 +132,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | SSH Hosts > Connection: state, Check Connection, engine | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: folders to scan | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
-| SSH Hosts: git pages for every repository on the host | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts: git pages for every repository on the host | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: All Repositories on the host in Settings: Author and Signing, Operations, Working Copy and Keys and Values, written to the host's ~/.gitconfig. No Commits page there yet. |
 | SSH Hosts: the host's Environment Variables (login shell switch) | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | Path picker in columns for a host or this machine | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Repositories' Add Repositories and Add a Folder to Scan, and folders on SSH hosts; File > Open… and Clone keep the system dialog. |
 | Accounts: GitHub (CI status, avatars) | ✓ | ✓ | ✓ | — | n/a | — | — |  |
