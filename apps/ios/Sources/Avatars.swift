@@ -34,7 +34,7 @@ final class Avatars {
     func image(for email: String) -> UIImage? {
         let key = email.trimmingCharacters(in: .whitespaces).lowercased()
         if let image = images[key] { return image }
-        guard !key.isEmpty, !loading.contains(key), !failed.contains(key) else { return nil }
+        guard HistoryDisplay.showAvatars, !key.isEmpty, !loading.contains(key), !failed.contains(key) else { return nil }
         let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         // 高解像度の画面のため大きめに取る。
         guard let url = gitHub[key] ?? URL(string: "https://www.gravatar.com/avatar/\(hash)?s=96&d=identicon") else { return nil }

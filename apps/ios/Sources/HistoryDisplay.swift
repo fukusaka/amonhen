@@ -62,6 +62,15 @@ enum HistoryDisplay {
         }
     }
 
+    /// 詳細に作者のアバターを出す（macOS の Show Avatars。既定は出す）。切ると取りにも行かない。
+    static var showAvatars: Bool {
+        get { UserDefaults.standard.object(forKey: "showAvatars") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "showAvatars")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
     /// 1 行で出すか（作者・日時・ID をどれも出さないときも 1 行。macOS と同じ）。
     static var oneLineRows: Bool { oneLine || items.isDisjoint(with: [.author, .date, .id]) }
 
@@ -94,6 +103,8 @@ enum HistoryDisplay {
                 UIAction(title: "Highlight Ancestors", state: Self.highlightAncestors ? .on : .off) { _ in
                     Self.highlightAncestors.toggle()
                 },
+                UIAction(title: "Show Avatars", subtitle: "Sends a hash of the email address to gravatar.com",
+                         state: Self.showAvatars ? .on : .off) { _ in Self.showAvatars.toggle() },
             ]),
             UIMenu(options: .displayInline, children: folds),
             UIMenu(title: "Items", options: .displayInline, children: items),

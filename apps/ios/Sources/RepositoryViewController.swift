@@ -2429,6 +2429,16 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             else { return }
             tableView.reloadRows(at: [IndexPath(row: 1, section: Section.header.rawValue)], with: .none)
         }
+        // Show Avatars を切り替えたら、作者の行を描き直す。
+        NotificationCenter.default.addObserver(forName: HistoryDisplay.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isViewLoaded, self.info != nil,
+                      self.tableView.numberOfSections > Section.header.rawValue,
+                      self.tableView.numberOfRows(inSection: Section.header.rawValue) > 1
+                else { return }
+                self.tableView.reloadRows(at: [IndexPath(row: 1, section: Section.header.rawValue)], with: .none)
+            }
+        }
         // Find inside the details（macOS の ⌘F）: 件名・作者・本文・ファイル名の一致に色を付け、最初の一致へ送る。
         let search = UISearchController(searchResultsController: nil)
         search.searchResultsUpdater = self
@@ -2902,7 +2912,8 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 content.text = info.author
                 content.secondaryText = "\(info.authorEmail) · \(dates.string(from: Date(timeIntervalSince1970: TimeInterval(info.authorTime))))"
                 // 作者のアバター（GitHub か Gravatar。読むまでは頭文字の丸。macOS の詳細と同じ）。
-                content.image = Avatars.shared.circle(for: info.authorEmail, name: info.author, size: 32)
+                content.image = HistoryDisplay.showAvatars
+                    ? Avatars.shared.circle(for: info.authorEmail, name: info.author, size: 32) : nil
                 content.imageProperties.maximumSize = CGSize(width: 32, height: 32)
             case 2:
                 content.text = "Commit"

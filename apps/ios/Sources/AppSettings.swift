@@ -36,7 +36,7 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。
-        section == 0 ? general.count : 2 + HistoryDisplay.entries.count
+        section == 0 ? general.count : 3 + HistoryDisplay.entries.count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -78,8 +78,17 @@ final class AppSettingsViewController: UITableViewController {
                     HistoryDisplay.oneLine = (action.sender as? UISwitch)?.isOn ?? false
                 }, for: .valueChanged)
                 cell.accessoryView = toggle
+            } else if indexPath.row == 2 {
+                // 詳細の作者のアバター（macOS の Show Avatars。切ると Gravatar・GitHub に取りに行かない）。
+                content.text = "Show Avatars"
+                let toggle = UISwitch()
+                toggle.isOn = HistoryDisplay.showAvatars
+                toggle.addAction(UIAction { action in
+                    HistoryDisplay.showAvatars = (action.sender as? UISwitch)?.isOn ?? true
+                }, for: .valueChanged)
+                cell.accessoryView = toggle
             } else {
-                let (item, title) = HistoryDisplay.entries[indexPath.row - 2]
+                let (item, title) = HistoryDisplay.entries[indexPath.row - 3]
                 content.text = title
                 cell.selectionStyle = .default
                 cell.accessoryType = HistoryDisplay.items.contains(item) ? .checkmark : .none
@@ -103,8 +112,8 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard indexPath.section == 1, indexPath.row > 1 else { return }
-        HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 2].0)
+        guard indexPath.section == 1, indexPath.row > 2 else { return }
+        HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 3].0)
         tableView.reloadRows(at: [indexPath], with: .none)
     }
 }
