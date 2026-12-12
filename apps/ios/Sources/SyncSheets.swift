@@ -480,6 +480,8 @@ final class RepositoryActions {
                 UIDeferredMenuElement.uncached { [weak self] provide in
                     provide([UIMenu(title: "History", options: .displayInline, children: self?.historyScopeMenu?() ?? [])])
                 },
+                // History の並び順と行の項目（macOS の History の上の表示のボタン）。
+                UIDeferredMenuElement.uncached { provide in provide([HistoryDisplay.menu()]) },
             ]))
         // 長押しで、読み直しの 3 つ（macOS の Refresh の ▾。iOS は Refresh のボタンを置く場所がないので）。
         let fetch = UIBarButtonItem(

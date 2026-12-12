@@ -1,0 +1,70 @@
+import AmonhenKit
+import UIKit
+
+/// History の行に出す項目（macOS の `HistoryItems` と同じ値。設定の `historyItems` も同じ数）。
+struct HistoryItems: OptionSet, Hashable {
+    let rawValue: Int
+    static let refs = HistoryItems(rawValue: 1)
+    static let author = HistoryItems(rawValue: 2)
+    static let date = HistoryItems(rawValue: 4)
+    static let id = HistoryItems(rawValue: 8)
+    static let signature = HistoryItems(rawValue: 16)
+    static let ci = HistoryItems(rawValue: 32)
+    static let all: HistoryItems = [.refs, .author, .date, .id, .signature, .ci]
+}
+
+extension HistoryOrder {
+    /// 設定で使う名前（macOS と同じ）。
+    var name: String { self == .topo ? "topo" : "date" }
+    var title: String { self == .topo ? "Topological Order" : "Date Order" }
+}
+
+/// History の見せ方（macOS の History の上の表示のボタンのメニュー）。値は macOS と同じ名前で UserDefaults に置く。
+enum HistoryDisplay {
+    static let changed = Notification.Name("historyDisplayChanged")
+
+    /// 並び順（既定は日付順）。
+    static var order: HistoryOrder {
+        get { UserDefaults.standard.string(forKey: "historyOrder") == "topo" ? .topo : .date }
+        set {
+            UserDefaults.standard.set(newValue.name, forKey: "historyOrder")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    /// 行に出す項目（既定はすべて）。
+    static var items: HistoryItems {
+        get {
+            let defaults = UserDefaults.standard
+            return defaults.object(forKey: "historyItems") == nil ? .all : HistoryItems(rawValue: defaults.integer(forKey: "historyItems"))
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "historyItems")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
+
+    /// 行に出す項目と見出し（出す順。macOS と同じ）。
+    static let entries: [(HistoryItems, String)] = [
+        (.refs, "Branches and Tags"), (.author, "Author"), (.date, "Date"), (.id, "Commit ID"),
+        (.signature, "Signature"), (.ci, "CI Status"),
+    ]
+
+    /// 並び順と項目のメニュー（ブランチの名前の長押しの Display）。
+    static func menu() -> UIMenu {
+        let orders = [HistoryOrder.date, .topo].map { order in
+            UIAction(title: order.title, state: order == Self.order ? .on : .off) { _ in
+                if order != Self.order { Self.order = order }
+            }
+        }
+        let items = entries.map { item, title in
+            UIAction(title: title, state: Self.items.contains(item) ? .on : .off) { _ in
+                Self.items.formSymmetricDifference(item)
+            }
+        }
+        return UIMenu(title: "Display", image: UIImage(systemName: "slider.horizontal.3"), children: [
+            UIMenu(title: "Order", options: .displayInline, children: orders),
+            UIMenu(title: "Items", options: .displayInline, children: items),
+        ])
+    }
+}

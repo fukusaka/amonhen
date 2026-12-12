@@ -50,6 +50,8 @@ final class HistoryViewController: UITableViewController {
     var scope: HistoryScope = .all
     /// 範囲を変えて読み直した後に選ぶコミット。
     var pendingSelection: Data?
+    /// コアに渡した並び順（nil ならまだ。既定の日付順なら渡さない）。
+    private var appliedOrder: HistoryOrder?
     /// 下に引いたとき（Refresh。History だけでなくサイドバー・Working Copy・バーも読み直す）。
     var onRefresh: (() -> Void)?
     // MARK: 検索（macOS の History の検索欄と同じ構文: author: committer: commit: subject: message: path: contents: after: before:）
@@ -107,6 +109,13 @@ final class HistoryViewController: UITableViewController {
         refreshControl = UIRefreshControl()
         refreshControl?.addAction(UIAction { [weak self] _ in self?.onRefresh?() }, for: .valueChanged)
         setUpSearch()
+        // 並び順は読み直し、項目は見えている行の描き直し（macOS の History の表示のメニューと同じ）。
+        NotificationCenter.default.addObserver(forName: HistoryDisplay.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if HistoryDisplay.order != (self.appliedOrder ?? .date) { self.load() } else { self.tableView.reloadData() }
+            }
+        }
         load()
     }
 
@@ -133,8 +142,13 @@ final class HistoryViewController: UITableViewController {
 
     private func load(rebuild: Bool = false, completion: ((Error?) -> Void)? = nil) {
         let started = Date()
+        let order = HistoryDisplay.order
+        let applied = appliedOrder
+        appliedOrder = order
         DispatchQueue.global(qos: .userInitiated).async { [repository, scope] in
             let result = Result { () -> (History, Refs?, Bool, Bool) in
+                // 並び順は読む前にコアへ（既定の日付順のままなら何もしない）。
+                if order != (applied ?? .date) { try repository.setHistoryOrder(order) }
                 let full = try rebuild ? repository.rebuildHistory() : repository.loadHistory()
                 let refs = try? repository.loadRefs()
                 // 絞り込んでいれば、その起点から辿れるコミットだけ。起点がすべてなくなっていたら全ブランチに戻す。
@@ -227,11 +241,19 @@ final class HistoryViewController: UITableViewController {
             cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
             return cell
         }
+        let items = HistoryDisplay.items
         cell.subject.text = chunk.subject(row: row)
-        cell.detail.text = "\(chunk.authorName(row: row)) · \(dates.string(from: chunk.authorTime(row: row)))"
-        cell.show(labels: allLabels(row: row))
-        cell.show(signature: signature(row: row, chunk: chunk))
-        cell.show(ci: history?.commitID(row: row).flatMap { ciStatus[$0] })
+        // 作者・日時の行は、選んだ項目だけ（macOS の History の Items）。
+        var meta: [String] = []
+        if items.contains(.author) { meta.append(chunk.authorName(row: row)) }
+        if items.contains(.date) { meta.append(dates.string(from: chunk.authorTime(row: row))) }
+        if items.contains(.id), let id = history?.commitID(row: row) {
+            meta.append(id.prefix(4).map { String(format: "%02x", $0) }.joined().prefix(7).description)
+        }
+        cell.detail.text = meta.joined(separator: " · ")
+        cell.show(labels: items.contains(.refs) ? allLabels(row: row) : [])
+        cell.show(signature: items.contains(.signature) ? signature(row: row, chunk: chunk) : nil)
+        cell.show(ci: items.contains(.ci) ? history?.commitID(row: row).flatMap { ciStatus[$0] } : nil)
         cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
         cell.onCI = { [weak self, weak tableView, weak cell] view in
             guard let self, let cell, let row = tableView?.indexPath(for: cell)?.row,
@@ -256,7 +278,7 @@ final class HistoryViewController: UITableViewController {
             guard ciStatus != oldValue, isViewLoaded else { return }
             for indexPath in tableView.indexPathsForVisibleRows ?? [] {
                 guard let cell = tableView.cellForRow(at: indexPath) as? CommitCell else { continue }
-                cell.show(ci: history?.commitID(row: indexPath.row).flatMap { ciStatus[$0] })
+                cell.show(ci: HistoryDisplay.items.contains(.ci) ? history?.commitID(row: indexPath.row).flatMap { ciStatus[$0] } : nil)
             }
         }
     }
@@ -348,7 +370,7 @@ final class HistoryViewController: UITableViewController {
         for indexPath in tableView.indexPathsForVisibleRows ?? [] {
             guard let cell = tableView.cellForRow(at: indexPath) as? CommitCell,
                   let chunk = chunk(for: indexPath.row) else { continue }
-            cell.show(signature: signature(row: indexPath.row, chunk: chunk))
+            cell.show(signature: HistoryDisplay.items.contains(.signature) ? signature(row: indexPath.row, chunk: chunk) : nil)
         }
     }
 
