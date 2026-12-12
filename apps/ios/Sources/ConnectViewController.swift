@@ -88,6 +88,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 },
                 UIMenu(options: .displayInline, children: [SceneDelegate.newWindowAction].compactMap { $0 }),
             ])),
+            sortButton(),
             UIBarButtonItem(title: "Settings", image: UIImage(systemName: "gearshape"),
                             primaryAction: UIAction { [weak self] _ in
                                 self?.present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
@@ -261,6 +262,55 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     // MARK: - 一覧
 
+    /// 並べ方（macOS の Repositories の列の見出しを押して並べ替えるのに当たる）。お気に入り・グループ・ブックマークの
+    /// 節に効く。Manual は加えた順（ドラッグで並べた順）。Recent はいつも開いた順。
+    private enum SortOrder: String, CaseIterable {
+        case manual, name, opened
+        var title: String { switch self { case .manual: "Manual"; case .name: "Name"; case .opened: "Last Opened" } }
+    }
+    private static let sortKey = "repositoriesSort"
+    private var sortOrder: SortOrder {
+        get { SortOrder(rawValue: UserDefaults.standard.string(forKey: Self.sortKey) ?? "") ?? .manual }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: Self.sortKey) }
+    }
+
+    private func sortButton() -> UIBarButtonItem {
+        let item = UIBarButtonItem(title: "Sort By", image: UIImage(systemName: "arrow.up.arrow.down"), menu: nil)
+        item.menu = UIMenu(title: "Sort By", children: [UIDeferredMenuElement.uncached { [weak self] provide in
+            guard let self else { return provide([]) }
+            provide(SortOrder.allCases.map { order in
+                UIAction(title: order.title, state: order == self.sortOrder ? .on : .off) { [weak self] _ in
+                    self?.sortOrder = order
+                    self?.reloadList()
+                    self?.table.reloadData()
+                }
+            })
+        }])
+        return item
+    }
+
+    private func sorted(_ paths: [String]) -> [String] {
+        let store = Bookmarks.shared
+        switch sortOrder {
+        case .manual: return paths
+        case .name:
+            return paths.sorted { store.displayName($0).localizedStandardCompare(store.displayName($1)) == .orderedAscending }
+        case .opened:
+            let opened = Dictionary(store.recent.map { ($0.path, $0.openedAt) }, uniquingKeysWith: { a, _ in a })
+            return paths.enumerated().sorted { a, b in
+                let (x, y) = (opened[a.element] ?? .distantPast, opened[b.element] ?? .distantPast)
+                return x != y ? x > y : a.offset < b.offset
+            }.map(\.element)
+        }
+    }
+
+    /// 最後に開いた時（macOS の Opened の列）。
+    private static let relative: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f
+    }()
+
     /// 節を作り直す。絞っている間は、お気に入り・ブックマーク・最近のものを合わせて合い方の良い順に（名前で合えば
     /// 場所だけで合うものより上）。
     private func reloadList() {
@@ -272,14 +322,14 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         groupSections = [:]
         if query.isEmpty {
             // お気に入り、グループ（空でも出す。macOS のサイドバーと同じ）、グループのないブックマーク、最近。
-            sections = [("Favorites", store.items.filter(\.favorite).map(\.path))].filter { !$0.paths.isEmpty }
+            sections = [("Favorites", sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty }
             for group in store.groups {
                 groupSections[sections.count] = group
-                sections.append((group, store.items.filter { !$0.favorite && $0.group == group }.map(\.path)))
+                sections.append((group, sorted(store.items.filter { !$0.favorite && $0.group == group }.map(\.path))))
             }
             let grouped = Set(store.groups)
             sections += [
-                ("Bookmarks", store.items.filter { !$0.favorite && !($0.group.map(grouped.contains) ?? false) }.map(\.path)),
+                ("Bookmarks", sorted(store.items.filter { !$0.favorite && !($0.group.map(grouped.contains) ?? false) }.map(\.path))),
                 ("Recent", recent),
             ].filter { !$0.paths.isEmpty }
             // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
@@ -453,7 +503,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         var content = UIListContentConfiguration.subtitleCell()
         content.directionalLayoutMargins.leading += CGFloat(depth) * 20
         content.text = Bookmarks.shared.displayName(path)
+        // 場所と、最後に開いた時（macOS の Opened の列。SSH 先の状態は macOS も開くまで読まない）。
+        let opened = Bookmarks.shared.recent.first { $0.path == path }?.openedAt
         content.secondaryText = Bookmarks.detail(path)
+            + (opened.map { " · " + Self.relative.localizedString(for: $0, relativeTo: Date()) } ?? "")
         content.secondaryTextProperties.color = .secondaryLabel
         content.secondaryTextProperties.font = .preferredFont(forTextStyle: .footnote)
         let bookmark = Bookmarks.shared.bookmark(path)
