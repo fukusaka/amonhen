@@ -5,6 +5,7 @@ import FoundationModels
 #endif
 import CAmonhen
 import CryptoKit
+import UIKit
 
 // AI（macOS の Assistant.swift と同じ用途・プロンプト）。iOS では、端末の中のモデル（Apple Intelligence）か、
 // SSH 先の CLI（Claude Code・Codex）を Settings > AI で選ぶ。
@@ -309,6 +310,64 @@ enum AssistSettings {
         return out
     }
 
+    // MARK: - リポジトリのプロンプトと送る前の確認
+
+    /// 開いているリポジトリの場所（確かめた答えを場所ごとに覚える）。リポジトリの画面が開いたときに入れる。
+    private static let locations = NSMapTable<Repository, NSString>.weakToStrongObjects()
+
+    static func register(_ repository: Repository, location: String) {
+        locations.setObject(location as NSString, forKey: repository)
+    }
+
+    /// 使うプロンプト。リポジトリの `.amonhen/prompts/<用途>.md`（SSH 先）があれば、初めて使うとき・中身が変わった
+    /// ときに見せて確かめる（macOS と同じく、許可は場所と中身のハッシュで覚える）。断られたら利用者のものを使う。
+    private static func prompt(_ purpose: AssistPurpose, repository: Repository?) async -> String {
+        guard let repository else { return userPrompt(purpose) }
+        let relative = ".amonhen/prompts/\(purpose.rawValue).md"
+        let data = await Task.detached(priority: .userInitiated) { repository.worktreeFile(relative) }.value
+        guard let data, let text = String(data: data, encoding: .utf8) else { return userPrompt(purpose) }
+        let key = "\((locations.object(forKey: repository) as String?) ?? repository.workdir ?? "")/\(relative)"
+        var approved = UserDefaults.standard.dictionary(forKey: "approvedPromptHashes") as? [String: String] ?? [:]
+        let hash = sha256(text)
+        if approved[key] == hash { return text }
+        let answer = await Ask.alert(
+            L("Use the repository’s prompt?"), "\(relative)\n\n" + String(text.prefix(1500)),
+            buttons: [(L("Use"), .default), (L("Don’t Use (Use My Prompt)"), .cancel)])
+        guard answer == 0 else { return userPrompt(purpose) }
+        approved[key] = hash
+        UserDefaults.standard.set(approved, forKey: "approvedPromptHashes")
+        return text
+    }
+
+    /// リポジトリごとの許可の置き場所（macOS と同じ名前）。
+    private static let decisionsKey = "assistantRepositories.v2"
+
+    /// このリポジトリで AI を使ってよいか。外に送るものなら、初めて使うときに確かめる（端末内のモデルは聞かない）。
+    static func confirm(_ repository: Repository, summary: String) async -> Bool {
+        let cli = AssistSettings.assistant
+        guard cli.sendsOut else { return true }
+        let key = (locations.object(forKey: repository) as String?) ?? repository.workdir ?? "remote"
+        var allowed = UserDefaults.standard.dictionary(forKey: decisionsKey) as? [String: Bool] ?? [:]
+        if let decided = allowed[key] { return decided }
+        let answer = await Ask.alert(
+            L("Use AI in this repository?"),
+            L("Sends to %@: %@\nThis repository’s content (messages, diffs and files) goes to an external service through the CLI, and the AI can read the repository’s files to answer.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI.",
+              cli.title, summary),
+            buttons: [(L("Use"), .default), (L("Don’t Use in This Repository"), .destructive), (L("Cancel"), .cancel)])
+        switch answer {
+        case 0: allowed[key] = true
+        case 1: allowed[key] = false
+        default: return false
+        }
+        UserDefaults.standard.set(allowed, forKey: decisionsKey)
+        return allowed[key] ?? false
+    }
+
+    static func forgetRepositoryDecisions() {
+        UserDefaults.standard.removeObject(forKey: decisionsKey)
+        UserDefaults.standard.removeObject(forKey: "approvedPromptHashes")
+    }
+
     // MARK: - キャッシュ
 
     private static var cacheDirectory: URL {
@@ -326,10 +385,13 @@ enum AssistSettings {
 
     /// `purpose` のプロンプトに `variables` を差し込んで送り、返事を流しながら `onText` に渡す（それまでの全文）。
     /// `conversation` を渡すと、その問答の続きとして聞く。Claude Code・Codex は `repository` の SSH 先で動かす。
+    /// `usesRepositoryPrompt` が偽なら、リポジトリのプロンプトは使わない（設定の「試す」は書いているプロンプトを試す）。
+    /// `session` を渡すと、最初に作ったプロンプトを覚え（`basePrompt`）、会話に添えたファイル（`files`）も入れる。
+    /// 残した会話を開き直したときは、覚えたプロンプトをそのまま使う。
     static func run(
         _ purpose: AssistPurpose, variables: [String: String], conversation: AssistConversation? = nil,
-        files: [AssistFile] = [], useCache: Bool = true, repository: Repository?,
-        onText: @escaping @MainActor (String) -> Void
+        files: [AssistFile] = [], useCache: Bool = true, session: AssistSession? = nil, repository: Repository?,
+        usesRepositoryPrompt: Bool = true, onText: @escaping @MainActor (String) -> Void
     ) async throws -> String {
         let cli = AssistSettings.assistant
         switch cli {
@@ -337,12 +399,16 @@ enum AssistSettings {
         case .apple: if let reason = AppleModel.unavailableReason { throw Failure(description: reason) }
         case .claude, .codex: if repository == nil { throw Failure(description: L("Open a repository to use the CLI on its SSH host.")) }
         }
+        // 外に送るなら、このリポジトリで初めて使うときに確かめる。
+        if let repository, !(await confirm(repository, summary: purpose.title)) { throw CancellationError() }
         var vars = variables
         vars["language"] = vars["language"] ?? AssistSettings.language
-        let template = userPrompt(purpose)
-        var files = files
+        let base = session?.basePrompt
+        let template = base != nil ? "" : usesRepositoryPrompt ? await prompt(purpose, repository: repository) : userPrompt(purpose)
+        var files = (session?.files ?? []) + files
         func build(_ vars: [String: String]) throws -> String {
-            var prompt = try fill(template, vars, purpose: purpose)
+            var prompt = try base ?? fill(template, vars, purpose: purpose)
+            if base == nil { session?.basePrompt = prompt }
             if !files.isEmpty { prompt += AssistFile.section(files) }
             if let conversation {
                 prompt += conversation.section(language: vars["language"] ?? "", keepsFormat: purpose.outputContract != nil)
@@ -390,14 +456,16 @@ extension Assistant {
         let stderr: String?
     }
 
-    /// SSH 先の Claude Code・Codex に `prompt` を渡して、答えの全文を返す（エンジンの `assistant`。macOS と同じ
-    /// 引数で、ツールは使わせない・プロジェクトの設定は読まない・Codex は読み取りだけ）。
+    /// SSH 先の Claude Code・Codex に `prompt` を渡して、答えの全文を返す（エンジンの `assistant`。リポジトリの場所で
+    /// 動かす。macOS と同じ引数で、ファイルを読むツールだけを許す・プロジェクトの設定は読まない・Codex は読み取りだけ）。
     nonisolated static func runCLI(_ cli: AssistantCLI, model: String, prompt: String, in repository: Repository) async throws -> String {
         var args: [String]
         switch cli {
         case .claude:
-            args = ["-p", "--output-format", "stream-json", "--verbose", "--tools", "", "--no-session-persistence",
-                    "--setting-sources", "user"]
+            // リポジトリのファイルを読むことだけを許す（書く・コマンドを実行するのは許さない。macOS と同じ）。
+            let tools = "Read,Grep,Glob"
+            args = ["-p", "--output-format", "stream-json", "--verbose", "--tools", tools, "--allowedTools", tools,
+                    "--no-session-persistence", "--setting-sources", "user"]
             if !model.isEmpty { args += ["--model", model] }
         case .codex:
             args = ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
@@ -616,3 +684,36 @@ struct AssistFile: Sendable, Codable {
     }
 }
 
+
+/// 1 つの会話で覚えておくもの: 最初に作ったプロンプト（テンプレートを埋めたもの）と、会話に添えたファイル。
+@MainActor final class AssistSession {
+    var basePrompt: String?
+    var files: [AssistFile] = []
+
+    init(basePrompt: String? = nil, files: [AssistFile] = []) {
+        self.basePrompt = basePrompt
+        self.files = files
+    }
+}
+
+/// いちばん上の画面から確かめの窓を出して、押されたボタンの番号を待つ。
+@MainActor enum Ask {
+    static func alert(_ title: String, _ message: String, buttons: [(String, UIAlertAction.Style)]) async -> Int? {
+        guard let top = topViewController() else { return nil }
+        return await withCheckedContinuation { continuation in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            for (i, button) in buttons.enumerated() {
+                alert.addAction(UIAlertAction(title: button.0, style: button.1) { _ in continuation.resume(returning: i) })
+            }
+            top.present(alert, animated: true)
+        }
+    }
+
+    static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        var top = scene?.keyWindow?.rootViewController ?? scene?.windows.first?.rootViewController
+        while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
+        return top
+    }
+}
