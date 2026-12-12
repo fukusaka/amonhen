@@ -96,7 +96,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | All・Favorites・Places・グループのあるリポジトリのページ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | △ | TUI: Ctrl-o かコマンドの一覧の Repositories で、画面に重ねる。Quick Open にも並ぶ。<br>iOS: 最初の画面に Favorites・Bookmarks・Recent を並べ、Quick Open で絞る。グループと探すフォルダはない（手元のリポジトリがない）。一覧はこの端末のもの。 |
 | 手元・SSH のリポジトリを足す | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | TUI: リポジトリのページの `a`。この機械のパスか `ssh://host/path` を打つ。<br>iOS: + で SSH 先のリポジトリ（`ssh://user@host/path`）を開かずに足す。手元のリポジトリは当てはまらない。 |
-| この機械の探すフォルダー（深さ・見張り） | △ | △ | △ | n/a | n/a | △ | — | macOS: 除くものは決まった一覧。<br>GTK4: 除くものは決まった一覧。<br>Windows: 除外は決まったもの。フォルダは Repositories を出している間だけ見張る。<br>TUI: 除外は決まった並び。リポジトリのページの `a` で足し、🔍 の上で `d` 深さ、`r` 探し直し、`x` やめる。ページを開いている間は見張る。 |
+| この機械の探すフォルダー（深さ・見張り） | △ | △ | △ | n/a | n/a | △ | n/a | macOS: 除くものは決まった一覧。<br>GTK4: 除くものは決まった一覧。<br>Windows: 除外は決まったもの。フォルダは Repositories を出している間だけ見張る。<br>TUI: 除外は決まった並び。リポジトリのページの `a` で足し、🔍 の上で `d` 深さ、`r` 探し直し、`x` やめる。ページを開いている間は見張る。<br>iOS: リポジトリは SSH 先だけで、端末では git を動かさない。 |
 | SSH 先の探すフォルダー | ✓ | ✓ | ✓ | n/a | △ | ✓ | △ | CLI: `find-repositories` がアプリのために探す。<br>TUI: SSH 先のエンジンが探す（要れば、送ってよいか聞いてから）。<br>iOS: Repositories の画面の + の Add a Folder to Scan。フォルダごとの節に Scan Again・Depth・Remove Folder、下に引くと探し直す。エンジンを送っていない SSH 先は、聞かずに先にリポジトリを開くよう書く。 |
 | 場所の下のリポジトリのフォルダーの木 | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | TUI: リポジトリのページの、場所ごとの下。<br>iOS: Repositories の画面の探すフォルダの下。フォルダを押すとたたむ。 |
 | 手で作るグループ・行を Favorites やグループへドラッグ | △ | △ | ✓ | n/a | n/a | △ | — | macOS: グループそのものはドラッグで並べ替えられない。<br>GTK4: グループそのものはドラッグで並べ替えられない。<br>TUI: `g` でグループを打つ。ドラッグはない。 |
@@ -124,9 +124,9 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | General: 端末と diff のツール | — | — | — | n/a | n/a | n/a | — |  |
 | Git: 機械全体のページ（Author and Signing・Commits・Operations・Working Copy・Keys and Values） | ✓ | ✓ | ✓ | — | △ | n/a | n/a | CLI: `amonhen run` から。<br>iOS: 端末では git が動かない。SSH 先のページは下の行。 |
 | Git > Commits: 共有のメッセージのテンプレート | ✓ | ✓ | ✓ | — | — | n/a | ✓ | iOS: リポジトリの Commits のページの Shared Templates（機械全体のページがない）。アプリに置き、どのリポジトリでも使う。 |
-| Git > Programs: git・gpg・ssh-keygen・gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | — | VSCode: 拡張は、ここで機械に選んだ git を動かし、選んでいなければ VSCode の `git.path`。gpg・ssh-keygen は git の設定で決まる。<br>CLI: `amonhen run`（`programs`・`setMachineGit`）から。<br>Windows: Settings の Git に。 |
-| Git > この機械の Environment Variables（渡す・秘密を隠す） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。 |
-| Environment Variables: ログインシェルのものを使う（Read Again・SSH agent） | ✓ | — | — | n/a | n/a | n/a | — | GTK4: 外した。Linux のセッションはすでに持っている。<br>Windows: 外した。Windows はログインシェルを経ずに利用者の環境をアプリに渡す。<br>VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。 |
+| Git > Programs: git・gpg・ssh-keygen・gpgsm | ✓ | ✓ | ✓ | n/a | △ | n/a | n/a | VSCode: 拡張は、ここで機械に選んだ git を動かし、選んでいなければ VSCode の `git.path`。gpg・ssh-keygen は git の設定で決まる。<br>CLI: `amonhen run`（`programs`・`setMachineGit`）から。<br>Windows: Settings の Git に。<br>iOS: 端末では git・gpg・ssh-keygen を動かさない。SSH 先のものが動く。 |
+| Git > この機械の Environment Variables（渡す・秘密を隠す） | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。<br>iOS: 端末ではプロセスを起動しない。SSH 先の環境変数はそのページにある。 |
+| Environment Variables: ログインシェルのものを使う（Read Again・SSH agent） | ✓ | — | — | n/a | n/a | n/a | n/a | GTK4: 外した。Linux のセッションはすでに持っている。<br>Windows: 外した。Windows はログインシェルを経ずに利用者の環境をアプリに渡す。<br>VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。<br>iOS: 端末にログインシェルはない。SSH 先の切り替えはその環境変数のページにある。 |
 | Git: ローカル（この機械）と SSH 先を 1 つのタブに | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 設定の 1 ページ。ローカルのページは Git と環境変数。 |
 | SSH Hosts: + / − の付いたホスト、届かないものは薄く | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: Remote-SSH が受け持つ。 |
 | SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Settings の All Repositories on（ホスト名）の Connection に、状態・Check Connection・使っているエンジン・When none fits。使うエンジンは選べない。 |
@@ -146,7 +146,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 目的ごとの AI のプロンプト（編集・既定に戻す・試す） | ✓ | ✓ | — | — | n/a | — | — |  |
 | AI のプロンプト: 目的ごとのタブ、その場で編集 | ✓ | ✓ | — | — | n/a | — | — |  |
 | Performance: commit-graph・共有の daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | — | VSCode: VSCode の設定の `amonhen.writeCommitGraph`・`amonhen.daemon.enabled`・`amonhen.daemon.path`。 |
-| Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | — | GTK4: Linux・BSD では、エンジンを git の fsmonitor の hook（`amonhen fsmonitor-watchman`）にして Watchman を使う。Watchman がないか、git が 2.26 より古い（hook の版 2 がない）と押せない。<br>VSCode: VSCode の設定の `amonhen.fsmonitor`（既定はオン）。 |
+| Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | n/a | GTK4: Linux・BSD では、エンジンを git の fsmonitor の hook（`amonhen fsmonitor-watchman`）にして Watchman を使う。Watchman がないか、git が 2.26 より古い（hook の版 2 がない）と押せない。<br>VSCode: VSCode の設定の `amonhen.fsmonitor`（既定はオン）。<br>iOS: リポジトリは SSH 先だけで、端末では git を動かさない。 |
 | Performance: 永続キャッシュの場所・大きさ・消す | ✓ | ✓ | ✓ | — | △ | n/a | — | History と AI の結果を 1 行ずつ、大きさと「消す」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。 |
 | 設定の変更の Undo・Redo | △ | △ | △ | n/a | n/a | n/a | — | macOS: Git のページとリポジトリの設定だけ。<br>GTK4: Git のページとリポジトリの設定だけ。<br>Windows: Git のページとリポジトリの設定だけ（文字の欄の外で Ctrl+Z・Ctrl+Shift+Z）。 |
 
