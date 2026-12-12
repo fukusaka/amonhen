@@ -2858,7 +2858,18 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             tableView.reloadSections([Section.files.rawValue], with: .automatic)
             updateFindButtons()
         }, for: .valueChanged)
-        let stack = UIStackView(arrangedSubviews: [header, control])
+        var views: [UIView] = [header, control]
+        // All Files: このコミットの木（macOS の詳細の Changes ／ All Files）。stash にはない。
+        if !stash, let repository, let commit {
+            let all = UIButton(configuration: .plain(), primaryAction: UIAction(title: "All Files") { [weak self] _ in
+                let page = CommitTreeViewController(repository: repository, commit: commit, changes: changes)
+                self?.navigationController?.pushViewController(page, animated: true)
+            })
+            all.setContentHuggingPriority(.required, for: .horizontal)
+            views.insert(all, at: 1)
+        }
+        let stack = UIStackView(arrangedSubviews: views)
+        stack.spacing = 8
         stack.alignment = .center
         stack.isLayoutMarginsRelativeArrangement = true
         stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 20)
