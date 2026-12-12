@@ -400,6 +400,8 @@ pub enum Op {
     Gh(Vec<String>),
     /// → `String`（daemon の機械で clone した先の絶対パス）
     CloneRepository(amonhen_model::CloneRequest),
+    /// → `Option<BundleInfo>`
+    BundleFile(String),
     /// → `(String, Option<String>)`（ユーザー全体の無視するパターンのファイルのパスと中身）
     ExcludesFile,
     /// → `()`

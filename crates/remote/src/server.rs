@@ -647,6 +647,7 @@ fn handle_op(backend: &dyn GitBackend, op: Op, cancel: &AtomicBool) -> Result<Ve
         Op::ListDirectory(path) => encode(&ops.list_directory(&path)?),
         Op::Gh(args) => encode(&ops.gh(&args)?),
         Op::CloneRepository(request) => encode(&ops.clone_repository(&request)?),
+        Op::BundleFile(path) => encode(&ops.bundle_file(&path)?),
         Op::ExcludesFile => encode(&ops.excludes_file()?),
         Op::SaveExcludesFile(text) => encode(&ops.save_excludes_file(&text)?),
         Op::ProcessEnvironment => encode(&ops.process_environment()?),

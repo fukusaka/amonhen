@@ -1539,13 +1539,26 @@ impl Operations for Git {
         crate::directory::list(path)
     }
 
+    fn bundle_file(&self, path: &str) -> Result<Option<amonhen_model::BundleInfo>> {
+        Ok(crate::bundle_info(&crate::directory::expand_home(
+            path.trim(),
+        )))
+    }
+
     fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
         let dest = crate::directory::expand_home(request.path.trim());
         if dest.exists() {
             return Err(tr!("{path} already exists", path = request.path.trim()).into());
         }
+        // `~` で始まる URL は、その機械のホームからの bundle のファイル。
+        let url = request.url.trim();
+        let url = if url.starts_with('~') {
+            crate::directory::expand_home(url).display().to_string()
+        } else {
+            url.to_owned()
+        };
         crate::clone(
-            &request.url,
+            &url,
             &dest,
             &crate::CloneOptions {
                 filter: request.filter.clone(),

@@ -707,6 +707,12 @@ pub enum Command {
         #[serde(default)]
         recurse_submodules: bool,
     },
+    /// git を動かす機械の `path` のファイルが bundle なら、その見出し（`info`: refs（HEAD を除く ref）・head
+    /// （HEAD が入っている）・prerequisites（前提のコミットの数。あれば clone できない））。bundle でなければ
+    /// `info` は null。`~` で始まればその機械のホームから。
+    BundleFile {
+        path: String,
+    },
     /// 設定を変える。`value` がなければ消す。`scope` が `"global"` なら、git を動かしているユーザー全体の
     /// 設定（SSH 先のリポジトリなら SSH 先のユーザーのもの）、なければこのリポジトリ（local）。`values` があれば
     /// `value` の代わりに、その段の値をすべてそれにする（いくつも値を持てる `remote.origin.fetch` などを消した後に
@@ -5292,6 +5298,20 @@ impl Repository {
                     ..Default::default()
                 })
             }
+            Command::BundleFile { path } => {
+                let info = ops.bundle_file(&path)?.map(|b| {
+                    serde_json::json!({
+                        "refs": b.refs,
+                        "head": b.head,
+                        "prerequisites": b.prerequisites,
+                    })
+                });
+                Ok(Response {
+                    ok: true,
+                    info: Some(info.unwrap_or(serde_json::Value::Null)),
+                    ..Default::default()
+                })
+            }
             Command::ConfigSet {
                 key,
                 value,
@@ -9696,6 +9716,48 @@ mod tests {
             r["error"].as_str().unwrap().contains("already exists"),
             "{r}"
         );
+    }
+
+    #[test]
+    fn reads_a_bundle_file_and_clones_from_it() {
+        let (tmp, repo) = setup();
+        git(tmp.path(), &["branch", "topic"]);
+        let out = tempfile::tempdir().unwrap();
+        let file = out.path().join("topic.bundle");
+        git(
+            tmp.path(),
+            &["bundle", "create", file.to_str().unwrap(), "topic"],
+        );
+        let r = run(
+            &repo,
+            &serde_json::json!({ "op": "bundleFile", "path": file }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(
+            r["info"]["refs"],
+            serde_json::json!(["refs/heads/topic"]),
+            "{r}"
+        );
+        assert_eq!(r["info"]["head"], false, "{r}");
+        assert_eq!(r["info"]["prerequisites"], 0, "{r}");
+
+        // bundle でないファイルは null。
+        let r = run(
+            &repo,
+            &serde_json::json!({ "op": "bundleFile", "path": tmp.path().join("f.txt") })
+                .to_string(),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(r["info"].is_null(), "{r}");
+
+        // HEAD のない bundle から: ブランチを選ばなくても、その 1 本を取り出す。
+        let dest = out.path().join("copy");
+        let r = run(
+            &repo,
+            &serde_json::json!({ "op": "cloneRepository", "url": file, "path": dest }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(git(&dest, &["branch", "--show-current"]), "topic");
     }
 
     #[test]

@@ -1395,6 +1395,10 @@ impl Operations for RemoteOperations {
         self.op(Op::CloneRepository(request.clone()))
     }
 
+    fn bundle_file(&self, path: &str) -> Result<Option<amonhen_model::BundleInfo>> {
+        self.op(Op::BundleFile(path.to_owned()))
+    }
+
     fn excludes_file(&self) -> Result<(String, Option<String>)> {
         self.op(Op::ExcludesFile)
     }

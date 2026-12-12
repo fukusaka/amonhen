@@ -922,6 +922,12 @@ pub trait Operations: Send + Sync {
         let _ = request;
         Err(crate::tr!("Can’t clone on the machine running git here").into())
     }
+    /// git を動かしている機械の `path` のファイルが bundle なら、その見出し（`~` で始まればその機械のホームから）。
+    /// bundle でなければ、または読めなければ `None`。
+    fn bundle_file(&self, path: &str) -> Result<Option<crate::BundleInfo>> {
+        let _ = path;
+        Ok(None)
+    }
     /// git を動かしている機械の `path` のフォルダの中身。`~` で始まればその機械のホームから、相対パスもホームから。
     fn list_directory(&self, path: &str) -> Result<Directory> {
         let _ = path;
