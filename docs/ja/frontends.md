@@ -83,12 +83,12 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| 窓の中のリポジトリのタブ | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 後ろのタブもリポジトリを開いたまま。戻ると、離れたときの画面を描き直す。<br>TUI: タブも窓もない。ほかの worktree で Enter、Quick Open で、TUI をそこで開き直す。 |
+| 窓の中のリポジトリのタブ | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | Windows: 後ろのタブもリポジトリを開いたまま。戻ると、離れたときの画面を描き直す。<br>TUI: タブも窓もない。ほかの worktree で Enter、Quick Open で、TUI をそこで開き直す。<br>iOS: iPadOS の窓にタブはない。リポジトリごとに窓で開く |
 | 別の窓（New Window） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | Windows: New Window は今のリポジトリの窓を開き、Repositories を出す。タブは引いてほかの窓へ移すか、外へ引き出して新しい窓にする。Window のメニューに窓が並ぶ。<br>iOS: iPad で、リポジトリ名のメニューと Repositories の + の New Window が Repositories の画面の窓を開く。リポジトリの行は Open in New Window |
 | 起動時に窓とタブを戻す | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: 窓ごとに開いていたリポジトリをその窓で開き直す（iPad は窓ごと。リポジトリを閉じると忘れる）。 |
 | SSH・daemon のリポジトリのつなぎ中のタブ（Cancel・Try Again） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: 接続の画面（タブはない）。つないでいる間は Cancel、失敗・取り消しの後は Try Again。 |
 | 題に未コミットの ● と ahead/behind | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: タブの名前に出る。<br>Windows: 窓のタイトルとそれぞれのタブの名前に。<br>TUI: 一番上の行にブランチと ahead/behind。<br>iOS: サイドバーの題と scene の題（リポジトリの名前）に。 |
-| 最後の窓を閉じてもアプリは終わらない | ✓ | — | — | n/a | n/a | n/a | — | GTK4: GTK のアプリの既定と同じく終わる。<br>Windows: Windows のアプリと同じく終わる。 |
+| 最後の窓を閉じてもアプリは終わらない | ✓ | — | — | n/a | n/a | n/a | n/a | GTK4: GTK のアプリの既定と同じく終わる。<br>Windows: Windows のアプリと同じく終わる。<br>iOS: アプリの終了はシステムが決める。窓を閉じても終わらない |
 
 ## 2. ブックマーク（リポジトリの一覧）
 
@@ -102,7 +102,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 手で作るグループ・行を Favorites やグループへドラッグ | △ | △ | ✓ | n/a | n/a | △ | △ | macOS: グループそのものはドラッグで並べ替えられない。<br>GTK4: グループそのものはドラッグで並べ替えられない。<br>TUI: `g` でグループを打つ。ドラッグはない。<br>iOS: リポジトリのメニューの Group（なし・グループ・New Group…）と、グループごとの節（Rename Group…・Delete Group）。ドラッグはない |
 | 状態の列（ブランチ・変更・ahead/behind・最後のコミット・開いた時）、並べ替え、列の順の入れ替え | ✓ | ✓ | ✓ | n/a | n/a | △ | — | TUI: `s` で並べる列を替える。列は並べ替えられない。 |
 | お気に入り・表示名・色のラベル | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | TUI: リポジトリのページの `*`・`n`・`c`。<br>iOS: リポジトリの長押しで Add to Favorites・Rename…・Color Label。 |
-| タブ・窓で開く、Finder（ファイル）・Terminal・エディタ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | — | GTK4: 知っているコードエディタと「その他…」で選んだプログラム以外は、inode/directory を宣言しているアプリだけがフォルダを開く。<br>Windows: エクスプローラー・Windows Terminal（なければ cmd）・Settings で選んだエディタ。<br>TUI: Enter でそこで開き直す。`t` でそのフォルダのシェル（端末を渡す）、`e` で git のエディタ、`o` でファイルの窓。 |
+| タブ・窓で開く、Finder（ファイル）・Terminal・エディタ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | GTK4: 知っているコードエディタと「その他…」で選んだプログラム以外は、inode/directory を宣言しているアプリだけがフォルダを開く。<br>Windows: エクスプローラー・Windows Terminal（なければ cmd）・Settings で選んだエディタ。<br>TUI: Enter でそこで開き直す。`t` でそのフォルダのシェル（端末を渡す）、`e` で git のエディタ、`o` でファイルの窓。<br>iOS: iPad の Open in New Window（Repositories とリポジトリの切り替え）。ファイル・端末・エディタはない（リポジトリは SSH 先にあり、iOS のアプリはそこを開けない） |
 | 選んだリポジトリを Fetch | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | Windows: Ctrl・Shift で行を選び、選んだ行のメニューの Fetch で、選んだものすべてを fetch する。<br>TUI: `v` で行に印をつけ、`f` で裏で Fetch。SSH 先のリポジトリは共有の daemon 越しに（要れば、エンジンを送ってよいか聞いてから）。<br>iOS: Repositories の画面の Select で行を選び、Fetch で 1 つずつ fetch する。失敗したものは理由とまとめて知らせる。 |
 | Quick Open（あいまい検索） | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | TUI: 命令の一覧の Quick Open が、アプリと同じものを並べる: 共有のブックマーク（`bookmarks.json`。お気に入りを先に）、最近開いたもの（`recent.json`）、手元の探すフォルダの下で見つけたもの（裏で探す。SSH 先のフォルダは探さない）。Enter で TUI をそこで開き直す。<br>iOS: Repositories の画面の検索で、ブックマークと最近のリポジトリの名前・場所をアプリの Quick Open と同じ付け方で絞る。 |
 | ツールバーのリポジトリ名で切り替える | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | VSCode: Select Repository でワークスペースのリポジトリから選ぶ。<br>TUI: Quick Open が代わり。<br>iOS: サイドバーの上のリポジトリの名前（iPad では History の上も）で、Favorites・Bookmarks・Recent から切り替える。All Repositories… もある。 |
