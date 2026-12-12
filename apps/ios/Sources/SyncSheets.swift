@@ -548,14 +548,22 @@ final class RepositoryActions {
                     },
                 ]),
             ]))
-        let pull = UIBarButtonItem(
-            title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in self?.pull() })
-        let push = UIBarButtonItem(
-            title: "Push", image: UIImage(systemName: "arrow.up"), primaryAction: UIAction { [weak self] _ in self?.push() })
-        // detached HEAD では Pull・Push はできない（macOS と同じくボタンを押せなくする）。
+        // detached HEAD では Pull・Push はできない。macOS は押せなくして理由をツールチップに出すが、タッチでは
+        // 押せないボタンの理由を読めないので、薄く描いたまま押せるようにし、押したら理由を言う。
         let detached = status != nil && status?.branch == nil
-        pull.isEnabled = !detached
-        push.isEnabled = !detached
+        let detachedReason = "HEAD is detached. Switch to a branch first."
+        let pull = UIBarButtonItem(
+            title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in
+                detached ? self?.inform("Can’t Pull", detachedReason) : self?.pull()
+            })
+        let push = UIBarButtonItem(
+            title: "Push", image: UIImage(systemName: "arrow.up"), primaryAction: UIAction { [weak self] _ in
+                detached ? self?.inform("Can’t Push", detachedReason) : self?.push()
+            })
+        if detached {
+            pull.tintColor = .tertiaryLabel
+            push.tintColor = .tertiaryLabel
+        }
         if #available(iOS 26.0, *) {
             pull.badge = incoming > 0 ? .count(incoming) : nil
             push.badge = outgoing > 0 ? .count(outgoing) : nil
@@ -564,7 +572,9 @@ final class RepositoryActions {
         let undo = UIBarButtonItem(
             title: "Undo", image: UIImage(systemName: "arrow.uturn.backward"),
             primaryAction: UIAction { [weak self] _ in self?.undoWithConfirmation() })
-        undo.isEnabled = undoLabel != nil && running == 0
+        // 戻すものがないときも同じく、薄く描いて押したら「Nothing to Undo」と言う（undoWithConfirmation が言う）。
+        undo.isEnabled = running == 0
+        if undoLabel == nil { undo.tintColor = .tertiaryLabel }
         undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? "Nothing to Undo"
         var right = [push, pull, fetch, undo]
         if running > 0 {
