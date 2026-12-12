@@ -75,7 +75,7 @@ enum HistoryDisplay {
     ]
 
     /// 並び順と項目のメニュー（ブランチの名前の長押しの Display）。
-    static func menu() -> UIMenu {
+    static func menu(folds: [UIMenuElement] = []) -> UIMenu {
         let orders = [HistoryOrder.date, .topo].map { order in
             UIAction(title: order.title, state: order == Self.order ? .on : .off) { _ in
                 if order != Self.order { Self.order = order }
@@ -95,6 +95,7 @@ enum HistoryDisplay {
                     Self.highlightAncestors.toggle()
                 },
             ]),
+            UIMenu(options: .displayInline, children: folds),
             UIMenu(title: "Items", options: .displayInline, children: items),
         ])
     }

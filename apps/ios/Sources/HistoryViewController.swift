@@ -50,6 +50,10 @@ final class HistoryViewController: UITableViewController {
     var scope: HistoryScope = .all
     /// 範囲を変えて読み直した後に選ぶコミット。
     var pendingSelection: Data?
+    /// merge のたたみ（macOS と同じくリポジトリごとにコアが覚える）。既定でたたむか、と例外の merge。
+    private var foldsByDefault = false
+    private var foldExceptions: Set<Data> = []
+    private var foldsAny: Bool { foldsByDefault || !foldExceptions.isEmpty }
     /// コアに渡した並び順（nil ならまだ。既定の日付順なら渡さない）。
     private var appliedOrder: HistoryOrder?
     /// 下に引いたとき（Refresh。History だけでなくサイドバー・Working Copy・バーも読み直す）。
@@ -154,22 +158,37 @@ final class HistoryViewController: UITableViewController {
         let order = HistoryDisplay.order
         let applied = appliedOrder
         appliedOrder = order
+        // 初めて読むときは、覚えているたたみの状態をコアから読む。
+        let fold: (folded: Bool, except: [Data])? = applied == nil ? nil : (foldsByDefault, Array(foldExceptions))
         DispatchQueue.global(qos: .userInitiated).async { [repository, scope] in
-            let result = Result { () -> (History, Refs?, Bool, Bool) in
+            let result = Result { () -> (History, Refs?, Bool, Bool, (folded: Bool, except: [Data])) in
                 // 並び順は読む前にコアへ（既定の日付順のままなら何もしない）。
                 if order != (applied ?? .date) { try repository.setHistoryOrder(order) }
                 let full = try rebuild ? repository.rebuildHistory() : repository.loadHistory()
                 let refs = try? repository.loadRefs()
+                let state = fold ?? repository.foldState()
+                let folds = state.folded || !state.except.isEmpty
                 // 絞り込んでいれば、その起点から辿れるコミットだけ。起点がすべてなくなっていたら全ブランチに戻す。
-                guard let tips = scope.tips(in: refs) else { return (full, refs, full.isShallow, false) }
-                guard !tips.isEmpty else { return (full, refs, full.isShallow, true) }
-                return (try repository.filteredHistory(tips: tips), refs, full.isShallow, false)
+                // merge をたたんでいれば、たたんだ History（macOS と同じ）。
+                let tips = scope.tips(in: refs)
+                if tips?.isEmpty == true {
+                    let all = folds ? try repository.foldedHistory(tips: nil, folded: state.folded, except: state.except) : full
+                    return (all, refs, full.isShallow, true, state)
+                }
+                if folds {
+                    return (try repository.foldedHistory(tips: tips, folded: state.folded, except: state.except),
+                            refs, full.isShallow, false, state)
+                }
+                guard let tips else { return (full, refs, full.isShallow, false, state) }
+                return (try repository.filteredHistory(tips: tips), refs, full.isShallow, false, state)
             }
             DispatchQueue.main.async { [self] in
                 refreshControl?.endRefreshing()
                 switch result {
-                case let .success((history, refs, shallow, lost)):
+                case let .success((history, refs, shallow, lost, fold)):
                     if lost { self.scope = .all }
+                    foldsByDefault = fold.folded
+                    foldExceptions = Set(fold.except)
                     let loaded = Date().timeIntervalSince(started)
                     PerformanceLog.record(rebuild ? "History: rebuild" : "History: reload", ms: loaded * 1000)
                     // 読み直したら検索の結果は捨てる（問い合わせは欄に残り、Search で探し直せる）。
@@ -261,7 +280,8 @@ final class HistoryViewController: UITableViewController {
             meta.append(id.prefix(4).map { String(format: "%02x", $0) }.joined().prefix(7).description)
         }
         cell.detail.text = meta.joined(separator: " · ")
-        cell.show(labels: items.contains(.refs) ? allLabels(row: row) : [])
+        cell.show(labels: items.contains(.refs) ? allLabels(row: row) : [], hidden: history?.hiddenCount(row: row) ?? 0)
+        if let id = history?.commitID(row: row) { cell.onFoldBadge = { [weak self] in self?.toggleMerge(id) } }
         cell.show(signature: items.contains(.signature) ? signature(row: row, chunk: chunk) : nil)
         cell.show(ci: items.contains(.ci) ? history?.commitID(row: row).flatMap { ciStatus[$0] } : nil)
         cell.backgroundColor = searchRowSet.contains(row) ? UIColor.systemYellow.withAlphaComponent(0.18) : nil
@@ -654,6 +674,8 @@ final class HistoryViewController: UITableViewController {
                         actions.pick(hex, isMerge: isMerge, revert: true)
                     },
                 ]),
+                // merge: 取り込んだ側をたたむ・開く（macOS と同じ）。
+                UIMenu(options: .displayInline, children: isMerge ? [self.foldAction(id: id, row: row, history: history)] : []),
                 // 既定の名前はタグ、なければローカルのブランチ、なければ短い ID（macOS と同じ）。
                 UIMenu(options: .displayInline, children: [
                     {
@@ -671,6 +693,61 @@ final class HistoryViewController: UITableViewController {
         })
     }
 
+    /// merge の長押しの、たたむ・開く。
+    private func foldAction(id: Data, row: Int, history: History) -> UIAction {
+        let hidden = history.hiddenCount(row: row)
+        if hidden > 0 {
+            return UIAction(title: "Show \(hidden) Merged Commits", image: UIImage(systemName: "chevron.down")) { [weak self] _ in
+                self?.toggleMerge(id)
+            }
+        }
+        if isFolded(id) {
+            // たたんでいるが、取り込んだコミットはどれもほかの枝から見えている。
+            let action = UIAction(title: "Fold Merged Commits", image: UIImage(systemName: "chevron.up"), attributes: .disabled) { _ in }
+            action.subtitle = "Every commit this merge brought in is shown on another branch."
+            return action
+        }
+        return UIAction(title: "Fold Merged Commits", image: UIImage(systemName: "chevron.up")) { [weak self] _ in
+            self?.toggleMerge(id)
+        }
+    }
+
+    /// merge がたたまれているか（覚えている状態で。隠すコミットがなくても）。
+    private func isFolded(_ id: Data) -> Bool { foldsByDefault != foldExceptions.contains(id) }
+
+    /// merge を開く・たたむ。覚えて、History を作り直す（その merge を選んだまま）。
+    func toggleMerge(_ id: Data) {
+        if foldExceptions.remove(id) == nil { foldExceptions.insert(id) }
+        saveFoldState()
+        pendingSelection = id
+        load()
+    }
+
+    /// すべての merge をたたむ・開く（個々に開いた・たたんだものも忘れる）。
+    func setAllMerges(folded: Bool) {
+        foldsByDefault = folded
+        foldExceptions.removeAll()
+        saveFoldState()
+        pendingSelection = tableView.indexPathForSelectedRow.flatMap { history?.commitID(row: $0.row) }
+        load()
+    }
+
+    /// Display のメニューの、すべてたたむ・すべて開く。
+    func foldMenu() -> [UIMenuElement] {
+        [
+            UIAction(title: "Fold All Merged Commits", image: UIImage(systemName: "chevron.up")) { [weak self] _ in
+                self?.setAllMerges(folded: true)
+            },
+            UIAction(title: "Show All Merged Commits", image: UIImage(systemName: "chevron.down"),
+                     attributes: foldsAny ? [] : .disabled) { [weak self] _ in self?.setAllMerges(folded: false) },
+        ]
+    }
+
+    private func saveFoldState() {
+        let repository = repository, folded = foldsByDefault, except = Array(foldExceptions)
+        DispatchQueue.global(qos: .utility).async { try? repository.setFoldState(folded: folded, except: except) }
+    }
+
     /// worktree ごとの HEAD と札の文字。書き込む先（このリポジトリ）は `editing`。2 つ以上のときだけ出す。
     func show(worktreeHeads: [(head: Data, name: String, editing: Bool)]) {
         var labels: [Data: [RefLabel]] = [:]
@@ -681,7 +758,9 @@ final class HistoryViewController: UITableViewController {
         worktreeLabels = labels
         guard isViewLoaded else { return }
         for path in tableView.indexPathsForVisibleRows ?? [] {
-            (tableView.cellForRow(at: path) as? CommitCell)?.show(labels: allLabels(row: path.row))
+            (tableView.cellForRow(at: path) as? CommitCell)?.show(
+                labels: HistoryDisplay.items.contains(.refs) ? allLabels(row: path.row) : [],
+                hidden: history?.hiddenCount(row: path.row) ?? 0)
         }
     }
 
@@ -998,8 +1077,29 @@ final class CommitCell: UITableViewCell {
         seal.accessibilityLabel = signature.label
     }
 
-    func show(labels: [RefLabel]) {
+    /// たたんだ merge の札を押したとき（開く）。
+    var onFoldBadge: (() -> Void)?
+
+    @objc private func foldBadgeTapped() { onFoldBadge?() }
+
+    func show(labels: [RefLabel], hidden: Int = 0) {
         for view in line.arrangedSubviews where view !== subject { view.removeFromSuperview() }
+        // たたんだ merge は、隠したコミットの数の札を先に（押すと開く。macOS と同じ）。
+        if hidden > 0 {
+            let badge = UILabel()
+            badge.text = "  +\(hidden)  "
+            badge.font = .preferredFont(forTextStyle: .caption1)
+            badge.textColor = .secondaryLabel
+            badge.layer.borderColor = UIColor.secondaryLabel.cgColor
+            badge.layer.borderWidth = 1
+            badge.layer.cornerRadius = 9
+            badge.heightAnchor.constraint(equalToConstant: 18).isActive = true
+            badge.isUserInteractionEnabled = true
+            badge.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(foldBadgeTapped)))
+            badge.accessibilityLabel = "Show \(hidden) Merged Commits"
+            line.insertArrangedSubview(badge, at: 0)
+        }
+        let offset = hidden > 0 ? 1 : 0
         var chips = labels.prefix(Self.names).map { Self.chip($0.name, colors: $0.colors) }
         if labels.count > Self.names {
             chips.append(Self.chip("+\(labels.count - Self.names)", colors: (UIColor.systemGray.withAlphaComponent(0.25), .label)))
@@ -1007,7 +1107,7 @@ final class CommitCell: UITableViewCell {
         for (i, chip) in chips.enumerated() {
             chip.isUserInteractionEnabled = true
             chip.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(labelTapped(_:))))
-            line.insertArrangedSubview(chip, at: i)
+            line.insertArrangedSubview(chip, at: i + offset)
         }
     }
 

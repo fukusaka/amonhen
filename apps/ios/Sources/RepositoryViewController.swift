@@ -147,6 +147,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         sidebar.onWorkspace = { [weak self] page in self?.showMiddle(page) }
         sidebar.history = history
         actions.historyScopeMenu = { [weak history] in history?.scopeMenu() ?? [] }
+        actions.historyFoldMenu = { [weak history] in history?.foldMenu() ?? [] }
         sidebar.onConflicts = { [weak self] in
             self?.showMiddle(.workingCopy)
             self?.workingCopy.selectFirstConflict()

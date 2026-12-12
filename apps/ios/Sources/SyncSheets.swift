@@ -382,6 +382,8 @@ final class RepositoryActions {
     var onGoToHead: (() -> Void)?
     /// History の範囲の選択（今のブランチのボタンの長押しに足す）。
     var historyScopeMenu: (() -> [UIMenuElement])?
+    /// Display のメニューの、merge をすべてたたむ・開く。
+    var historyFoldMenu: (() -> [UIMenuElement])?
     /// Working Copy を出す（失敗の「Open Working Copy」）。
     var onShowWorkingCopy: (() -> Void)?
     /// Range Diff を開く（範囲で比べる。nil ならブランチ（nil は今のブランチ）を前の版と）。
@@ -481,7 +483,9 @@ final class RepositoryActions {
                     provide([UIMenu(title: "History", options: .displayInline, children: self?.historyScopeMenu?() ?? [])])
                 },
                 // History の並び順と行の項目（macOS の History の上の表示のボタン）。
-                UIDeferredMenuElement.uncached { provide in provide([HistoryDisplay.menu()]) },
+                UIDeferredMenuElement.uncached { [weak self] provide in
+                    provide([HistoryDisplay.menu(folds: self?.historyFoldMenu?() ?? [])])
+                },
             ]))
         // 長押しで、読み直しの 3 つ（macOS の Refresh の ▾。iOS は Refresh のボタンを置く場所がないので）。
         let fetch = UIBarButtonItem(
