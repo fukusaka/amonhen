@@ -689,6 +689,16 @@ pub enum Command {
     Gh {
         args: Vec<String>,
     },
+    /// git を動かしている機械の AI の CLI（`program` は `claude` か `codex`）を、リポジトリのフォルダで `args` を
+    /// 付けて動かし、`input` を標準入力に渡す（`info` は `gh` と同じ形）。ログインは CLI に任せる。SSH 先の
+    /// リポジトリなら SSH 先の CLI（iOS のアプリの AI のため）。
+    Assistant {
+        program: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        input: String,
+    },
     /// git を動かしている機械で `url` を `path`（まだないフォルダ。`~` はその機械のホームから）に clone する
     /// （`info`: `path`（clone した先の絶対パス））。`filter`・`depth`・`sparse`・`branch`・
     /// `recurse_submodules` は手元の clone と同じ。SSH 先のリポジトリなら SSH 先で（iOS のアプリが同じ SSH 先に
@@ -5274,6 +5284,26 @@ impl Repository {
                     ..Default::default()
                 })
             }
+            Command::Assistant {
+                program,
+                args,
+                input,
+            } => {
+                let info = match ops.assistant(&program, &args, &input)? {
+                    Some(out) => serde_json::json!({
+                        "found": true,
+                        "status": out.status,
+                        "stdout": out.stdout,
+                        "stderr": out.stderr,
+                    }),
+                    None => serde_json::json!({ "found": false }),
+                };
+                Ok(Response {
+                    ok: true,
+                    info: Some(info),
+                    ..Default::default()
+                })
+            }
             Command::CloneRepository {
                 url,
                 path,
@@ -9758,6 +9788,21 @@ mod tests {
         );
         assert_eq!(r["ok"], true, "{r}");
         assert_eq!(git(&dest, &["branch", "--show-current"]), "topic");
+    }
+
+    #[test]
+    fn runs_only_the_ai_command_line_tools() {
+        let (_tmp, repo) = setup();
+        let r = run(
+            &repo,
+            r#"{"op":"assistant","program":"sh","args":["-c","true"]}"#,
+        );
+        assert_eq!(r["ok"], false, "{r}");
+        let r = run(
+            &repo,
+            r#"{"op":"assistant","program":"claude","args":["--version"]}"#,
+        );
+        assert_eq!(r["ok"], true, "{r}");
     }
 
     #[test]

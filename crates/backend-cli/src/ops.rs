@@ -1597,6 +1597,57 @@ impl Operations for Git {
         }))
     }
 
+    fn assistant(
+        &self,
+        program: &str,
+        args: &[String],
+        input: &str,
+    ) -> Result<Option<amonhen_model::GhOutput>> {
+        use std::io::Write;
+        // 動かせるのは AI の CLI だけ（任意のプログラムは動かさない）。
+        if program != "claude" && program != "codex" {
+            return Err(tr!("Unknown AI command: {program}", program = program).into());
+        }
+        let Some(cli) = crate::programs::find_assistant(program) else {
+            return Ok(None);
+        };
+        // ログインの外では PATH が短い（CLI が node などを探せるように、よくある場所を足す）。
+        let mut path = cli
+            .parent()
+            .map(|d| d.as_os_str().to_owned())
+            .unwrap_or_default();
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            path.push(":");
+            path.push(dir);
+        }
+        if let Some(rest) = std::env::var_os("PATH") {
+            path.push(":");
+            path.push(rest);
+        }
+        let mut child = amonhen_model::process::command(&cli)
+            .args(args)
+            .current_dir(&self.workdir)
+            .env("PATH", path)
+            .env("NO_COLOR", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // 大きな入力で詰まらないよう、書くのは別のスレッドで。
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        let input = input.to_owned();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
+        let out = child.wait_with_output()?;
+        let _ = writer.join();
+        Ok(Some(amonhen_model::GhOutput {
+            status: out.status.code(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        }))
+    }
+
     fn process_environment(&self) -> Result<Vec<(String, String)>> {
         let mut vars: Vec<(String, String)> = std::env::vars_os()
             .map(|(k, v)| {

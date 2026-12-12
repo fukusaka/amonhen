@@ -2670,3 +2670,4 @@
 "Can’t reach ssh-agent: {e}" = "ssh-agent に届きません: {e}";
 "Can’t connect to the SSH host ({host}): {e}" = "SSH 先（{host}）につなげません: {e}";
 "The SSH host ({host}) closed the session without an exit status" = "SSH 先（{host}）が終了コードなしでセッションを閉じました";
+"Unknown AI command: {program}" = "知らない AI のコマンドです: {program}";

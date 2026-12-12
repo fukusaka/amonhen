@@ -646,6 +646,11 @@ fn handle_op(backend: &dyn GitBackend, op: Op, cancel: &AtomicBool) -> Result<Ve
         Op::Programs(name) => encode(&ops.programs(&name)?),
         Op::ListDirectory(path) => encode(&ops.list_directory(&path)?),
         Op::Gh(args) => encode(&ops.gh(&args)?),
+        Op::Assistant {
+            program,
+            args,
+            input,
+        } => encode(&ops.assistant(&program, &args, &input)?),
         Op::CloneRepository(request) => encode(&ops.clone_repository(&request)?),
         Op::BundleFile(path) => encode(&ops.bundle_file(&path)?),
         Op::ExcludesFile => encode(&ops.excludes_file()?),

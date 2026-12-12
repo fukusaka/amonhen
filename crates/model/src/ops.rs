@@ -917,6 +917,13 @@ pub trait Operations: Send + Sync {
         let _ = args;
         Ok(None)
     }
+    /// git を動かしている機械の AI の CLI（`program` は `claude` か `codex` だけ）を、リポジトリのフォルダで
+    /// `args` を付けて動かし、`input` を標準入力に渡す。CLI が見つからなければ `None`。ログインは CLI に任せる
+    /// （SSH 先のリポジトリなら SSH 先の CLI。iOS のアプリの AI のため）。
+    fn assistant(&self, program: &str, args: &[String], input: &str) -> Result<Option<GhOutput>> {
+        let _ = (program, args, input);
+        Ok(None)
+    }
     /// git を動かしている機械で clone し、clone した先の絶対パスを返す。先がもうあれば断る。
     fn clone_repository(&self, request: &CloneRequest) -> Result<String> {
         let _ = request;

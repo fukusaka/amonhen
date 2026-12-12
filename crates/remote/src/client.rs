@@ -1391,6 +1391,19 @@ impl Operations for RemoteOperations {
         self.op(Op::Gh(args.to_vec()))
     }
 
+    fn assistant(
+        &self,
+        program: &str,
+        args: &[String],
+        input: &str,
+    ) -> Result<Option<amonhen_model::GhOutput>> {
+        self.op(Op::Assistant {
+            program: program.to_owned(),
+            args: args.to_vec(),
+            input: input.to_owned(),
+        })
+    }
+
     fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
         self.op(Op::CloneRepository(request.clone()))
     }

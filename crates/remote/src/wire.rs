@@ -398,6 +398,12 @@ pub enum Op {
     ListDirectory(String),
     /// → `Option<GhOutput>`（daemon の機械の gh をリポジトリのフォルダで動かした結果。gh がなければ None）
     Gh(Vec<String>),
+    /// → `Option<GhOutput>`（daemon の機械の AI の CLI（claude・codex）に入力を渡して動かした結果。なければ None）
+    Assistant {
+        program: String,
+        args: Vec<String>,
+        input: String,
+    },
     /// → `String`（daemon の機械で clone した先の絶対パス）
     CloneRepository(amonhen_model::CloneRequest),
     /// → `Option<BundleInfo>`
