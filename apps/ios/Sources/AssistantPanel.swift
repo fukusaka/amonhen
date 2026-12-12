@@ -1,3 +1,4 @@
+import AmonhenKit
 import UIKit
 
 /// AI の答えの窓（macOS の AI の会話）。最初の答えを流しながら出し、下の欄で続けて聞ける。
@@ -146,5 +147,39 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
             result.addAttributes([.font: f, .foregroundColor: UIColor.label], range: range)
         }
         return result
+    }
+}
+
+extension AssistantViewController {
+    /// 答えの窓を開いて問い合わせる（大きな画面では大きめのシート）。
+    @discardableResult
+    static func present(
+        title: String, from presenter: UIViewController, use: (title: String, action: (String) -> Void)? = nil,
+        _ query: @escaping Query
+    ) -> AssistantViewController {
+        let panel = AssistantViewController(title: title, use: use)
+        let nav = UINavigationController(rootViewController: panel)
+        nav.modalPresentationStyle = .formSheet
+        presenter.present(nav, animated: true)
+        panel.start(query)
+        return panel
+    }
+
+    /// コミットの解説（macOS の AI: Explain This Commit）。メッセージと差分（大きければ切る）を送る。
+    static func explainCommit(_ oid: Data, in repository: Repository, from presenter: UIViewController) {
+        present(title: L("Explanation"), from: presenter) { conversation, onText in
+            let (message, files, diff) = try await Task.detached(priority: .userInitiated) { () -> (String, [String], String) in
+                let info = try repository.commitInfo(oid: oid.map { String(format: "%02x", $0) }.joined())
+                let changes = try repository.changes(of: oid)
+                var out = ""
+                for i in changes.items.indices where out.utf8.count < DiffText.limit {
+                    if let d = try? changes.diff(at: i) { out += DiffText.make(d, path: changes.items[i].path) }
+                }
+                return (info.message, changes.items.map(\.path), out)
+            }.value
+            return try await Assistant.run(
+                .explainCommit, variables: ["message": message, "diff": diff, "files": files.joined(separator: "\n")],
+                conversation: conversation, onText: onText)
+        }
     }
 }

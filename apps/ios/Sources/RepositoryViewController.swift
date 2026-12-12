@@ -3125,11 +3125,20 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
 
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration? {
-        if info != nil, canTranslate, Section(rawValue: indexPath.section) == .message
+        if info != nil, !stash, Section(rawValue: indexPath.section) == .message
             || (Section(rawValue: indexPath.section) == .header && indexPath.row == 0) {
             let title = translation == nil ? "Show the Message Translated" : "Show Original"
+            let translates = canTranslate
             return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
-                UIMenu(children: [UIAction(title: title, image: UIImage(systemName: "translate")) { _ in self?.translateMessage() }])
+                var items: [UIMenuElement] = []
+                if translates {
+                    items.append(UIAction(title: title, image: UIImage(systemName: "translate")) { _ in self?.translateMessage() })
+                }
+                items.append(UIAction(title: L("AI: Explain This Commit"), image: UIImage(systemName: "sparkles")) { _ in
+                    guard let self, let commit = self.commit, let repository = self.repository else { return }
+                    AssistantViewController.explainCommit(commit, in: repository, from: self)
+                })
+                return UIMenu(children: items)
             })
         }
         guard info != nil, Section(rawValue: indexPath.section) == .files, let index = fileIndex(indexPath.row),

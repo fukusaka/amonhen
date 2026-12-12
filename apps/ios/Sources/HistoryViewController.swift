@@ -609,6 +609,10 @@ final class HistoryViewController: UITableViewController {
                     self?.startSelecting(row: row)
                 },
                 UIMenu(options: .displayInline, children: copies),
+                UIAction(title: L("AI: Explain This Commit"), image: UIImage(systemName: "sparkles")) { [weak self] _ in
+                    guard let self else { return }
+                    AssistantViewController.explainCommit(id, in: self.repository, from: self)
+                },
                 // 移る（最初の親・最初の子。macOS の Go to Parent / Go to Child。並びは開いたときに読む）。
                 UIMenu(options: .displayInline, children: [UIDeferredMenuElement.uncached { [weak self] provide in
                     guard let self else { return provide([]) }
