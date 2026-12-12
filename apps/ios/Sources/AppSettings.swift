@@ -56,6 +56,11 @@ enum AppSettings {
 final class AppSettingsViewController: UITableViewController {
     private enum Row: CaseIterable { case autoBookmark }
     private let general: [Row] = [.autoBookmark]
+    /// SSH Hosts の節（macOS の Settings > SSH Hosts の一覧）。
+    private var hosts: [String] = []
+    /// つながらなかった SSH 先（薄く出す）。
+    private var unreachable: Set<String> = []
+    private static let hostSection = 3
 
     init() {
         super.init(style: .insetGrouped)
@@ -73,15 +78,110 @@ final class AppSettingsViewController: UITableViewController {
         })
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        reloadHosts()
+        checkHosts()
+    }
+
+    private func reloadHosts() {
+        hosts = SSHHosts.known()
+        tableView.reloadSections([Self.hostSection], with: .none)
+    }
+
+    /// SSH 先ごとに、つながるかを裏で試す（つながらないものは薄く出す）。
+    private func checkHosts() {
+        for host in hosts {
+            Task.detached {
+                let reachable = (try? Session.shared.check(SSHHosts.location(host))) != nil
+                await MainActor.run { [weak self] in self?.mark(host, reachable: reachable) }
+            }
+        }
+    }
+
+    private func mark(_ host: String, reachable: Bool) {
+        guard reachable == unreachable.contains(host) else { return }
+        if reachable { unreachable.remove(host) } else { unreachable.insert(host) }
+        if let row = hosts.firstIndex(of: host) {
+            tableView.reloadRows(at: [IndexPath(row: row, section: Self.hostSection)], with: .none)
+        }
+    }
+
+    /// SSH 先を加える（macOS の SSH Hosts の ＋）。
+    private func addHost() {
+        let alert = UIAlertController(title: "Add an SSH Host", message: "Write it as user@host:port.", preferredStyle: .alert)
+        alert.addTextField {
+            $0.placeholder = "user@host"
+            $0.autocapitalizationType = .none
+            $0.autocorrectionType = .no
+            $0.keyboardType = .URL
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+            guard let host = SSHHosts.normalize(alert?.textFields?.first?.text ?? "") else { return }
+            if !SSHHosts.added.contains(host) { SSHHosts.added.append(host) }
+            self?.reloadHosts()
+            self?.checkHosts()
+        })
+        present(alert, animated: true)
+    }
+
+    /// SSH 先を忘れる（macOS の SSH Hosts の −）。リポジトリや探すフォルダがあれば、外してよいか聞く。
+    private func removeHost(_ host: String) {
+        let (repositories, folders) = SSHHosts.uses(of: host)
+        guard !repositories.isEmpty || !folders.isEmpty else {
+            SSHHosts.forget(host)
+            reloadHosts()
+            return
+        }
+        var parts: [String] = []
+        if !repositories.isEmpty { parts.append(repositories.count == 1 ? "1 repository" : "\(repositories.count) repositories") }
+        if !folders.isEmpty { parts.append(folders.count == 1 ? "1 folder to scan" : "\(folders.count) folders to scan") }
+        let alert = UIAlertController(
+            title: "Forget \(host)?",
+            message: "Its \(parts.joined(separator: " and ")) will be removed from Repositories. Nothing on the host is changed.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Forget", style: .destructive) { [weak self] _ in
+            SSHHosts.forget(host)
+            self?.reloadHosts()
+        })
+        present(alert, animated: true)
+    }
+
+    /// SSH 先につないで、そのページの一覧を出す。
+    private func openHost(_ host: String) {
+        let waiting = UIAlertController(title: "Connecting to \(host)…", message: nil, preferredStyle: .alert)
+        present(waiting, animated: true)
+        Task.detached {
+            let result = Result { try Session.shared.check(SSHHosts.location(host)) }
+            await MainActor.run { [weak self] in
+                waiting.dismiss(animated: true) {
+                    guard let self else { return }
+                    switch result {
+                    case let .success(repository):
+                        self.mark(host, reachable: true)
+                        self.navigationController?.pushViewController(HostSettingsViewController(host: host, repository: repository), animated: true)
+                    case let .failure(error):
+                        self.mark(host, reachable: false)
+                        let alert = UIAlertController(title: "Couldn’t Connect to \(host)", message: "\(error)", preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: "OK", style: .default))
+                        self.present(alert, animated: true)
+                    }
+                }
+            }
+        }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { 4 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 5][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 5, hosts.count + 1][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        ["General", "History", "GitHub"][section]
+        ["General", "History", "GitHub", "SSH Hosts"][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -89,6 +189,7 @@ final class AppSettingsViewController: UITableViewController {
             "Repositories you open are added to Bookmarks on the Repositories screen.",
             "Also in Display in the menu of a long press on the branch name.",
             "Read with gh on the SSH host, signed in there.",
+            "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
         ][section]
     }
 
@@ -146,6 +247,23 @@ final class AppSettingsViewController: UITableViewController {
         cell.selectionStyle = .none
         cell.accessoryView = nil
         cell.accessoryType = .none
+        if indexPath.section == Self.hostSection {
+            if indexPath.row == hosts.count {
+                content.text = "Add an SSH Host…"
+                content.textProperties.color = tableView.tintColor
+                cell.selectionStyle = .default
+            } else {
+                let host = hosts[indexPath.row]
+                let dimmed = unreachable.contains(host)
+                content.text = host
+                content.textProperties.color = dimmed ? .secondaryLabel : .label
+                content.secondaryText = dimmed ? "unreachable" : nil
+                cell.accessoryType = .disclosureIndicator
+                cell.selectionStyle = .default
+            }
+            cell.contentConfiguration = content
+            return cell
+        }
         if indexPath.section == 2 {
             gitHubCell(cell, &content, row: indexPath.row)
             cell.contentConfiguration = content
@@ -208,8 +326,25 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == Self.hostSection {
+            if indexPath.row == hosts.count { addHost() } else { openHost(hosts[indexPath.row]) }
+            return
+        }
         guard indexPath.section == 1, indexPath.row > 2 else { return }
         HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 3].0)
         tableView.reloadRows(at: [indexPath], with: .none)
+    }
+
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        indexPath.section == Self.hostSection && indexPath.row < hosts.count
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard indexPath.section == Self.hostSection, indexPath.row < hosts.count else { return nil }
+        let host = hosts[indexPath.row]
+        return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Forget") { [weak self] _, _, done in
+            self?.removeHost(host)
+            done(true)
+        }])
     }
 }
