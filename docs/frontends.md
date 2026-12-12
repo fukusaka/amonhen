@@ -358,18 +358,18 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Translation shown in place of the message, with Show Original | ✓ | ✓ | — | — | — | — | — |  |
 | Explain a commit or a selection | ✓ | ✓ | — | — | — | — | △ | iOS: One commit, from the History row or the commit details; not a selection of commits. |
 | Suggest a commit message | ✓ | ✓ | — | — | — | — | ✓ |  |
-| Explain a diff hunk | ✓ | ✓ | — | — | — | — | — |  |
-| Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — | — |  |
+| Explain a diff hunk | ✓ | ✓ | — | — | — | — | ✓ |  |
+| Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — | ✓ |  |
 | Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — | ✓ |  |
 | AI conversations beside the main view (right column or floating card) | ✓ | — | — | — | — | — | — |  |
 | New AI conversations with free questions about the repository | ✓ | — | — | — | — | — | — |  |
-| AI reads the repository's files (whole file of an explained hunk, read-only tools) | ✓ | — | — | — | — | — | — |  |
+| AI reads the repository's files (whole file of an explained hunk, read-only tools) | ✓ | — | — | — | — | — | △ | iOS: The whole file of an explained hunk only; the CLI on the SSH host gets no tools. |
 | Attach the selected commit, changes or files to an AI question | ✓ | — | — | — | — | — | — |  |
 | AI conversations kept per repository after quitting | ✓ | — | — | — | — | — | — |  |
 | Continue an AI conversation in Claude Code | ✓ | ✓ | — | — | — | — | — |  |
-| Resolve a conflict with AI | ✓ | ✓ | — | — | — | — | — |  |
+| Resolve a conflict with AI | ✓ | ✓ | — | — | — | — | ✓ |  |
 | Resolve every file with AI | — | — | — | — | — | — | — | Designed in docs/ux.md (chapter 9), not built: the merge editor resolves one conflict at a time. |
-| Explain a conflict | ✓ | ✓ | — | — | — | — | — |  |
+| Explain a conflict | ✓ | ✓ | — | — | — | — | ✓ |  |
 | First-time confirmation per repository and for repository prompts | ✓ | ✓ | — | — | — | — | — |  |
 | Streamed and cached results | ✓ | ✓ | — | — | — | — | — |  |
 
