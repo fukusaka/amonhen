@@ -16,6 +16,10 @@ final class SequenceBanner: UIView {
     private let abort = UIButton(configuration: .gray())
     /// マーカーの残っていないコンフリクトのファイルを解決済みにする（macOS の Mark N Without Markers Resolved）。
     private let markResolved = UIButton(configuration: .tinted())
+    /// SSH 先とのつながりが切れたとき、同じ場所を開き直す（macOS のツールバーの下の Reconnect）。
+    private let reconnect = UIButton(configuration: .filled())
+    private let icon = UIImageView()
+    private let tint = UIView()
     private var withoutMarkers: [String] = []
     /// 帯の中身（この下は home indicator の余白で、色だけ敷く）。
     let content = UIStackView()
@@ -38,16 +42,18 @@ final class SequenceBanner: UIView {
     var onRetryThreeWay: (() -> Void)?
     var onAbort: (() -> Void)?
     var onMarkResolved: (([String]) -> Void)?
+    var onReconnect: (() -> Void)?
+    /// つながりが切れたことを出している（途中の操作の帯より先に出す。切れていては続けられない）。
+    private(set) var disconnected = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         // 下の History などが透けないように、地の色の上に色を敷く。
         backgroundColor = .systemBackground
-        let tint = UIView()
         tint.backgroundColor = UIColor.systemOrange.withAlphaComponent(0.14)
         let separator = UIView()
         separator.backgroundColor = .separator
-        let icon = UIImageView(image: UIImage(systemName: "arrow.triangle.merge"))
+        icon.image = UIImage(systemName: "arrow.triangle.merge")
         icon.tintColor = .systemOrange
         icon.preferredSymbolConfiguration = .init(pointSize: 18)
         icon.setContentHuggingPriority(.required, for: .horizontal)
@@ -66,6 +72,7 @@ final class SequenceBanner: UIView {
             (workingCopy, "Working Copy", #selector(openWorkingCopy)), (continueButton, "Continue", #selector(continueSequence)),
             (skip, "Skip", #selector(skipStep)), (abort, "Abort", #selector(abortSequence)),
             (retry, "Retry 3-Way", #selector(retryThreeWay)), (markResolved, "", #selector(markWithoutMarkersResolved)),
+            (reconnect, "Reconnect", #selector(reconnectRepository)),
         ] {
             button.configuration?.title = name
             button.configuration?.buttonSize = .small
@@ -79,7 +86,8 @@ final class SequenceBanner: UIView {
         let gap = UIView()
         gap.setContentHuggingPriority(.defaultLow, for: .horizontal)
         gap.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let buttons = UIStackView(arrangedSubviews: [workingCopy, retry, gap, continueButton, skip, abort])
+        reconnect.isHidden = true
+        let buttons = UIStackView(arrangedSubviews: [workingCopy, retry, gap, continueButton, skip, abort, reconnect])
         buttons.spacing = 8
         content.axis = .vertical
         // 帯の高さは中身で決める（中身を伸ばさない）。
@@ -124,9 +132,34 @@ final class SequenceBanner: UIView {
     @objc private func retryThreeWay() { onRetryThreeWay?() }
     @objc private func abortSequence() { onAbort?() }
     @objc private func markWithoutMarkersResolved() { onMarkResolved?(withoutMarkers) }
+    @objc private func reconnectRepository() { onReconnect?() }
+
+    /// つながりが切れたことと Reconnect を出す（macOS と同じ文）。コアの理由が同じ見出しで始まるなら、残り（SSH 先の
+    /// 標準エラー）だけを 2 行目に。
+    func showDisconnected(host: String, reason: String) {
+        disconnected = true
+        let heading = "Lost connection to \(host)"
+        var reason = reason
+        if reason.hasPrefix(heading) {
+            let rest = reason.dropFirst(heading.count)
+            reason = rest.hasPrefix(": ") ? String(rest.dropFirst(2)) : String(rest)
+        }
+        title.text = heading
+        detail.text = reason
+        detail.isHidden = reason.isEmpty
+        icon.image = UIImage(systemName: "bolt.horizontal.circle")
+        markResolved.superview?.isHidden = true
+        for button in [workingCopy, retry, continueButton, skip, abort] { button.isHidden = true }
+        reconnect.isHidden = false
+    }
 
     /// 中身を `sequence` と残っているコンフリクトの数にする。
     func show(_ sequence: SequenceInfo, conflicts: Int, withoutMarkers: [String] = []) {
+        guard !disconnected else { return }
+        icon.image = UIImage(systemName: "arrow.triangle.merge")
+        detail.isHidden = false
+        abort.isHidden = false
+        continueButton.isHidden = false
         title.text = Self.title(sequence)
         detail.text = Self.detail(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers.count)
         self.withoutMarkers = withoutMarkers

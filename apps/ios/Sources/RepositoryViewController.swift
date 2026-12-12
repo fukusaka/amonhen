@@ -281,6 +281,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         banner.onRetryThreeWay = { [weak self] in self?.actions.retryThreeWay() }
         banner.onAbort = { [weak self] in self?.actions.abortSequence() }
         banner.onMarkResolved = { [weak self] paths in self?.actions.markResolved(paths) }
+        banner.onReconnect = { [weak self] in self?.reconnect() }
+        watchConnection()
         actions.refresh()
         scheduleAutoFetch()
         NotificationCenter.default.addObserver(forName: AutoFetch.changed, object: nil, queue: .main) { [weak self] _ in
@@ -312,6 +314,36 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     required init?(coder: NSCoder) { fatalError() }
 
     private var autoFetchTimer: Timer?
+    private var connectionTimer: Timer?
+
+    /// SSH 先とのつながりが切れたら、窓の下の帯に出す（macOS のツールバーの下の帯）。数を読むだけで通信はしない。
+    /// 切れるのは、SSH 先が落ちた・ネットワークが変わった・裏に回っている間に切られたとき。
+    private func watchConnection() {
+        connectionTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { return timer.invalidate() }
+                switch self.repository.connectionState {
+                case .local: timer.invalidate()
+                case .connected: break
+                case let .closed(reason):
+                    timer.invalidate()
+                    self.autoFetchTimer?.invalidate()
+                    // コアの理由と同じ `user@host`（同じ見出しで始まれば 2 行目に繰り返さない）。
+                    let url = URL(string: self.location)
+                    let host = url?.host.map { host in url?.user.map { "\($0)@\(host)" } ?? host } ?? self.location
+                    self.banner.showDisconnected(host: host, reason: reason)
+                    self.banner.isHidden = false
+                    self.view.bringSubviewToFront(self.banner)
+                    self.fitBanner()
+                }
+            }
+        }
+    }
+
+    /// Reconnect: 同じ場所を開き直し、この画面と替える。
+    private func reconnect() {
+        replace(with: location, waiting: "Reconnecting…", failure: "Couldn’t Reconnect")
+    }
 
     /// Settings の「Fetch automatically」の間隔で、開いている間 fetch する（macOS と同じ。アプリが裏にある間は
     /// タイマーが止まる）。閉じたリポジトリのタイマーは、次に鳴ったときに止める。
@@ -455,7 +487,12 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private func openWorktree(_ path: String, failure: String = "Couldn’t Open the Worktree") {
         guard let target = location(of: path) else { return }
         let name = path.split(separator: "/").last.map(String.init) ?? path
-        let waiting = UIAlertController(title: "Opening “\(name)”…", message: nil, preferredStyle: .alert)
+        replace(with: target, waiting: "Opening “\(name)”…", failure: failure)
+    }
+
+    /// `target` のリポジトリを開き、この画面と替える。
+    private func replace(with target: String, waiting title: String, failure: String) {
+        let waiting = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         present(waiting, animated: true)
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -512,7 +549,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private func showSequence(_ sequence: SequenceInfo?, conflicts: Int, withoutMarkers: [String]) {
         sidebar.show(conflicts: conflicts)
         if let sequence { banner.show(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers) }
-        banner.isHidden = sequence == nil
+        banner.isHidden = sequence == nil && !banner.disconnected
         view.bringSubviewToFront(banner)
         fitBanner()
     }
