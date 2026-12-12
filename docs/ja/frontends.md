@@ -134,7 +134,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | SSH Hosts > Connection: 探すフォルダー | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Repositories の画面と同じフォルダ。深さを選び、スワイプで消す。 |
 | SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Settings の All Repositories on（ホスト名）に、Author and Signing・Commits・Operations・Working Copy・Keys and Values。SSH 先の ~/.gitconfig に書く。 |
 | SSH Hosts: ホストの Environment Variables（ログインシェルの切り替え） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Settings の All Repositories on（ホスト名）の Environment Variables に、ログインシェルの切り替えとエンジンの環境変数（検索できる。秘密の値は触れるまで伏せる）。 |
-| ホスト・この機械の列で選ぶパスのシート | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Repositories の「リポジトリを追加」「スキャンするフォルダを追加」と SSH 先のフォルダ。ファイル > 開く… と Clone は Windows 標準のダイアログ。 |
+| ホスト・この機械の列で選ぶパスのシート | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | Windows: Repositories の「リポジトリを追加」「スキャンするフォルダを追加」と SSH 先のフォルダ。ファイル > 開く… と Clone は Windows 標準のダイアログ。<br>iOS: SSH 先のフォルダとファイルを、列ではなく 1 段ずつ進む一覧で（Clone・Choose Bundle・署名の鍵・メッセージのテンプレート）。パスも打てる。この端末のパスを選ぶものはない |
 | Accounts: GitHub（CI の状態・アバター） | ✓ | ✓ | ✓ | — | n/a | — | ✓ | iOS: アプリの Settings の GitHub の節。SSH 先の gh で読む |
 | Appearance: History の順・1 行・行の項目・アバター | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `o`・`z` で、その回だけ順と畳み方を変える。<br>iOS: Settings の History で、並び順・1 行の表示・アバター・行の項目。 |
 | Appearance: フォント・グラフの色 | — | — | — | n/a | n/a | n/a | — |  |
