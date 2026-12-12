@@ -672,50 +672,30 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     // MARK: - キーボード
 
-    /// iPad のハードウェアキーボードのキー（macOS と同じ、共有の命令の表 `crates/commands` のもの）。⌘ を押し続けると
-    /// iPadOS が一覧を出す。
-    override var keyCommands: [UIKeyCommand]? {
-        let table: [(String, String, UIKeyModifierFlags, Selector)] = [
-            ("Fetch…", "f", [.command, .control], #selector(keyFetch)),
-            ("Pull…", "l", [.command, .control], #selector(keyPull)),
-            ("Push…", "p", [.command, .control], #selector(keyPush)),
-            ("Switch Branch…", "b", [.command, .shift], #selector(keySwitchBranch)),
-            ("New Branch…", "b", [.command, .alternate], #selector(keyNewBranch)),
-            ("Stash…", "s", [.command, .alternate], #selector(keyStash)),
-            ("Pop…", "s", [.command, .alternate, .shift], #selector(keyPop)),
-            ("Undo…", "z", [.command, .alternate], #selector(keyUndo)),
-            ("Working Copy", "1", .command, #selector(keyWorkingCopy)),
-            ("History", "2", .command, #selector(keyHistory)),
-            ("Stashes", "4", .command, #selector(keyStashes)),
-            ("Reflog", "5", .command, #selector(keyReflog)),
-            ("Refresh", "r", .command, #selector(keyRefresh)),
-            ("Activity", "a", [.command, .alternate], #selector(keyActivity)),
-            ("Repository Settings", ",", .command, #selector(keySettings)),
-            ("Repositories", "r", [.command, .shift], #selector(keyRepositories)),
-        ]
-        return (super.keyCommands ?? []) + table.map { title, input, flags, action in
-            let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: flags)
-            command.wantsPriorityOverSystemBehavior = true
-            return command
-        }
-    }
-
-    @objc private func keyFetch() { actions.fetch() }
-    @objc private func keyPull() { actions.pull() }
-    @objc private func keyPush() { actions.push() }
-    @objc private func keySwitchBranch() { actions.switchBranch() }
-    @objc private func keyNewBranch() { actions.newBranch() }
-    @objc private func keyStash() { actions.stash() }
-    @objc private func keyPop() { actions.popLatestStash() }
-    @objc private func keyUndo() { actions.undoWithConfirmation() }
-    @objc private func keyWorkingCopy() { showMiddle(.workingCopy) }
-    @objc private func keyHistory() { showMiddle(.history) }
-    @objc private func keyStashes() { showMiddle(.stashes) }
-    @objc private func keyReflog() { showMiddle(.reflog) }
-    @objc private func keyRefresh() { refreshAll() }
-    @objc private func keyActivity() { showMiddle(.activity) }
-    @objc private func keySettings() { showMiddle(.settings) }
-    @objc private func keyRepositories() { close() }
+    /// iPad のメニューバーの項目の呼び先（`AppDelegate.buildMenu` が、macOS と同じ共有の命令の表 `crates/commands` の
+    /// 名前・ショートカット・並びで置く。⌘ を押し続けると iPadOS が一覧を出す）。
+    @objc func keyFetch() { actions.fetch() }
+    @objc func keyPull() { actions.pull() }
+    @objc func keyPush() { actions.push() }
+    @objc func keySwitchBranch() { actions.switchBranch() }
+    @objc func keyGoToHead() { actions.onGoToHead?() }
+    @objc func keyNewBranch() { actions.newBranch() }
+    @objc func keyApplyPatch() { actions.chooseAndApplyPatches() }
+    @objc func keySaveBundle() { actions.saveBundle(refs: [], names: [], label: "all") }
+    @objc func keyFetchBundle() { actions.fetchFromBundle() }
+    @objc func keyStash() { actions.stash() }
+    @objc func keyPop() { actions.popLatestStash() }
+    @objc func keyUndo() { actions.undoWithConfirmation() }
+    @objc func keyWorkingCopy() { showMiddle(.workingCopy) }
+    @objc func keyHistory() { showMiddle(.history) }
+    @objc func keyStashes() { showMiddle(.stashes) }
+    @objc func keyReflog() { showMiddle(.reflog) }
+    @objc func keyRefresh() { refreshAll() }
+    @objc func keyRebuildHistory() { actions.onRebuildHistory?() }
+    @objc func keyVerifySignaturesAgain() { actions.onVerifySignaturesAgain?() }
+    @objc func keyActivity() { showMiddle(.activity) }
+    @objc func keySettings() { showMiddle(.settings) }
+    @objc func keyRepositories() { close() }
 
     /// 真ん中の列を History か Working Copy にする。
     /// Range Diff を閉じて History に戻る。

@@ -10,6 +10,64 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return configuration
     }
 
+    /// iPad のメニューバー（macOS のメニューと同じ名前・ショートカット・並び。元は共有の命令の表 `crates/commands`）。
+    /// 呼び先は開いているリポジトリの画面（`RepositoryViewController` の `key…`）で、Repositories の画面では押せない。
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        typealias R = RepositoryViewController
+        func key(_ title: String, _ input: String?, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIMenuElement {
+            guard let input else { return UICommand(title: title, action: action) }
+            let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: flags)
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+        func section(_ children: [UIMenuElement]) -> UIMenu { UIMenu(options: .displayInline, children: children) }
+        let view = [
+            section([
+                key("Working Copy", "1", .command, #selector(R.keyWorkingCopy)),
+                key("History", "2", .command, #selector(R.keyHistory)),
+                key("Stashes", "4", .command, #selector(R.keyStashes)),
+                key("Reflog", "5", .command, #selector(R.keyReflog)),
+            ]),
+            section([
+                key("Refresh", "r", .command, #selector(R.keyRefresh)),
+                key("Rebuild History", nil, [], #selector(R.keyRebuildHistory)),
+                key("Verify Signatures Again", nil, [], #selector(R.keyVerifySignaturesAgain)),
+            ]),
+        ]
+        for menu in view.reversed() { builder.insertChild(menu, atStartOfMenu: .view) }
+        let navigate = UIMenu(title: "Navigate", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).navigate"), children: [
+            key("Switch Branch…", "b", [.command, .shift], #selector(R.keySwitchBranch)),
+            key("Go to HEAD", "h", [.command, .shift], #selector(R.keyGoToHead)),
+        ])
+        let repository = UIMenu(title: "Repository", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).repository"), children: [
+            section([
+                key("Fetch…", "f", [.command, .control], #selector(R.keyFetch)),
+                key("Pull…", "l", [.command, .control], #selector(R.keyPull)),
+                key("Push…", "p", [.command, .control], #selector(R.keyPush)),
+            ]),
+            section([key("New Branch…", "b", [.command, .alternate], #selector(R.keyNewBranch))]),
+            section([
+                key("Apply Patch…", nil, [], #selector(R.keyApplyPatch)),
+                key("Save Repository as Bundle…", nil, [], #selector(R.keySaveBundle)),
+                key("Fetch from Bundle…", nil, [], #selector(R.keyFetchBundle)),
+            ]),
+            section([
+                key("Stash…", "s", [.command, .alternate], #selector(R.keyStash)),
+                key("Pop…", "s", [.command, .alternate, .shift], #selector(R.keyPop)),
+            ]),
+            section([key("Undo…", "z", [.command, .alternate], #selector(R.keyUndo))]),
+            section([key("Repository Settings", ";", .command, #selector(R.keySettings))]),
+        ])
+        builder.insertSibling(navigate, afterMenu: .view)
+        builder.insertSibling(repository, afterMenu: navigate.identifier)
+        builder.insertChild(section([
+            key("Repositories", "r", [.command, .shift], #selector(R.keyRepositories)),
+            key("Activity", "a", [.command, .alternate], #selector(R.keyActivity)),
+        ]), atStartOfMenu: .window)
+    }
+
     /// 閉じた窓の覚えを消す。
     func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {
         for session in sceneSessions { SceneDelegate.remember(nil, for: session.persistentIdentifier) }
