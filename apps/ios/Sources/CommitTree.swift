@@ -122,17 +122,14 @@ final class CommitTreeViewController: UITableViewController {
             // このコミットで変えたファイル: ファイル全体に変更の行を色付けして（macOS と同じ）。
             page = DiffViewController(changes: changes, index: index)
             page.startsWithWholeFile = true
-            if ImageCompareView.isImage(full) {
-                let changes = changes
-                page.imageBlobs = { (changes.blob(at: index, after: false), changes.blob(at: index, after: true)) }
-            }
+            // 中身は画像の比較とバイナリの Quick Look に使う（読むのは要るときだけ）。
+            let changes = changes
+            page.imageBlobs = { (changes.blob(at: index, after: false), changes.blob(at: index, after: true)) }
         } else {
             let (repository, commit) = (repository, commit)
             page = DiffViewController(path: full, label: "At This Commit", load: { try repository.treeFile(commit: commit, path: full) })
-            if ImageCompareView.isImage(full) {
-                let oid = entry.oid
-                page.imageBlobs = { (nil, repository.blob(oid: oid)) }
-            }
+            let oid = entry.oid
+            page.imageBlobs = { (nil, repository.blob(oid: oid)) }
         }
         navigationController?.pushViewController(page, animated: true)
     }

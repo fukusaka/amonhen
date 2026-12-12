@@ -1,5 +1,6 @@
 import AmonhenKit
 import CAmonhen
+import QuickLook
 import UIKit
 
 /// 1 つのファイルの差分。行の番号（前・後）、追加・削除・hunk の見出しの地の色、変わった単語の強調、構文の色を
@@ -119,9 +120,11 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// 別の行に使われる）。その間に届いた差分は、閉じ終わってから出す。
     private var menuShown = false
     private var pending: (() -> Void)?
-    /// 画像の変更の前後の中身（裏のスレッドで呼ぶ）。あれば、バイナリの画像を比べて見せる（macOS と同じ）。
-    /// Working Copy の差分は差分から読むので要らない。
+    /// 変更の前後の中身（裏のスレッドで呼ぶ）。あれば、バイナリの画像を比べて見せ、ほかのバイナリは Quick Look で
+    /// 開けるようにする（macOS と同じ）。Working Copy の差分は差分から読むので要らない。
     var imageBlobs: (() -> (Data?, Data?))?
+    /// Quick Look に渡している一時のファイル（閉じたら消す）。
+    private var quickLook: QuickLookFile?
 
     /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
@@ -518,8 +521,12 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let working = diff as? WorkingFileDiff
         let source = imageBlobs ?? working.map { d in { (d.blob(after: false), d.blob(after: true)) } }
         guard diff.isBinary, ImageCompareView.isImage(path), let source else {
-            if tableView.backgroundView is ImageCompareView { tableView.backgroundView = nil }
+            if tableView.backgroundView is ImageCompareView || tableView.backgroundView?.tag == Self.quickLookTag {
+                tableView.backgroundView = nil
+            }
             tableView.isScrollEnabled = true
+            // 画像でないバイナリ: 「Binary file」の下に Quick Look（macOS の All Files の Quick Look と同じ）。
+            if diff.isBinary, let source { showQuickLookButton(source) }
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
@@ -533,6 +540,64 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                 tableView.reloadData()
             }
         }
+    }
+
+    private static let quickLookTag = 0x514c
+
+    private func showQuickLookButton(_ source: @escaping () -> (Data?, Data?)) {
+        message = nil
+        let label = UILabel()
+        label.text = "Binary file"
+        label.font = .preferredFont(forTextStyle: .body)
+        label.textColor = .secondaryLabel
+        let button = UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Quick Look", image: UIImage(systemName: "eye")) {
+            [weak self] _ in self?.openQuickLook(source)
+        })
+        let stack = UIStackView(arrangedSubviews: [label, button])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let container = UIView()
+        container.tag = Self.quickLookTag
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        tableView.backgroundView = container
+        tableView.reloadData()
+    }
+
+    /// 中身（後のものがなければ前のもの）を一時のファイルに書いて Quick Look で開く。名前はファイルの名前のまま
+    /// （Quick Look は拡張子で種類を決める）。
+    private func openQuickLook(_ source: @escaping () -> (Data?, Data?)) {
+        let name = (path as NSString).lastPathComponent
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (before, after) = source()
+            DispatchQueue.main.async { [self] in
+                guard let data = after ?? before else {
+                    return alert("Couldn’t Read the File", "The file’s contents couldn’t be read.")
+                }
+                do {
+                    let file = try QuickLookFile(data: data, name: name)
+                    quickLook = file
+                    let preview = QLPreviewController()
+                    preview.dataSource = file
+                    preview.delegate = file
+                    file.onDismiss = { [weak self] in self?.quickLook = nil }
+                    present(preview, animated: true)
+                } catch {
+                    alert("Couldn’t Open the File", "\(error)")
+                }
+            }
+        }
+    }
+
+    private func alert(_ title: String, _ message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
     }
 
     private func show(_ diff: FileDiff) {
@@ -1535,4 +1600,24 @@ enum DiffWrap {
         get { UserDefaults.standard.object(forKey: "wrapDiffLines") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "wrapDiffLines") }
     }
+}
+
+/// Quick Look に渡す一時のファイル。閉じたら消す。
+final class QuickLookFile: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    private let folder: URL
+    let url: URL
+    var onDismiss: (() -> Void)?
+
+    init(data: Data, name: String) throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("quicklook-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        url = folder.appendingPathComponent(name.isEmpty ? "file" : name)
+        try data.write(to: url)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
+    func previewControllerDidDismiss(_ controller: QLPreviewController) { onDismiss?() }
 }
