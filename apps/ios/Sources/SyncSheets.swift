@@ -389,6 +389,31 @@ final class RepositoryActions {
     /// Range Diff を開く（範囲で比べる。nil ならブランチ（nil は今のブランチ）を前の版と）。
     var onRangeDiff: ((_ ranges: [String]?, _ previousOf: String?) -> Void)?
     private var running = 0
+    /// commit-graph を書いている・書いている間にもう一度呼ばれた。
+    private var commitGraphUpdate: (running: Bool, again: Bool) = (false, false)
+
+    /// Settings で選ばれていれば、commit-graph を裏で最新にする（なければ書き出し、あれば増えた分だけ書き足す。
+    /// macOS と同じ）。開いたときと fetch・pull の後に呼ぶ。書いている間に呼ばれたら、終わってからもう一度。
+    func updateCommitGraph() {
+        guard AppSettings.writeCommitGraph else { return }
+        guard !commitGraphUpdate.running else {
+            commitGraphUpdate.again = true
+            return
+        }
+        commitGraphUpdate = (true, false)
+        DispatchQueue.global(qos: .utility).async { [repository] in
+            let result = Result { try repository.updateCommitGraph() }
+            DispatchQueue.main.async { [self] in
+                switch result {
+                case let .success(written): if written { NSLog("commit-graph を書き出した") }
+                case let .failure(error): NSLog("commit-graph を書き出せない: \(error)")
+                }
+                let again = commitGraphUpdate.again
+                commitGraphUpdate = (false, false)
+                if again { updateCommitGraph() }
+            }
+        }
+    }
     private var status: WorkingStatus?
     /// 今のブランチ（detached HEAD なら nil。最後に読んだ状態）。
     var currentBranch: String? { status?.branch }
@@ -591,6 +616,7 @@ final class RepositoryActions {
                 done?()
                 if case let .success(last) = result {
                     if let command = commands.last { operationSucceeded(command) }
+                    if commands.contains(where: { ["fetch", "pull"].contains($0["op"] as? String) }) { updateCommitGraph() }
                     succeeded?()
                     if let last { finished?(last) }
                 }
@@ -694,6 +720,8 @@ final class RepositoryActions {
             DispatchQueue.main.async { [self] in
                 if case let .failure(error) = result {
                     showFailure(OperationFailure(error, command: ["op": "fetch"]), title: "Couldn’t Fetch Automatically")
+                } else {
+                    updateCommitGraph()
                 }
                 onChanged?()
                 refresh()

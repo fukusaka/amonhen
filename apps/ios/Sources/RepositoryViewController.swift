@@ -119,6 +119,11 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         delegate = self
         updateTitle()
         history.onLoaded = { [weak self] refs in
+            // 開いて初めて読めたときに commit-graph を最新にする（後は fetch・pull の後。macOS と同じ）。
+            if self?.commitGraphChecked == false {
+                self?.commitGraphChecked = true
+                self?.actions.updateCommitGraph()
+            }
             self?.loadForm()
             self?.loadWorktrees()
             self?.loadGitHub()
@@ -448,6 +453,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         }
     }
 
+    /// 開いてから commit-graph を最新にしたか。
+    private var commitGraphChecked = false
     /// 前に GitHub を読んだとき（History を読み直すたびに読むが、30 秒は読み直さない。macOS と同じ）。
     private var gitHubLoadedAt: Date?
     /// GitHub のアバターの URL を読んだか（Settings の Read avatar URLs only once なら 2 回目から読まない）。

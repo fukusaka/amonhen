@@ -5,6 +5,12 @@ import UIKit
 /// （この端末のもの）。
 enum AppSettings {
     /// 開いたリポジトリをブックマークに加える（macOS の General > Bookmark repositories you open。既定は入）。
+    /// commit-graph を裏で最新にする（macOS の Settings > Performance と同じ。SSH 先の .git に書く）。
+    static var writeCommitGraph: Bool {
+        get { UserDefaults.standard.bool(forKey: "writeCommitGraph") }
+        set { UserDefaults.standard.set(newValue, forKey: "writeCommitGraph") }
+    }
+
     static var autoBookmark: Bool {
         get { UserDefaults.standard.object(forKey: "autoBookmark") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "autoBookmark") }
@@ -173,15 +179,15 @@ final class AppSettingsViewController: UITableViewController {
         }
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 5 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 6 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 5, hosts.count + 1, 1][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 5, hosts.count + 1, 1, 1][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        ["General", "History", "GitHub", "SSH Hosts", "Caches"][section]
+        ["General", "History", "GitHub", "SSH Hosts", "Performance", "Caches"][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -190,6 +196,7 @@ final class AppSettingsViewController: UITableViewController {
             "Also in Display in the menu of a long press on the branch name.",
             "Read with gh on the SSH host, signed in there.",
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
+            "Writes to .git on the SSH host when a repository opens and after Fetch and Pull, except in repositories git maintenance looks after.",
             "Opens History right away next time. Cleared, it is read from git again.",
         ][section]
     }
@@ -266,6 +273,15 @@ final class AppSettingsViewController: UITableViewController {
             return cell
         }
         if indexPath.section == 4 {
+            content.text = "Write commit-graph automatically"
+            let toggle = UISwitch()
+            toggle.isOn = AppSettings.writeCommitGraph
+            toggle.addAction(UIAction { [weak toggle] _ in AppSettings.writeCommitGraph = toggle?.isOn ?? false }, for: .valueChanged)
+            cell.accessoryView = toggle
+            cell.contentConfiguration = content
+            return cell
+        }
+        if indexPath.section == 5 {
             // キャッシュ（macOS の Performance > Caches の History）: 大きさと Clear。
             let bytes = HistoryCache.size()
             content.text = "History"
@@ -282,7 +298,7 @@ final class AppSettingsViewController: UITableViewController {
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     self?.present(alert, animated: true)
                 }
-                self?.tableView.reloadSections([4], with: .none)
+                self?.tableView.reloadSections([5], with: .none)
             })
             clear.isEnabled = bytes > 0
             clear.sizeToFit()
