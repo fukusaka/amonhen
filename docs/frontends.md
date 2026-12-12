@@ -129,7 +129,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Environment Variables: use the login shell's (Read Again, SSH agent) | ✓ | — | — | n/a | n/a | n/a | — | GTK4: Left out: Linux sessions already carry it.<br>Windows: Left out: Windows gives apps the user's environment without a login shell.<br>VSCode: VSCode's own environment, which the extension passes to the daemon. |
 | Git: Local (this machine) and the SSH hosts in one tab | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: One page of Settings, with Git and Environment Variables for Local. |
 | SSH Hosts: hosts with + / −, unreachable dimmed | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: Remote-SSH takes this role. |
-| SSH Hosts > Connection: state, Check Connection, engine | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts > Connection: state, Check Connection, engine | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Connection under All Repositories on the host in Settings: the state, Check Connection, the engine in use and When none fits. The engine to use can't be chosen. |
 | SSH Hosts > Connection: signature verification | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: folders to scan | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts: git pages for every repository on the host | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: All Repositories on the host in Settings: Author and Signing, Commits, Operations, Working Copy and Keys and Values, written to the host's ~/.gitconfig. |

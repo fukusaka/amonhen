@@ -322,6 +322,8 @@ struct SettingsPagesView: View {
     let model: RepositorySettingsModel
     /// ページを開く（`true` なら SSH 先のすべてのリポジトリの段）。
     let open: (SettingsPage, Bool) -> Void
+    /// SSH 先の「接続」のページを開く。
+    var openConnection: () -> Void = {}
     @State private var showingForm: String?
 
     var body: some View {
@@ -351,6 +353,13 @@ struct SettingsPagesView: View {
             }
             if let host = model.host {
                 Section {
+                    Button(action: openConnection) {
+                        HStack {
+                            Label("Connection", systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Color.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
+                        }
+                    }
                     ForEach(SettingsPage.hostWide) { page in
                         Button { open(page, true) } label: {
                             HStack {
@@ -950,14 +959,20 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
     /// ページを開く（右の列に出してもらう）。
     var onOpen: ((UIViewController) -> Void)?
 
-    init(repository: Repository, host: String?) {
+    init(repository: Repository, host: String?, location: String? = nil) {
         let model = RepositorySettingsModel(repository: repository, host: host)
         self.model = model
         hostModel = host.map { RepositorySettingsModel(repository: repository, host: $0, hostWide: true) }
         var open: (SettingsPage, Bool) -> Void = { _, _ in }
         super.init(rootView: SettingsPagesView(model: model, open: { open($0, $1) }))
         open = { [weak self] page, hostWide in self.map { $0.onOpen?($0.page(page, hostWide: hostWide)) } }
-        rootView = SettingsPagesView(model: model, open: open)
+        rootView = SettingsPagesView(model: model, open: open, openConnection: { [weak self] in
+            guard let self, let location, let host else { return }
+            let page = UIHostingController(rootView: HostConnectionView(location: location, repository: repository))
+            page.title = "Connection"
+            page.navigationItem.prompt = host
+            self.onOpen?(page)
+        })
         title = "Settings"
         model.partner = hostModel
         hostModel?.partner = model

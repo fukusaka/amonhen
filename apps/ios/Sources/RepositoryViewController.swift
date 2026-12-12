@@ -99,7 +99,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         activityModel = ActivityModel(repository: repository, host: URL(string: location)?.host, location: location)
         activity = UIHostingController(rootView: ActivityView(model: activityModel))
         activity.title = "Activity"
-        settings = RepositorySettingsViewController(repository: repository, host: URL(string: location)?.host)
+        settings = RepositorySettingsViewController(repository: repository, host: URL(string: location)?.host, location: location)
         sidebar.signatureHost = URL(string: location)?.host ?? ""
         right = UINavigationController(rootViewController: details)
         actions = RepositoryActions(repository: repository)

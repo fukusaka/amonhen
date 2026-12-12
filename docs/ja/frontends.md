@@ -129,7 +129,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Environment Variables: ログインシェルのものを使う（Read Again・SSH agent） | ✓ | — | — | n/a | n/a | n/a | — | GTK4: 外した。Linux のセッションはすでに持っている。<br>Windows: 外した。Windows はログインシェルを経ずに利用者の環境をアプリに渡す。<br>VSCode: VSCode の環境が代わり（拡張はそれを daemon に渡す）。 |
 | Git: ローカル（この機械）と SSH 先を 1 つのタブに | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: 設定の 1 ページ。ローカルのページは Git と環境変数。 |
 | SSH Hosts: + / − の付いたホスト、届かないものは薄く | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: Remote-SSH が受け持つ。 |
-| SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Settings の All Repositories on（ホスト名）の Connection に、状態・Check Connection・使っているエンジン・When none fits。使うエンジンは選べない。 |
 | SSH Hosts > Connection: 署名の確かめ方 | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts > Connection: 探すフォルダー | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
 | SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Settings の All Repositories on（ホスト名）に、Author and Signing・Commits・Operations・Working Copy・Keys and Values。SSH 先の ~/.gitconfig に書く。 |
