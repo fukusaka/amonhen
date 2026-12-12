@@ -182,4 +182,18 @@ extension AssistantViewController {
                 conversation: conversation, repository: repository, onText: onText)
         }
     }
+
+    /// hunk の解説（macOS の差分の AI: Explain This Hunk）。続けての問いでも前後のコードが分かるよう、そのファイルの
+    /// 全体（`file`、裏のスレッドで読む）を添える。`message` はコミットのメッセージ（Working Copy では空）。
+    static func explainHunk(
+        path: String, hunk: String, message: String, file: (@Sendable () -> Data?)?, in repository: Repository,
+        from presenter: UIViewController
+    ) {
+        present(title: L("Hunk Explanation"), from: presenter) { conversation, onText in
+            let text = await Task.detached(priority: .userInitiated) { file?().flatMap { String(data: $0, encoding: .utf8) } }.value
+            return try await Assistant.run(
+                .explainHunk, variables: ["path": path, "hunk": hunk, "message": message], conversation: conversation,
+                files: text.map { [AssistFile(path: path, text: $0)] } ?? [], repository: repository, onText: onText)
+        }
+    }
 }

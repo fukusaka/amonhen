@@ -100,6 +100,8 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// ファイルの見出しのメニュー（macOS の差分のファイルの見出しの ⋯: Blame・File History・戻す・パスのコピー）。
     /// 開いた側が渡す。nil なら出さない。
     var fileMenu: (() -> [UIMenuElement])?
+    /// hunk を AI で解説する（ファイルのパスと hunk の文字）。持ち主が渡す。nil なら出さない。
+    var explainHunk: ((_ path: String, _ hunk: String) -> Void)?
     /// 縦に並べた差分の状態（`init(stacking:)`）。nil なら 1 つのファイルの差分。
     private(set) var stackedFiles: StackedFiles?
     /// 縦に並べた差分の、ファイルの見出しの長押しのメニュー（ファイルの番号）。
@@ -1319,11 +1321,26 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
            let items = stackedFileMenu?(file), !items.isEmpty {
             return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
         }
-        // 空白を無視している間は、行ごとに stage・破棄しない（macOS と同じ。見えている行と index がずれる）。
-        guard whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return nil }
         let row = indexPath.row
+        var menus = stagingMenus(row: row)
+        // その hunk を AI で解説（macOS の差分の右クリック > AI: Explain This Hunk）。
+        if let header = hunkHeader(of: row), canExplainHunk {
+            menus.append(UIMenu(options: .displayInline, children: [
+                UIAction(title: L("AI: Explain This Hunk"), image: UIImage(systemName: "sparkles")) { [weak self] _ in
+                    self?.explainHunk(header: header)
+                },
+            ]))
+        }
+        guard !menus.isEmpty else { return nil }
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menus) })
+    }
+
+    /// 長押しの、hunk・行の stage・unstage・破棄（Working Copy の差分だけ）。
+    private func stagingMenus(row: Int) -> [UIMenuElement] {
+        // 空白を無視している間は、行ごとに stage・破棄しない（macOS と同じ。見えている行と index がずれる）。
+        guard whitespace == .exact, message == nil, let diff = diff as? WorkingFileDiff, !diff.isBinary else { return [] }
         if diff.isCombined { return combinedMenu(diff, row: row) }
-        guard let rowActions else { return nil }
+        guard let rowActions else { return [] }
         // macOS の右クリックと同じ並び: その hunk、その行。
         func items(_ rows: [Int], _ noun: String) -> UIMenu {
             let run = { (discard: Bool) in rowActions.perform(diff, rows, discard) }
@@ -1346,8 +1363,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             if !changes.isEmpty { menus.append(items(changes, "Hunk")) }
         }
         if diff.withRows({ Self.isChange($0[row]) }) { menus.append(items([row], L("This Line"))) }
-        guard !menus.isEmpty else { return nil }
-        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: menus) })
+        return menus
     }
 
     override func tableView(
@@ -1371,8 +1387,8 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     }
 
     /// All の差分の長押し: その hunk・その行を、すべて入っていれば Unstage、そうでなければ Stage する。
-    private func combinedMenu(_ diff: WorkingFileDiff, row: Int) -> UIContextMenuConfiguration? {
-        guard let setStaged else { return nil }
+    private func combinedMenu(_ diff: WorkingFileDiff, row: Int) -> [UIMenuElement] {
+        guard let setStaged else { return [] }
         func item(_ rows: [Int], _ noun: String) -> UIAction {
             let staged = rows.allSatisfy { diff.isStaged(row: $0) }
             return UIAction(title: "\(staged ? "Unstage" : "Stage") \(noun)",
@@ -1386,8 +1402,36 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             if !changes.isEmpty { items.append(item(changes, "Hunk")) }
         }
         if diff.withRows({ Self.isChange($0[row]) }) { items.append(item([row], L("This Line"))) }
-        guard !items.isEmpty else { return nil }
-        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
+        return items.isEmpty ? [] : [UIMenu(options: .displayInline, children: items)]
+    }
+
+    // MARK: - AI
+
+    /// hunk の見出しに ✨ を出し、長押しに AI の解説を入れるか（持ち主が受け付け、AI を選んでいる）。
+    private var canExplainHunk: Bool { explainHunk != nil && AssistSettings.assistant != .none && message == nil }
+
+    /// `header` 行目の hunk を、unified diff 風の文字にして持ち主に渡す（ファイルのパスと）。
+    private func explainHunk(header: Int) {
+        guard let diff, let explainHunk else { return }
+        var path = self.path
+        var text = ""
+        diff.withRows { all in
+            // 縦に並べた差分では、上のファイルの見出しがそのファイル。
+            if let file = (0..<header).last(where: { all[$0].kind == UInt8(AmonhenDiffRow_FILE) }) { path = diff.text(row: file) }
+            text = diff.text(row: header) + "\n"
+            var i = header + 1
+            while i < all.count, all[i].kind != UInt8(AmonhenDiffRow_HUNK), all[i].kind != UInt8(AmonhenDiffRow_FILE) {
+                let prefix = switch all[i].kind {
+                case UInt8(AmonhenDiffRow_ADDED): "+"
+                case UInt8(AmonhenDiffRow_REMOVED): "-"
+                default: " "
+                }
+                text += prefix + diff.text(row: i) + "\n"
+                if text.utf8.count > DiffText.limit { break }
+                i += 1
+            }
+        }
+        explainHunk(path, text)
     }
 
     /// All の差分の行の頭のチェック: 変更の行は入っているか、hunk の見出しはその hunk のすべて・一部・なし。
@@ -1471,6 +1515,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         cell.bar.isHidden = !(Self.lineStaging == .bar && selectsLines && Self.isChange(kind))
         let buttons = isHunk ? hunkButtons(row: row) : nil
         cell.setHunkButtons(stage: buttons?.stage, discard: buttons?.discard)
+        cell.onExplain = isHunk && canExplainHunk ? { [weak self] in self?.explainHunk(header: row) } : nil
         let attributed = NSMutableAttributedString(string: text, attributes: [
             .font: isFile ? UIFont.monospacedSystemFont(ofSize: 12, weight: .semibold) : Self.font,
             .foregroundColor: isHunk ? UIColor.secondaryLabel : UIColor.label,
@@ -1583,6 +1628,11 @@ final class DiffCell: UITableViewCell {
     private let hunkDiscard = UIButton(configuration: .borderless())
     private var stageAction: (() -> Void)?
     private var discardAction: (() -> Void)?
+    /// hunk の見出しの ✨（AI で解説。macOS では見出しにマウスが乗ると出る）。
+    private let explain = UIButton(configuration: .borderless())
+    var onExplain: (() -> Void)? {
+        didSet { explain.isHidden = onExplain == nil }
+    }
 
     @objc private func checkTapped() { onCheck?() }
 
@@ -1643,6 +1693,14 @@ final class DiffCell: UITableViewCell {
             button.setContentCompressionResistancePriority(.required, for: .horizontal)
             button.addAction(UIAction { [weak self] _ in (discard ? self?.discardAction : self?.stageAction)?() }, for: .primaryActionTriggered)
         }
+        explain.configuration?.image = UIImage(systemName: "sparkles", withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption1))
+        explain.configuration?.buttonSize = .mini
+        explain.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+        explain.accessibilityLabel = L("Explain")
+        explain.isHidden = true
+        explain.setContentHuggingPriority(.required, for: .horizontal)
+        explain.setContentCompressionResistancePriority(.required, for: .horizontal)
+        explain.addAction(UIAction { [weak self] _ in self?.onExplain?() }, for: .primaryActionTriggered)
         bar.backgroundColor = UIColor.tintColor.withAlphaComponent(0.7)
         bar.layer.cornerRadius = 1.5
         bar.isHidden = true
@@ -1667,7 +1725,7 @@ final class DiffCell: UITableViewCell {
             line.bottomAnchor.constraint(equalTo: lineBox.bottomAnchor),
             lineTrailing,
         ])
-        let stack = UIStackView(arrangedSubviews: [gutter, lineBox, hunkStage, hunkDiscard, pill])
+        let stack = UIStackView(arrangedSubviews: [gutter, lineBox, hunkStage, hunkDiscard, explain, pill])
         stack.spacing = 8
         stack.alignment = .firstBaseline
         stack.translatesAutoresizingMaskIntoConstraints = false

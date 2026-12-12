@@ -1494,6 +1494,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 : try? repository.vectorDrawableInWorktree(head: head, path: path, data: data, fallback: fallback, dark: dark)
         }
         page.onMoveFile = { [weak self] step in self?.moveFile(by: step) }
+        page.explainHunk = { [weak page] path, hunk in
+            guard let page else { return }
+            AssistantViewController.explainHunk(
+                path: path, hunk: hunk, message: "", file: { repository.worktreeFile(path) }, in: repository, from: page)
+        }
         page.fileMenu = { [weak self] in
             (self?.historyMenu(for: item) ?? []) + [UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = item.path

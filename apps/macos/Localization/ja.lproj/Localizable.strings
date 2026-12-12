@@ -2105,6 +2105,7 @@
 "View Options" = "表示の設定";
 "Monospaced Message" = "メッセージを等幅で";
 "AI: Explain This Commit" = "AI: このコミットを解説";
+"AI: Explain This Hunk" = "AI: この hunk を解説";
 "Open at Commit" = "この時点で開く";
 "Blame" = "Blame";
 "History" = "履歴";
