@@ -96,6 +96,8 @@ final class Bookmarks {
 
     /// 開いたリポジトリを最近のものの先頭に置く（同じ場所は 1 つ）。
     func opened(_ path: String) {
+        // macOS と同じく、開いたものをブックマークにも加える（Settings > General で切れる）。
+        if AppSettings.autoBookmark { add(path) }
         recentData.repositories.removeAll { $0.path == path }
         recentData.repositories.insert(RecentEntry(path: path, openedAt: Date().timeIntervalSince1970), at: 0)
         if recentData.repositories.count > Self.recentLimit {

@@ -72,9 +72,14 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         search.searchBar.autocapitalizationType = .none
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "Add Bookmark", image: UIImage(systemName: "plus"),
-            primaryAction: UIAction { [weak self] _ in self?.addBookmark() })
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(title: "Add Bookmark", image: UIImage(systemName: "plus"),
+                            primaryAction: UIAction { [weak self] _ in self?.addBookmark() }),
+            UIBarButtonItem(title: "Settings", image: UIImage(systemName: "gearshape"),
+                            primaryAction: UIAction { [weak self] _ in
+                                self?.present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
+                            }),
+        ]
         table.allowsMultipleSelectionDuringEditing = true
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             title: "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(true) })
