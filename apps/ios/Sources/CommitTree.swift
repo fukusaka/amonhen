@@ -132,13 +132,25 @@ final class CommitTreeViewController: UITableViewController {
             page.imageBlobs = { (nil, repository.blob(oid: oid)) }
         }
         page.previewImage = Self.fileReader(repository: repository, commit: commit)
-        // VectorDrawable の色はこのコミットの資源から（前の版は親の資源から。macOS と同じ）。
-        let (repo, at) = (repository, commit)
-        page.drawableSource = { path, data, before, fallback, dark in
-            let commit = before ? (try? repo.resolveCommit(at.map { String(format: "%02x", $0) }.joined() + "^")).flatMap { Data(hex: $0) } ?? at : at
-            return try? repo.vectorDrawable(commit: commit, path: path, data: data, fallback: fallback, dark: dark)
-        }
+        page.drawableSource = Self.drawableSource(repository: repository, commit: commit)
         navigationController?.pushViewController(page, animated: true)
+    }
+
+    /// VectorDrawable を絵にする口。色はこのコミットの資源から（前の版は `base`、なければ親の資源から。macOS と同じ）。
+    static func drawableSource(repository: Repository, commit at: Data, base: Data? = nil)
+        -> (_ path: String, _ data: Data, _ before: Bool, _ fallback: String, _ dark: Bool) -> VectorDrawablePicture? {
+        { path, data, before, fallback, dark in
+            let commit = before
+                ? base ?? (try? repository.resolveCommit(at.map { String(format: "%02x", $0) }.joined() + "^")).flatMap { Data(hex: $0) } ?? at : at
+            return try? repository.vectorDrawable(commit: commit, path: path, data: data, fallback: fallback, dark: dark)
+        }
+    }
+
+    /// 1 つのファイルの画面で見せるファイル（画像の比較・SVG の絵・整形した Markdown・Android の VectorDrawable。
+    /// 縦に並べた差分では見せられないので）。VectorDrawable は `res/drawable…` の `.xml` だけ（中身は開いてから見る）。
+    static func previewable(_ path: String) -> Bool {
+        if ImageCompareView.isImage(path) || SVGPicture.isSVG(path) || MarkdownBlock.isMarkdown(path) { return true }
+        return (path as NSString).pathExtension.lowercased() == "xml" && path.split(separator: "/").contains { $0.hasPrefix("drawable") }
     }
 
     /// このコミットのファイルの中身を、リポジトリの根からのパスで読む（整形した Markdown の画像。macOS と同じ）。

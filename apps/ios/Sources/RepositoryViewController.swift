@@ -3071,10 +3071,15 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             return updateFindButtons()
         }
         guard let index = fileIndex(indexPath.row), let repository else { return }
-        // 画像は前後を比べる画面で見せる（macOS と同じ）。
-        if ImageCompareView.isImage(changes.items[index].path) {
+        // 画像・SVG・Markdown・VectorDrawable は、1 つのファイルの画面で前後を絵や整形で見せる（macOS の差分の
+        // プレビュー。iOS の縦に並べた差分には出せないので）。
+        if CommitTreeViewController.previewable(changes.items[index].path) {
             let page = DiffViewController(changes: changes, index: index)
             page.imageBlobs = { (changes.blob(at: index, after: false), changes.blob(at: index, after: true)) }
+            if let commit {
+                page.previewImage = CommitTreeViewController.fileReader(repository: repository, commit: commit)
+                page.drawableSource = CommitTreeViewController.drawableSource(repository: repository, commit: commit)
+            }
             return navigationController?.pushViewController(page, animated: true) ?? ()
         }
         // macOS と同じく、全ファイルを縦に並べて押したファイルの見出しから見せる（見出しで畳む・開く）。

@@ -180,7 +180,9 @@ final class SyncSheet: UITableViewController {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let repository else { return }
         if indexPath.row < allChangesRows(indexPath.section), let all = allChanges {
-            let page = ChangesPage(title: all.title, repository: repository) { try repository.changes(from: all.base, to: all.tip) }
+            let page = ChangesPage(title: all.title, repository: repository, range: (all.base, all.tip)) {
+                try repository.changes(from: all.base, to: all.tip)
+            }
             return navigationController?.pushViewController(page, animated: true) ?? ()
         }
         guard let commit = commit(at: indexPath), let id = Data(hex: commit.oid) else { return }
@@ -1455,9 +1457,12 @@ final class ChangesPage: UITableViewController {
     private let load: () throws -> CommitChanges
     private var changes: CommitChanges?
     private var failure: String?
+    /// 変更の前と後のコミット（Markdown の画像・VectorDrawable の色を引く）。
+    private let range: (base: Data, tip: Data)?
 
-    init(title: String, repository: Repository, load: @escaping () throws -> CommitChanges) {
+    init(title: String, repository: Repository, range: (base: Data, tip: Data)? = nil, load: @escaping () throws -> CommitChanges) {
         self.repository = repository
+        self.range = range
         self.load = load
         super.init(style: .insetGrouped)
         self.title = title
@@ -1512,6 +1517,14 @@ final class ChangesPage: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard let changes, changes.items.indices.contains(indexPath.row) else { return }
-        navigationController?.pushViewController(DiffViewController(changes: changes, index: indexPath.row), animated: true)
+        let page = DiffViewController(changes: changes, index: indexPath.row)
+        // 画像の比較・SVG の絵・整形した Markdown・VectorDrawable（macOS の差分のプレビュー）。
+        let index = indexPath.row
+        page.imageBlobs = { (changes.blob(at: index, after: false), changes.blob(at: index, after: true)) }
+        if let range {
+            page.previewImage = CommitTreeViewController.fileReader(repository: repository, commit: range.tip)
+            page.drawableSource = CommitTreeViewController.drawableSource(repository: repository, commit: range.tip, base: range.base)
+        }
+        navigationController?.pushViewController(page, animated: true)
     }
 }
