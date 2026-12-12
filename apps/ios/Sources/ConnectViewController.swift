@@ -18,6 +18,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private let search = UISearchController(searchResultsController: nil)
     /// 一覧の節（見出しと場所の並び）。
     private var sections: [(title: String, paths: [String])] = []
+    /// 探すフォルダの節（節の番号 → フォルダ）。
+    private var scanSections: [Int: String] = [:]
 
     init(initial: String? = nil) {
         self.initial = initial
@@ -73,8 +75,12 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
         navigationItem.rightBarButtonItems = [
-            UIBarButtonItem(title: "Add Bookmark", image: UIImage(systemName: "plus"),
-                            primaryAction: UIAction { [weak self] _ in self?.addBookmark() }),
+            UIBarButtonItem(title: "Add", image: UIImage(systemName: "plus"), menu: UIMenu(children: [
+                UIAction(title: "Add Bookmark…", image: UIImage(systemName: "bookmark")) { [weak self] _ in self?.addBookmark() },
+                UIAction(title: "Add a Folder to Scan…", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+                    self?.addScanRoot()
+                },
+            ])),
             UIBarButtonItem(title: "Settings", image: UIImage(systemName: "gearshape"),
                             primaryAction: UIAction { [weak self] _ in
                                 self?.present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
@@ -87,7 +93,13 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         NotificationCenter.default.addObserver(forName: .bookmarksChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadList() }
         }
+        // 下に引くと、探すフォルダを探し直す。
+        table.refreshControl = UIRefreshControl(frame: .zero, primaryAction: UIAction { [weak self] _ in
+            Bookmarks.shared.rescan()
+            self?.table.refreshControl?.endRefreshing()
+        })
         reloadList()
+        if !Bookmarks.shared.isScanning, Bookmarks.shared.found.isEmpty { Bookmarks.shared.rescan() }
         if let open = initial {
             // 前に開いたまま終えたリポジトリ（窓ごと）か、新しい窓で開くもの。つなげなければこの画面に残る（Open で
             // やり直せる）。
@@ -254,15 +266,24 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 ("Bookmarks", store.items.filter { !$0.favorite }.map(\.path)),
                 ("Recent", recent),
             ].filter { !$0.paths.isEmpty }
+            // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
+            scanSections = [:]
+            for root in store.scanRoots {
+                scanSections[sections.count] = root.path
+                sections.append((Bookmarks.detail(root.path), store.found[root.path] ?? []))
+            }
         } else {
-            let found = (bookmarks + recent).compactMap { path -> (String, Int)? in
+            scanSections = [:]
+            let scanned = store.scanRoots.flatMap { store.found[$0.path] ?? [] }
+                .filter { store.bookmark($0) == nil && !recent.contains($0) }
+            let found = (bookmarks + recent + Array(Set(scanned))).compactMap { path -> (String, Int)? in
                 if let s = Bookmarks.score(query, in: store.displayName(path).lowercased()) { return (path, s + 1000) }
                 return Bookmarks.score(query, in: path.lowercased()).map { (path, $0) }
             }
             sections = [("Results", found.sorted { $0.1 > $1.1 }.map(\.0))]
         }
         table.reloadData()
-        table.backgroundView = sections.allSatisfy(\.paths.isEmpty) ? emptyLabel(query.isEmpty
+        table.backgroundView = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty)) ? emptyLabel(query.isEmpty
             ? "Repositories you open and bookmark are listed here."
             : "No Matches") : nil
     }
@@ -286,6 +307,59 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].paths.count }
+
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        guard let root = scanSections[section] else { return nil }
+        let store = Bookmarks.shared
+        if let error = store.scanErrors[root] { return error }
+        if store.found[root] == nil { return store.isScanning ? "Searching…" : nil }
+        let depth = store.scanRoots.first { $0.path == root }?.depth ?? 3
+        let count = store.found[root]?.count ?? 0
+        return (count == 0 ? "No repositories" : count == 1 ? "1 repository" : "\(count) repositories")
+            + (depth == 1 ? " directly in the folder" : " up to \(depth) levels below the folder") + (store.isScanning ? " · Searching…" : "")
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        guard let root = scanSections[section] else { return nil }
+        var config = UIButton.Configuration.plain()
+        config.title = Bookmarks.detail(root)
+        config.image = UIImage(systemName: "ellipsis.circle")
+        config.imagePlacement = .trailing
+        config.imagePadding = 6
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = .preferredFont(forTextStyle: .footnote)
+            return attributes
+        }
+        let button = UIButton(configuration: config)
+        button.tintColor = .secondaryLabel
+        button.contentHorizontalAlignment = .leading
+        button.showsMenuAsPrimaryAction = true
+        let depth = Bookmarks.shared.scanRoots.first { $0.path == root }?.depth ?? 3
+        button.menu = UIMenu(children: [
+            UIAction(title: "Scan Again", image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
+            UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
+                UIAction(title: n == 1 ? "1 level" : "\(n) levels", state: n == depth ? .on : .off) { _ in
+                    Bookmarks.shared.setDepth(n, of: root)
+                }
+            }),
+            UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = root },
+            UIAction(title: "Remove Folder", image: UIImage(systemName: "minus.circle"), attributes: .destructive) { _ in
+                Bookmarks.shared.removeScanRoot(root)
+            },
+        ])
+        let container = UIView()
+        button.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
+            button.trailingAnchor.constraint(lessThanOrEqualTo: container.layoutMarginsGuide.trailingAnchor),
+            button.topAnchor.constraint(equalTo: container.topAnchor),
+            button.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        return container
+    }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let path = sections[indexPath.section].paths[indexPath.row]
@@ -412,6 +486,32 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 return
             }
             Bookmarks.shared.add(text)
+        })
+        present(alert, animated: true)
+    }
+
+    /// SSH 先のフォルダを、リポジトリを探すフォルダに足す（macOS の Add a Folder to Scan）。
+    private func addScanRoot() {
+        let alert = UIAlertController(title: "Add a Folder to Scan",
+                                      message: "The engine on the host searches up to 3 levels below the folder.", preferredStyle: .alert)
+        alert.addTextField { [location] field in
+            field.placeholder = "ssh://user@host/path/to/folder"
+            if let text = location.text, let url = URL(string: text), url.host != nil {
+                field.text = (text as NSString).deletingLastPathComponent.replacingOccurrences(of: "ssh:/", with: "ssh://")
+            }
+            field.keyboardType = .URL
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+            var text = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            while text.count > 1, text.hasSuffix("/") { text.removeLast() }
+            guard text.hasPrefix("ssh://"), URL(string: text)?.host != nil else {
+                self?.status.text = "Not an ssh:// location"
+                return
+            }
+            Bookmarks.shared.addScanRoot(text)
         })
         present(alert, animated: true)
     }

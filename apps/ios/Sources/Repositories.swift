@@ -1,3 +1,4 @@
+import AmonhenKit
 import UIKit
 
 /// 個別に登録したリポジトリ（macOS の `Bookmark` と同じ形。iOS では SSH 先の場所 `ssh://user@host/path`）。
@@ -13,12 +14,23 @@ struct Bookmark: Codable, Hashable {
 
 /// ブックマークと最近開いたリポジトリ。macOS と同じ形の `bookmarks.json`・`recent.json` を Application Support に
 /// 置く（この端末のもの。macOS の設定のフォルダとは分かち合えない）。
+/// リポジトリを探す SSH 先のフォルダ（macOS の Folders to Scan）。
+struct ScanRoot: Codable, Hashable {
+    var path: String
+    /// フォルダから何段下まで探すか。
+    var depth = 3
+    /// 入らないフォルダの名前（macOS と同じ決まった並び）。
+    var excludes = ["node_modules", "target", "build", ".build", "vendor", "Pods", "DerivedData", "dist"]
+}
+
 final class Bookmarks {
     static let shared = Bookmarks()
 
     private struct Data: Codable {
         var items: [Bookmark] = []
         var groups: [String] = []
+        /// 前の版のファイルにはない。
+        var scanRoots: [ScanRoot]?
     }
 
     private struct RecentEntry: Codable {
@@ -58,6 +70,79 @@ final class Bookmarks {
     }
 
     func bookmark(_ path: String) -> Bookmark? { data.items.first { $0.path == path } }
+
+    // MARK: - 探すフォルダ
+
+    var scanRoots: [ScanRoot] { data.scanRoots ?? [] }
+    /// フォルダごとの、見つけたリポジトリと、探せなかった理由（今の起動の間だけ）。
+    private(set) var found: [String: [String]] = [:]
+    private(set) var scanErrors: [String: String] = [:]
+    private(set) var isScanning = false
+    /// 探している間に探し直すよう頼まれた（フォルダを足した・深さを変えた）。終わったらもう一度探す。
+    private var rescanAgain = false
+
+    func addScanRoot(_ path: String) {
+        guard !scanRoots.contains(where: { $0.path == path }) else { return }
+        data.scanRoots = scanRoots + [ScanRoot(path: path)]
+        save()
+        rescan()
+    }
+
+    func removeScanRoot(_ path: String) {
+        data.scanRoots = scanRoots.filter { $0.path != path }
+        found[path] = nil
+        scanErrors[path] = nil
+        save()
+    }
+
+    func setDepth(_ depth: Int, of path: String) {
+        guard let index = scanRoots.firstIndex(where: { $0.path == path }) else { return }
+        var roots = scanRoots
+        roots[index].depth = depth
+        data.scanRoots = roots
+        save()
+        rescan()
+    }
+
+    /// すべてのフォルダを裏で探し直す（SSH 先のエンジンが探す）。フォルダごとに並べて探す。
+    func rescan() {
+        guard !isScanning else { rescanAgain = true; return }
+        let roots = scanRoots
+        guard !roots.isEmpty else { return }
+        isScanning = true
+        notify()
+        let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
+        DispatchQueue.global(qos: .utility).async {
+            var results: [(String, Result<[String], Error>)] = []
+            let lock = NSLock()
+            DispatchQueue.concurrentPerform(iterations: roots.count) { i in
+                let root = roots[i]
+                let result = Result {
+                    do {
+                        return try Session.shared.ssh().findRepositories(
+                            location: root.path, depth: root.depth, excludes: root.excludes, daemons: engines,
+                            hostOptions: Session.hostOptions(for: root.path))
+                    } catch {
+                        // エンジンを送ってよいか決めていない SSH 先（聞くのはリポジトリを開くとき）。
+                        guard "\(error)".contains("[amonhen:send-engine ") else { throw error }
+                        throw AmonhenError(description: "Amon Hen hasn’t sent its engine to this host yet. Open a repository on it first.")
+                    }
+                }
+                lock.lock(); results.append((root.path, result)); lock.unlock()
+            }
+            DispatchQueue.main.async { [self] in
+                for (path, result) in results {
+                    switch result {
+                    case .success(let paths): found[path] = paths.sorted(); scanErrors[path] = nil
+                    case .failure(let error): scanErrors[path] = "\(error)"
+                    }
+                }
+                isScanning = false
+                notify()
+                if rescanAgain { rescanAgain = false; rescan() }
+            }
+        }
+    }
 
     /// 一覧に出す名前: 表示名か、場所の最後のフォルダの名前。
     func displayName(_ path: String) -> String {
