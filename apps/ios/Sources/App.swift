@@ -32,6 +32,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             ]),
             section([
                 key(L("Show Sidebar"), "s", [.command, .control], #selector(R.keyShowSidebar)),
+                key(L("Show AI"), "0", [.command, .alternate], #selector(R.keyShowAssistant)),
                 key(L("Wrap Long Lines"), "z", .alternate, #selector(R.keyWrapLongLines)),
             ]),
             section([

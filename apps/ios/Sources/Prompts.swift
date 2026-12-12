@@ -77,12 +77,12 @@ final class PromptsViewController: UIViewController, UITextViewDelegate {
 
     /// 見本の値で送ってみる（macOS の Try）。結果は窓に流して見せる。
     private func tryPrompt() {
-        let panel = AssistantViewController(title: purpose.title)
-        present(UINavigationController(rootViewController: panel), animated: true)
         let purpose = purpose, repository = repository
-        panel.start { conversation, onText in
+        let chat = AssistantViewController(title: purpose.title, purpose: purpose, repository: repository) { _, session, conversation, onText in
             try await Assistant.run(purpose, variables: purpose.sampleVariables, conversation: conversation, useCache: false,
-                                    repository: repository, onText: onText)
+                                    session: session, repository: repository, usesRepositoryPrompt: false, onText: onText)
         }
+        AssistantDock.presentAlone(chat, from: self)
+        chat.start()
     }
 }

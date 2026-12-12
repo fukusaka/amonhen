@@ -588,10 +588,11 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     private func aiExplain() {
         guard let texts = selectedConflictTexts() else { return }
         let path = path, repository = repository
-        AssistantViewController.present(title: L("Conflict Explanation"), from: self) { conversation, onText in
+        AssistantViewController.present(title: L("Conflict Explanation"), purpose: .explainConflict, repository: repository,
+                                         from: self) { useCache, session, conversation, onText in
             try await Assistant.run(
                 .explainConflict, variables: ["path": path, "ours": texts.ours, "theirs": texts.theirs, "base": texts.base],
-                conversation: conversation, repository: repository, onText: onText)
+                conversation: conversation, useCache: useCache, session: session, repository: repository, onText: onText)
         }
     }
 
@@ -610,13 +611,16 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         /// 返事を読めたら、ここに入れる（「Result に入れる」で使う）。
         final class Box: @unchecked Sendable { var proposal: Proposal? }
         let box = Box()
-        AssistantViewController.present(title: L("Conflict Resolution"), from: self, use: (L("Put in Result"), { [weak self] _ in
-            guard let self, let proposal = box.proposal else { return }
-            applyProposal(proposal.text, ours: texts.ours, theirs: texts.theirs)
-        })) { conversation, onText in
+        AssistantViewController.present(
+            title: L("Conflict Resolution"), purpose: .resolveConflict, repository: repository, from: self,
+            use: (L("Put in Result"), { [weak self] _ in
+                guard let self, let proposal = box.proposal else { return }
+                applyProposal(proposal.text, ours: texts.ours, theirs: texts.theirs)
+            })
+        ) { useCache, session, conversation, onText in
             let raw = try await Assistant.run(
                 .resolveConflict, variables: ["path": path, "ours": texts.ours, "theirs": texts.theirs, "base": texts.base],
-                conversation: conversation, repository: repository, onText: { _ in })
+                conversation: conversation, useCache: useCache, session: session, repository: repository, onText: { _ in })
             guard let proposal = Self.parseProposal(raw) else {
                 throw Assistant.Failure(description: L("Couldn’t read the reply (not JSON in the expected shape):") + "\n\n\(raw)")
             }

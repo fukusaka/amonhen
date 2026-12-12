@@ -1476,6 +1476,24 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
     }
 
+    /// AI の入力の箱の「＋」: Working Copy の変更（stage 済みと、まだのもの）の差分を添える。変更がなければ nil。
+    func assistantAttachment() -> AssistantAttachmentSource? {
+        guard let status else { return nil }
+        let items = status.items.filter { $0.kind != .unmerged && ($0.isStaged || $0.isUnstaged) }
+        guard !items.isEmpty else { return nil }
+        return AssistantAttachmentSource(title: L("Working Copy Changes"), symbol: "square.and.pencil") {
+            let diff = await Task.detached(priority: .userInitiated) { () -> String in
+                var out = ""
+                for item in items where out.utf8.count < DiffText.limit {
+                    if item.isStaged, let d = try? status.diff(of: item, staged: true) { out += DiffText.make(d, path: item.path) }
+                    if item.isUnstaged, let d = try? status.diff(of: item, staged: false) { out += DiffText.make(d, path: item.path) }
+                }
+                return out
+            }.value
+            return AssistFile(path: "Working Copy", text: diff)
+        }
+    }
+
     private func diffPage(_ item: StatusItem, staged: Bool, in status: WorkingStatus) -> DiffViewController {
         let page = DiffViewController(path: item.path, label: diffLabel(item.path, staged: staged),
                                       options: diffLoader(item, staged: staged, in: status))

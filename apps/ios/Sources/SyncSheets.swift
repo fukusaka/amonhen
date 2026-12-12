@@ -359,6 +359,10 @@ final class RepositoryActions {
     var onSequence: ((_ sequence: SequenceInfo?, _ conflicts: Int, _ withoutMarkers: [String]) -> Void)?
     /// 上流より進んでいる・遅れているコミットの数が分かった（題に出す）。
     var onTracking: ((_ ahead: Int, _ behind: Int) -> Void)?
+    /// AI の欄を開け閉めする（AI を使う設定のときだけ、バーの右端にボタンを出す）。
+    var onShowAssistant: (() -> Void)? {
+        didSet { bars.compactMap(\.item).forEach(layout) }
+    }
     /// Fetch の長押しの Refresh・Rebuild History・Verify Signatures Again（macOS の Refresh の ▾）。
     var onRefresh: (() -> Void)?
     var onRebuildHistory: (() -> Void)?
@@ -577,6 +581,11 @@ final class RepositoryActions {
         if undoLabel == nil { undo.tintColor = .tertiaryLabel }
         undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? L("Nothing to Undo")
         var right = [push, pull, fetch, undo]
+        if let onShowAssistant, AssistSettings.assistant != .none {
+            let ai = UIBarButtonItem(title: "AI", image: UIImage(systemName: "sparkles"), primaryAction: UIAction { _ in onShowAssistant() })
+            ai.accessibilityLabel = L("Show AI")
+            right.insert(ai, at: 0)
+        }
         if running > 0 {
             // 実行中の操作の数（macOS の Activity のツールチップと同じ）。2 つ以上なら回るものの横に数も出す。
             let spinner = UIActivityIndicatorView(style: .medium)

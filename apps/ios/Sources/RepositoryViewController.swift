@@ -85,6 +85,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         return menus
     }
     private let close: () -> Void
+    /// AI の欄（会話はリポジトリごとに残す）。
+    private(set) lazy var assistant = AssistantDock(host: self, repository: repository, location: location)
 
     init(repository: Repository, location: String, connected: TimeInterval, close: @escaping () -> Void) {
         self.repository = repository
@@ -208,6 +210,17 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.onOpenInNewWindow = { [weak self] path in
             if let target = self?.location(of: path) { SceneDelegate.openInNewWindow(target) }
         }
+        // AI の欄（右の列・浮くカード・シート）。ボタンはバーの右端、⌥⌘0 でも開け閉めする。
+        Assistant.register(repository, location: location)
+        actions.onShowAssistant = { [weak self] in self?.assistant.toggle() }
+        assistant.attachmentSources = { [weak self] in
+            guard let self else { return [] }
+            var sources: [AssistantAttachmentSource] = []
+            if let commit = details.assistantAttachment() { sources.append(commit) }
+            if let changes = workingCopy.assistantAttachment() { sources.append(changes) }
+            return sources
+        }
+        registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (self: Self, _) in self.assistant.relayout() }
         actions.install(on: history.navigationItem)
         actions.install(on: workingCopy.navigationItem)
         actions.install(on: stashes.navigationItem)
@@ -721,6 +734,12 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         present(UINavigationController(rootViewController: settings), animated: true)
     }
     /// 左の列（ブランチの一覧）を出す・隠す。
+    /// AI の欄を開け閉めする（macOS の View > Show AI、⌥⌘0）。
+    @objc func keyShowAssistant() {
+        guard AssistSettings.assistant != .none else { return }
+        assistant.toggle()
+    }
+
     @objc func keyShowSidebar() {
         let shown = [.twoBesideSecondary, .twoOverSecondary, .twoDisplaceSecondary].contains(displayMode)
         UIView.animate(withDuration: 0.25) { self.preferredDisplayMode = shown ? .oneBesideSecondary : .twoBesideSecondary }
@@ -2807,6 +2826,25 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     // MARK: - 翻訳
 
     /// 訳せるとき（Apple の翻訳がある iOS で、stash ではないコミットを出している）。
+    /// AI の入力の箱の「＋」: 出しているコミット（メッセージと差分）を添える。何も出していなければ nil。
+    func assistantAttachment() -> AssistantAttachmentSource? {
+        guard let info, let changes else { return nil }
+        let short = String(info.oid.prefix(8))
+        let message = info.message
+        let subject = message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        return AssistantAttachmentSource(title: L("Selected Commit (%@)", short), symbol: "point.3.connected.trianglepath.dotted") {
+            let diff = await Task.detached(priority: .userInitiated) { () -> String in
+                var out = ""
+                for i in changes.items.indices where out.utf8.count < DiffText.limit {
+                    if let d = try? changes.diff(at: i) { out += DiffText.make(d, path: changes.items[i].path) }
+                }
+                return out
+            }.value
+            let name = subject.isEmpty ? short : "\(short) \(subject)"
+            return AssistFile(path: name, text: "# メッセージ\n\(message)\n\n# 差分\n\(diff)")
+        }
+    }
+
     private var canTranslate: Bool { appleTranslation != nil && info != nil && !stash }
 
     private func resetTranslation() {
