@@ -147,7 +147,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | AI prompts: a tab per purpose, edited in place | ✓ | ✓ | — | — | n/a | — | — |  |
 | Performance: commit-graph, shared daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | — | VSCode: `amonhen.writeCommitGraph`, `amonhen.daemon.enabled` and `amonhen.daemon.path` as VSCode settings. |
 | Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | n/a | GTK4: On Linux and the BSDs, uses Watchman through the engine as git's fsmonitor hook (`amonhen fsmonitor-watchman`); disabled when Watchman isn't installed or git is older than 2.26 (hook protocol 2).<br>VSCode: `amonhen.fsmonitor` as a VSCode setting, on by default.<br>iOS: Repositories are on SSH hosts only; the device runs no git. |
-| Performance: persistent cache location, size, clearing | ✓ | ✓ | ✓ | — | △ | n/a | — | History and AI results, one row each with its size and Clear. CLI: `log --rebuild`, `daemon rebuild`.<br>Windows: History only (there is no AI). |
+| Performance: persistent cache location, size, clearing | ✓ | ✓ | ✓ | — | △ | n/a | △ | History and AI results, one row each with its size and Clear. CLI: `log --rebuild`, `daemon rebuild`.<br>Windows: History only (there is no AI).<br>iOS: Caches in Settings: History with its size and Clear (there is no AI); the cache stays in the app’s own Caches folder |
 | Undo / Redo of settings changes | △ | △ | △ | n/a | n/a | n/a | — | macOS: Git pages and repository settings only.<br>GTK4: Git pages and repository settings only.<br>Windows: Git pages and repository settings only (Ctrl+Z / Ctrl+Shift+Z outside a text field). |
 
 ## 4. Repository settings

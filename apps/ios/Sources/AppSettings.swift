@@ -173,15 +173,15 @@ final class AppSettingsViewController: UITableViewController {
         }
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 4 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 5 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 5, hosts.count + 1][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 5, hosts.count + 1, 1][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        ["General", "History", "GitHub", "SSH Hosts"][section]
+        ["General", "History", "GitHub", "SSH Hosts", "Caches"][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -190,6 +190,7 @@ final class AppSettingsViewController: UITableViewController {
             "Also in Display in the menu of a long press on the branch name.",
             "Read with gh on the SSH host, signed in there.",
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
+            "Opens History right away next time. Cleared, it is read from git again.",
         ][section]
     }
 
@@ -261,6 +262,31 @@ final class AppSettingsViewController: UITableViewController {
                 cell.accessoryType = .disclosureIndicator
                 cell.selectionStyle = .default
             }
+            cell.contentConfiguration = content
+            return cell
+        }
+        if indexPath.section == 4 {
+            // キャッシュ（macOS の Performance > Caches の History）: 大きさと Clear。
+            let bytes = HistoryCache.size()
+            content.text = "History"
+            let format = ByteCountFormatter()
+            format.countStyle = .file
+            format.allowsNonnumericFormatting = false  // 0 も「Zero KB」でなく数で（macOS と同じ）
+            content.secondaryText = format.string(fromByteCount: bytes)
+            content.prefersSideBySideTextAndSecondaryText = true
+            let clear = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Clear") { [weak self] _ in
+                do {
+                    try HistoryCache.clear()
+                } catch {
+                    let alert = UIAlertController(title: "Couldn’t clear the cache", message: error.localizedDescription, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    self?.present(alert, animated: true)
+                }
+                self?.tableView.reloadSections([4], with: .none)
+            })
+            clear.isEnabled = bytes > 0
+            clear.sizeToFit()
+            cell.accessoryView = clear
             cell.contentConfiguration = content
             return cell
         }
@@ -346,5 +372,29 @@ final class AppSettingsViewController: UITableViewController {
             self?.removeHost(host)
             done(true)
         }])
+    }
+}
+
+/// History の永続キャッシュ（SSH 先のリポジトリの History を次に開いたときすぐ出す）。置き場所はアプリの Caches の中。
+enum HistoryCache {
+    static var directory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("history")
+    }
+
+    /// 中のファイルの大きさの合計。
+    static func size() -> Int64 {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey]
+        let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: Array(keys))?.compactMap { $0 as? URL } ?? []
+        return files.reduce(0) { sum, file in
+            guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { return sum }
+            return sum + Int64(values.fileSize ?? 0)
+        }
+    }
+
+    /// 中を消す（フォルダは残す。開いているリポジトリは次に書くときに作り直す）。
+    static func clear() throws {
+        for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 }

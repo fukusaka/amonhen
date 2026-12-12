@@ -685,7 +685,7 @@ final class Session: @unchecked Sendable {
 
     func open(_ location: String) throws -> Repository {
         let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
-        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("history")
+        let cache = HistoryCache.directory
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let attempt = { (options: String?) in
             let repository = try Repository(location: location, ssh: self.ssh(), daemons: engines, cacheDirectory: cache, hostOptions: options)
