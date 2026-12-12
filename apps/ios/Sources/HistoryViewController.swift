@@ -148,6 +148,7 @@ final class HistoryViewController: UITableViewController {
                 case let .success((history, refs, shallow, lost)):
                     if lost { self.scope = .all }
                     let loaded = Date().timeIntervalSince(started)
+                    PerformanceLog.record(rebuild ? "History: rebuild" : "History: reload", ms: loaded * 1000)
                     // 読み直したら検索の結果は捨てる（問い合わせは欄に残り、Search で探し直せる）。
                     discardSearchResults()
                     lastRefs = refs

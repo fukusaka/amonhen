@@ -390,9 +390,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
 
     /// 状態を読み直す。
     func reload() {
+        let started = CACurrentMediaTime()
         DispatchQueue.global(qos: .userInitiated).async { [repository] in
             let result = Result { try repository.loadStatus() }
             DispatchQueue.main.async { [self] in
+                PerformanceLog.record("Working Copy: reload status", ms: (CACurrentMediaTime() - started) * 1000)
                 refreshControl?.endRefreshing()
                 var kept: Set<String>?
                 switch result {

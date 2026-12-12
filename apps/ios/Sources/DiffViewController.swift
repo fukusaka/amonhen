@@ -497,6 +497,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             DispatchQueue.main.async { [self] in
                 switch result {
                 case let .success(diff):
+                    PerformanceLog.record("Diff: load", ms: (CACurrentMediaTime() - started) * 1000)
                     if ProcessInfo.processInfo.environment["AMONHEN_MEASURE_SCROLL"] == "1" {
                         print(String(format: "diff: %d rows in %.1f ms", diff.rowCount, (CACurrentMediaTime() - started) * 1000))
                     }

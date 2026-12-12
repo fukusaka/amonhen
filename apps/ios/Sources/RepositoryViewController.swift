@@ -53,7 +53,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         workingCopy = WorkingCopyViewController(repository: repository, location: location)
         stashes = StashesViewController(repository: repository)
         reflog = ReflogViewController(repository: repository)
-        activityModel = ActivityModel(repository: repository, host: URL(string: location)?.host)
+        activityModel = ActivityModel(repository: repository, host: URL(string: location)?.host, location: location)
         activity = UIHostingController(rootView: ActivityView(model: activityModel))
         activity.title = "Activity"
         settings = RepositorySettingsViewController(repository: repository, host: URL(string: location)?.host)
@@ -301,6 +301,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     /// 外でリポジトリが変わった: ref・設定なら History・サイドバー・バー（途中の操作の帯も）を、index・作業ツリー
     /// なら Working Copy と帯を読み直す。
     private func repositoryDidChange(_ changes: AmonhenKit.Changes) {
+        let names = [(AmonhenKit.Changes.refs, "ref"), (.index, "index"), (.worktree, "working tree"), (.config, "config")]
+            .filter { changes.contains($0.0) }.map(\.1)
+        let reloads = !changes.isDisjoint(with: [.refs, .config]) ? "History, sidebar and Working Copy" : "Working Copy"
+        EventLog.add(repo: location, "Changed: \(names.joined(separator: ", ")) → reload \(reloads)")
         if !changes.isDisjoint(with: [.refs, .config]) {
             refreshAll()
             if changes.contains(.config) { settings.model.load() }
@@ -328,6 +332,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 case let .closed(reason):
                     timer.invalidate()
                     self.autoFetchTimer?.invalidate()
+                    EventLog.add(repo: self.location, "Disconnected: \(reason)")
                     // コアの理由と同じ `user@host`（同じ見出しで始まれば 2 行目に繰り返さない）。
                     let url = URL(string: self.location)
                     let host = url?.host.map { host in url?.user.map { "\($0)@\(host)" } ?? host } ?? self.location
@@ -355,6 +360,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         autoFetchTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, self.view.window != nil else { return timer.invalidate() }
+                EventLog.add(repo: self.location, "Automatic fetch")
                 self.actions.autoFetch()
             }
         }

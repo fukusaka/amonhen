@@ -2,8 +2,43 @@ import AmonhenKit
 import SwiftUI
 import UIKit
 
+/// 画面の速さの記録（読み直し・差分の読み込みなど）。項目ごとに直近の値を残す（macOS の PerformanceLog と同じ）。
+/// アプリ全体のもの（iPad の窓をまたぐ）。Activity の Performance に出す。
+enum PerformanceLog {
+    private static let keep = 500
+    private(set) static var samples: [String: [Double]] = [:]
+
+    static func record(_ metric: String, ms: Double) {
+        var values = samples[metric, default: []]
+        values.append(ms)
+        if values.count > keep { values.removeFirst(values.count - keep) }
+        samples[metric] = values
+    }
+}
+
+/// 内部の出来事（SSH 先のエンジンが知らせる変化と、それで読み直したもの、自動の fetch、切れたこと）。リポジトリの
+/// 場所ごとに Activity の Events に出す（macOS の EventLog と同じ）。
+enum EventLog {
+    struct Event: Identifiable, Hashable {
+        let id: Int
+        let time: Date
+        let repo: String
+        let text: String
+    }
+
+    private static let keep = 500
+    private static var next = 0
+    private(set) static var events: [Event] = []
+
+    static func add(repo: String, _ text: String) {
+        next += 1
+        events.append(Event(id: next, time: Date(), repo: repo, text: text))
+        if events.count > keep { events.removeFirst(events.count - keep) }
+    }
+}
+
 /// Activity（macOS の Window > Activity）: 実行した git とコマンド（Operations）、戻せる操作の記録（History）、
-/// History のキャッシュ（Cache）。iOS ではサイドバーのページで、このリポジトリのもの。git は SSH 先で動くので、
+/// History のキャッシュ（Cache）、画面の速さ（Performance）、内部の出来事（Events）。iOS ではサイドバーのページで、このリポジトリのもの。git は SSH 先で動くので、
 /// アプリの中の記録（コアのコマンド）に SSH 先のエンジンの記録（`remoteActivity`）を合わせる。
 @Observable
 final class ActivityModel {
@@ -32,6 +67,10 @@ final class ActivityModel {
 
     let repository: Repository
     let host: String?
+    /// 開いた場所（Events を見分ける鍵）。
+    let location: String
+    var metrics: [(name: String, values: [Double])] = []
+    var events: [EventLog.Event] = []
     var records: [Record] = []
     var undoEntries: [UndoEntry] = []
     var cache: CacheInfo?
@@ -44,9 +83,20 @@ final class ActivityModel {
     /// 残るので、毎回は読まない。macOS も操作を終えたときだけ読み直す）。
     @ObservationIgnored private var undoLogAt: UInt64?
 
-    init(repository: Repository, host: String?) {
+    init(repository: Repository, host: String?, location: String) {
         self.repository = repository
         self.host = host
+        self.location = location
+    }
+
+    /// 速さと出来事を写す（アプリの中の記録なので通信しない）。
+    func refreshLocal() {
+        let samples = PerformanceLog.samples.map { (name: $0.key, values: $0.value) }.sorted { $0.name < $1.name }
+        if samples.map(\.name) != metrics.map(\.name) || zip(samples, metrics).contains(where: { $0.values != $1.values }) {
+            metrics = samples
+        }
+        let mine = EventLog.events.filter { $0.repo == location }
+        if mine != events { events = mine }
     }
 
     /// 記録とキャッシュを読み直す（開いている間、1 秒ごと。どちらも読むこと自体は記録に残らない）。操作ログは
@@ -119,11 +169,14 @@ struct ActivityView: View {
         case operations = "Operations"
         case history = "History"
         case cache = "Cache"
+        case performance = "Performance"
+        case events = "Events"
         var id: String { rawValue }
     }
 
     let model: ActivityModel
     @State private var tab = Tab.operations
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var kind = "all"
     @State private var failuresOnly = false
     @State private var filter = ""
@@ -132,17 +185,27 @@ struct ActivityView: View {
     var body: some View {
         List(selection: $selection) {
             Section {
-                Picker("Show", selection: $tab) {
-                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                // iPhone の幅では 5 つの名前が切れるので、メニューで選ぶ。
+                if sizeClass == .compact {
+                    Picker("Show", selection: $tab) {
+                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                } else {
+                    Picker("Show", selection: $tab) {
+                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
             }
             switch tab {
             case .operations: operations
             case .history: history
             case .cache: cacheSection
+            case .performance: performance
+            case .events: eventsSection
             }
         }
         .listStyle(.insetGrouped)
@@ -178,6 +241,7 @@ struct ActivityView: View {
         }
         .task {
             while !Task.isCancelled {
+                model.refreshLocal()
                 await model.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -258,6 +322,49 @@ struct ActivityView: View {
             Text("History Cache")
         } footer: {
             Text("What this repository’s History cache wrote since the app opened it. It writes only what changed.")
+        }
+    }
+
+    @ViewBuilder private var performance: some View {
+        Section {
+            if model.metrics.isEmpty {
+                Text("Nothing measured yet").foregroundStyle(.secondary)
+            }
+            ForEach(model.metrics.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }, id: \.name) { metric in
+                let sorted = metric.values.sorted()
+                let q = { (p: Double) in sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))] }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(metric.name)
+                    HStack(spacing: 10) {
+                        Text("\(sorted.count)×")
+                        Text("p50 \(ms(q(0.5)))")
+                        Text("p95 \(ms(q(0.95)))").foregroundStyle(q(0.95) > 16.7 ? .orange : .secondary)
+                        Text("max \(ms(sorted.last ?? 0))")
+                        Text("last \(ms(metric.values.last ?? 0))")
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            Text("Milliseconds, the last 500 of each since the app started. Orange when p95 exceeds twice a frame (16.7 ms).")
+        }
+    }
+
+    @ViewBuilder private var eventsSection: some View {
+        Section {
+            let shown = model.events.reversed().filter { filter.isEmpty || $0.text.localizedCaseInsensitiveContains(filter) }
+            if shown.isEmpty {
+                Text("No events yet").foregroundStyle(.secondary)
+            }
+            ForEach(shown) { event in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.text)
+                    Text(timeFormatter.string(from: event.time)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            Text("Change notices from the SSH host and the reloads they cause (newest first, up to 500).")
         }
     }
 }
