@@ -44,11 +44,16 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// Commit の続き（Commit and Push・Amend Last Commit。macOS の Commit ▾）。
     private let commitMenuButton = UIButton(configuration: .gray())
     private lazy var commitRow: UIStackView = {
-        let row = UIStackView(arrangedSubviews: [commitButton, commitMenuButton])
+        let row = UIStackView(arrangedSubviews: [commitButton, suggestButton, commitMenuButton])
         row.spacing = 8
         row.alignment = .fill
         return row
     }()
+    /// AI でメッセージを提案する（macOS の ✨）。提案している間は「止める」。
+    private let suggestButton = UIButton(configuration: .gray())
+    private var suggestTask: Task<Void, Never>?
+    /// 入れた提案（そのままもう一度押したら、別の提案を頼む）。
+    private var lastSuggestion: String?
     /// 直前のコミットを直している（macOS の Amend のチェック）。
     private var amending = false
     private let placeholder = UILabel()
@@ -324,6 +329,10 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         ])
         commitButton.setTitle(L("Commit"), for: .normal)
         commitButton.addAction(UIAction { [weak self] _ in self?.commit() }, for: .touchUpInside)
+        suggestButton.configuration?.image = UIImage(systemName: "sparkles")
+        suggestButton.accessibilityLabel = L("Suggest a message with AI")
+        suggestButton.setContentHuggingPriority(.required, for: .horizontal)
+        suggestButton.addAction(UIAction { [weak self] _ in self?.suggestMessage() }, for: .touchUpInside)
         commitMenuButton.configuration?.image = UIImage(systemName: "chevron.down")
         commitMenuButton.showsMenuAsPrimaryAction = true
         commitMenuButton.accessibilityLabel = "More Commit Options"
@@ -815,6 +824,73 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             offset += utf16 + 1
         }
         storage.endEditing()
+    }
+
+    /// stage 済みの変更から、AI にコミットメッセージを書かせて欄に入れる（macOS の ✨）。押し直すと止めて前の文に戻す。
+    private func suggestMessage() {
+        if let task = suggestTask {
+            task.cancel()
+            return
+        }
+        guard let status else { return }
+        let staged = status.items.filter { $0.isStaged && $0.kind != .unmerged }
+        guard !staged.isEmpty else {
+            let alert = UIAlertController(title: L("Couldn’t suggest a commit message"), message: L("No files are staged"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            return present(alert, animated: true)
+        }
+        let repository = self.repository
+        let useCache = lastSuggestion == nil || lastSuggestion != message.text
+        let before = message.text ?? ""
+        setSuggesting(true)
+        suggestTask = Task { [weak self] in
+            do {
+                let (diff, recent) = await Task.detached(priority: .userInitiated) { () -> (String, String) in
+                    var out = ""
+                    for item in staged where out.utf8.count < DiffText.limit {
+                        if let d = try? status.diff(of: item, staged: true) { out += DiffText.make(d, path: item.path) }
+                    }
+                    let recent = Self.recentCommits(repository).prefix(10).map(\.message).joined(separator: "\n---\n")
+                    return (out, recent)
+                }.value
+                let final = try await Assistant.run(
+                    .suggestMessage,
+                    variables: ["diff": diff, "files": staged.map(\.path).joined(separator: "\n"), "recent_messages": recent],
+                    useCache: useCache
+                ) { [weak self] partial in
+                    guard let self, suggestTask != nil, !Task.isCancelled else { return }
+                    putSuggestion(partial)
+                }
+                guard let self else { return }
+                try Task.checkCancellation()
+                putSuggestion(final)
+                lastSuggestion = message.text
+                setSuggesting(false)
+            } catch {
+                guard let self else { return }
+                putSuggestion(before)
+                setSuggesting(false)
+                if !(error is CancellationError) {
+                    let alert = UIAlertController(title: L("Couldn’t suggest a commit message"),
+                                                  message: (error as? Assistant.Failure)?.description ?? error.localizedDescription,
+                                                  preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    present(alert, animated: true)
+                }
+            }
+        }
+    }
+
+    private func setSuggesting(_ on: Bool) {
+        if !on { suggestTask = nil }
+        message.isEditable = !on
+        suggestButton.configuration?.image = UIImage(systemName: on ? "stop.circle" : "sparkles")
+        suggestButton.accessibilityLabel = on ? L("Stop Suggesting") : L("Suggest a message with AI")
+    }
+
+    private func putSuggestion(_ text: String) {
+        message.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        textViewDidChange(message)
     }
 
     private func updateCommitButton() {
