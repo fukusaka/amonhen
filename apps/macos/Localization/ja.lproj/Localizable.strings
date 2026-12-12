@@ -735,6 +735,7 @@
 "(none)" = "（なし）";
 "── Suggestion ──" = "── 提案 ──";
 "Put in the AI’s suggestion (⌘Z to undo)." = "AI の提案を入れました（⌘Z で戻せる）";
+"Put in the AI’s suggestion." = "AI の提案を入れました";
 "Mark Resolved" = "解決済みにする";
 
 /* FileTools.swift */

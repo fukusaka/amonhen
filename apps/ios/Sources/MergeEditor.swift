@@ -442,6 +442,13 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
         choices.append(UIMenu(options: .displayInline, children: [
             UIAction(title: "Magic Merge This Conflict", image: UIImage(systemName: "sparkles")) { [weak self] _ in self?.magicMerge(safe: false, one: true) },
         ]))
+        // AI で解消・解説（macOS の … の Resolve with AI・Explain with AI。選んだコンフリクトについて）。
+        if AssistSettings.assistant != .none {
+            choices.append(UIMenu(options: .displayInline, children: [
+                UIAction(title: L("Resolve with AI"), image: UIImage(systemName: "wand.and.sparkles")) { [weak self] _ in self?.aiResolve() },
+                UIAction(title: L("Explain with AI"), image: UIImage(systemName: "text.bubble")) { [weak self] _ in self?.aiExplain() },
+            ]))
+        }
         let take = UIBarButtonItem(title: "Resolve", menu: UIMenu(title: "This Conflict", children: choices))
         take.isEnabled = enabled && count > 0
         let magic = UIBarButtonItem(image: UIImage(systemName: "sparkles"), primaryAction: UIAction { [weak self] _ in self?.magicMerge(safe: false) })
@@ -565,6 +572,72 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
             replaceResult(with: resolved)
             note.text = nil
         }
+    }
+
+    // MARK: - AI
+
+    /// 選んだコンフリクトの両側と共通の祖先の中身。
+    private func selectedConflictTexts() -> (ours: String, theirs: String, base: String)? {
+        let blocks = Self.blocks(in: result.text)
+        guard blocks.indices.contains(selected) else { return nil }
+        let block = blocks[selected]
+        let base = originalIndex(of: block).flatMap { Self.regionTexts(sides?.base)[safe: $0] } ?? ""
+        return (block.ours, block.theirs, base)
+    }
+
+    private func aiExplain() {
+        guard let texts = selectedConflictTexts() else { return }
+        let path = path, repository = repository
+        AssistantViewController.present(title: L("Conflict Explanation"), from: self) { conversation, onText in
+            try await Assistant.run(
+                .explainConflict, variables: ["path": path, "ours": texts.ours, "theirs": texts.theirs, "base": texts.base],
+                conversation: conversation, repository: repository, onText: onText)
+        }
+    }
+
+    /// AI の解消の提案（`resolveConflict` の JSON）。
+    private struct Proposal: Decodable { let text: String; let reason: String? }
+
+    /// 返事から JSON を取り出して読む（コードの囲みや前後の文は除く）。
+    private static func parseProposal(_ raw: String) -> Proposal? {
+        guard let start = raw.firstIndex(of: "{"), let end = raw.lastIndex(of: "}") else { return nil }
+        return try? JSONDecoder().decode(Proposal.self, from: Data(raw[start...end].utf8))
+    }
+
+    private func aiResolve() {
+        guard let texts = selectedConflictTexts() else { return }
+        let path = path, repository = repository
+        /// 返事を読めたら、ここに入れる（「Result に入れる」で使う）。
+        final class Box: @unchecked Sendable { var proposal: Proposal? }
+        let box = Box()
+        AssistantViewController.present(title: L("Conflict Resolution"), from: self, use: (L("Put in Result"), { [weak self] _ in
+            guard let self, let proposal = box.proposal else { return }
+            applyProposal(proposal.text, ours: texts.ours, theirs: texts.theirs)
+        })) { conversation, onText in
+            let raw = try await Assistant.run(
+                .resolveConflict, variables: ["path": path, "ours": texts.ours, "theirs": texts.theirs, "base": texts.base],
+                conversation: conversation, repository: repository, onText: { _ in })
+            guard let proposal = Self.parseProposal(raw) else {
+                throw Assistant.Failure(description: L("Couldn’t read the reply (not JSON in the expected shape):") + "\n\n\(raw)")
+            }
+            let markers = ["<<<<<<<", "=======", ">>>>>>>", "|||||||"]
+            if proposal.text.components(separatedBy: "\n").contains(where: { line in markers.contains { line.hasPrefix($0) } }) {
+                throw Assistant.Failure(description: L("The suggestion still has conflict markers. Try again.") + "\n\n\(proposal.text)")
+            }
+            box.proposal = proposal
+            let shown = L("Reason: %@", proposal.reason ?? L("(none)")) + "\n\n" + L("── Suggestion ──") + "\n\(proposal.text)"
+            await onText(shown)
+            return shown
+        }
+    }
+
+    /// 提案で、そのコンフリクト（同じ両側の塊）を置き換える。Undo で戻せる。
+    private func applyProposal(_ text: String, ours: String, theirs: String) {
+        let blocks = Self.blocks(in: result.text)
+        guard let block = blocks.first(where: { $0.ours == ours && $0.theirs == theirs }) else { return }
+        let lines = text.isEmpty || text.hasSuffix("\n") ? text : text + "\n"
+        replaceResult(with: (result.text as NSString).replacingCharacters(in: block.range, with: lines))
+        note.text = L("Put in the AI’s suggestion.")
     }
 
     private struct Magic: Decodable { let text: String; let resolved: Int; let remaining: Int }
