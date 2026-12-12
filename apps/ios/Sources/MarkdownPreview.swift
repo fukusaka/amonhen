@@ -481,6 +481,94 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
         return names[lower] ?? lower
     }
 
+    // MARK: - Find
+
+    /// 一致（文字の部品と範囲）。閉じた `<details>` と絵は探さない（macOS と同じ）。
+    private var matches: [(view: UITextView, range: NSRange)] = []
+    /// 色を付ける前の文字（戻すため）。
+    private var unpainted: [ObjectIdentifier: (view: UITextView, text: NSAttributedString)] = [:]
+    private(set) var findCurrent: Int?
+    var findCount: Int { matches.count }
+
+    /// `query` を探して色を付ける。`scroll` なら見えている所から最初の一致へ送る。
+    func find(_ query: String, scroll reveals: Bool) {
+        restore()
+        matches = []
+        findCurrent = nil
+        guard !query.isEmpty else { return }
+        for view in searchable(stack) {
+            let text = (view.attributedText?.string ?? "") as NSString
+            var range = NSRange(location: 0, length: text.length)
+            while range.length > 0 {
+                let hit = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: range)
+                if hit.location == NSNotFound || hit.length == 0 { break }
+                matches.append((view, hit))
+                range = NSRange(location: NSMaxRange(hit), length: text.length - NSMaxRange(hit))
+            }
+        }
+        if reveals, !matches.isEmpty {
+            layoutIfNeeded()
+            let top = scroll.contentOffset.y
+            findCurrent = matches.indices.first { (rect(of: $0)?.minY ?? 0) >= top } ?? 0
+        }
+        paint()
+        if reveals { reveal() }
+    }
+
+    /// 次（`forward`）か前の一致へ。端では反対の端へ回る。
+    func stepFind(forward: Bool) {
+        guard !matches.isEmpty else { return }
+        if let current = findCurrent {
+            findCurrent = (current + (forward ? 1 : matches.count - 1)) % matches.count
+        } else {
+            findCurrent = forward ? 0 : matches.count - 1
+        }
+        paint()
+        reveal()
+    }
+
+    private func searchable(_ view: UIView) -> [UITextView] {
+        if view.isHidden { return [] }
+        if let text = view as? UITextView { return [text] }
+        return view.subviews.flatMap(searchable)
+    }
+
+    private func restore() {
+        for (_, saved) in unpainted { saved.view.attributedText = saved.text }
+        unpainted = [:]
+    }
+
+    private func paint() {
+        restore()
+        for (i, match) in matches.enumerated() {
+            let id = ObjectIdentifier(match.view)
+            if unpainted[id] == nil { unpainted[id] = (match.view, match.view.attributedText ?? NSAttributedString()) }
+            let string = NSMutableAttributedString(attributedString: match.view.attributedText ?? NSAttributedString())
+            let color = i == findCurrent ? UIColor.systemYellow : UIColor.systemYellow.withAlphaComponent(0.35)
+            string.addAttribute(.backgroundColor, value: color, range: match.range)
+            match.view.attributedText = string
+        }
+    }
+
+    /// 一致の枠（流れる部分の座標）。
+    private func rect(of index: Int) -> CGRect? {
+        let (view, range) = matches[index]
+        guard let start = view.position(from: view.beginningOfDocument, offset: range.location),
+              let end = view.position(from: start, offset: range.length),
+              let textRange = view.textRange(from: start, to: end) else { return nil }
+        return view.convert(view.firstRect(for: textRange), to: scroll)
+    }
+
+    private func reveal() {
+        guard let findCurrent else { return }
+        layoutIfNeeded()
+        guard let rect = rect(of: findCurrent), !rect.isNull else { return }
+        let visible = scroll.bounds.height
+        let y = min(max(rect.midY - visible / 2, -scroll.adjustedContentInset.top),
+                    max(scroll.contentSize.height + scroll.adjustedContentInset.bottom - visible, -scroll.adjustedContentInset.top))
+        scroll.setContentOffset(CGPoint(x: 0, y: y), animated: true)
+    }
+
     // MARK: - Links
 
     /// http(s) などのリンクはシステムで開き、リポジトリの中の相対リンクは開かない（iOS では外のアプリに渡せない）。

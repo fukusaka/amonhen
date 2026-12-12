@@ -602,6 +602,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let svg = offersPicture && Self.svgView != "text"
         let mobile = svg && Self.svgView == "mobile"
         let markdown = offersMarkdown && Self.markdownPreview
+        if !markdown { leavePreviewFind() }
         guard (diff.isBinary && ImageCompareView.isImage(path)) || svg || markdown, let source else {
             if tableView.backgroundView is ImageCompareView || tableView.backgroundView is MobileCheckView
                 || tableView.backgroundView is MarkdownPreviewView || tableView.backgroundView?.tag == Self.quickLookTag {
@@ -660,6 +661,9 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                     entries: entries, path: path, top: tableView.tableHeaderView?.frame.height ?? 0, image: image)
                 tableView.isScrollEnabled = false
                 tableView.reloadData()
+                // 整形した Markdown の中を探す（macOS の Preview の Find）。
+                if navigationItem.searchController == nil { setUpFind(placeholder: "Find in Preview") }
+                if !findText.isEmpty { refreshFind(scroll: false) }
             }
         }
     }
@@ -1116,11 +1120,22 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     // MARK: - 差分の中を探す
 
-    private func setUpFind() {
+    private var markdownPreview: MarkdownPreviewView? { tableView.backgroundView as? MarkdownPreviewView }
+
+    /// 整形した Markdown から離れたら、その Find をしまう（縦に並べた差分の Find はそのまま）。
+    private func leavePreviewFind() {
+        guard stackedFiles == nil, navigationItem.searchController != nil else { return }
+        navigationItem.searchController = nil
+        findText = ""
+        currentFind = nil
+        updateFindButtons()
+    }
+
+    private func setUpFind(placeholder: String = "Find in Diff") {
         let search = UISearchController(searchResultsController: nil)
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = "Find in Diff"
+        search.searchBar.placeholder = placeholder
         search.searchBar.autocapitalizationType = .none
         search.searchBar.delegate = self
         search.hidesNavigationBarDuringPresentation = false
@@ -1147,6 +1162,10 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     /// 一致する行を数え直して色を付け直す。`scroll` なら最初の一致（今の一致があればそれ）へ送る。畳んだファイルは探さない。
     private func refreshFind(scroll: Bool) {
+        if let preview = markdownPreview {
+            preview.find(findText, scroll: scroll)
+            return updateFindButtons()
+        }
         guard let diff, message == nil, !findText.isEmpty else {
             findRows = []
             currentFind = nil
@@ -1170,6 +1189,10 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
 
     /// 次（`forward`）か前の一致の行へ送る。端では反対の端へ回る。
     private func stepFind(forward: Bool) {
+        if let preview = markdownPreview {
+            preview.stepFind(forward: forward)
+            return updateFindButtons()
+        }
         guard !findRows.isEmpty else { return }
         let next: Int
         if let current = currentFind {
@@ -1195,10 +1218,11 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         up.accessibilityLabel = "Previous Match"
         let down = UIBarButtonItem(image: UIImage(systemName: "chevron.down"), primaryAction: UIAction { [weak self] _ in self?.stepFind(forward: true) })
         down.accessibilityLabel = "Next Match"
-        up.isEnabled = !findRows.isEmpty
-        down.isEnabled = !findRows.isEmpty
-        let position = currentFind.flatMap { findRows.firstIndex(of: $0) }
-        let count = UIBarButtonItem(title: findRows.isEmpty ? "Not Found" : position.map { "\($0 + 1) of \(findRows.count)" } ?? "\(findRows.count) Found")
+        let total = markdownPreview?.findCount ?? findRows.count
+        up.isEnabled = total > 0
+        down.isEnabled = total > 0
+        let position = markdownPreview.map(\.findCurrent) ?? currentFind.flatMap { findRows.firstIndex(of: $0) }
+        let count = UIBarButtonItem(title: total == 0 ? "Not Found" : position.map { "\($0 + 1) of \(total)" } ?? "\(total) Found")
         count.isEnabled = false
         navigationItem.rightBarButtonItems = [down, up, count]
     }
