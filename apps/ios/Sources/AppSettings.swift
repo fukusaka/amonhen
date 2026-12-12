@@ -181,15 +181,18 @@ final class AppSettingsViewController: UITableViewController {
         }
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 7 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 8 }
+
+    /// AI の節（macOS の Settings > AI）。
+    static let aiSection = 7
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 1, 1, 1][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 1, 1, 1, 4][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        [L("General"), L("History"), L("Theme"), "GitHub", "SSH Hosts", L("Performance"), L("Caches")][section]
+        [L("General"), L("History"), L("Theme"), "GitHub", "SSH Hosts", L("Performance"), L("Caches"), "AI"][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -201,7 +204,57 @@ final class AppSettingsViewController: UITableViewController {
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
             "Writes to .git on the SSH host when a repository opens and after Fetch and Pull, except in repositories git maintenance looks after.",
             L("Opens History right away next time. Cleared, it is read from git again."),
+            aiFooter,
         ][section]
+    }
+
+    /// AI の節の説明: 選んだものが使えなければその理由。
+    private var aiFooter: String {
+        switch AssistSettings.assistant {
+        case .none: L("Explains commits, hunks and conflicts, and suggests commit messages.")
+        case .apple: AppleModel.unavailableReason ?? L("Runs on this device; nothing is sent out.")
+        case .claude, .codex: L("Runs the CLI on the repository’s SSH host, signed in there. The repository’s content goes to the service the CLI uses.")
+        }
+    }
+
+    /// AI の節の行: 使うもの・モデル・言語・プロンプト。
+    private func aiCell(_ cell: UITableViewCell, _ content: inout UIListContentConfiguration, row: Int) {
+        func menu(_ title: String, _ choices: [(String, Bool)], enabled: Bool = true, _ pick: @escaping (Int) -> Void) {
+            content.text = title
+            content.textProperties.color = enabled ? .label : .secondaryLabel
+            let button = UIButton(configuration: .plain())
+            button.showsMenuAsPrimaryAction = true
+            button.changesSelectionAsPrimaryAction = true
+            button.isEnabled = enabled
+            button.menu = UIMenu(children: choices.enumerated().map { index, choice in
+                UIAction(title: choice.0, state: choice.1 ? .on : .off) { [weak self] _ in
+                    pick(index)
+                    self?.tableView.reloadSections([Self.aiSection], with: .none)
+                }
+            })
+            button.sizeToFit()
+            cell.accessoryView = button
+        }
+        let current = AssistSettings.assistant
+        switch row {
+        case 0:
+            menu(L("AI"), AssistantCLI.allCases.map { ($0.title, $0 == current) }) { AssistSettings.assistant = AssistantCLI.allCases[$0] }
+        case 1:
+            let models = current.models
+            if models.isEmpty {
+                menu(L("Model"), [(L("Default"), true)], enabled: false) { _ in }
+            } else {
+                let chosen = AssistSettings.model(current)
+                menu(L("Model"), models.map { ($0.title, $0.id == chosen) }) { AssistSettings.setModel(models[$0].id, for: current) }
+            }
+        case 2:
+            let languages = ["日本語", "English"]
+            menu(L("Language"), languages.map { ($0, $0 == AssistSettings.language) }) { AssistSettings.language = languages[$0] }
+        default:
+            content.text = L("Prompts")
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+        }
     }
 
     /// Theme の節の行（macOS の Settings > Theme の Color Theme と同じ並び）。読み込んだテーマはその後ろに。
@@ -450,6 +503,11 @@ final class AppSettingsViewController: UITableViewController {
             cell.contentConfiguration = content
             return cell
         }
+        if indexPath.section == Self.aiSection {
+            aiCell(cell, &content, row: indexPath.row)
+            cell.contentConfiguration = content
+            return cell
+        }
         if indexPath.section == 3 {
             gitHubCell(cell, &content, row: indexPath.row)
             cell.contentConfiguration = content
@@ -517,6 +575,9 @@ final class AppSettingsViewController: UITableViewController {
             return
         }
         if indexPath.section == Self.themeSection, indexPath.row == 3 { return importTheme() }
+        if indexPath.section == Self.aiSection, indexPath.row == 3 {
+            return navigationController?.pushViewController(PromptsViewController(), animated: true) ?? ()
+        }
         if indexPath.section == Self.themeSection, indexPath.row == 4 + SyntaxTheme.imported.count { return chooseBackdropImage() }
         guard indexPath.section == 1, indexPath.row > 2 else { return }
         HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 3].0)
