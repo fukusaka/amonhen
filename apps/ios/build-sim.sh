@@ -25,6 +25,20 @@ xcrun -sdk iphonesimulator swiftc $flags -parse-as-library -module-name AmonHen 
     -L build/kit -lAmonhenKit -L "$root/target/$target/release" -lamonhen_ffi_c -liconv -lc++ \
     -o "$app/AmonHen" $sources Sources/*.swift
 cp Info.plist "$app/"
+# アイコン: 1024 px の 1 枚から actool が大きさごとの絵を作る（snapshot 版は帯付きの絵。絵は scripts/make-icon.swift --ios）。
+icon=AppIcon
+case "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Info.plist)" in *.snapshot) icon=AppIcon-Snapshot ;; esac
+set_dir=build/Assets.xcassets/AppIcon.appiconset
+rm -rf build/Assets.xcassets
+mkdir -p "$set_dir"
+cp "Icons/$icon.png" "$set_dir/AppIcon.png"
+cat > "$set_dir/Contents.json" <<'JSON'
+{"images":[{"filename":"AppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
+JSON
+xcrun actool --compile "$app" --platform iphonesimulator --minimum-deployment-target 17.0 --app-icon AppIcon \
+    --target-device iphone --target-device ipad --output-partial-info-plist build/icon.plist \
+    --output-format human-readable-text --errors --warnings build/Assets.xcassets >/dev/null
+/usr/libexec/PlistBuddy -c "Merge build/icon.plist" "$app/Info.plist" >/dev/null
 for engine in ${ENGINES:-}; do
     cp "$engine" "$app/Engines/"
 done

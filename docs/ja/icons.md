@@ -188,5 +188,6 @@ swift figures.swift alternatives alternatives-rest.ja.tsv alternatives ../../../
 - [x] VSCode のアクティビティバーの印（1 色で、VSCode が色を付ける）: 二重の山はそのままに、太さ 1.5 の線で描き直し、頂上を座の輪にして外の山は輪の手前で止める。アプリのアイコンの稜線・レーン・座・星を線にした案から選んだ（2 本の線の間の輪は人の形に読め、4 方向の光の星は AI の印）
 - [x] GTK4 のアプリのアイコン: 同じ絵を GNOME の形で（`scripts/make-icon.swift --gnome`。128 の格子で幅 104・角の丸み 8 の角丸の四角、下に厚みの 4 px の暗い縁、影なし、32 px までは淡い星を描かない）。16〜512 の大きさごとに `hicolor` に置く。円（丘と星が切れる）と縁なしの四角から選んだ
 - [x] VSCode 拡張のアイコン（`package.json` の `icon`。VSCode の拡張機能ビューに出る。拡張は Marketplace には出していない）: Windows のアイコンの絵を 256 px で（`scripts/make-icon.swift --vscode`）。VSCode は切り抜かずにそのまま描くので
+- [x] iOS のアプリのアイコン: macOS のアプリのアイコンの絵を四角いっぱいに、角の丸み・影・透明なしで（`scripts/make-icon.swift --ios`）。角は iOS が丸めて切り抜くので。snapshot 版はオレンジの帯付き。`apps/ios/build-sim.sh` が 1024 px の絵を `actool` で入れる
 - [x] 端末の FE の文字: 共通の名前ごとに 1 文字、GNOME 端末・macOS の Terminal・Windows Terminal で確かめた（上の表）。端末の FE ではまだ使っていない
 - [x] VSCode の形式: テーマに従うよう、SVG の写しではなくアイコンのフォント（`contributes.icons`）
