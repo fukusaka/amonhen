@@ -131,7 +131,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | SSH Hosts: + / − の付いたホスト、届かないものは薄く | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: Remote-SSH が受け持つ。 |
 | SSH Hosts > Connection: 状態・Check Connection・エンジン | ✓ | ✓ | ✓ | n/a | n/a | n/a | △ | iOS: Settings の All Repositories on（ホスト名）の Connection に、状態・Check Connection・使っているエンジン・When none fits。使うエンジンは選べない。 |
 | SSH Hosts > Connection: 署名の確かめ方 | ✓ | ✓ | ✓ | n/a | n/a | n/a | n/a | iOS: 端末に gpg・ssh-keygen がない。署名は SSH 先の git と鍵で検証する。 |
-| SSH Hosts > Connection: 探すフォルダー | ✓ | ✓ | ✓ | n/a | n/a | n/a | — |  |
+| SSH Hosts > Connection: 探すフォルダー | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Repositories の画面と同じフォルダ。深さを選び、スワイプで消す。 |
 | SSH Hosts: ホストのすべてのリポジトリの git のページ | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Settings の All Repositories on（ホスト名）に、Author and Signing・Commits・Operations・Working Copy・Keys and Values。SSH 先の ~/.gitconfig に書く。 |
 | SSH Hosts: ホストの Environment Variables（ログインシェルの切り替え） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: Settings の All Repositories on（ホスト名）の Environment Variables に、ログインシェルの切り替えとエンジンの環境変数（検索できる。秘密の値は触れるまで伏せる）。 |
 | ホスト・この機械の列で選ぶパスのシート | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | Windows: Repositories の「リポジトリを追加」「スキャンするフォルダを追加」と SSH 先のフォルダ。ファイル > 開く… と Clone は Windows 標準のダイアログ。 |

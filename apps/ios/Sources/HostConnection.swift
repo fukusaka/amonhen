@@ -10,6 +10,10 @@ struct HostConnectionView: View {
     @State private var state: CheckState = .connected
     @State private var engine: String?
     @State private var push: Bool?
+    /// この SSH 先の探すフォルダ（Repositories の画面と 1 つの設定）。
+    @State private var roots: [ScanRoot] = []
+    @State private var adding = false
+    @State private var newFolder = ""
 
     enum CheckState: Equatable {
         case connected
@@ -41,12 +45,55 @@ struct HostConnectionView: View {
             } footer: {
                 Text("Amon Hen runs its engine on the host: the amonhen on the host’s PATH if it is this build, else one sent earlier, else the one Amon Hen sends.")
             }
+            Section {
+                ForEach(roots, id: \.path) { root in
+                    HStack {
+                        Text(URL(string: root.path)?.path ?? root.path).font(.body.monospaced())
+                        Spacer()
+                        Picker("", selection: Binding(get: { root.depth }, set: { Bookmarks.shared.setDepth($0, of: root.path) })) {
+                            ForEach(1...6, id: \.self) { Text($0 == 1 ? "1 level" : "\($0) levels").tag($0) }
+                        }
+                        .labelsHidden().fixedSize()
+                    }
+                }
+                .onDelete { offsets in offsets.map { roots[$0].path }.forEach(Bookmarks.shared.removeScanRoot) }
+                Button {
+                    // 開いているリポジトリの親を初めの値に（Repositories の画面の追加と同じ）。
+                    let path = URL(string: location)?.path ?? ""
+                    newFolder = path.isEmpty ? "" : (path as NSString).deletingLastPathComponent
+                    adding = true
+                } label: { Label("Add a Folder to Scan…", systemImage: "plus") }
+            } header: {
+                Text("Folders to Scan")
+            } footer: {
+                Text("The engine on the host searches these for repositories, which the Repositories screen lists under each folder.")
+            }
         }
+        .alert("Add a Folder to Scan", isPresented: $adding) {
+            TextField("/path/to/folder", text: $newFolder)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Cancel", role: .cancel) {}
+            Button("Add") {
+                var path = newFolder.trimmingCharacters(in: .whitespaces)
+                while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+                guard path.hasPrefix("/") || path.hasPrefix("~") else { return }
+                Bookmarks.shared.addScanRoot("ssh://\(authority)" + (path.hasPrefix("~") ? "/" + path : path))
+            }
+        } message: {
+            Text("A folder on \(authority). The engine searches up to 3 levels below it.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bookmarksChanged)) { _ in roots = hostRoots }
         .onAppear {
+            roots = hostRoots
             push = Session.push(for: authority)
             let repository = repository
             Task.detached { let found = repository.remoteEngine; await MainActor.run { engine = found } }
         }
+    }
+
+    /// 探すフォルダのうち、この SSH 先のもの（利用者名・ポートまで同じ）。
+    private var hostRoots: [ScanRoot] {
+        Bookmarks.shared.scanRoots.filter { Session.authority(of: $0.path) == authority }
     }
 
     @ViewBuilder private var stateText: some View {
