@@ -132,6 +132,12 @@ final class CommitTreeViewController: UITableViewController {
             page.imageBlobs = { (nil, repository.blob(oid: oid)) }
         }
         page.previewImage = Self.fileReader(repository: repository, commit: commit)
+        // VectorDrawable の色はこのコミットの資源から（前の版は親の資源から。macOS と同じ）。
+        let (repo, at) = (repository, commit)
+        page.drawableSource = { path, data, before, fallback, dark in
+            let commit = before ? (try? repo.resolveCommit(at.map { String(format: "%02x", $0) }.joined() + "^")).flatMap { Data(hex: $0) } ?? at : at
+            return try? repo.vectorDrawable(commit: commit, path: path, data: data, fallback: fallback, dark: dark)
+        }
         navigationController?.pushViewController(page, animated: true)
     }
 

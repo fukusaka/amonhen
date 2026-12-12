@@ -32,11 +32,12 @@ final class ImageCompareView: UIView {
     private let baseCaption: String
 
     /// `top` は上に重なるもの（表の見出しの、見る側の切り替え）の高さ。`decode` は中身を絵にする（SVG は
-    /// `SVGPicture.image`）。
-    init(before: Data?, after: Data?, top: CGFloat = 0, decode: (Data) -> UIImage? = { UIImage(data: $0) }) {
+    /// `SVGPicture.image`）。`notes` は説明の下に添える注意（VectorDrawable の引けなかった色など）。
+    init(before: Data?, after: Data?, top: CGFloat = 0, decode: (Data) -> UIImage? = { UIImage(data: $0) }, notes: [String] = []) {
         let old = before.flatMap(decode), new = after.flatMap(decode)
         canvas = ImageCompareCanvas(before: old, after: new)
         baseCaption = "Before: \(Self.describe(before, old))    →    After: \(Self.describe(after, new))"
+            + notes.map { "\n" + $0 }.joined()
         super.init(frame: .zero)
         backgroundColor = .systemBackground
         let items: [(String, String)] = [

@@ -141,6 +141,16 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     private static var markdownPreview: Bool { UserDefaults.standard.string(forKey: markdownKey) != "diff" }
     /// 整形した Markdown の中の画像を、リポジトリの根からのパスで読む（裏のスレッドで呼ぶ）。nil なら画像は代わりの文。
     var previewImage: ((String) -> Data?)?
+    /// Android の VectorDrawable を絵にする（パス・中身・前の版か・引けない色・暗い外観か。裏のスレッドで呼ぶ）。
+    /// nil なら絵にしない。
+    var drawableSource: ((_ path: String, _ data: Data, _ before: Bool, _ fallback: String, _ dark: Bool) -> VectorDrawablePicture?)?
+    /// 中身を見て VectorDrawable と分かったか（`.xml` は根が `<vector>` のときだけ絵にする）。
+    private var isDrawable = false
+    private var checkedDrawable = false
+    private var offersDrawable: Bool { stackedFiles == nil && isDrawable && drawableSource != nil && blobSource != nil }
+    private static let drawableKey = "WorkingCopyDrawableView"
+    /// VectorDrawable を絵で見せるか（既定は絵。macOS と同じ鍵）。
+    private static var drawablePreview: Bool { UserDefaults.standard.string(forKey: drawableKey) != "diff" }
 
     /// `load` は裏のスレッドで呼ぶ（SSH 先から差分を受け取る）。
     init(path: String, label: String, load: @escaping () throws -> FileDiff) {
@@ -258,6 +268,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         var items = items
         if offersPicture { items.append(pictureButton()) }
         if offersMarkdown { items.append(markdownButton()) }
+        if offersDrawable { items.append(drawableButton()) }
         normalBarItems = all + items
         if findText.isEmpty { navigationItem.rightBarButtonItems = all + items }
     }
@@ -353,6 +364,41 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let button = UIBarButtonItem(image: UIImage(systemName: shown.2), menu: menu)
         button.accessibilityLabel = shown.1
         return button
+    }
+
+    /// VectorDrawable の見せ方（macOS の帯の Diff・Picture）を選ぶボタン。選びは覚える。
+    private func drawableButton() -> UIBarButtonItem {
+        let picture = Self.drawablePreview
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let choices = [(false, text, "doc.plaintext", "Show the XML source"), (true, "Picture", "photo", "Draw the VectorDrawable")]
+        let menu = UIMenu(title: "VectorDrawable", children: choices.map { isPicture, title, image, subtitle in
+            UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPicture == picture ? .on : .off) {
+                [weak self] _ in
+                UserDefaults.standard.set(isPicture ? "picture" : "diff", forKey: Self.drawableKey)
+                self?.refreshPreviewChoice()
+            }
+        })
+        let shown = choices[picture ? 1 : 0]
+        let button = UIBarButtonItem(image: UIImage(systemName: shown.2), menu: menu)
+        button.accessibilityLabel = shown.1
+        return button
+    }
+
+    /// `.xml` の中身を裏で見て、VectorDrawable なら帯にボタンを足し、絵を出す。
+    private func checkDrawable(_ diff: FileDiff) {
+        guard !checkedDrawable, stackedFiles == nil, drawableSource != nil, (path as NSString).pathExtension.lowercased() == "xml",
+              let source = blobSource else { return }
+        checkedDrawable = true
+        let path = path
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (before, after) = source()
+            guard let shown = after ?? before, Repository.isVectorDrawable(path: path, data: shown) else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                isDrawable = true
+                refreshPreviewChoice()
+            }
+        }
     }
 
     private func refreshPreviewChoice() {
@@ -602,8 +648,9 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let svg = offersPicture && Self.svgView != "text"
         let mobile = svg && Self.svgView == "mobile"
         let markdown = offersMarkdown && Self.markdownPreview
+        let drawable = offersDrawable && Self.drawablePreview
         if !markdown { leavePreviewFind() }
-        guard (diff.isBinary && ImageCompareView.isImage(path)) || svg || markdown, let source else {
+        guard (diff.isBinary && ImageCompareView.isImage(path)) || svg || markdown || drawable, let source else {
             if tableView.backgroundView is ImageCompareView || tableView.backgroundView is MobileCheckView
                 || tableView.backgroundView is MarkdownPreviewView || tableView.backgroundView?.tag == Self.quickLookTag {
                 tableView.backgroundView = nil
@@ -618,6 +665,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             return
         }
         if markdown { return showMarkdown(of: diff, source: source) }
+        if drawable { return showDrawable(of: diff, source: source) }
         DispatchQueue.global(qos: .userInitiated).async {
             let (before, after) = source()
             DispatchQueue.main.async { [self] in
@@ -639,6 +687,32 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     }
 
     private static let quickLookTag = 0x514c
+
+    /// VectorDrawable を絵にして、前後を画像の比較で見せる（macOS の Picture）。色の参照はその版の資源から引き、
+    /// 引けない色は今の外観の文字の色で描く。
+    private func showDrawable(of diff: FileDiff, source: @escaping () -> (Data?, Data?)) {
+        guard let draw = drawableSource else { return }
+        let changed = !(diff.added == 0 && diff.removed == 0)
+        let path = path
+        let fallback = MarkdownPreviewView.hex(.label, traitCollection)
+        let dark = traitCollection.userInterfaceStyle == .dark
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (before, after) = source()
+            let old = changed ? before.flatMap { draw(path, $0, true, fallback, dark) } : nil
+            let new = after.flatMap { draw(path, $0, false, fallback, dark) } ?? (changed ? nil : before.flatMap { draw(path, $0, true, fallback, dark) })
+            DispatchQueue.main.async { [self] in
+                guard self.diff === diff, old != nil || new != nil else { return }
+                message = nil
+                showsPicture = true
+                let view = ImageCompareView(
+                    before: old?.svg, after: new?.svg, top: tableView.tableHeaderView?.frame.height ?? 0,
+                    decode: { SVGPicture.image($0) }, notes: (new ?? old)?.notes ?? [])
+                tableView.backgroundView = view
+                tableView.isScrollEnabled = false
+                tableView.reloadData()
+            }
+        }
+    }
 
     /// 整形した Markdown を表の後ろに出す（macOS の Preview）。変えたファイルは、変わったブロックに印を付ける。
     private func showMarkdown(of diff: FileDiff, source: @escaping () -> (Data?, Data?)) {
@@ -746,7 +820,8 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             return Dictionary(uniqueKeysWithValues: hunks.enumerated().map { ($1, $0) })
         }
         updateWhitespaceButton()
-        if !canIgnoreWhitespace, offersPicture || offersMarkdown { setBarItems([wrapButton()]) }
+        if !canIgnoreWhitespace, offersPicture || offersMarkdown || offersDrawable { setBarItems([wrapButton()]) }
+        checkDrawable(diff)
         navigationItem.prompt = diff.added == 0 && diff.removed == 0 ? label : "\(label)  +\(diff.added) −\(diff.removed)"
         if stackedFiles != nil {
             let totals = stackedFiles?.totals ?? (added: 0, removed: 0)

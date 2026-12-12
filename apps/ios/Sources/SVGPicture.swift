@@ -42,6 +42,8 @@ enum SVGPicture {
         }
         let size = target.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } ?? canvas
         // 大きすぎる絵はピクセルを抑える（1 辺 4096 px まで）。
+        // 小さな絵（アイコンなど）は拡大して見るので、長い辺が 1024 ピクセルになるまで細かく描く。
+        let scale = target == nil ? max(scale, min(1024 / max(size.width, size.height), 32)) : scale
         let pixels = max(size.width, size.height) * scale
         let format = UIGraphicsImageRendererFormat()
         format.scale = pixels > 4096 ? scale * 4096 / pixels : scale

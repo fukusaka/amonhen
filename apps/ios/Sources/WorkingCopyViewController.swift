@@ -1410,6 +1410,13 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         // 整形した Markdown の中の画像は作業ツリーから読む（macOS と同じ）。
         let repository = repository
         page.previewImage = { repository.worktreeFile($0) }
+        // VectorDrawable の前は HEAD の資源、後は作業ツリーの資源で描く（macOS と同じ）。
+        page.drawableSource = { path, data, before, fallback, dark in
+            guard let head = (try? repository.resolveCommit("HEAD")).flatMap({ Data(hex: $0) }) else { return nil }
+            return before
+                ? try? repository.vectorDrawable(commit: head, path: path, data: data, fallback: fallback, dark: dark)
+                : try? repository.vectorDrawableInWorktree(head: head, path: path, data: data, fallback: fallback, dark: dark)
+        }
         page.onMoveFile = { [weak self] step in self?.moveFile(by: step) }
         page.fileMenu = { [weak self] in
             (self?.historyMenu(for: item) ?? []) + [UIAction(title: "Copy Path", image: UIImage(systemName: "doc.on.doc")) { _ in
