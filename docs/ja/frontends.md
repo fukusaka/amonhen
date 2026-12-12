@@ -116,7 +116,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| 窓の高さを選んだタブの中身に合わせる | ✓ | ✓ | n/a | n/a | n/a | n/a | — | macOS: macOS 15 以降。14 は手で大きさを変える。<br>GTK4: タブを選んだときと、窓を出している間は 0.4 秒ごとに測る。<br>Windows: 設定は本体の窓の中の 1 ページ（Ctrl+,）で、WinUI のアプリの設定ページと同じく独立した窓ではない。 |
+| 窓の高さを選んだタブの中身に合わせる | ✓ | ✓ | n/a | n/a | n/a | n/a | n/a | macOS: macOS 15 以降。14 は手で大きさを変える。<br>GTK4: タブを選んだときと、窓を出している間は 0.4 秒ごとに測る。<br>Windows: 設定は本体の窓の中の 1 ページ（Ctrl+,）で、WinUI のアプリの設定ページと同じく独立した窓ではない。<br>iOS: Settings はシートで、大きさはシステムが決める |
 | General: 開いたリポジトリをブックマークする | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: 設定のページはない。設定はアプリと `amonhen run` が変え、TUI は読む。マウスの既定は `settings.json` の `tui.mouse`。<br>iOS: Settings（Repositories の画面の ⚙︎）で。 |
 | General: 起動時に開き直す・既定はタブか窓か | — | — | — | n/a | n/a | n/a | — | macOS: いつも開き直し、切り替えはない。<br>GTK4: いつも開き直し、切り替えはない。 |
 | General: 自動で fetch | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode の `git.autofetch` が代わり。<br>Windows: Windows: 失敗はステータスバーに添える。<br>iOS: リポジトリの Settings の This App に Fetch automatically。アプリが前にある間だけ取る。 |
@@ -392,7 +392,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 共有の操作の表（`crates/commands`）から作るメニュー | ✓ | ✓ | ✓ | n/a | n/a | ✓ | — | VSCode: VSCode のコマンドパレットと右クリックのメニューが代わり。<br>TUI: 命令の一覧（`:`）の名前をここから取る。 |
 | メニューバーなしで全部の操作に届く（≡） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | — | GTK4: ≡ のメニューに、メニューバーの File・Edit・View・Navigate・Commit・Window を macOS と同じ項目と並びで置き（Edit の取り消す・カット・コピーなどはフォーカスのある欄に効く）、その後に設定…・Amon Hen について・終了。<br>Windows: タイトルバーの右の ≡ に、メニューバーのメニューをすべて同じ項目と並びで入れ子で置く。設定…（Ctrl+,）は Windows のアプリの習いどおり File の終わりの方に置く。窓にメニューバーの段はない。<br>VSCode: コマンドパレットとコンテキストメニュー。メニューの Commit・Commit and Push・Stage All・Rename Branch…・Set Upstream…・Rebase…・Go to HEAD・Find in History… もコマンドにある。Merge Branches… と Rebase… では History で選んでいるコミットも選べる。<br>TUI: `:` が TUI にあるすべての操作をキーと一緒に並べる。 |
 | キーボードの近道 | ✓ | ✓ | ✓ | n/a | n/a | ✓ | — | GTK4: Linux のデスクトップやほかの操作が使うキーは違う: サイドバーを表示は F9（GNOME のユーティリティの欄のキー）。ブランチを絞り込む・親へ・子へ・New Tag にはない（GNOME が Ctrl+Alt+矢印を、Ubuntu が Ctrl+Alt+T を使い、HIG では Alt+Up が別の意味）。マージエディターの前・次のコンフリクトは Alt+Up・Down。<br>VSCode: VSCode のキー割り当てが代わり。拡張が持つのは Alt+Z（長い行を折り返す）だけで、拡張のコマンドならどれにも割り当てられる。<br>TUI: 独自の 1 文字のキー（表の近道は端末では打てない）。 |
-| メニューと同じ名前のコンテキストメニュー | ✓ | ✓ | ✓ | ✓ | n/a | n/a | — | VSCode: VSCode のメニューの項目は決まった文なので、アプリが入れる名前を除いた同じ言葉（Checkout main… は Checkout…、Delete main… は Delete…）。<br>Windows: History とその変更ファイル・サイドバー・Working Copy・Stashes・File History・Blame。<br>TUI: 操作は選んでいる行へのキー。 |
+| メニューと同じ名前のコンテキストメニュー | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | VSCode: VSCode のメニューの項目は決まった文なので、アプリが入れる名前を除いた同じ言葉（Checkout main… は Checkout…、Delete main… は Delete…）。<br>Windows: History とその変更ファイル・サイドバー・Working Copy・Stashes・File History・Blame。<br>TUI: 操作は選んでいる行へのキー。<br>iOS: 長押しのメニューに名前を入れる（New Branch from …・Checkout … (Detached)…・Push main to origin/main…） |
 | キーボードの近道の窓 | — | ✓ | — | n/a | n/a | ✓ | — | macOS: 代わりに macOS の App Shortcuts で変える。<br>TUI: `?` でフォーカスのある所のキーを並べる。 |
 
 ## ステータスバー
@@ -447,7 +447,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | SSH 先のリポジトリ（ssh 越しのエンジン） | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | ✓ | VSCode: Remote-SSH が拡張をホストで動かす。<br>CLI: `-C ssh://host/path`。<br>TUI: `amonhen tui ssh://host/path`。<br>iOS: 内蔵の SSH で（ssh のコマンドはない）。秘密鍵はアプリが持つ。 |
-| 共有の daemon を通す | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | CLI: `-C daemon:<path>`。<br>TUI: `amonhen tui daemon:<path>`。 |
+| 共有の daemon を通す | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a | CLI: `-C daemon:<path>`。<br>TUI: `amonhen tui daemon:<path>`。<br>iOS: iOS では daemon を動かせない。アプリが自分の接続で SSH 先のエンジンと話す |
 | 合うものがなければホストにエンジンを送る | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | VSCode: 拡張が動くホストで、同梱したエンジンを使う。<br>Windows: 他のアプリと同じく、先に聞く。<br>iOS: ほかのアプリと同じく先に聞く。Send、Always Send to This Host（覚える）、Don’t Send（SSH Hosts の設定がなく戻せないので、この 1 回だけ）。 |
 | Windows の SSH 先 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | iOS: 内蔵の SSH は、scp の取り決めで SSH 先の `scp -t` にエンジンを送る。 |
 | パスワード・パスフレーズを尋ねる askpass のダイアログ | ✓ | ✓ | ✓ | ✓ | n/a | △ | n/a | VSCode: VSCode の入力欄。拡張が git・ssh・共有の daemon に渡すスクリプトから尋ねる。<br>CLI: ダイアログはアプリのもの。<br>TUI: 一番下の行で。Unix だけ。Windows では git の credential helper・ssh-agent・pinentry に任せ、止まったらそう言う。<br>iOS: git は SSH 先でしか動かず、アプリのダイアログは届かない。内蔵の SSH はアプリの鍵でつなぐ |
