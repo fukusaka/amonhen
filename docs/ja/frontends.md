@@ -139,7 +139,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Appearance: History の順・1 行・行の項目・アバター | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `o`・`z` で、その回だけ順と畳み方を変える。<br>iOS: Settings の History で、並び順・1 行の表示・アバター・行の項目。 |
 | Appearance: フォント・グラフの色 | — | — | — | n/a | n/a | n/a | — |  |
 | Theme: 窓の背景（透過とぼかし・背景画像・ツールバーの色・リポジトリごと） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | GTK4: ぼかしはない（GNOME で窓の後ろをぼかせるのは GNOME 51 と GTK 4.24 から。`ext-background-effect-v1` を使うが、アプリはまだ使っていない）。透かすにはコンポジタが要る。<br>Windows: ぼかしの強さは Acrylic で決まっている。 |
-| Theme: 構文と差分の色（内蔵のテーマ・VSCode のテーマ・差分は標準の色） | ✓ | ✓ | ✓ | n/a | n/a | n/a | — | VSCode: VSCode 自身のテーマに従う。<br>Windows: Windows のアプリ モード（明るい・暗い）に合わせ、外観ごとにテーマを選ぶ。<br>TUI: 端末の色に従う。 |
+| Theme: 構文と差分の色（内蔵のテーマ・VSCode のテーマ・差分は標準の色） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode 自身のテーマに従う。<br>Windows: Windows のアプリ モード（明るい・暗い）に合わせ、外観ごとにテーマを選ぶ。<br>TUI: 端末の色に従う。<br>iOS: 明るい・暗い外観それぞれに同じ内蔵のテーマ、ファイルから読み込む VSCode のテーマ、差分の標準の色。Settings > Theme で |
 | Diff & Merge: 開いたときに迷わないコンフリクトを解く | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: ファイルを開くと確かな規則をかける（Settings の This App で切れる）。いくつ解いたかと Undo で戻せることを知らせる。 |
 | Diff & Merge: unified/split・空白・前後の行・折り返し・タブの幅 | — | — | — | — | n/a | n/a | — |  |
 | AI: 使う AI・CLI の場所と版・モデル・言語・リポジトリごとの許可 | ✓ | ✓ | — | — | n/a | — | — | どちらのアプリも CLI のログインの状態は読まない。CLI がなければ、入れてサインインするよう案内する。 |

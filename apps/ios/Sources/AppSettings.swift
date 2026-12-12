@@ -66,7 +66,9 @@ final class AppSettingsViewController: UITableViewController {
     private var hosts: [String] = []
     /// つながらなかった SSH 先（薄く出す）。
     private var unreachable: Set<String> = []
-    private static let hostSection = 3
+    private static let hostSection = 4
+    /// Theme の節（macOS の Settings > Theme の Color Theme）。
+    private static let themeSection = 2
 
     init() {
         super.init(style: .insetGrouped)
@@ -179,26 +181,77 @@ final class AppSettingsViewController: UITableViewController {
         }
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 6 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 7 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 5, hosts.count + 1, 1, 1][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count, 5, hosts.count + 1, 1, 1][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        ["General", "History", "GitHub", "SSH Hosts", "Performance", "Caches"][section]
+        ["General", "History", "Theme", "GitHub", "SSH Hosts", "Performance", "Caches"][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         [
             "Repositories you open are added to Bookmarks on the Repositories screen.",
             "Also in Display in the menu of a long press on the branch name.",
+            "Colors for syntax and diffs, a theme for each appearance. Swipe an imported theme to remove it.",
             "Read with gh on the SSH host, signed in there.",
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
             "Writes to .git on the SSH host when a repository opens and after Fetch and Pull, except in repositories git maintenance looks after.",
             "Opens History right away next time. Cleared, it is read from git again.",
         ][section]
+    }
+
+    /// Theme の節の行（macOS の Settings > Theme の Color Theme と同じ並び）。読み込んだテーマはその後ろに。
+    private func themeCell(_ cell: UITableViewCell, _ content: inout UIListContentConfiguration, row: Int) {
+        func menu(_ title: String, dark: Bool, current: String, _ pick: @escaping (String) -> Void) {
+            content.text = title
+            let button = UIButton(configuration: .plain())
+            button.showsMenuAsPrimaryAction = true
+            button.changesSelectionAsPrimaryAction = true
+            // macOS と同じく System、合う外観のテーマ、ほかの外観のテーマを区切って並べる。
+            let themes = SyntaxTheme.builtIn + SyntaxTheme.imported
+            func actions(_ list: [SyntaxTheme]) -> UIMenu {
+                UIMenu(options: .displayInline, children: list.map { theme in
+                    UIAction(title: theme.name, state: theme.name == current ? .on : .off) { _ in pick(theme.name) }
+                })
+            }
+            button.menu = UIMenu(children: [actions([.system]), actions(themes.filter { $0.dark == dark }),
+                                            actions(themes.filter { $0.dark != dark })])
+            button.sizeToFit()
+            cell.accessoryView = button
+        }
+        switch row {
+        case 0: menu("Light appearance", dark: false, current: ThemeSettings.syntaxThemeLight) { ThemeSettings.syntaxThemeLight = $0 }
+        case 1: menu("Dark appearance", dark: true, current: ThemeSettings.syntaxThemeDark) { ThemeSettings.syntaxThemeDark = $0 }
+        case 2:
+            content.text = "Use standard colors for diffs"
+            let toggle = UISwitch()
+            toggle.isOn = ThemeSettings.diffStandardColors
+            toggle.addAction(UIAction { action in
+                ThemeSettings.diffStandardColors = (action.sender as? UISwitch)?.isOn ?? false
+            }, for: .valueChanged)
+            cell.accessoryView = toggle
+        case 3:
+            content.text = "Import VSCode Theme…"
+            content.textProperties.color = tableView.tintColor
+            cell.selectionStyle = .default
+        default:
+            let theme = SyntaxTheme.imported[row - 4]
+            content.text = theme.name
+            content.secondaryText = theme.dark ? "Dark" : "Light"
+            content.prefersSideBySideTextAndSecondaryText = true
+        }
+    }
+
+    /// VSCode のテーマ（JSON）をファイルから読み込む（macOS の Import VSCode Theme…）。
+    private func importTheme() {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        present(picker, animated: true)
     }
 
     /// GitHub の節の行（macOS の Accounts > GitHub と同じ並び）。
@@ -212,7 +265,7 @@ final class AppSettingsViewController: UITableViewController {
             toggle.isEnabled = enabled
             toggle.addAction(UIAction { [weak self] action in
                 set((action.sender as? UISwitch)?.isOn ?? value)
-                self?.tableView.reloadSections([2], with: .none)
+                self?.tableView.reloadSections([3], with: .none)
             }, for: .valueChanged)
             cell.accessoryView = toggle
         }
@@ -272,7 +325,7 @@ final class AppSettingsViewController: UITableViewController {
             cell.contentConfiguration = content
             return cell
         }
-        if indexPath.section == 4 {
+        if indexPath.section == 5 {
             content.text = "Write commit-graph automatically"
             let toggle = UISwitch()
             toggle.isOn = AppSettings.writeCommitGraph
@@ -281,7 +334,12 @@ final class AppSettingsViewController: UITableViewController {
             cell.contentConfiguration = content
             return cell
         }
-        if indexPath.section == 5 {
+        if indexPath.section == Self.themeSection {
+            themeCell(cell, &content, row: indexPath.row)
+            cell.contentConfiguration = content
+            return cell
+        }
+        if indexPath.section == 6 {
             // キャッシュ（macOS の Performance > Caches の History）: 大きさと Clear。
             let bytes = HistoryCache.size()
             content.text = "History"
@@ -298,7 +356,7 @@ final class AppSettingsViewController: UITableViewController {
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     self?.present(alert, animated: true)
                 }
-                self?.tableView.reloadSections([5], with: .none)
+                self?.tableView.reloadSections([6], with: .none)
             })
             clear.isEnabled = bytes > 0
             clear.sizeToFit()
@@ -306,7 +364,7 @@ final class AppSettingsViewController: UITableViewController {
             cell.contentConfiguration = content
             return cell
         }
-        if indexPath.section == 2 {
+        if indexPath.section == 3 {
             gitHubCell(cell, &content, row: indexPath.row)
             cell.contentConfiguration = content
             return cell
@@ -372,6 +430,7 @@ final class AppSettingsViewController: UITableViewController {
             if indexPath.row == hosts.count { addHost() } else { openHost(hosts[indexPath.row]) }
             return
         }
+        if indexPath.section == Self.themeSection, indexPath.row == 3 { return importTheme() }
         guard indexPath.section == 1, indexPath.row > 2 else { return }
         HistoryDisplay.items.formSymmetricDifference(HistoryDisplay.entries[indexPath.row - 3].0)
         tableView.reloadRows(at: [indexPath], with: .none)
@@ -379,9 +438,18 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
         indexPath.section == Self.hostSection && indexPath.row < hosts.count
+            || indexPath.section == Self.themeSection && indexPath.row > 3
     }
 
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        if indexPath.section == Self.themeSection, indexPath.row > 3 {
+            let name = SyntaxTheme.imported[indexPath.row - 4].name
+            return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Remove") { [weak self] _, _, done in
+                SyntaxTheme.imported.removeAll { $0.name == name }
+                self?.tableView.reloadSections([Self.themeSection], with: .automatic)
+                done(true)
+            }])
+        }
         guard indexPath.section == Self.hostSection, indexPath.row < hosts.count else { return nil }
         let host = hosts[indexPath.row]
         return UISwipeActionsConfiguration(actions: [UIContextualAction(style: .destructive, title: "Forget") { [weak self] _, _, done in
@@ -412,5 +480,26 @@ enum HistoryCache {
         for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] {
             try FileManager.default.removeItem(at: url)
         }
+    }
+}
+
+extension AppSettingsViewController: UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        // macOS と同じく、同じ名前は置き換え、読み込んだテーマをその外観で使う。
+        var failures: [String] = []
+        for url in urls {
+            do {
+                let theme = try SyntaxTheme.importVSCode(url)
+                SyntaxTheme.imported = SyntaxTheme.imported.filter { $0.name != theme.name } + [theme]
+                if theme.dark { ThemeSettings.syntaxThemeDark = theme.name } else { ThemeSettings.syntaxThemeLight = theme.name }
+            } catch {
+                failures.append("Couldn’t read \(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        tableView.reloadSections([Self.themeSection], with: .automatic)
+        guard !failures.isEmpty else { return }
+        let alert = UIAlertController(title: "Couldn’t import the theme", message: failures.joined(separator: "\n"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
     }
 }

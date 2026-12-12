@@ -171,6 +171,10 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         title = (path as NSString).lastPathComponent
         navigationItem.prompt = label
         tableView.register(DiffCell.self, forCellReuseIdentifier: "row")
+        // テーマを変えたら描き直す。
+        NotificationCenter.default.addObserver(forName: .syntaxThemeChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.isViewLoaded { self.tableView.reloadData() } }
+        }
         tableView.separatorStyle = .none
         // Working Copy の差分では、変更の行を押して選ぶ（いくつでも）。行の番号の欄のドラッグはその範囲を
         // stage・unstage する（macOS と同じ）。
@@ -1307,28 +1311,6 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         default: .clear
         }
     }
-}
-
-/// 差分の地の色（macOS の標準の色と同じ）。
-enum DiffPalette {
-    static let added = UIColor.systemGreen.withAlphaComponent(0.16)
-    static let removed = UIColor.systemRed.withAlphaComponent(0.16)
-    static let addedWord = UIColor.systemGreen.withAlphaComponent(0.38)
-    static let removedWord = UIColor.systemRed.withAlphaComponent(0.38)
-    static let hunk = UIColor.systemBlue.withAlphaComponent(0.10)
-}
-
-/// 構文の種類ごとの色（macOS の System のテーマと同じ）。
-enum SyntaxPalette {
-    private static let colors: [Int32: UIColor] = [
-        AmonhenSyntaxSpan_KEYWORD: .systemPink, AmonhenSyntaxSpan_STRING: .systemRed, AmonhenSyntaxSpan_COMMENT: .systemGray,
-        AmonhenSyntaxSpan_NUMBER: .systemPurple, AmonhenSyntaxSpan_FUNCTION: .systemBlue, AmonhenSyntaxSpan_TYPE: .systemTeal,
-        AmonhenSyntaxSpan_CONSTANT: .systemPurple, AmonhenSyntaxSpan_PROPERTY: .systemCyan,
-        AmonhenSyntaxSpan_ATTRIBUTE: .systemOrange, AmonhenSyntaxSpan_TAG: .systemPink, AmonhenSyntaxSpan_OPERATOR: .label,
-        AmonhenSyntaxSpan_VARIABLE: .systemPink, AmonhenSyntaxSpan_ESCAPE: .systemOrange, AmonhenSyntaxSpan_MODULE: .systemBrown,
-    ]
-
-    static func color(_ kind: UInt8) -> UIColor { colors[Int32(kind)] ?? .label }
 }
 
 /// 差分の 1 行。左に前・後の行の番号、右に折り返した行の中身。
