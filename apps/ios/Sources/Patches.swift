@@ -387,8 +387,7 @@ final class PatchDrop: NSObject, UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-        session.hasItemsConforming(toTypeIdentifiers: [UTType.item.identifier])
-            && session.items.allSatisfy { $0.itemProvider.registeredTypeIdentifiers.contains { UTType($0)?.conforms(to: .text) == true || UTType($0)?.conforms(to: .data) == true } }
+        Self.accepts(session)
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -397,16 +396,31 @@ final class PatchDrop: NSObject, UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+        Self.apply(session.items, actions: actions())
+    }
+}
+
+extension PatchDrop {
+    /// アプリの外から運んだものなら受ける。ファイル App から運ぶと、型は `com.apple.DocumentManager.FINode.File` と
+    /// `public.patch-file` のように来て、`public.patch-file` は iOS では文字・データの型と見なされないので、型では
+    /// 絞らない。パッチかどうかは Apply Patch…（ファイルを選んだときと同じ）が確かめる。中にドロップを受ける表が
+    /// あるところ（History）でも、表がこれで外からのものを受けて `apply` に渡す。
+    static func accepts(_ session: UIDropSession) -> Bool {
+        session.localDragSession == nil && session.hasItemsConforming(toTypeIdentifiers: [UTType.item.identifier])
+    }
+
+    /// 落としたファイルを一時の場所に写して Apply Patch… に渡す。
+    static func apply(_ items: [UIDragItem], actions: RepositoryActions?) {
+        guard let actions else { return }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dropped-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let group = DispatchGroup()
         let lock = NSLock()
         var copied: [URL] = []
-        for item in session.items {
+        for item in items {
             group.enter()
             let provider = item.itemProvider
-            let type = provider.registeredTypeIdentifiers.first ?? UTType.data.identifier
-            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+            provider.loadFileRepresentation(forTypeIdentifier: fileType(of: provider)) { url, _ in
                 defer { group.leave() }
                 guard let url else { return }
                 let target = folder.appendingPathComponent(provider.suggestedName.map { name in
@@ -419,10 +433,19 @@ final class PatchDrop: NSObject, UIDropInteractionDelegate {
                 }
             }
         }
-        group.notify(queue: .main) { [actions] in
-            guard !copied.isEmpty, let actions = actions() else { return }
+        group.notify(queue: .main) { [weak actions] in
+            guard !copied.isEmpty, let actions else { return }
             actions.applyPatches(copied: copied)
         }
+    }
+
+    /// ファイルとして読む型: データか文字の型、なければファイル App が付ける内向きの型（`com.apple.DocumentManager.…`）
+    /// でない型、それもなければ最初の型。
+    static func fileType(of provider: NSItemProvider) -> String {
+        let types = provider.registeredTypeIdentifiers
+        return types.first { UTType($0).map { $0.conforms(to: .data) || $0.conforms(to: .text) } ?? false }
+            ?? types.first { !$0.hasPrefix("com.apple.DocumentManager.") }
+            ?? types.first ?? UTType.data.identifier
     }
 }
 

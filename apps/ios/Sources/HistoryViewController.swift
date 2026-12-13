@@ -1230,18 +1230,26 @@ extension HistoryViewController: UITableViewDragDelegate, UITableViewDropDelegat
     }
 
     func tableView(_ tableView: UITableView, canHandle session: UIDropSession) -> Bool {
-        session.localDragSession != nil && session.items.first?.localObject is String
+        // 表がドロップを受けると窓の受け口（PatchDrop）まで届かないので、外から運んだファイルもここで受ける。
+        (session.localDragSession != nil && session.items.first?.localObject is String) || PatchDrop.accepts(session)
     }
 
     func tableView(
         _ tableView: UITableView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath destination: IndexPath?
     ) -> UITableViewDropProposal {
-        guard session.localDragSession != nil else { return UITableViewDropProposal(operation: .forbidden) }
+        guard session.localDragSession != nil else {
+            // 外からのファイルはパッチとして当てる（窓に落としたときと同じ）。行の位置は関係ない。
+            return UITableViewDropProposal(operation: PatchDrop.accepts(session) ? .copy : .forbidden)
+        }
         // 行の間なら並べ替え、行の上ならまとめる（どちらになるかは表が指の位置で決める）。
         return UITableViewDropProposal(operation: .move, intent: .automatic)
     }
 
     func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
+        if coordinator.session.localDragSession == nil {
+            PatchDrop.apply(coordinator.items.map(\.dragItem), actions: actions)
+            return
+        }
         guard let actions, let history, let dragged = coordinator.items.first?.dragItem.localObject as? String else { return }
         let onto = coordinator.proposal.intent == .insertIntoDestinationIndexPath
         // 行の間に落としたとき、表が返す位置は運んだ行を抜いた後の位置なので、抜く前の位置に直す。
