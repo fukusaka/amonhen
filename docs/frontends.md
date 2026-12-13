@@ -361,7 +361,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Explain a diff hunk | ✓ | ✓ | — | — | — | — | ✓ |  |
 | Explain a hunk from ✨ on its header | ✓ | ✓ | — | — | — | — | ✓ |  |
 | Ask follow-up questions in the AI panel | ✓ | ✓ | — | — | — | — | ✓ |  |
-| AI conversations beside the main view (right column or floating card) | ✓ | — | — | — | — | — | ✓ |  |
+| AI conversations beside the main view (right column or floating card) | ✓ | — | — | — | — | — | ✓ | iOS: On iPhone, a sheet. |
 | New AI conversations with free questions about the repository | ✓ | — | — | — | — | — | ✓ |  |
 | AI reads the repository's files (whole file of an explained hunk, read-only tools) | ✓ | — | — | — | — | — | ✓ |  |
 | Attach the selected commit, changes or files to an AI question | ✓ | — | — | — | — | — | ✓ |  |
