@@ -142,12 +142,12 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Theme: 構文と差分の色（内蔵のテーマ・VSCode のテーマ・差分は標準の色） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode 自身のテーマに従う。<br>Windows: Windows のアプリ モード（明るい・暗い）に合わせ、外観ごとにテーマを選ぶ。<br>TUI: 端末の色に従う。<br>iOS: 明るい・暗い外観それぞれに同じ内蔵のテーマ、ファイルから読み込む VSCode のテーマ、差分の標準の色。Settings > Theme で |
 | Diff & Merge: 開いたときに迷わないコンフリクトを解く | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: ファイルを開くと確かな規則をかける（Settings の This App で切れる）。いくつ解いたかと Undo で戻せることを知らせる。 |
 | Diff & Merge: unified/split・空白・前後の行・折り返し・タブの幅 | — | — | — | — | n/a | n/a | — |  |
-| AI: 使う AI・CLI の場所と版・モデル・言語・リポジトリごとの許可 | ✓ | ✓ | — | — | n/a | — | △ | どちらのアプリも CLI のログインの状態は読まない。CLI がなければ、入れてサインインするよう案内する。<br>iOS: 端末の Apple Intelligence か、リポジトリの SSH 先の Claude Code・Codex。モデルと言語。CLI の場所・版、リポジトリごとの許可はない。 |
+| AI: 使う AI・CLI の場所と版・モデル・言語・リポジトリごとの許可 | ✓ | ✓ | — | — | n/a | — | △ | どちらのアプリも CLI のログインの状態は読まない。CLI がなければ、入れてサインインするよう案内する。<br>iOS: 端末の Apple Intelligence か、リポジトリの SSH 先の Claude Code・Codex。モデル・言語・リポジトリごとの許可。CLI の場所・版はない（CLI は SSH 先で探す）。 |
 | 目的ごとの AI のプロンプト（編集・既定に戻す・試す） | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | AI のプロンプト: 目的ごとのタブ、その場で編集 | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | Performance: commit-graph・共有の daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | △ | VSCode: VSCode の設定の `amonhen.writeCommitGraph`・`amonhen.daemon.enabled`・`amonhen.daemon.path`。<br>iOS: Settings に Write commit-graph automatically（開いたときと Fetch・Pull の後に SSH 先で書く）。共有の daemon はない |
 | Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | n/a | GTK4: Linux・BSD では、エンジンを git の fsmonitor の hook（`amonhen fsmonitor-watchman`）にして Watchman を使う。Watchman がないか、git が 2.26 より古い（hook の版 2 がない）と押せない。<br>VSCode: VSCode の設定の `amonhen.fsmonitor`（既定はオン）。<br>iOS: リポジトリは SSH 先だけで、端末では git を動かさない。 |
-| Performance: 永続キャッシュの場所・大きさ・消す | ✓ | ✓ | ✓ | — | △ | n/a | △ | History と AI の結果を 1 行ずつ、大きさと「消す」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。<br>iOS: Settings の Caches に History の大きさと Clear（AI はない）。キャッシュはアプリの Caches のフォルダの中で、場所は変えない |
+| Performance: 永続キャッシュの場所・大きさ・消す | ✓ | ✓ | ✓ | — | △ | n/a | △ | History と AI の結果を 1 行ずつ、大きさと「消す」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。<br>iOS: Settings の Caches に History と AI の結果を、それぞれ大きさと Clear つきで。キャッシュはアプリの Caches のフォルダの中で、場所は変えない |
 | 設定の変更の Undo・Redo | △ | △ | △ | n/a | n/a | n/a | △ | macOS: Git のページとリポジトリの設定だけ。<br>GTK4: Git のページとリポジトリの設定だけ。<br>Windows: Git のページとリポジトリの設定だけ（文字の欄の外で Ctrl+Z・Ctrl+Shift+Z）。<br>iOS: リポジトリの設定と SSH 先のすべてのリポジトリの設定だけ。ページの上の Undo（長押しで Redo）、⌘Z・3 本指 |
 
 ## 4. リポジトリの設定
@@ -350,7 +350,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Claude Code と Codex | ✓ | ✓ | — | — | — | — | — |  |
+| Claude Code と Codex | ✓ | ✓ | — | — | — | — | △ | iOS: リポジトリの SSH 先で、読むだけのツールで動かす（Claude Code には Read・Grep・Glob、Codex は読むだけのサンドボックス）。 |
 | Apple Intelligence（端末の中） | ✓ | n/a | — | n/a | n/a | — | ✓ |  |
 | コミットのメッセージを翻訳 | ✓ | ✓ | — | — | — | — | — |  |
 | 1 回で訳す（件名の行末の「訳す」、ショートカット） | ✓ | ✓ | — | — | — | — | — |  |
@@ -391,7 +391,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | 共有の操作の表（`crates/commands`）から作るメニュー | ✓ | ✓ | ✓ | n/a | n/a | ✓ | △ | VSCode: VSCode のコマンドパレットと右クリックのメニューが代わり。<br>TUI: 命令の一覧（`:`）の名前をここから取る。<br>iOS: iPad のメニューバーに View・Navigate・Repository・Window の項目を macOS と同じ名前・ショートカット・並びで置く。表から生成せず書き写したもので、iOS にある操作だけ |
 | メニューバーなしで全部の操作に届く（≡） | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ | GTK4: ≡ のメニューに、メニューバーの File・Edit・View・Navigate・Commit・Window を macOS と同じ項目と並びで置き（Edit の取り消す・カット・コピーなどはフォーカスのある欄に効く）、その後に設定…・Amon Hen について・終了。<br>Windows: タイトルバーの右の ≡ に、メニューバーのメニューをすべて同じ項目と並びで入れ子で置く。設定…（Ctrl+,）は Windows のアプリの習いどおり File の終わりの方に置く。窓にメニューバーの段はない。<br>VSCode: コマンドパレットとコンテキストメニュー。メニューの Commit・Commit and Push・Stage All・Rename Branch…・Set Upstream…・Rebase…・Go to HEAD・Find in History… もコマンドにある。Merge Branches… と Rebase… では History で選んでいるコミットも選べる。<br>TUI: `:` が TUI にあるすべての操作をキーと一緒に並べる。<br>iOS: iPad のメニューバーの操作は画面にもある。サイドバーの行とその長押しのメニュー、ブランチ名（長押しで Go to HEAD）、Fetch の長押しのメニュー（Refresh・Rebuild History・Verify Signatures Again・bundle・Clone…・Apply Patch…）、ツールバーの Undo。Settings… は Repositories の画面 |
-| キーボードの近道 | ✓ | ✓ | ✓ | n/a | n/a | ✓ | △ | GTK4: Linux のデスクトップやほかの操作が使うキーは違う: サイドバーを表示は F9（GNOME のユーティリティの欄のキー）。ブランチを絞り込む・親へ・子へ・New Tag にはない（GNOME が Ctrl+Alt+矢印を、Ubuntu が Ctrl+Alt+T を使い、HIG では Alt+Up が別の意味）。マージエディターの前・次のコンフリクトは Alt+Up・Down。<br>VSCode: VSCode のキー割り当てが代わり。拡張が持つのは Alt+Z（長い行を折り返す）だけで、拡張のコマンドならどれにも割り当てられる。<br>TUI: 独自の 1 文字のキー（表の近道は端末では打てない）。<br>iOS: iPad でハードウェアキーボードがあるとき。メニューバー（Show Sidebar・Wrap Long Lines・Filter Branches…・Find in History…・New Tag…・Settings… など）とコミットの欄・差分に macOS と同じキー。Merge…・Rebase…・Quick Open…・Show AI は iOS に操作としてないのでキーもない |
+| キーボードの近道 | ✓ | ✓ | ✓ | n/a | n/a | ✓ | △ | GTK4: Linux のデスクトップやほかの操作が使うキーは違う: サイドバーを表示は F9（GNOME のユーティリティの欄のキー）。ブランチを絞り込む・親へ・子へ・New Tag にはない（GNOME が Ctrl+Alt+矢印を、Ubuntu が Ctrl+Alt+T を使い、HIG では Alt+Up が別の意味）。マージエディターの前・次のコンフリクトは Alt+Up・Down。<br>VSCode: VSCode のキー割り当てが代わり。拡張が持つのは Alt+Z（長い行を折り返す）だけで、拡張のコマンドならどれにも割り当てられる。<br>TUI: 独自の 1 文字のキー（表の近道は端末では打てない）。<br>iOS: iPad でハードウェアキーボードがあるとき。メニューバー（Show Sidebar・Wrap Long Lines・Filter Branches…・Find in History…・New Tag…・Settings… など）とコミットの欄・差分に macOS と同じキー、Show AI（⌥⌘0）。Merge…・Rebase…・Quick Open… は iOS に操作としてないのでキーもない |
 | メニューと同じ名前のコンテキストメニュー | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | VSCode: VSCode のメニューの項目は決まった文なので、アプリが入れる名前を除いた同じ言葉（Checkout main… は Checkout…、Delete main… は Delete…）。<br>Windows: History とその変更ファイル・サイドバー・Working Copy・Stashes・File History・Blame。<br>TUI: 操作は選んでいる行へのキー。<br>iOS: 長押しのメニューに名前を入れる（New Branch from …・Checkout … (Detached)…・Push main to origin/main…） |
 | キーボードの近道の窓 | — | ✓ | — | n/a | n/a | ✓ | — | macOS: 代わりに macOS の App Shortcuts で変える。<br>TUI: `?` でフォーカスのある所のキーを並べる。 |
 
