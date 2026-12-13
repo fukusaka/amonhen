@@ -188,6 +188,10 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
         row.alignment = .center
         attachButton.setContentHuggingPriority(.required, for: .horizontal)
         sendButton.setContentHuggingPriority(.required, for: .horizontal)
+        // 欄の幅は案内の文の長さで決まるので、狭いときは欄を縮め、ボタンを押し出さない。
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        attachButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        sendButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         chips.axis = .horizontal
         chips.spacing = 6
         chips.translatesAutoresizingMaskIntoConstraints = false
