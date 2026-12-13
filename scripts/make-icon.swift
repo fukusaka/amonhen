@@ -9,7 +9,8 @@
 // アイコン（apps/gtk4/data/icons の <大きさ>x<大きさ>/apps/io.github.fukusaka.amonhen.png）。--vscode では VSCode 拡張の
 // アイコン（apps/vscode/media/icon.png、256 px。拡張機能ビューに出る。絵は Windows と同じ枠で、VSCode は切り抜かずに
 // そのまま描くので、枠いっぱいに影なしで描く）。--ios では iOS のアプリの AppIcon.png・AppIcon-Snapshot.png（apps/ios/Icons、
-// 1024 px）。iOS は角を自分で丸めて切り抜くので、四角いっぱいに角を丸めず、影も透明もなしで描く。
+// 1024 px）。iOS は角を自分で丸めて切り抜くので、四角いっぱいに角を丸めず、影も透明もなしで描く。iOS の絵はホーム画面の
+// 小さな大きさで読めるよう、同じ図柄を絞って描く（drawIOS）。
 //
 // 図柄: Amon Hen（見張りの座）にちなみ、夜の丘の稜線を git のレーン（分かれて合流する 2 本）で描き、
 // 頂上の座に光る点（見る目）を置く。空には淡い北斗七星とカシオペヤ座、その間に光る星（北極星の役）。macOS のアイコンの枠（1024 の中の 824 の角の丸い四角）に合わせる。
@@ -45,24 +46,23 @@ func draw(_ ctx: CGContext, snapshot: Bool, stars: Bool = true) {
         drawGnome(ctx, stars: stars)
         return
     }
-    let body = CGRect(x: 100, y: 100, width: 824, height: 824)
     if ios {
-        // 枠（100〜924）を 1024 いっぱいに広げる（角は iOS が丸める）。
-        let scale: CGFloat = 1024 / 824
-        ctx.translateBy(x: -100 * scale, y: -100 * scale)
-        ctx.scaleBy(x: scale, y: scale)
-    } else if fullBleed {
+        drawIOS(ctx, snapshot: snapshot)
+        return
+    }
+    let body = CGRect(x: 100, y: 100, width: 824, height: 824)
+    if fullBleed {
         // 枠（100〜924）を 1024 の中の 16〜1008 に広げる。
         let scale: CGFloat = 992 / 824
         ctx.translateBy(x: 16 - 100 * scale, y: 16 - 100 * scale)
         ctx.scaleBy(x: scale, y: scale)
     }
-    let radius: CGFloat = ios ? 0 : fullBleed ? 130 : 185
+    let radius: CGFloat = fullBleed ? 130 : 185
     let shape = CGPath(roundedRect: body, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
     // 影（アイコンの枠の外に薄く）。Windows と VSCode では付けない。
     ctx.saveGState()
-    if !fullBleed && !ios {
+    if !fullBleed {
         ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 20, color: color(0x000000, 0.22))
     }
     ctx.addPath(shape)
@@ -242,6 +242,101 @@ func scene(_ ctx: CGContext, stars: Bool) {
     ctx.addPath(star)
     ctx.setFillColor(color(0xFFE9A8))
     ctx.fillPath()
+}
+
+/// iOS のアイコン: ホーム画面の小さな大きさ（40〜60pt）で読めるよう、同じ図柄を絞って描く。稜線を 2 本のレーン
+/// （本流が山の形、枝が下を回って合流）と点 4 つにし、線を太く、星を大きくする。淡い星座は描かない（にじむだけ）。
+/// 四角いっぱいに描き、角は iOS が丸める。レーンと丘は端の外まで延ばす。
+func drawIOS(_ ctx: CGContext, snapshot: Bool) {
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let sky = CGGradient(colorsSpace: space, colors: [color(0x33427A), color(0x0B1022)] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(sky, start: CGPoint(x: 512, y: 0), end: CGPoint(x: 512, y: 1024), options: [])
+
+    // 本流の折れ線（頂上で折れ、左右の下の端の外へ）。丘はこの線の下を塗る。
+    let summit = CGPoint(x: 512, y: 450)
+    let ends = (CGPoint(x: -60, y: 990), CGPoint(x: 1084, y: 990))
+    let hill = CGMutablePath()
+    hill.addLines(between: [ends.0, summit, ends.1, CGPoint(x: 1084, y: 1084), CGPoint(x: -60, y: 1084)])
+    hill.closeSubpath()
+    ctx.saveGState()
+    ctx.addPath(hill)
+    ctx.clip()
+    let ground = CGGradient(colorsSpace: space, colors: [color(0x2E3C70), color(0x111833)] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(ground, start: summit, end: CGPoint(x: 512, y: 1024), options: [])
+    ctx.restoreGState()
+
+    // 星の光と、淡い星を少しだけ。
+    let star = CGPoint(x: 512, y: 245)
+    let glow = CGGradient(colorsSpace: space, colors: [color(0xFFD98A, 0.45), color(0xFFD98A, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(glow, startCenter: star, startRadius: 0, endCenter: star, endRadius: 300, options: [])
+    for (x, y, r) in [(CGFloat(250), CGFloat(215), CGFloat(8)), (780, 185, 7), (830, 345, 6), (190, 385, 6)] {
+        ctx.setFillColor(color(0xFFFFFF, 0.55))
+        ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+    }
+
+    // レーン: 枝（緑）が本流の左の点で分かれ、下を回って右の点で合流する。
+    let a = CGPoint(x: 330, y: 620), b = CGPoint(x: 694, y: 620), low = CGPoint(x: 512, y: 745)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    let branch = CGMutablePath()
+    branch.move(to: a)
+    branch.addCurve(to: low, control1: CGPoint(x: 375, y: 730), control2: CGPoint(x: 440, y: 745))
+    branch.addCurve(to: b, control1: CGPoint(x: 584, y: 745), control2: CGPoint(x: 649, y: 730))
+    ctx.addPath(branch)
+    ctx.setStrokeColor(color(0x5FD38D))
+    ctx.setLineWidth(40)
+    ctx.strokePath()
+    let main = CGMutablePath()
+    main.addLines(between: [ends.0, summit, ends.1])
+    ctx.addPath(main)
+    ctx.setStrokeColor(color(0x6FB6FF))
+    ctx.setLineWidth(44)
+    ctx.strokePath()
+
+    func node(_ p: CGPoint, _ fill: CGColor, radius: CGFloat) {
+        ctx.setFillColor(color(0x101733))
+        ctx.fillEllipse(in: CGRect(x: p.x - radius - 14, y: p.y - radius - 14, width: (radius + 14) * 2, height: (radius + 14) * 2))
+        ctx.setFillColor(fill)
+        ctx.fillEllipse(in: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2))
+    }
+    node(a, color(0x6FB6FF), radius: 42)
+    node(b, color(0x6FB6FF), radius: 42)
+    node(low, color(0x5FD38D), radius: 38)
+    // 頂上の座: 光る大きな点（見る目）と白い芯。
+    node(summit, color(0xFFD66B), radius: 62)
+    ctx.setFillColor(color(0xFFF6D8))
+    ctx.fillEllipse(in: CGRect(x: summit.x - 24, y: summit.y - 24, width: 48, height: 48))
+
+    // 四方に光る星。
+    let shape = CGMutablePath()
+    for i in 0..<8 {
+        let angle = CGFloat(i) * .pi / 4 - .pi / 2 + 3 * .pi / 180
+        let r: CGFloat = i % 2 == 0 ? 120 : 26
+        let p = CGPoint(x: star.x + cos(angle) * r, y: star.y + sin(angle) * r)
+        if i == 0 { shape.move(to: p) } else { shape.addLine(to: p) }
+    }
+    shape.closeSubpath()
+    ctx.addPath(shape)
+    ctx.setFillColor(color(0xFFE9A8))
+    ctx.fillPath()
+
+    // snapshot 版: 右下の角に細い帯（角の丸みで切れない位置）。
+    if snapshot {
+        ctx.saveGState()
+        ctx.translateBy(x: 838, y: 838)
+        ctx.rotate(by: -.pi / 4)
+        ctx.setFillColor(color(0xFF8A3D))
+        ctx.fill(CGRect(x: -300, y: -38, width: 600, height: 76))
+        let text = NSAttributedString(string: "SNAPSHOT", attributes: [
+            .font: NSFont.systemFont(ofSize: 40, weight: .heavy), .foregroundColor: NSColor.white,
+        ])
+        let line = CTLineCreateWithAttributedString(text)
+        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.textPosition = CGPoint(x: -width / 2, y: -14)
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+    }
 }
 
 /// GNOME（GTK4）のアイコン: 128 の格子（1024 では 8 倍）の角丸の四角（104、角の丸み 8）。影は付けず、面の下に
