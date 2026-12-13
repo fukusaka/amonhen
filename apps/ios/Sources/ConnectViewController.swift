@@ -35,6 +35,12 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// ⇧⌘O（macOS の Quick Open…）: 絞り込みの欄に入る。
+    @objc func keyQuickOpen() {
+        search.isActive = true
+        DispatchQueue.main.async { [search] in search.searchBar.becomeFirstResponder() }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Repositories"

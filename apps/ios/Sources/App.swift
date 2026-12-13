@@ -64,6 +64,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 key(L("New Tag…"), "t", [.command, .alternate], #selector(R.keyNewTag)),
             ]),
             section([
+                key("Merge…", "m", [.command, .alternate], #selector(R.keyMerge)),
+                key("Rebase…", "r", [.command, .alternate], #selector(R.keyRebase)),
                 key(L("Apply Patch…"), nil, [], #selector(R.keyApplyPatch)),
                 key(L("Save Repository as Bundle…"), nil, [], #selector(R.keySaveBundle)),
                 key(L("Fetch from Bundle…"), nil, [], #selector(R.keyFetchBundle)),
@@ -75,6 +77,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             section([key("Undo…", "z", [.command, .alternate], #selector(R.keyUndo))]),
             section([key(L("Repository Settings"), ";", .command, #selector(R.keySettings))]),
         ])
+        // Quick Open（macOS の File メニュー）。iOS では Repositories の画面の絞り込みの欄に入る。
+        builder.insertChild(section([key("Quick Open…", "o", [.command, .shift], #selector(ConnectViewController.keyQuickOpen))]),
+                            atStartOfMenu: .file)
         // アプリの設定（macOS の Settings…）。
         builder.insertSibling(UIMenu(options: .displayInline, children: [key(L("Settings…"), ",", .command, #selector(R.keyAppSettings))]),
                               afterMenu: .about)

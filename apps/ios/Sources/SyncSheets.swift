@@ -640,9 +640,9 @@ final class RepositoryActions {
         item.rightBarButtonItems = ToolbarTool.chosen.reversed().compactMap { tools[$0] } + [spinner].compactMap { $0 }
     }
 
-    /// Merge・Rebase のボタン: 取り込むブランチを選んでから、それぞれの確認に進む（macOS のツールバーの
+    /// Merge・Rebase のボタンとメニュー（⌥⌘M・⌥⌘R）: 取り込むブランチを選んでから、それぞれの確認に進む（macOS のツールバーの
     /// Merge・Rebase。iOS で選べるのはブランチ）。
-    private func chooseAndIntegrate(rebase: Bool) {
+    func chooseAndIntegrate(rebase: Bool) {
         guard let current = status?.branch else {
             return inform(rebase ? "Can’t Rebase" : "Can’t Merge", "HEAD is detached. Switch to a branch first.")
         }
