@@ -316,6 +316,12 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
                 guard let self, !Task.isCancelled else { return }
                 // 失敗した問いは問答から外す（続けて聞くときに送らない）。続けての問いなら欄に戻す。
                 let failed = turns.removeLast()
+                if failed.question == nil, turns.isEmpty, fromAction, error is CancellationError {
+                    // ✨ の最初の問い合わせを確認でやめた（キャンセル・このリポジトリでは使わない）: 空の会話を残さない。
+                    setRunning(false)
+                    onUsed?(self)
+                    return
+                }
                 if !(error is CancellationError) { failure = (error as? Assistant.Failure)?.description ?? "\(error)" }
                 if let question = failed.question, (field.text ?? "").isEmpty { field.text = question }
                 if failed.question == nil, turns.isEmpty, !fromAction {
