@@ -433,6 +433,10 @@ final class RepositoryActions {
 
     init(repository: Repository) {
         self.repository = repository
+        // ほかの窓で選び直しても並べ直す。
+        NotificationCenter.default.addObserver(forName: ToolbarTool.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.bars.compactMap(\.item).forEach { self?.layout($0) } }
+        }
     }
 
     /// `item` のバーにボタンを置く（今の状態は `refresh` で入れる）。
@@ -551,6 +555,12 @@ final class RepositoryActions {
                         self?.chooseAndApplyPatches()
                     },
                 ]),
+                // ツールバーのボタンを選ぶ（macOS の View > Customize Toolbar…。タッチではここから）。
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: L("Customize Toolbar…"), image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in
+                        self?.customizeToolbar()
+                    },
+                ]),
             ]))
         // detached HEAD では Pull・Push はできない。macOS は押せなくして理由をツールチップに出すが、タッチでは
         // 押せないボタンの理由を読めないので、薄く描いたまま押せるようにし、押したら理由を言う。
@@ -604,7 +614,55 @@ final class RepositoryActions {
             right.append(UIBarButtonItem(customView: stack))
         }
         item.leftBarButtonItems = [branch]
-        item.rightBarButtonItems = right
+        // 並べるボタンとその順は Customize Toolbar… で選ぶ（macOS のツールバーのカスタマイズと同じ。どの窓でも同じ）。
+        // 右から並ぶので逆にし、実行中の印はいちばん左に置く。
+        let spinner = running > 0 ? right.last : nil
+        let ai = right.first.flatMap { $0.accessibilityLabel == L("Show AI") ? $0 : nil }
+        func tool(_ title: String, _ symbol: String, _ label: String, _ action: @escaping () -> Void) -> UIBarButtonItem {
+            let tool = UIBarButtonItem(title: title, image: UIImage(systemName: symbol), primaryAction: UIAction { _ in action() })
+            tool.accessibilityLabel = label
+            return tool
+        }
+        let tools: [ToolbarTool: UIBarButtonItem] = [
+            .undo: undo, .fetch: fetch, .pull: pull, .push: push,
+            .merge: tool(ToolbarTool.merge.title, ToolbarTool.merge.symbol, L("Merge into the Current Branch")) { [weak self] in
+                self?.chooseAndIntegrate(rebase: false)
+            },
+            .rebase: tool(ToolbarTool.rebase.title, ToolbarTool.rebase.symbol, L("Rebase the Current Branch")) { [weak self] in
+                self?.chooseAndIntegrate(rebase: true)
+            },
+            .stash: tool(ToolbarTool.stash.title, ToolbarTool.stash.symbol, L("Stash Changes…")) { [weak self] in self?.stash() },
+            .pop: tool(ToolbarTool.pop.title, ToolbarTool.pop.symbol, L("Pop Latest Stash")) { [weak self] in self?.popLatestStash() },
+            .newBranch: tool(ToolbarTool.newBranch.title, ToolbarTool.newBranch.symbol, L("New Branch…")) { [weak self] in
+                self?.newBranch()
+            },
+        ].merging(ai.map { [.assistant: $0] } ?? [:]) { a, _ in a }
+        item.rightBarButtonItems = ToolbarTool.chosen.reversed().compactMap { tools[$0] } + [spinner].compactMap { $0 }
+    }
+
+    /// Merge・Rebase のボタン: 取り込むブランチを選んでから、それぞれの確認に進む（macOS のツールバーの
+    /// Merge・Rebase。iOS で選べるのはブランチ）。
+    private func chooseAndIntegrate(rebase: Bool) {
+        guard let current = status?.branch else {
+            return inform(rebase ? "Can’t Rebase" : "Can’t Merge", "HEAD is detached. Switch to a branch first.")
+        }
+        read("Couldn’t Read Branches", { [repository] in try repository.loadRefs() }) { [self] refs in
+            let picker = BranchPicker(
+                refs: refs, recent: recentBranches, title: rebase ? "Rebase \(current) onto" : "Merge into \(current)", offersNew: false)
+            picker.onPick = { [self] target in
+                switch target {
+                case let .local(name), let .remote(name):
+                    rebase ? self.rebase(current, onto: name) : merge(name, into: current)
+                case .new, .create:
+                    break
+                }
+            }
+            let navigation = UINavigationController(rootViewController: picker)
+            navigation.modalPresentationStyle = .formSheet
+            navigation.sheetPresentationController?.detents = [.medium(), .large()]
+            navigation.sheetPresentationController?.prefersGrabberVisible = true
+            host?.present(navigation, animated: true)
+        }
     }
 
     // MARK: - 実行
@@ -1274,10 +1332,13 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
     private var shownLocals: [RefItem] = []
     private var shownRemotes: [RefItem] = []
     private var creating: String?
+    /// 新しいブランチを作る行とボタンを出すか（取り込む先を選ぶとき（Merge・Rebase）は出さない）。
+    private let offersNew: Bool
 
-    init(refs: Refs, recent: [String] = []) {
+    init(refs: Refs, recent: [String] = [], title: String = L("Branches"), offersNew: Bool = true) {
         head = refs.headBranch
         self.recent = recent
+        self.offersNew = offersNew
         // 最近切り替えたものを先に、残りは名前の順（macOS と同じ）。
         let rank = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         locals = refs.items.filter { $0.kind == .local }.sorted { (rank[$0.name] ?? .max, $0.name) < (rank[$1.name] ?? .max, $1.name) }
@@ -1288,7 +1349,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
                 && !names.contains(String(item.name.split(separator: "/", maxSplits: 1).last ?? ""))
         }
         super.init(style: .insetGrouped)
-        title = L("Branches")
+        self.title = title
         filter()
     }
 
@@ -1299,8 +1360,10 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: L("New Branch…"), primaryAction: UIAction { [weak self] _ in self?.pick(.new) })
+        if offersNew {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(
+                title: L("New Branch…"), primaryAction: UIAction { [weak self] _ in self?.pick(.new) })
+        }
         let search = UISearchController()
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
@@ -1346,7 +1409,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
     override func numberOfSections(in tableView: UITableView) -> Int { 3 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 2 ? (creating == nil ? 0 : 1) : (section == 0 ? shownLocals : shownRemotes).count
+        section == 2 ? (creating == nil || !offersNew ? 0 : 1) : (section == 0 ? shownLocals : shownRemotes).count
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {

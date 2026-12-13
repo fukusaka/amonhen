@@ -35,6 +35,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 key(L("Show AI"), "0", [.command, .alternate], #selector(R.keyShowAssistant)),
                 key(L("Wrap Long Lines"), "z", .alternate, #selector(R.keyWrapLongLines)),
             ]),
+            section([key(L("Customize Toolbar…"), nil, [], #selector(R.keyCustomizeToolbar))]),
             section([
                 key(L("Refresh"), "r", .command, #selector(R.keyRefresh)),
                 key(L("Rebuild History"), nil, [], #selector(R.keyRebuildHistory)),

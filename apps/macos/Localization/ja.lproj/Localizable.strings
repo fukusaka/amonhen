@@ -2283,3 +2283,23 @@
 "Purpose" = "用途";
 "Translate Message" = "メッセージの翻訳";
 "Suggest Message" = "メッセージの提案";
+
+/* iOS: Customize Toolbar…（ツールバーのボタンを選ぶシート） */
+"Customize Toolbar…" = "ツールバーをカスタマイズ…";
+"Customize Toolbar" = "ツールバーをカスタマイズ";
+"Restore Defaults" = "既定に戻す";
+"More Items" = "ほかの項目";
+"Drag to reorder. The toolbar shows them from left to right." = "ドラッグで並べ替えます。ツールバーには左から順に並びます。";
+"Undo the last operation" = "最後の操作を取り消す";
+"Fetch all remotes" = "すべてのリモートを fetch";
+"Review the incoming commits and how to integrate them" = "取り込むコミットと取り込み方を確かめる";
+"Review the commits to send" = "送るコミットを確かめる";
+"Merge a branch into the current branch" = "ブランチを今のブランチにマージする";
+"Rebase the current branch onto a branch" = "今のブランチをほかのブランチの上に rebase する";
+"Stash your uncommitted changes" = "コミットしていない変更を stash する";
+"Apply the latest stash and remove it" = "最新の stash を戻して消す";
+"New branch from HEAD" = "HEAD から新しいブランチ";
+"Show the AI conversations (when an AI is chosen in Settings)" = "AI の会話を表示（Settings で AI を選んでいるとき）";
+"Merge into the Current Branch" = "今のブランチにマージ";
+"Rebase the Current Branch" = "今のブランチを rebase";
+"Pop Latest Stash" = "最新の stash を pop";

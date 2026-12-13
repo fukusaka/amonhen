@@ -716,6 +716,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     @objc func keyStash() { actions.stash() }
     @objc func keyPop() { actions.popLatestStash() }
     @objc func keyUndo() { actions.undoWithConfirmation() }
+    @objc func keyCustomizeToolbar() { actions.customizeToolbar() }
     @objc func keyWorkingCopy() { showMiddle(.workingCopy) }
     @objc func keyHistory() { showMiddle(.history) }
     @objc func keyStashes() { showMiddle(.stashes) }
