@@ -23,6 +23,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private var scanSections: [Int: String] = [:]
     /// グループの節（節の番号からグループの名前）。
     private var groupSections: [Int: String] = [:]
+    /// ペアリングした Mac の節（節の番号 → `user@host`）。読めなかったときは理由を下に書く。
+    private var macSections: [Int: String] = [:]
     /// 探すフォルダの節の木（macOS の Places の下のフォルダの木）: 行の段と、フォルダの行ならその名前。
     private var treeRows: [String: (depth: Int, folder: String?)] = [:]
     /// たたんだフォルダの行（起動の間だけ覚える）。
@@ -334,6 +336,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let recent = store.recent.map(\.path).filter { store.bookmark($0) == nil }
         treeRows = [:]
         groupSections = [:]
+        macSections = [:]
         if query.isEmpty {
             // お気に入り、グループ（空でも出す。macOS のサイドバーと同じ）、グループのないブックマーク、最近。
             sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty }
@@ -350,6 +353,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             for mac in PairedMacs.shared.macs {
                 let title = PairedMacs.shared.isReading(mac.host) ? "\(mac.host) (reading…)"
                     : mac.failure != nil ? "\(mac.host) (unreachable)" : mac.host
+                macSections[sections.count] = mac.host
                 sections.append((title, mac.repositories.filter { store.bookmark($0) == nil }))
             }
             // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
@@ -462,6 +466,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if groupSections[section] != nil, sections[section].paths.isEmpty { return "Use Group in a repository’s menu to put it here." }
+        if let host = macSections[section] {
+            return PairedMacs.shared.macs.first { $0.host == host }?.failure.map { "Couldn’t read the repositories: \($0)" }
+        }
         guard let root = scanSections[section] else { return nil }
         let store = Bookmarks.shared
         if let error = store.scanErrors[root] { return error }
