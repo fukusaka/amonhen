@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use amonhen_core::{Repository, cache};
 use amonhen_remote::ssh;
-use amonhen_ssh::{Auth, NativeSsh};
+use amonhen_ssh::{Auth, KeyKind, NativeSsh};
 
 use crate::{AmonhenRepo, host_options_arg, set_error, str_arg};
 
@@ -20,7 +20,7 @@ fn native<'a>(ptr: *const AmonhenNativeSsh) -> Option<&'a Arc<NativeSsh>> {
     unsafe { ptr.cast::<Arc<NativeSsh>>().as_ref() }
 }
 
-/// 秘密鍵 `key`（OpenSSH の形の文字列。NULL なら ssh-agent。agent は試しの用で、iOS のシミュレータに手元の
+/// 秘密鍵 `key`（OpenSSH の形の文字列。いくつか続けて書けば、その順に試す。NULL なら ssh-agent。agent は試しの用で、iOS のシミュレータに手元の
 /// `SSH_AUTH_SOCK` を渡して使う）、パスフレーズ `passphrase`（NULL ならなし）、SSH 先の鍵を確かめる
 /// known_hosts の形のファイル `known_hosts`、場所に利用者名がないときの利用者名 `user` で、SSH を用意する。
 ///
@@ -50,6 +50,38 @@ pub unsafe extern "C" fn amonhen_native_ssh_new(
     })();
     match result {
         Ok(native) => Box::into_raw(Box::new(Arc::new(native))).cast(),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// 端末の鍵を作る。`kind` は `ssh-mldsa44-ed25519` か `ssh-ed25519`、`comment` は公開鍵の行の終わりに付ける
+/// 名前。`{"private": "…", "public": "…", "fingerprint": "SHA256:…"}` の JSON を返す（`amonhen_string_free` で
+/// 解放）。失敗したら NULL（`amonhen_last_error`）。
+///
+/// # Safety
+/// `kind`・`comment` は NUL 終端の UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_ssh_generate_key(
+    kind: *const c_char,
+    comment: *const c_char,
+) -> *mut c_char {
+    let result = (|| -> amonhen_model::Result<String> {
+        let name = str_arg(kind)?;
+        let kind = KeyKind::parse(name)
+            .ok_or_else(|| amonhen_model::tr!("Unknown SSH key type: {name}", name = name))?;
+        let key = amonhen_ssh::generate_key(kind, str_arg(comment)?)?;
+        Ok(serde_json::json!({
+            "private": key.private,
+            "public": key.public,
+            "fingerprint": key.fingerprint,
+        })
+        .to_string())
+    })();
+    match result {
+        Ok(text) => CString::new(text).unwrap_or_default().into_raw(),
         Err(e) => {
             set_error(e);
             std::ptr::null_mut()
