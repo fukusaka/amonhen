@@ -9,6 +9,12 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- macOS: File > Pair iPhone or iPad… shows a QR code that lets Amon Hen on an iPhone or iPad sign in to this Mac over
+  SSH with its own keys; paired devices are listed, and removed, in Settings > Git > Local > iPhone & iPad.
+- `amonhen places` prints this machine's bookmarks, folders to scan and recent repositories as JSON.
+
 #### Fixed
 
 - An upstream set after the repository was opened (by Publish or by `git config` in a terminal) is seen without
