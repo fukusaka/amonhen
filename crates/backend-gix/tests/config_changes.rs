@@ -38,7 +38,9 @@ fn upstream(backend: &GixBackend, branch: &str) -> Option<String> {
 fn sees_an_upstream_set_after_opening() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    git(dir, &["init", "-q", "-b", "main"]);
+    // `git init -b` は git 2.28 から。サポートする最低の git（2.23）でも通るよう、作ってから HEAD を向ける。
+    git(dir, &["init", "-q"]);
+    git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     git(dir, &["commit", "-q", "--allow-empty", "-m", "first"]);
     git(
         dir,
