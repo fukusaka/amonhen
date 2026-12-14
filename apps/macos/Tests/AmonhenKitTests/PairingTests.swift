@@ -1,6 +1,7 @@
-import AmonhenKit
 import Foundation
 import Testing
+
+@testable import AmonhenKit
 
 /// ペアリングの招待（QR の URL）: 書いて読み戻せる・形の違うものは読まない・期限。
 struct PairingTests {
@@ -32,5 +33,44 @@ struct PairingTests {
         #expect(Pairing.Invitation(url: "amonhen-pair:1?n=x&h=mac.local&u=me&p=22&k=AAAA&e=1") == nil)
         #expect(Pairing.Invitation(url: "amonhen-pair:1?n=x&h=mac.local&u=me&p=0&k=\(String(repeating: "A", count: 43))&e=1") == nil)
         #expect(Pairing.Invitation(url: "not a url") == nil)
+    }
+
+    /// 時間切れは、待ちが自分では終わらなくても返る（`onTimeout` で待ちを終わらせる）。
+    @Test func timeoutReturnsWhenTheWorkIsStuck() async {
+        let gate = Gate()
+        let start = Date()
+        do {
+            _ = try await Pairing.withTimeout(0.2, onTimeout: { gate.open() }, message: "gone") {
+                await gate.wait()
+                return 1
+            }
+            Issue.record("expected a timeout")
+        } catch {
+            #expect("\(error)" == "gone")
+        }
+        #expect(Date().timeIntervalSince(start) < 5)
+    }
+}
+
+/// 開けるまで待たせる（キャンセルでは返らない。NWConnection の待ちのまね）。
+private final class Gate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if opened { lock.unlock(); c.resume() } else { waiters.append(c); lock.unlock() }
+        }
+    }
+
+    func open() {
+        lock.lock()
+        opened = true
+        let all = waiters
+        waiters = []
+        lock.unlock()
+        all.forEach { $0.resume() }
     }
 }

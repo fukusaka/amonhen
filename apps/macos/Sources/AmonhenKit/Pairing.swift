@@ -16,6 +16,8 @@ public enum Pairing {
     public static let serviceType = "_amonhen-pair._tcp"
     /// QR の期限。
     public static let lifetime: TimeInterval = 5 * 60
+    /// 端末が Mac を見つけてつなぐまでの時間。
+    static let findTimeout: TimeInterval = 20
     /// 1 回のやりとりの上限（Mac で利用者が答えるのを待つ分を含む）。
     public static let replyTimeout: TimeInterval = 3 * 60
 
@@ -213,19 +215,30 @@ public enum Pairing {
         let endpoint = NWEndpoint.service(name: invitation.service, type: serviceType, domain: "local.", interface: nil)
         let connection = NWConnection(to: endpoint, using: parameters(secret: invitation.secret))
         defer { connection.cancel() }
-        return try await withTimeout(replyTimeout) {
+        // 時間切れでは接続を閉じる（待っている続きが返らないと、タスクのグループが抜けられない）。
+        let close: @Sendable () -> Void = { connection.cancel() }
+        try await withTimeout(findTimeout, onTimeout: close, message: """
+            Couldn’t reach the Mac. Check that this device is on the same network as the Mac, that Amon Hen on the \
+            Mac still shows the code, and that Local Network is allowed for Amon Hen in Settings > Privacy & Security.
+            """) {
             try await ready(connection, queue: queue)
+        }
+        return try await withTimeout(replyTimeout, onTimeout: close, message: "The Mac didn’t answer") {
             try await send(hello, on: connection)
             return try await receive(Reply.self, on: connection)
         }
     }
 
-    static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+    /// `work` が `seconds` で終わらなければ、`onTimeout` を呼んで（`work` の待ちを終わらせて）`message` で失敗する。
+    static func withTimeout<T: Sendable>(_ seconds: TimeInterval, onTimeout: @escaping @Sendable () -> Void = {},
+                                         message: String = "The Mac didn’t answer",
+                                         _ work: @escaping @Sendable () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask { try await work() }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                throw Failure("The Mac didn’t answer")
+                onTimeout()
+                throw Failure(message)
             }
             defer { group.cancelAll() }
             return try await group.next()!
