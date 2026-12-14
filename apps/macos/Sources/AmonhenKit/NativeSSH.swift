@@ -20,11 +20,36 @@ public final class NativeSSH: @unchecked Sendable {
         amonhen_native_ssh_free(raw)
     }
 
+    /// 作った鍵。
+    public struct GeneratedKey: Decodable, Sendable {
+        /// 秘密鍵（OpenSSH の形、暗号化なし）。
+        public let `private`: String
+        /// 公開鍵の 1 行（`authorized_keys` の形）。
+        public let `public`: String
+        /// 公開鍵の指紋（`SHA256:…`）。
+        public let fingerprint: String
+    }
+
+    /// 端末の鍵を作る。`kind` は `ssh-mldsa44-ed25519` か `ssh-ed25519`。
+    public static func generateKey(kind: String, comment: String) throws -> GeneratedKey {
+        guard let s = amonhen_ssh_generate_key(kind, comment) else { throw AmonhenError.last() }
+        defer { amonhen_string_free(s) }
+        return try JSONDecoder().decode(GeneratedKey.self, from: Data(String(cString: s).utf8))
+    }
+
     /// `location` の SSH 先の今の鍵を覚え、その指紋を返す（利用者が指紋を確かめた後に呼ぶ）。
     public func trustHost(location: String) throws -> String {
         guard let s = amonhen_native_ssh_trust_host(raw, location) else { throw AmonhenError.last() }
         defer { amonhen_string_free(s) }
         return String(cString: s)
+    }
+
+    /// `location`（`ssh://user@host`）の SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・最近開いたもの
+    /// （`amonhen places` の JSON）。裏のスレッドで呼ぶ。
+    public func places(location: String, daemons: String, hostOptions: String? = nil) throws -> Data {
+        guard let out = amonhen_host_places_native_ssh(raw, location, daemons, hostOptions) else { throw AmonhenError.last() }
+        defer { amonhen_string_free(out) }
+        return Data(String(cString: out).utf8)
     }
 
     /// `location`（`ssh://host/path`）の下を `depth` 段まで探し、見つけたリポジトリの場所を返す

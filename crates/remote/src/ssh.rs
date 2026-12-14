@@ -816,6 +816,39 @@ pub fn find_repositories_with(
         .collect())
 }
 
+/// SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・最近開いたもの（エンジンの `places` の JSON。形は
+/// `amonhen places`）。ペアリングした端末が、その機械を開くときの候補に使う。
+pub fn places_with(
+    ssh: &dyn Transport,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+) -> Result<String> {
+    let engine = prepare(ssh, target, daemons, options)?;
+    match engine.windows {
+        Some(shell) => run_command(
+            ssh,
+            target,
+            &shell.command(&engine.path, &["places"])?,
+            None,
+            None,
+        ),
+        None => {
+            let start = format!("exec {} places", shell_quote(&engine.path));
+            run(
+                ssh,
+                target,
+                &format!(
+                    "{}; {}",
+                    cleanup_script(&engine),
+                    through_login_shell(options, &start)
+                ),
+                None,
+            )
+        }
+    }
+}
+
 /// シェルの文（`command`。エンジンの起動と、PATH の amonhen を探す文）を、選んでいれば SSH 先のログインシェルの
 /// 環境で（`HostOptions::login_shell`）。ログインシェルの中で sh を起動して環境を書き出し（`export -p`）、それを
 /// 取り込んでから `command` を実行する。ログインシェルの起動ファイルが何かを表示しても、印より前は捨てるので通信に

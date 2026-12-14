@@ -227,3 +227,33 @@ pub unsafe extern "C" fn amonhen_find_remote_repositories_native_ssh(
         }
     }
 }
+
+/// `location`（`ssh://[user@]host[:port]/…`。パスは使わない）の SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・
+/// 最近開いたもの（`amonhen places` の JSON）を返す（`amonhen_string_free` で解放）。ペアリングした Mac を開くときの
+/// 候補。失敗したら NULL（`amonhen_last_error`）。
+///
+/// # Safety
+/// `ssh` は有効なもの、`location`・`daemons_dir` は NUL 終端の UTF-8、`host_options` は NULL か NUL 終端の UTF-8 で
+/// あること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_host_places_native_ssh(
+    ssh: *const AmonhenNativeSsh,
+    location: *const c_char,
+    daemons_dir: *const c_char,
+    host_options: *const c_char,
+) -> *mut c_char {
+    let result = (|| -> amonhen_model::Result<String> {
+        let native = native(ssh).ok_or_else(|| amonhen_model::tr!("No SSH"))?;
+        let options = unsafe { host_options_arg(host_options) }?;
+        let target = ssh::Target::parse(str_arg(location)?)?;
+        let daemons = ssh::Daemons::new(str_arg(daemons_dir)?.into(), None);
+        ssh::places_with(native.as_ref(), &target, &daemons, &options)
+    })();
+    match result {
+        Ok(text) => CString::new(text.trim()).unwrap_or_default().into_raw(),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
