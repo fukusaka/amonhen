@@ -49,6 +49,7 @@ enum SSHHosts {
         }
         for root in folders { Bookmarks.shared.removeScanRoot(root) }
         added.removeAll { $0 == host }
+        PairedMacs.shared.forget(host)
     }
 }
 

@@ -1,4 +1,5 @@
 import AmonhenKit
+import SwiftUI
 import UIKit
 
 /// リポジトリの一覧（macOS の Repositories のページと Quick Open）と、SSH 先の場所を入れて開く欄。一覧はお気に入り・
@@ -88,6 +89,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         navigationItem.hidesSearchBarWhenScrolling = false
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(title: L("Add"), image: UIImage(systemName: "plus"), menu: UIMenu(children: [
+                UIAction(title: "Pair with a Mac…", image: UIImage(systemName: "qrcode.viewfinder")) { [weak self] _ in self?.pairWithMac() },
                 UIAction(title: "Add Bookmark…", image: UIImage(systemName: "bookmark")) { [weak self] _ in self?.addBookmark() },
                 UIAction(title: "Add a Folder to Scan…", image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
                     self?.addScanRoot()
@@ -107,9 +109,15 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         NotificationCenter.default.addObserver(forName: .bookmarksChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadList() }
         }
+        NotificationCenter.default.addObserver(forName: PairedMacs.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadList() }
+        }
+        // ペアリングした Mac の候補は、開くたびに Mac から読み直す。
+        PairedMacs.shared.refreshAll()
         // 下に引くと、探すフォルダを探し直す。
         table.refreshControl = UIRefreshControl(frame: .zero, primaryAction: UIAction { [weak self] _ in
             Bookmarks.shared.rescan()
+            PairedMacs.shared.refreshAll()
             self?.table.refreshControl?.endRefreshing()
         })
         reloadList()
@@ -338,6 +346,12 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 ("Bookmarks", sorted(store.items.filter { !$0.favorite && !($0.group.map(grouped.contains) ?? false) }.map(\.path))),
                 ("Recent", recent),
             ].filter { !$0.paths.isEmpty }
+            // ペアリングした Mac ごとに、Mac のブックマーク・最近開いたもの（ここでブックマークしたものは除く）。
+            for mac in PairedMacs.shared.macs {
+                let title = PairedMacs.shared.isReading(mac.host) ? "\(mac.host) (reading…)"
+                    : mac.failure != nil ? "\(mac.host) (unreachable)" : mac.host
+                sections.append((title, mac.repositories.filter { store.bookmark($0) == nil }))
+            }
             // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
             scanSections = [:]
             for root in store.scanRoots {
@@ -346,7 +360,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             }
         } else {
             scanSections = [:]
-            let scanned = store.scanRoots.flatMap { store.found[$0.path] ?? [] }
+            let scanned = (store.scanRoots.flatMap { store.found[$0.path] ?? [] } + PairedMacs.shared.macs.flatMap(\.repositories))
                 .filter { store.bookmark($0) == nil && !recent.contains($0) }
             let found = (bookmarks + recent + Array(Set(scanned))).compactMap { path -> (String, Int)? in
                 if let s = Bookmarks.score(query, in: store.displayName(path).lowercased()) { return (path, s + 1000) }
@@ -355,9 +369,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             sections = [("Results", found.sorted { $0.1 > $1.1 }.map(\.0))]
         }
         table.reloadData()
-        table.backgroundView = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty)) ? emptyLabel(query.isEmpty
-            ? "Repositories you open and bookmark are listed here."
-            : L("No Matches")) : nil
+        let empty = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty))
+        table.backgroundView = !empty ? nil : query.isEmpty && PairedMacs.shared.macs.isEmpty ? pairingInvite()
+            : emptyLabel(query.isEmpty ? "Repositories you open and bookmark are listed here." : L("No Matches"))
     }
 
     /// 見つけたリポジトリを、探すフォルダの下の木の並びにする。リポジトリのない 1 本道のフォルダは 1 行にまとめ
@@ -401,6 +415,29 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         }
         walk(top, prefix: root, depth: 0)
         return rows
+    }
+
+    /// 初めての一覧: Mac とペアリングするよう勧める（SSH の鍵・ホストの鍵・候補をまとめて済ませる）。
+    private func pairingInvite() -> UIView {
+        let label = emptyLabel("Pair with Amon Hen on a Mac to open its repositories over SSH. Or type an ssh:// location above.")
+        var configuration = UIButton.Configuration.borderedProminent()
+        configuration.title = "Pair with a Mac…"
+        configuration.image = UIImage(systemName: "qrcode.viewfinder")
+        configuration.imagePadding = 6
+        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in self?.pairWithMac() })
+        let stack = UIStackView(arrangedSubviews: [label, button])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let container = UIView()
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: container.readableContentGuide.widthAnchor),
+        ])
+        return container
     }
 
     private func emptyLabel(_ text: String) -> UILabel {
@@ -657,6 +694,11 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         present(alert, animated: true)
     }
 
+    /// + > Pair with a Mac…: Mac のアプリの QR を読んで、その Mac を SSH 先にする。
+    private func pairWithMac() {
+        present(UIHostingController(rootView: PairWithMacView()), animated: true)
+    }
+
     /// + : SSH 先のリポジトリをブックマークに足す（開かずに。macOS の Add Repository）。欄に入れた場所を初めに出す。
     private func addBookmark() {
         let alert = UIAlertController(title: "Add Bookmark", message: "The location of a repository on an SSH host.", preferredStyle: .alert)
@@ -718,12 +760,20 @@ final class Session: @unchecked Sendable {
         return dir
     }
 
-    /// 鍵は Application Support の `id_ed25519` があればそれ、なければ ssh-agent（シミュレータで試す用）。
+    /// 鍵はこの端末の鍵（`DeviceKeys`）。試し用に、Application Support の `id_ed25519` があればそれ、環境変数
+    /// `SSH_AUTH_SOCK` があれば ssh-agent（シミュレータに手元の agent を渡すとき）を使う。
     func ssh() throws -> NativeSSH {
         lock.lock()
         defer { lock.unlock() }
         if let native { return native }
-        let key = try? String(contentsOf: support.appendingPathComponent("id_ed25519"), encoding: .utf8)
+        let key: String?
+        if let file = try? String(contentsOf: support.appendingPathComponent("id_ed25519"), encoding: .utf8) {
+            key = file
+        } else if ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"] != nil {
+            key = nil
+        } else {
+            key = try DeviceKeys.privateKeys()
+        }
         let user = ProcessInfo.processInfo.environment["AMONHEN_USER"] ?? "git"
         let made = try NativeSSH(key: key, knownHosts: support.appendingPathComponent("known_hosts"), user: user)
         native = made
@@ -752,7 +802,19 @@ final class Session: @unchecked Sendable {
             DispatchQueue.main.async { Bookmarks.shared.opened(location) }
             return repository
         }
-        // SSH 先にエンジンを送る前は聞く（macOS の EngineConsent と同じ）。「いつも送る」は SSH 先ごとに覚える。
+        return try withEngineConsent(location, attempt)
+    }
+
+    /// ペアリングした Mac の、ブックマーク・探すフォルダ・最近開いたもの（`amonhen places` の JSON）。
+    func places(_ location: String) throws -> Data {
+        let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
+        return try withEngineConsent(location) { options in
+            try self.ssh().places(location: location, daemons: engines, hostOptions: options)
+        }
+    }
+
+    /// SSH 先にエンジンを送る前は聞く（macOS の EngineConsent と同じ）。「いつも送る」は SSH 先ごとに覚える。
+    private func withEngineConsent<T>(_ location: String, _ attempt: (String?) throws -> T) throws -> T {
         do {
             return try attempt(Self.hostOptions(for: location))
         } catch {
