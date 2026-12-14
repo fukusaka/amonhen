@@ -638,6 +638,8 @@ mod tests {
         assert!(classic.public.starts_with("ssh-ed25519 "));
         assert!(hybrid.fingerprint.starts_with("SHA256:"));
         let both = format!("{}\n{}", hybrid.private, classic.private);
+        // Windows では Agent がないので、ここは必ず Keys（`let … else` にすると到達しない else の警告になる）。
+        #[allow(irrefutable_let_patterns)]
         let Auth::Keys(keys) = Auth::key_text(&both, None).unwrap() else {
             panic!("not keys")
         };
