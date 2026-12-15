@@ -399,10 +399,12 @@ pub enum Op {
     /// → `Option<GhOutput>`（daemon の機械の gh をリポジトリのフォルダで動かした結果。gh がなければ None）
     Gh(Vec<String>),
     /// → `Option<GhOutput>`（daemon の機械の AI の CLI（claude・codex）に入力を渡して動かした結果。なければ None）
+    /// `stream` を渡すと、動いている間の標準出力を `AssistantOutput` で読める。
     Assistant {
         program: String,
         args: Vec<String>,
         input: String,
+        stream: Option<String>,
     },
     /// → `String`（daemon の機械で clone した先の絶対パス）
     CloneRepository(amonhen_model::CloneRequest),
@@ -475,6 +477,8 @@ pub enum Op {
         branch: String,
         expect: Option<Oid>,
     },
+    /// → `(String, u64)`（`Assistant` に `stream` を渡して動かしている CLI の、`from` バイト目からの行と次の `from`）
+    AssistantOutput(String, u64),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
