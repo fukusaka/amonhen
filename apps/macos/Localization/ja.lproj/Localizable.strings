@@ -2479,3 +2479,4 @@
 "%ld Files" = "%ld ファイル";
 " (showing the first %ld)" = "（最初の %ld 個を表示）";
 "Open the Worktree “%@”?" = "worktree「%@」を開きますか？";
+"Amon Hen didn’t send its engine to %@, so the folder can’t be scanned. Scan again to be asked again, or install amonhen on the host’s PATH." = "%@ にエンジンを送らなかったので、フォルダを探せません。もう一度探すとまた尋ねます。SSH 先の PATH に amonhen を入れても探せます。";

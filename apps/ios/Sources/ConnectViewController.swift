@@ -924,7 +924,8 @@ final class Session: @unchecked Sendable {
     }
 
     /// SSH 先にエンジンを送る前は聞く（macOS の EngineConsent と同じ）。「いつも送る」は SSH 先ごとに覚える。
-    private func withEngineConsent<T>(_ location: String, _ attempt: (String?) throws -> T) throws -> T {
+    /// `refused` は送らないと答えたときの文（`%@` は SSH 先）。
+    func withEngineConsent<T>(_ location: String, refused: String? = nil, _ attempt: (String?) throws -> T) throws -> T {
         do {
             return try attempt(Self.hostOptions(for: location))
         } catch {
@@ -938,6 +939,7 @@ final class Session: @unchecked Sendable {
                 guard let consent = EngineConsent.find(in: "\(error)") ?? Optional(consent) else { throw error }
                 switch EngineConsent.ask(consent) {
                 case .dontSend:
+                    if let refused { throw AmonhenError(description: L(refused, consent.host)) }
                     throw AmonhenError(description: L("Amon Hen didn’t send its engine to %@, so the repository can’t be opened. Open it again to be asked again, or install amonhen on the host’s PATH.", consent.host))
                 case .always:
                     UserDefaults.standard.set(true, forKey: Self.pushKey(consent.host))
