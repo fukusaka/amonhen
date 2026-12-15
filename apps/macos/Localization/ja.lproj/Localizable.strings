@@ -2481,3 +2481,4 @@
 "Open the Worktree “%@”?" = "worktree「%@」を開きますか？";
 "Amon Hen didn’t send its engine to %@, so the folder can’t be scanned. Scan again to be asked again, or install amonhen on the host’s PATH." = "%@ にエンジンを送らなかったので、フォルダを探せません。もう一度探すとまた尋ねます。SSH 先の PATH に amonhen を入れても探せます。";
 "It takes effect the next time a repository on the host is opened." = "この SSH 先のリポジトリを次に開いたときから効きます。";
+"Couldn’t read this folder." = "このフォルダを読めませんでした。";
