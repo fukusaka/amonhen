@@ -2049,6 +2049,7 @@
 "Use a different background for %@" = "%@ は別の背景にする";
 "Otherwise this window follows Settings > Theme." = "しなければ、この窓は設定 > テーマに従います。";
 "Window Background…" = "窓の背景…";
+"Window Background" = "窓の背景";
 "Theme" = "テーマ";
 "Fill the Window" = "窓いっぱい";
 "Top Left" = "左上";

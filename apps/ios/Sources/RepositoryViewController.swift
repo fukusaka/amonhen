@@ -651,9 +651,11 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private var backdropObserver: NSObjectProtocol?
 
     private func applyBackdrop() {
-        backdrop.update()
+        // このリポジトリの上書きがあればそれ（macOS のリポジトリの一覧の Window Background…）。
+        let (settings, image) = Backdrop.resolved(for: location)
+        backdrop.update(settings, image: image)
         view.bringSubviewToFront(backdrop)
-        for nav in [sidebar.navigationController, middle, right] { nav?.applyBackdropToolbar() }
+        for nav in [sidebar.navigationController, middle, right] { nav?.applyBackdropToolbar(settings) }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
