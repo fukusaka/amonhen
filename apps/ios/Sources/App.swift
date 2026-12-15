@@ -10,33 +10,37 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return configuration
     }
 
+    private typealias R = RepositoryViewController
+
+    /// 表の操作の呼び先（iOS にある操作だけ。ツールバーの More も使う）。
+    static let commandActions: [String: Selector] = [
+        "show-working-copy": #selector(R.keyWorkingCopy), "show-history": #selector(R.keyHistory),
+        "show-stashes": #selector(R.keyStashes), "show-reflog": #selector(R.keyReflog),
+        "refresh": #selector(R.keyRefresh), "rebuild-history": #selector(R.keyRebuildHistory),
+        "verify-signatures-again": #selector(R.keyVerifySignaturesAgain),
+        "show-sidebar": #selector(R.keyShowSidebar), "show-assistant": #selector(R.keyShowAssistant),
+        "wrap-long-lines": #selector(R.keyWrapLongLines),
+        "switch-branch": #selector(R.keySwitchBranch), "filter-branches": #selector(R.keyFilterBranches),
+        "go-to-head": #selector(R.keyGoToHead), "find-in-history": #selector(R.keyFindInHistory),
+        "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
+        "new-branch": #selector(R.keyNewBranch), "new-tag": #selector(R.keyNewTag),
+        "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase), "apply-patch": #selector(R.keyApplyPatch),
+        "save-bundle": #selector(R.keySaveBundle), "fetch-bundle": #selector(R.keyFetchBundle),
+        "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop), "undo": #selector(R.keyUndo),
+        "repository-settings": #selector(R.keySettings),
+        "quick-open": #selector(ConnectViewController.keyQuickOpen),
+        "repositories": #selector(R.keyRepositories), "activity": #selector(R.keyActivity),
+        "settings": #selector(R.keyAppSettings),
+    ]
+
     /// iPad のメニューバー（macOS のメニューと同じ名前・ショートカット・並び。元は共有の命令の表 `crates/commands`）。
     /// 呼び先は開いているリポジトリの画面（`RepositoryViewController` の `key…`）で、Repositories の画面では押せない。
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
-        typealias R = RepositoryViewController
         // 名前・ショートカット・並びは共有の操作の表（crates/commands から作った `CommandTable`）から取り、
         // iOS にある操作だけを置く（呼び先のない操作は出さない）。
-        let actions: [String: Selector] = [
-            "show-working-copy": #selector(R.keyWorkingCopy), "show-history": #selector(R.keyHistory),
-            "show-stashes": #selector(R.keyStashes), "show-reflog": #selector(R.keyReflog),
-            "refresh": #selector(R.keyRefresh), "rebuild-history": #selector(R.keyRebuildHistory),
-            "verify-signatures-again": #selector(R.keyVerifySignaturesAgain),
-            "show-sidebar": #selector(R.keyShowSidebar), "show-assistant": #selector(R.keyShowAssistant),
-            "wrap-long-lines": #selector(R.keyWrapLongLines),
-            "switch-branch": #selector(R.keySwitchBranch), "filter-branches": #selector(R.keyFilterBranches),
-            "go-to-head": #selector(R.keyGoToHead), "find-in-history": #selector(R.keyFindInHistory),
-            "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
-            "new-branch": #selector(R.keyNewBranch), "new-tag": #selector(R.keyNewTag),
-            "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase), "apply-patch": #selector(R.keyApplyPatch),
-            "save-bundle": #selector(R.keySaveBundle), "fetch-bundle": #selector(R.keyFetchBundle),
-            "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop), "undo": #selector(R.keyUndo),
-            "repository-settings": #selector(R.keySettings),
-            "quick-open": #selector(ConnectViewController.keyQuickOpen),
-            "repositories": #selector(R.keyRepositories), "activity": #selector(R.keyActivity),
-            "settings": #selector(R.keyAppSettings),
-        ]
+        let actions = Self.commandActions
         // システムの項目のうち、表の操作と重なるものを外す（macOS に合わせる）: サイドバーとツールバーは表の
         // Show Sidebar とアプリのカスタマイズ、設定は iOS の設定アプリではなくアプリの Settings…、
         // 「検索と置換」（⌥⌘F は表の Filter Branches…。macOS の Edit にもない）。

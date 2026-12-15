@@ -66,6 +66,14 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         return button
     }
 
+    /// リポジトリの名前（ツールバーの Repository）。
+    var repositoryName: String { RepositoryLocation.path(location).split(separator: "/").last.map(String.init) ?? location }
+
+    /// 名前の切り替えのメニュー（ツールバーの Repository も同じ）。
+    var repositorySwitcherMenu: UIMenu {
+        UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.switcherMenu() ?? []) }])
+    }
+
     /// お気に入り・ブックマーク・最近のリポジトリ（Repositories の画面と同じ並び）と、Repositories の画面に戻る項目。
     private func switcherMenu() -> [UIMenuElement] {
         let store = Bookmarks.shared
@@ -158,6 +166,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         sidebar.history = history
         actions.historyScopeMenu = { [weak history] in history?.scopeMenu() ?? [] }
         actions.historyFoldMenu = { [weak history] in history?.foldMenu() ?? [] }
+        actions.selectedCommit = { [weak self] in
+            guard let self, middle.viewControllers.first === history else { return nil }
+            return history.selectedCommit
+        }
         sidebar.onConflicts = { [weak self] in
             self?.showMiddle(.workingCopy)
             self?.workingCopy.selectFirstConflict()

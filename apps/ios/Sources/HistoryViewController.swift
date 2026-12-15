@@ -457,6 +457,13 @@ final class HistoryViewController: UITableViewController {
         updateSelectionBar()
     }
 
+    /// 選んでいる 1 つのコミット（Merge・Rebase の相手の候補。いくつも選ぶモードでは nil）。
+    var selectedCommit: (hex: String, subject: String)? {
+        guard !isEditing, let row = tableView.indexPathForSelectedRow?.row, let id = history?.commitID(row: row) else { return nil }
+        let hex = id.map { String(format: "%02x", $0) }.joined()
+        return (hex, chunk(for: row)?.subject(row: row) ?? String(hex.prefix(10)))
+    }
+
     /// 選んだ行（新しい順）とコミット。
     private var selectedCommits: [(row: Int, hex: String, isMerge: Bool)] {
         guard let history else { return [] }
