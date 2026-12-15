@@ -1035,9 +1035,13 @@ final class Session: @unchecked Sendable {
             options["push"] = true
         } else if environment["AMONHEN_PUSH"] == "1" {
             options["push"] = true
-        } else if let push = push(for: authority) {
-            // 送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
-            options["push"] = push
+        } else {
+            if let push = push(for: authority) {
+                // 送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
+                options["push"] = push
+            }
+            // 使うエンジン（macOS の Engine to use。`installed`・`sent`・SSH 先の絶対パス）。
+            if let engine = engine(for: authority) { options["engine"] = engine }
         }
         if loginShell(for: authority) { options["loginShell"] = true }
         if let sendEngine { options["sendEngine"] = sendEngine }
@@ -1060,6 +1064,21 @@ final class Session: @unchecked Sendable {
         guard let url = URL(string: location), let host = url.host else { return nil }
         let user = url.user ?? ProcessInfo.processInfo.environment["AMONHEN_USER"] ?? "git"
         return "\(user)@\(host)" + (url.port.map { ":\($0)" } ?? "")
+    }
+
+    /// SSH 先で使うエンジン（nil は自動）。
+    static func engine(for authority: String) -> String? {
+        UserDefaults.standard.string(forKey: "engineToUse." + authority)
+    }
+
+    static func setEngine(_ engine: String?, for authority: String) {
+        if let engine { UserDefaults.standard.set(engine, forKey: "engineToUse." + authority) }
+        else { UserDefaults.standard.removeObject(forKey: "engineToUse." + authority) }
+    }
+
+    /// SSH 先の絶対パスか（`/…`、Windows の SSH 先の `C:/…`）。
+    static func isAbsoluteHostPath(_ path: String) -> Bool {
+        path.hasPrefix("/") || path.range(of: #"^[A-Za-z]:[/\\]"#, options: .regularExpression) != nil
     }
 
     /// 合うエンジンがないときに送るか（`true` は聞かずに送る、`false` は送らない、nil は聞く）。
