@@ -10,6 +10,9 @@ struct HostConnectionView: View {
     @State private var state: CheckState = .connected
     @State private var engine: String?
     @State private var push: Bool?
+    /// 使うエンジン（nil は自動、`installed`・`sent`・SSH 先の絶対パス）。
+    @State private var engineChoice: String?
+    @State private var choosingEngine = false
     /// この SSH 先の探すフォルダ（Repositories の画面と 1 つの設定）。
     @State private var roots: [ScanRoot] = []
     @State private var adding = false
@@ -34,6 +37,15 @@ struct HostConnectionView: View {
                 Button("Check Connection") { check() }.disabled(state == .checking)
             }
             Section {
+                Picker(L("Engine to use"), selection: Binding(get: { engineChoice ?? "" }, set: { chooseEngine($0) })) {
+                    Text(L("Automatic")).tag("")
+                    Divider()
+                    Text(L("The amonhen on the host’s PATH")).tag("installed")
+                    Text(L("The one Amon Hen sends")).tag("sent")
+                    if let path = engineChoice, Session.isAbsoluteHostPath(path) { Text(path).tag(path) }
+                    Divider()
+                    Text(L("Other…")).tag(Self.otherEngine)
+                }
                 LabeledContent("In use") {
                     Text(engine ?? "Unknown").foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -42,10 +54,11 @@ struct HostConnectionView: View {
                     Text("Send one without asking").tag(Bool?.some(true))
                     Text("Don’t send one").tag(Bool?.some(false))
                 }
+                .disabled(engineChoice == "installed" || engineChoice.map(Session.isAbsoluteHostPath) == true)
             } header: {
                 Text("Engine")
             } footer: {
-                Text("Amon Hen runs its engine on the host: the amonhen on the host’s PATH if it is this build, else one sent earlier, else the one Amon Hen sends.")
+                Text(engineHelp + sentenceGap + L("It takes effect the next time a repository on the host is opened."))
             }
             Section {
                 ForEach([AssistantCLI.claude, .codex], id: \.self) { cli in
@@ -95,10 +108,20 @@ struct HostConnectionView: View {
         } message: {
             Text(L("A folder on %@. The engine searches up to 3 levels below it.", authority))
         }
+        .sheet(isPresented: $choosingEngine) {
+            HostFilePicker(repository: repository, title: L("Engine on %@", authority), host: nil,
+                           current: engineChoice.flatMap { Session.isAbsoluteHostPath($0) ? $0 : nil } ?? "~/.local/share/amonhen",
+                           prompt: L("Choose amonhen on the host. It must be this build."), absolute: true) { path in
+                guard Session.isAbsoluteHostPath(path) else { return }
+                engineChoice = path
+                Session.setEngine(path, for: authority)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .bookmarksChanged)) { _ in roots = hostRoots }
         .onAppear {
             roots = hostRoots
             push = Session.push(for: authority)
+            engineChoice = Session.engine(for: authority)
             let repository = repository
             Task.detached { let found = repository.remoteEngine; await MainActor.run { engine = found } }
             for cli in [AssistantCLI.claude, .codex] {
@@ -122,6 +145,24 @@ struct HostConnectionView: View {
         return cli == .claude
             ? L("Not found. Install %@ (%@) and sign in with the CLI.", "Claude Code", "claude")
             : L("Not found. Install %@ (%@) and sign in with the CLI.", "Codex", "codex")
+    }
+
+    private static let otherEngine = "\u{1}other"
+
+    /// 選んだエンジンの説明（macOS の Engine to use の下の文と同じ）。
+    private var engineHelp: String {
+        switch engineChoice {
+        case "installed": L("Uses the amonhen installed on the host. It must be this build.")
+        case "sent": L("Uses the one Amon Hen sent to the host, sending one when there is none (whether to ask first is chosen below).")
+        case let path? where Session.isAbsoluteHostPath(path): L("Uses this path on the host.")
+        default: L("The amonhen on the host’s PATH if it is this build, else one sent earlier, else the one Amon Hen sends.")
+        }
+    }
+
+    private func chooseEngine(_ value: String) {
+        guard value != Self.otherEngine else { choosingEngine = true; return }
+        engineChoice = value.isEmpty ? nil : value
+        Session.setEngine(engineChoice, for: authority)
     }
 
     /// 探すフォルダのうち、この SSH 先のもの（利用者名・ポートまで同じ）。
