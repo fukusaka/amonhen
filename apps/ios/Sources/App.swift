@@ -16,79 +16,77 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
         typealias R = RepositoryViewController
-        func key(_ title: String, _ input: String?, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIMenuElement {
-            guard let input else { return UICommand(title: title, action: action) }
-            let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: flags)
+        // 名前・ショートカット・並びは共有の操作の表（crates/commands から作った `CommandTable`）から取り、
+        // iOS にある操作だけを置く（呼び先のない操作は出さない）。
+        let actions: [String: Selector] = [
+            "show-working-copy": #selector(R.keyWorkingCopy), "show-history": #selector(R.keyHistory),
+            "show-stashes": #selector(R.keyStashes), "show-reflog": #selector(R.keyReflog),
+            "refresh": #selector(R.keyRefresh), "rebuild-history": #selector(R.keyRebuildHistory),
+            "verify-signatures-again": #selector(R.keyVerifySignaturesAgain),
+            "show-sidebar": #selector(R.keyShowSidebar), "show-assistant": #selector(R.keyShowAssistant),
+            "wrap-long-lines": #selector(R.keyWrapLongLines),
+            "switch-branch": #selector(R.keySwitchBranch), "filter-branches": #selector(R.keyFilterBranches),
+            "go-to-head": #selector(R.keyGoToHead), "find-in-history": #selector(R.keyFindInHistory),
+            "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
+            "new-branch": #selector(R.keyNewBranch), "new-tag": #selector(R.keyNewTag),
+            "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase), "apply-patch": #selector(R.keyApplyPatch),
+            "save-bundle": #selector(R.keySaveBundle), "fetch-bundle": #selector(R.keyFetchBundle),
+            "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop), "undo": #selector(R.keyUndo),
+            "repository-settings": #selector(R.keySettings),
+            "quick-open": #selector(ConnectViewController.keyQuickOpen),
+            "repositories": #selector(R.keyRepositories), "activity": #selector(R.keyActivity),
+            "settings": #selector(R.keyAppSettings),
+        ]
+        // システムの項目のうち、表の操作と重なるものを外す（macOS に合わせる）: サイドバーとツールバーは表の
+        // Show Sidebar とアプリのカスタマイズ、設定は iOS の設定アプリではなくアプリの Settings…、
+        // 「検索と置換」（⌥⌘F は表の Filter Branches…。macOS の Edit にもない）。
+        builder.remove(menu: .sidebar)
+        builder.remove(menu: .toolbar)
+        builder.remove(menu: .preferences)
+        if #available(iOS 26.0, *), builder.menu(for: .findPanel) != nil {
+            builder.replaceChildren(ofMenu: .findPanel) { children in
+                children.filter { ($0 as? UICommand)?.action != #selector(UIResponder.findAndReplace(_:)) }
+            }
+        }
+        // 同じキーの組み合わせが 2 つあると UIKit はメニューごと捨てるので、残ったシステムの項目と重なるものは
+        // ショートカットなしで置く。
+        var taken = Set<String>()
+        func collect(_ element: UIMenuElement) {
+            if let menu = element as? UIMenu { menu.children.forEach(collect) }
+            if let key = element as? UIKeyCommand, let input = key.input { taken.insert("\(input) \(key.modifierFlags.rawValue)") }
+        }
+        if let root = builder.menu(for: .root) { collect(root) }
+        func item(_ entry: CommandTable.Entry) -> UIMenuElement? {
+            guard let action = actions[entry.id] else { return nil }
+            let title = entry.localized ? L(entry.title) : entry.title
+            guard !entry.key.isEmpty, taken.insert("\(entry.key) \(entry.modifiers.rawValue)").inserted else {
+                return UICommand(title: title, action: action)
+            }
+            let command = UIKeyCommand(title: title, action: action, input: entry.key, modifierFlags: entry.modifiers)
             command.wantsPriorityOverSystemBehavior = true
             return command
         }
         func section(_ children: [UIMenuElement]) -> UIMenu { UIMenu(options: .displayInline, children: children) }
-        let view = [
-            section([
-                key("Working Copy", "1", .command, #selector(R.keyWorkingCopy)),
-                key(L("History"), "2", .command, #selector(R.keyHistory)),
-                key("Stashes", "4", .command, #selector(R.keyStashes)),
-                key("Reflog", "5", .command, #selector(R.keyReflog)),
-            ]),
-            section([
-                key(L("Show Sidebar"), "s", [.command, .control], #selector(R.keyShowSidebar)),
-                key(L("Show AI"), "0", [.command, .alternate], #selector(R.keyShowAssistant)),
-                key(L("Wrap Long Lines"), "z", .alternate, #selector(R.keyWrapLongLines)),
-            ]),
-            section([key(L("Customize Toolbar…"), nil, [], #selector(R.keyCustomizeToolbar))]),
-            section([
-                key(L("Refresh"), "r", .command, #selector(R.keyRefresh)),
-                key(L("Rebuild History"), nil, [], #selector(R.keyRebuildHistory)),
-                key(L("Verify Signatures Again"), nil, [], #selector(R.keyVerifySignaturesAgain)),
-            ]),
-        ]
+        func sections(_ table: [[CommandTable.Entry]]) -> [UIMenu] {
+            table.map { $0.compactMap(item) }.filter { !$0.isEmpty }.map(section)
+        }
+        // View: 表の区切りに、ツールバーのカスタマイズ（macOS は AppKit が View に置く）を足す。
+        var view = sections(CommandTable.viewMenu)
+        view.append(section([UICommand(title: L("Customize Toolbar…"), action: #selector(R.keyCustomizeToolbar))]))
         for menu in view.reversed() { builder.insertChild(menu, atStartOfMenu: .view) }
-        let navigate = UIMenu(title: "Navigate", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).navigate"), children: [
-            section([
-                key(L("Filter Branches…"), "f", [.command, .alternate], #selector(R.keyFilterBranches)),
-                key(L("Switch Branch…"), "b", [.command, .shift], #selector(R.keySwitchBranch)),
-            ]),
-            section([
-                key(L("Go to HEAD"), "h", [.command, .shift], #selector(R.keyGoToHead)),
-                key(L("Find in History…"), "f", [.command, .shift], #selector(R.keyFindInHistory)),
-            ]),
-        ])
-        let repository = UIMenu(title: "Repository", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).repository"), children: [
-            section([
-                key("Fetch…", "f", [.command, .control], #selector(R.keyFetch)),
-                key(L("Pull…"), "l", [.command, .control], #selector(R.keyPull)),
-                key("Push…", "p", [.command, .control], #selector(R.keyPush)),
-            ]),
-            section([
-                key(L("New Branch…"), "b", [.command, .alternate], #selector(R.keyNewBranch)),
-                key(L("New Tag…"), "t", [.command, .alternate], #selector(R.keyNewTag)),
-            ]),
-            section([
-                key("Merge…", "m", [.command, .alternate], #selector(R.keyMerge)),
-                key("Rebase…", "r", [.command, .alternate], #selector(R.keyRebase)),
-                key(L("Apply Patch…"), nil, [], #selector(R.keyApplyPatch)),
-                key(L("Save Repository as Bundle…"), nil, [], #selector(R.keySaveBundle)),
-                key(L("Fetch from Bundle…"), nil, [], #selector(R.keyFetchBundle)),
-            ]),
-            section([
-                key("Stash…", "s", [.command, .alternate], #selector(R.keyStash)),
-                key("Pop…", "s", [.command, .alternate, .shift], #selector(R.keyPop)),
-            ]),
-            section([key("Undo…", "z", [.command, .alternate], #selector(R.keyUndo))]),
-            section([key(L("Repository Settings"), ";", .command, #selector(R.keySettings))]),
-        ])
+        // Find in History（macOS は Edit メニューの終わり）。
+        if let find = item(CommandTable.findInHistory) { builder.insertChild(section([find]), atEndOfMenu: .edit) }
+        let navigate = UIMenu(title: L("Navigate"), identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).navigate"),
+                              children: sections(CommandTable.navigateMenu))
+        let repository = UIMenu(title: "Repository", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).repository"),
+                                children: sections(CommandTable.repositoryMenu))
         // Quick Open（macOS の File メニュー）。iOS では Repositories の画面の絞り込みの欄に入る。
-        builder.insertChild(section([key("Quick Open…", "o", [.command, .shift], #selector(ConnectViewController.keyQuickOpen))]),
-                            atStartOfMenu: .file)
+        if let open = item(CommandTable.quickOpen) { builder.insertChild(section([open]), atStartOfMenu: .file) }
         // アプリの設定（macOS の Settings…）。
-        builder.insertSibling(UIMenu(options: .displayInline, children: [key(L("Settings…"), ",", .command, #selector(R.keyAppSettings))]),
-                              afterMenu: .about)
+        if let settings = item(CommandTable.settings) { builder.insertSibling(section([settings]), afterMenu: .about) }
         builder.insertSibling(navigate, afterMenu: .view)
         builder.insertSibling(repository, afterMenu: navigate.identifier)
-        builder.insertChild(section([
-            key("Repositories", "r", [.command, .shift], #selector(R.keyRepositories)),
-            key("Activity", "a", [.command, .alternate], #selector(R.keyActivity)),
-        ]), atStartOfMenu: .window)
+        builder.insertChild(section([CommandTable.repositories, CommandTable.activity].compactMap(item)), atStartOfMenu: .window)
     }
 
     /// 閉じた窓の覚えを消す。
