@@ -1612,19 +1612,7 @@ impl Operations for Git {
         let Some(cli) = crate::programs::find_assistant(program) else {
             return Ok(None);
         };
-        // ログインの外では PATH が短い（CLI が node などを探せるように、よくある場所を足す）。
-        let mut path = cli
-            .parent()
-            .map(|d| d.as_os_str().to_owned())
-            .unwrap_or_default();
-        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-            path.push(":");
-            path.push(dir);
-        }
-        if let Some(rest) = std::env::var_os("PATH") {
-            path.push(":");
-            path.push(rest);
-        }
+        let path = assistant_path(&cli);
         let mut child = amonhen_model::process::command(&cli)
             .args(args)
             .current_dir(&self.workdir)
@@ -1681,6 +1669,27 @@ impl Operations for Git {
             stdout: String::from_utf8_lossy(&out).into_owned(),
             stderr: String::from_utf8_lossy(&errors).into_owned(),
         }))
+    }
+
+    fn assistant_cli(&self, program: &str) -> Result<Option<(String, Option<String>)>> {
+        if program != "claude" && program != "codex" {
+            return Err(tr!("Unknown AI command: {program}", program = program).into());
+        }
+        let Some(cli) = crate::programs::find_assistant(program) else {
+            return Ok(None);
+        };
+        let version = amonhen_model::process::command(&cli)
+            .arg("--version")
+            .env("PATH", assistant_path(&cli))
+            .env("NO_COLOR", "1")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+            .filter(|text| !text.is_empty());
+        Ok(Some((cli.to_string_lossy().into_owned(), version)))
     }
 
     fn process_environment(&self) -> Result<Vec<(String, String)>> {
@@ -2212,6 +2221,24 @@ impl Git {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
+}
+
+/// AI の CLI を動かすときの PATH。ログインの外では PATH が短い（CLI が node などを探せるように、CLI の
+/// フォルダとよくある場所を足す）。
+fn assistant_path(cli: &std::path::Path) -> std::ffi::OsString {
+    let mut path = cli
+        .parent()
+        .map(|d| d.as_os_str().to_owned())
+        .unwrap_or_default();
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+        path.push(":");
+        path.push(dir);
+    }
+    if let Some(rest) = std::env::var_os("PATH") {
+        path.push(":");
+        path.push(rest);
+    }
+    path
 }
 
 #[cfg(test)]

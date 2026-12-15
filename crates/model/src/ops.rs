@@ -936,6 +936,12 @@ pub trait Operations: Send + Sync {
     fn assistant_output(&self, stream: &str, from: u64) -> Result<(String, u64)> {
         Ok(crate::assistant_output::read(stream, from))
     }
+    /// `assistant` が動かす CLI（`claude` か `codex`）の場所と、`--version` の出力（読めなければ `None`）。
+    /// CLI が見つからなければ `None`（設定に出す。iOS のアプリの AI のため）。
+    fn assistant_cli(&self, program: &str) -> Result<Option<(String, Option<String>)>> {
+        let _ = program;
+        Ok(None)
+    }
     /// git を動かしている機械で clone し、clone した先の絶対パスを返す。先がもうあれば断る。
     fn clone_repository(&self, request: &CloneRequest) -> Result<String> {
         let _ = request;

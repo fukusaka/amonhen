@@ -709,6 +709,11 @@ pub enum Command {
         #[serde(default)]
         from: u64,
     },
+    /// `assistant` が動かす CLI（`program` は `claude` か `codex`）の場所と版（`info`: `found`、見つかれば `path` と
+    /// `version`（`--version` の出力。読めなければ null））。
+    AssistantCli {
+        program: String,
+    },
     /// git を動かしている機械で `url` を `path`（まだないフォルダ。`~` はその機械のホームから）に clone する
     /// （`info`: `path`（clone した先の絶対パス））。`filter`・`depth`・`sparse`・`branch`・
     /// `recurse_submodules` は手元の clone と同じ。SSH 先のリポジトリなら SSH 先で（iOS のアプリが同じ SSH 先に
@@ -3715,7 +3720,11 @@ impl Repository {
             .unwrap_or_default();
         // Activity が数秒ごとに読む問い合わせ（daemon の記録、キャッシュの書き込み）と、AI の CLI の出力を流すときの
         // 問い合わせは、記録しない（一覧がそれで埋まる）。
-        if name == "remoteActivity" || name == "historyCache" || name == "assistantOutput" {
+        if name == "remoteActivity"
+            || name == "historyCache"
+            || name == "assistantOutput"
+            || name == "assistantCli"
+        {
             return self.run(command);
         }
         amonhen_model::activity::track("command", &repo, name, || self.run(command))
@@ -5300,6 +5309,19 @@ impl Repository {
                 Ok(Response {
                     ok: true,
                     info: Some(serde_json::json!({ "text": text, "next": next })),
+                    ..Default::default()
+                })
+            }
+            Command::AssistantCli { program } => {
+                let info = match ops.assistant_cli(&program)? {
+                    Some((path, version)) => {
+                        serde_json::json!({ "found": true, "path": path, "version": version })
+                    }
+                    None => serde_json::json!({ "found": false }),
+                };
+                Ok(Response {
+                    ok: true,
+                    info: Some(info),
                     ..Default::default()
                 })
             }

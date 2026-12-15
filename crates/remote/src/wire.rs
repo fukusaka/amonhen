@@ -479,6 +479,8 @@ pub enum Op {
     },
     /// → `(String, u64)`（`Assistant` に `stream` を渡して動かしている CLI の、`from` バイト目からの行と次の `from`）
     AssistantOutput(String, u64),
+    /// → `Option<(String, Option<String>)>`（AI の CLI の場所と版）
+    AssistantCli(String),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
