@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.4.0] - 2026-12-15
+
+A Mac can now pair with Amon Hen on an iPhone or iPad: File > Pair iPhone or iPad… shows a QR code, and the device then
+signs in over SSH with its own post-quantum keys to list and open the Mac's repositories. Push no longer offers to
+publish a branch whose upstream was set after the repository was opened.
 
 #### Added
 
