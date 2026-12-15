@@ -181,12 +181,12 @@ extension RepositoryActions {
             ? L("%@ has uncommitted changes in %ld files. They are lost with the folder. The branch stays.", info.path, changes) + sentenceGap + L("This can’t be undone.")
             : L("Removes the folder %@. The branch stays.", info.path) + sentenceGap + L("This can’t be undone.")
         if let reason = info.locked {
-            message = (reason.isEmpty ? "This worktree is locked." : L("This worktree is locked: “%@”.", "\(reason)"))
+            message = (reason.isEmpty ? L("This worktree is locked.") : L("This worktree is locked: “%@”.", "\(reason)"))
                 + " Removing it unlocks it first. " + message
         }
         let alert = UIAlertController(title: L("Remove the worktree “%@”?", "\(info.name)"), message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: info.locked != nil ? "Unlock and Remove" : "Remove Worktree", style: .destructive) { [self] _ in
+        alert.addAction(UIAlertAction(title: info.locked != nil ? L("Unlock and Remove") : L("Remove Worktree"), style: .destructive) { [self] _ in
             perform([["op": "worktreeRemove", "path": info.path, "force": changes > 0 || info.locked != nil]],
                     failure: "Couldn’t Remove the Worktree")
         })
@@ -216,7 +216,7 @@ extension RepositoryActions {
     /// worktree のフォルダを移す（git worktree move）。開いている worktree は移せない（画面が古いパスを指したままになる）。
     func moveWorktree(_ info: WorktreeInfo) {
         guard !info.current else { return }
-        askFolder(title: L("Move the Worktree “%@”", "\(info.name)"), message: "Moves the folder and tells git where it is now (git worktree move).",
+        askFolder(title: L("Move the Worktree “%@”", "\(info.name)"), message: L("Moves the folder and tells git where it is now (git worktree move)."),
                   initial: info.path, button: L("Move")) { [self] to in
             perform([["op": "worktreeMove", "path": info.path, "to": to]], failure: "Couldn’t Move the Worktree")
         }

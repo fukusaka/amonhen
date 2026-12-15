@@ -13,7 +13,7 @@ final class BundleSheet: UITableViewController, UIAdaptivePresentationController
     private var answered = false
 
     init(names: [String]) {
-        what = names.isEmpty ? "HEAD and all branches and tags" : names.joined(separator: ", ")
+        what = names.isEmpty ? L("HEAD and all branches and tags") : names.joined(separator: ", ")
         super.init(style: .insetGrouped)
         title = L("Save as Bundle")
     }
@@ -74,7 +74,7 @@ final class BundleSheet: UITableViewController, UIAdaptivePresentationController
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        newer ? "Whoever receives the bundle needs that commit already." : nil
+        newer ? L("Whoever receives the bundle needs that commit already.") : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

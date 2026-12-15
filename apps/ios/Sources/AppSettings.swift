@@ -346,7 +346,7 @@ final class AppSettingsViewController: UITableViewController {
         default:
             let theme = SyntaxTheme.imported[row - 4]
             content.text = theme.name
-            content.secondaryText = theme.dark ? "Dark" : L("Light")
+            content.secondaryText = theme.dark ? L("Dark") : L("Light")
             content.prefersSideBySideTextAndSecondaryText = true
         }
     }
@@ -481,7 +481,7 @@ final class AppSettingsViewController: UITableViewController {
             }
         case 3:
             let counts = [100, 50, 30]
-            menu("Commits to read per branch", counts.map { (L("Last %ld", Int($0)), $0 == AppSettings.gitHubCICommits) }) {
+            menu(L("Commits to read per branch"), counts.map { (L("Last %ld", Int($0)), $0 == AppSettings.gitHubCICommits) }) {
                 AppSettings.gitHubCICommits = counts[$0]
             }
         default:
@@ -503,7 +503,7 @@ final class AppSettingsViewController: UITableViewController {
                 content.textProperties.color = tableView.tintColor
                 cell.selectionStyle = .default
             } else if indexPath.row == hosts.count + 1 {
-                content.text = "This Device’s SSH Keys"
+                content.text = L("This Device’s SSH Keys")
                 cell.accessoryType = .disclosureIndicator
                 cell.selectionStyle = .default
             } else {

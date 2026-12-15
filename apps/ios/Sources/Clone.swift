@@ -142,7 +142,7 @@ struct CloneView: View {
     private var chosenDownload: Download { bundle == nil ? download : .everything }
 
     private static func depthTitle(_ n: Int) -> String {
-        n == 1 ? "1 Commit" : L("%@ Commits", "\(NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal))")
+        n == 1 ? L("1 Commit") : L("%@ Commits", "\(NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal))")
     }
 
     var body: some View {
@@ -172,7 +172,7 @@ struct CloneView: View {
                     }
                     .tint(.primary)
                     LabeledContent("Folder Name") {
-                        TextField(Self.name(fromURL: url).isEmpty ? "Taken from the URL" : Self.name(fromURL: url), text: $name)
+                        TextField(Self.name(fromURL: url).isEmpty ? L("Taken from the URL") : Self.name(fromURL: url), text: $name)
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.asciiCapable)
                             .textInputAutocapitalization(.never)

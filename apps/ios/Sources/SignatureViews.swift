@@ -92,7 +92,7 @@ enum SignatureStatus: Hashable {
     func explanation(tag: Bool = false) -> String {
         switch self {
         case let .verified(trust):
-            trust >= 3 ? (tag ? "This tag has a valid signature from a trusted key." : "This commit has a valid signature from a trusted key.")
+            trust >= 3 ? (tag ? L("This tag has a valid signature from a trusted key.") : L("This commit has a valid signature from a trusted key."))
                 : tag ? L("This tag has a valid signature. The key’s trust is marginal (partly trusted).")
                 : L("This commit has a valid signature. The key’s trust is marginal (partly trusted).")
         case .untrusted: L("The signature is valid, but the key’s trust isn’t set. Check who owns the key and set its trust to make it Verified.")
@@ -211,7 +211,7 @@ struct SignatureDetailView: View {
         var rows: [Row] = []
         if let s = signature {
             if !s.signer.isEmpty { rows.append(Row(label: L("Signer"), value: s.signer)) }
-            let label = tag == nil ? "Committer email" : "Tagger email"
+            let label = tag == nil ? L("Committer email") : L("Tagger email")
             switch CommitterMatch(emails: s.emails, committerEmail: committerEmail) {
             case let .matched(email):
                 rows.append(Row(label: label, value: L("Listed on the key (%@)", "\(email)"), color: .green))
@@ -232,9 +232,9 @@ struct SignatureDetailView: View {
                 rows.append(Row(label: L("Other IDs on the key"), value: lines.joined(separator: "\n")))
             }
         }
-        rows.append(Row(label: "Format", value: kind == "ssh" ? "SSH" : kind == "x509" ? "X.509 (S/MIME)" : "GPG (OpenPGP)"))
+        rows.append(Row(label: L("Format"), value: kind == "ssh" ? "SSH" : kind == "x509" ? "X.509 (S/MIME)" : L("GPG (OpenPGP)")))
         if let s = signature {
-            if !s.key.isEmpty { rows.append(Row(label: kind == "ssh" ? "Public Key" : "Key ID", value: s.key, mono: true)) }
+            if !s.key.isEmpty { rows.append(Row(label: kind == "ssh" ? L("Public Key") : L("Key ID"), value: s.key, mono: true)) }
             if !s.fingerprint.isEmpty, s.fingerprint != s.key {
                 rows.append(Row(label: L("Fingerprint"), value: Self.grouped(s.fingerprint), mono: true))
             }
@@ -257,10 +257,10 @@ struct SignatureDetailView: View {
 
     static func trustText(_ trust: String) -> String {
         switch trust.lowercased() {
-        case "ultimate": "ultimate (your own key)"
-        case "full", "fully": "full (fully trusted)"
-        case "marginal": "marginal (partly trusted)"
-        case "never": "never (not trusted)"
+        case "ultimate": L("ultimate (your own key)")
+        case "full", "fully": L("full (fully trusted)")
+        case "marginal": L("marginal (partly trusted)")
+        case "never": L("never (not trusted)")
         default: L("%@ (trust not set)", "\(trust)")
         }
     }

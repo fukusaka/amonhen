@@ -22,7 +22,7 @@ final class PatchSheet: UITableViewController, UIAdaptivePresentationControllerD
         single = UserDefaults.standard.bool(forKey: "patchSingleFile")
         coverLetter = UserDefaults.standard.bool(forKey: "patchCoverLetter")
         super.init(style: .insetGrouped)
-        title = count == 1 ? "Save as Patch" : L("Save %ld Commits as Patches", Int(count))
+        title = count == 1 ? L("Save as Patch") : L("Save %ld Commits as Patches", Int(count))
     }
 
     @available(*, unavailable)
@@ -74,18 +74,18 @@ final class PatchSheet: UITableViewController, UIAdaptivePresentationControllerD
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 2 }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? "Format" : nil
+        section == 0 ? L("Format") : nil
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 1 ? "Numbering, recipients and sign-offs follow git’s format.* settings." : nil
+        section == 1 ? L("Numbering, recipients and sign-offs follow git’s format.* settings.") : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         var content = UIListContentConfiguration.valueCell()
         if indexPath.section == 0 {
-            content.text = indexPath.row == 0 ? "One file per commit" : "One mbox file"
+            content.text = indexPath.row == 0 ? L("One file per commit") : L("One mbox file")
             cell.accessoryType = (indexPath.row == 1) == single ? .checkmark : .none
         } else if indexPath.row == 0 {
             cell.selectionStyle = .none
@@ -242,7 +242,7 @@ final class ApplyPatchSheet: UITableViewController, UIAdaptivePresentationContro
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 0 { return note }
         if section == optionsSection {
-            return summary.applies ? "Applies cleanly." : "Doesn’t apply cleanly: \(Self.firstLine(summary.error ?? ""))"
+            return summary.applies ? L("Applies cleanly.") : "Doesn’t apply cleanly: \(Self.firstLine(summary.error ?? ""))"
         }
         return nil
     }

@@ -104,11 +104,11 @@ final class StashSheet: UITableViewController, UIAdaptivePresentationControllerD
             cell.contentView.addSubview(field)
             return cell
         case 1:
-            content.text = indexPath.row == 0 ? "All changes" : "Only the staged changes"
+            content.text = indexPath.row == 0 ? L("All changes") : L("Only the staged changes")
             cell.accessoryType = (indexPath.row == 1) == onlyStaged ? .checkmark : .none
         default:
             cell.selectionStyle = .none
-            content.text = indexPath.row == 0 ? "Keep the staged changes in the working tree (--keep-index)" : "Include untracked files"
+            content.text = indexPath.row == 0 ? L("Keep the staged changes in the working tree (--keep-index)") : L("Include untracked files")
             content.textProperties.numberOfLines = 0
             let toggle = UISwitch()
             toggle.isOn = indexPath.row == 0 ? keepIndex : untracked

@@ -43,7 +43,7 @@ final class CommitTreeViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = path.isEmpty ? "All Files" : (path as NSString).lastPathComponent
+        title = path.isEmpty ? L("All Files") : (path as NSString).lastPathComponent
         navigationItem.prompt = path.isEmpty ? nil : path
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         load()

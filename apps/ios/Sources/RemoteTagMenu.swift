@@ -14,7 +14,7 @@ extension RepositoryActions {
 
     /// `name` のリモート（名前・URL）を裏で読んで `then` に。
     private func remote(_ name: String, then: @escaping (RemoteEntry) -> Void) {
-        read("Couldn’t Read the Remote", { [repository] in
+        read(L("Couldn’t Read the Remote"), { [repository] in
             try repository.info(["op": "remotes"], as: RemoteList.self).remotes.first { $0.name == name }
         }) { [self] entry in
             guard let entry else { return inform(L("Couldn’t Read the Remote"), L("%@ isn’t a remote any more.", name)) }
@@ -134,7 +134,7 @@ extension RepositoryActions {
     private func deleteTag(_ name: String, from remote: String, unchecked: Bool) {
         var message = L("Everyone who fetches from %@ loses it; yours stays.", remote) + sentenceGap + Self.cantUndo
         if unchecked { message += sentenceGap + L("Whether %@ has it hasn’t been checked yet (Fetch reads it).", remote) }
-        ask(L("Delete %@ from %@?", "\(name)", "\(remote)"), message, actions: [("Delete", .destructive, { [self] in
+        ask(L("Delete %@ from %@?", "\(name)", "\(remote)"), message, actions: [(L("Delete"), .destructive, { [self] in
             perform([["op": "pushTags", "remote": remote, "names": [name], "delete": true]], failure: L("Couldn’t Push"))
         })])
     }

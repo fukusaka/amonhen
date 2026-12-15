@@ -325,7 +325,7 @@ final class InteractiveRebaseViewController: UITableViewController {
         } else {
             initial = rows[i].newMessage ?? rows[i].message
         }
-        let sheet = SyncSheet(title: combining ? "Message of the Combined Commit" : L("Edit Message"), ok: L("Change"))
+        let sheet = SyncSheet(title: combining ? L("Message of the Combined Commit") : L("Edit Message"), ok: L("Change"))
         sheet.message = initial
         sheet.completion = { [weak self] choice, sheet in
             guard let self, choice == .ok, rows.indices.contains(i) else { return }

@@ -79,7 +79,7 @@ extension RepositoryActions {
             return (range, preview)
         }) { [self] range, preview in
             let unmerged = range.count > 0
-            let sheet = SyncSheet(title: L("Delete %@?", "\(name)"), ok: unmerged ? "Delete Anyway" : L("Delete"), destructive: true)
+            let sheet = SyncSheet(title: L("Delete %@?", "\(name)"), ok: unmerged ? L("Delete Anyway") : L("Delete"), destructive: true)
             sheet.note = (unmerged ? "Some commits are on no other branch; they go with the branch. " : "") + "You can Undo this."
             if let drawing = preview?.drawing {
                 sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: L("After deleting"),

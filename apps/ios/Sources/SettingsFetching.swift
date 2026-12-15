@@ -205,7 +205,7 @@ struct FetchingPage: View {
         let tooOld = form.canSparseCheckout ? nil : model.tooOld("2.25")
         Section(L("Folders")) {
             if let sparse = form.sparse, sparse.cone {
-                ActionRow(title: sparse.folders.isEmpty ? "Only the files at the top are checked out" : L("Only these folders are checked out"),
+                ActionRow(title: sparse.folders.isEmpty ? L("Only the files at the top are checked out") : L("Only these folders are checked out"),
                           help: sparse.folders.isEmpty ? "Add the folders to check out here."
                               : L("Files at the top, and directly in the folders above these, are checked out too."),
                           disabledReason: tooOld) {

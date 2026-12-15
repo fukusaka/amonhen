@@ -793,7 +793,7 @@ final class PickDrawingView: GraphDrawingView {
         self.current = current
         self.revert = revert
         prime = !revert
-        super.init(afterTitle: revert ? "After the revert" : L("After the cherry-pick"))
+        super.init(afterTitle: revert ? L("After the revert") : L("After the cherry-pick"))
     }
 
     /// パッチを当てる（git am）ときの絵。パッチごとのコミットが今の先端の上に並ぶ。

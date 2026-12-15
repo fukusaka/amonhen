@@ -297,7 +297,7 @@ struct ActivityView: View {
                             .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(i == 0 ? "Undo" : "Undo to Here") { model.onUndo?(i + 1) }
+                    Button(i == 0 ? "Undo" : L("Undo to Here")) { model.onUndo?(i + 1) }
                         .buttonStyle(.bordered).controlSize(.small)
                 }
             }
@@ -389,7 +389,7 @@ struct ActivityRecordView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Result", value: record.record.ok == nil ? "Running" : record.record.ok! ? "Succeeded" : "Failed")
+                LabeledContent("Result", value: record.record.ok == nil ? "Running" : record.record.ok! ? "Succeeded" : L("Failed"))
                 LabeledContent("Where", value: record.remote ? (host ?? "SSH host") : "This app")
                 LabeledContent("Started", value: timeFormatter.string(from: Date(timeIntervalSince1970: Double(record.record.started) / 1000)))
                 LabeledContent("Duration", value: record.record.duration.map { "\(ms($0)) ms" } ?? "…")

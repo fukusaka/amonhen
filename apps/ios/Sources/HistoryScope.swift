@@ -73,7 +73,7 @@ extension HistoryViewController {
     /// 今のブランチのボタンの長押しに足す、全ブランチ・今のブランチだけ。
     func scopeMenu() -> [UIMenuElement] {
         [
-            UIAction(title: "All Branches", image: UIImage(systemName: "arrow.triangle.branch"), state: scope == .all ? .on : .off) {
+            UIAction(title: L("All Branches"), image: UIImage(systemName: "arrow.triangle.branch"), state: scope == .all ? .on : .off) {
                 [weak self] _ in self?.set(scope: .all)
             },
             UIAction(title: "Current Branch Only", image: UIImage(systemName: "point.topleft.down.to.point.bottomright.curvepath"),

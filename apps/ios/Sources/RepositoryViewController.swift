@@ -5,6 +5,8 @@ import UIKit
 /// 1 つのリポジトリの窓。広い画面（iPad）では macOS と同じく、左にサイドバー、真ん中に History、
 /// 右にコミットの詳細を並べる。狭い画面（iPhone）では History から詳細へ進む 1 列になる。
 final class RepositoryViewController: UISplitViewController, UISplitViewControllerDelegate, UIPopoverPresentationControllerDelegate {
+    /// ref のメニューの「Current Branch」の節（表示名は訳すので、見つけるのは識別子で）。
+    fileprivate static let currentBranchMenu = UIMenu.Identifier("io.github.fukusaka.amonhen.currentBranch")
     let repository: Repository
     private let sidebar: SidebarViewController
     private let history: HistoryViewController
@@ -1031,7 +1033,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         switch page {
         case .workingCopy:
             Item(section: .workspace, name: "Working Copy", target: nil, isHead: false,
-                 detail: changes.map { $0 == 0 ? "No changes" : L("%ld changed", Int($0)) }, marks: formMarks(.workingCopy))
+                 detail: changes.map { $0 == 0 ? L("No changes") : L("%ld changed", Int($0)) }, marks: formMarks(.workingCopy))
         case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil, marks: formMarks(.history))
         case .stashes:
             Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
@@ -1076,7 +1078,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             detail += " · " + L("%ld changed", Int(count))
         }
         var marks: [Mark] = []
-        if let reason = w.locked { marks.append(Mark(symbol: "lock", help: reason.isEmpty ? "Locked" : L("Locked: %@", "\(reason)"))) }
+        if let reason = w.locked { marks.append(Mark(symbol: "lock", help: reason.isEmpty ? L("Locked") : L("Locked: %@", "\(reason)"))) }
         return Item(section: .workspace, name: w.path, target: nil, isHead: w.current, detail: detail, marks: marks,
                     title: "\(w.mark) \(w.name)", worktree: w)
     }
@@ -1138,7 +1140,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             guard let sparse = form.sparse else { return [] }
             let help = !sparse.cone ? L("Sparse checkout: only the files matching its patterns are checked out.")
                 : sparse.folders.isEmpty ? L("Sparse checkout: only the files at the top are checked out.")
-                : sparse.folders.count == 1 ? "Sparse checkout: only 1 folder is checked out."
+                : sparse.folders.count == 1 ? L("Sparse checkout: only 1 folder is checked out.")
                 : L("Sparse checkout: only %ld folders are checked out.", Int(sparse.folders.count))
             return [Mark(symbol: "folder.badge.minus", help: help)]
         default:
@@ -1370,7 +1372,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 UIAction(title: "Push…", image: UIImage(systemName: "arrow.up")) { _ in actions.pullOrPushSubtree(info, push: true) },
                 UIAction(title: "Split…", image: UIImage(systemName: "scissors")) { _ in actions.splitSubtree(info) },
             ]),
-            UIAction(title: "Copy URL", image: UIImage(systemName: "doc.on.doc"), attributes: info.url == nil ? .disabled : []) { _ in
+            UIAction(title: L("Copy URL"), image: UIImage(systemName: "doc.on.doc"), attributes: info.url == nil ? .disabled : []) { _ in
                 UIPasteboard.general.string = info.url
             },
         ]) })
@@ -1442,7 +1444,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             return UIMenu(children: [
                 UIMenu(options: .displayInline, children: open),
                 UIMenu(options: .displayInline, children: edit),
-                UIAction(title: "Copy URL", image: UIImage(systemName: "doc.on.doc"), attributes: state.url == nil ? .disabled : []) { _ in
+                UIAction(title: L("Copy URL"), image: UIImage(systemName: "doc.on.doc"), attributes: state.url == nil ? .disabled : []) { _ in
                     UIPasteboard.general.string = state.url
                 },
                 UIMenu(options: .displayInline, children: [
@@ -1669,7 +1671,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             run(commands, "Couldn’t change Favorites")
         }
         var items: [UIMenuElement] = [
-            UIAction(title: pinned ? "Remove from Favorites" : L("Add to Favorites"),
+            UIAction(title: pinned ? L("Remove from Favorites") : L("Add to Favorites"),
                      image: UIImage(systemName: pinned ? "star.slash" : "star")) { _ in
                 pinned ? save(order.filter { $0 != name }, removing: name) : save(order + [name])
             },
@@ -1689,7 +1691,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 })
             }
         }
-        items.append(UIAction(title: archived ? "Unarchive" : L("Archive"),
+        items.append(UIAction(title: archived ? L("Unarchive") : L("Archive"),
                               image: UIImage(systemName: archived ? "tray.and.arrow.up" : "archivebox")) { _ in
             run([["op": "configSet", "key": "branch.\(name).amonhenArchived", "value": archived ? NSNull() : "true"]],
                 archived ? L("Couldn’t unarchive %@", name) : L("Couldn’t archive %@", name))
@@ -2246,7 +2248,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                     actions.reset(to: hex, label: name)
                 })
             }
-            children.insert(UIMenu(title: L("Current Branch (%@)", "\(current)"), options: .displayInline, children: rewrite),
+            children.insert(UIMenu(title: L("Current Branch (%@)", "\(current)"), identifier: RepositoryViewController.currentBranchMenu, options: .displayInline,
+                                   children: rewrite),
                             at: min(children.count, 1))
         }
         // 上の方に置く（iPhone では長いメニューの下が隠れる）。Checkout と Current Branch の節のすぐ下。
@@ -2268,7 +2271,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             ]))
         }
         if let scopeMenu {
-            let index = children.firstIndex { ($0 as? UIMenu)?.title.hasPrefix("Current Branch") == true }.map { $0 + 1 }
+            let index = children.firstIndex { ($0 as? UIMenu)?.identifier == RepositoryViewController.currentBranchMenu }.map { $0 + 1 }
                 ?? min(children.count, 1)
             children.insert(scopeMenu, at: index)
         }
@@ -2890,7 +2893,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     override var keyCommands: [UIKeyCommand]? {
         guard canTranslate else { return super.keyCommands }
         let command = UIKeyCommand(
-            title: translation == nil ? "Show the Message Translated" : "Show Original",
+            title: translation == nil ? L("Show the Message Translated") : L("Show Original"),
             action: #selector(translateMessage), input: "t", modifierFlags: [.command, .control])
         return (super.keyCommands ?? []) + [command]
     }
@@ -3005,7 +3008,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         guard info != nil else { return nil }
         switch Section(rawValue: section)! {
         case .header: return nil
-        case .message: return body == nil ? nil : "Message"
+        case .message: return body == nil ? nil : L("Message")
         case .files: return changes.map { L("%ld Changed Files", $0.items.count) }
         }
     }
@@ -3147,7 +3150,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         }
         // macOS と同じく、全ファイルを縦に並べて押したファイルの見出しから見せる（見出しで畳む・開く）。
         let page = DiffViewController(stacking: changes, in: repository,
-                                      title: subject.isEmpty ? "Changes" : String(subject.prefix(60)), opening: index)
+                                      title: subject.isEmpty ? L("Changes") : String(subject.prefix(60)), opening: index)
         page.stackedFileMenu = { [weak self] file in self?.fileMenu(file) }
         let message = info?.message ?? ""
         page.explainHunk = { [weak page] path, hunk in
@@ -3167,7 +3170,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     /// 件名の行末の「訳す」（訳していれば「原文に戻す」）。macOS では件名にマウスが乗ると出る。
     private func translateButton() -> UIButton {
         var configuration = UIButton.Configuration.plain()
-        configuration.title = translation == nil ? "Translate" : "Show Original"
+        configuration.title = translation == nil ? L("Translate") : L("Show Original")
         configuration.image = translation == nil ? UIImage(systemName: "translate") : nil
         configuration.imagePadding = 4
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 0)
@@ -3181,7 +3184,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         -> UIContextMenuConfiguration? {
         if info != nil, !stash, Section(rawValue: indexPath.section) == .message
             || (Section(rawValue: indexPath.section) == .header && indexPath.row == 0) {
-            let title = translation == nil ? "Show the Message Translated" : "Show Original"
+            let title = translation == nil ? L("Show the Message Translated") : L("Show Original")
             let translates = canTranslate
             return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
                 var items: [UIMenuElement] = []

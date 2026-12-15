@@ -62,7 +62,7 @@ struct SigningRow: View {
     private var signing: Bool { model.effective("commit.gpgsign").map { normalizedBool($0.value) == "true" } ?? false }
     private var current: String { signing ? Self.format(model) : "" }
 
-    private func label(_ value: String) -> String { value.isEmpty ? "No signing" : Self.name(value) }
+    private func label(_ value: String) -> String { value.isEmpty ? L("No signing") : Self.name(value) }
 
     private func choose(_ value: String) {
         if value.isEmpty {
@@ -76,7 +76,7 @@ struct SigningRow: View {
 
     var body: some View {
         SettingRow(model: model, help: "", keys: ["commit.gpgsign", "gpg.format"],
-                   describe: { normalizedBool($0) == "true" ? "On" : normalizedBool($0) == "false" ? "Off" : label($0.lowercased()) }) {
+                   describe: { normalizedBool($0) == "true" ? L("On") : normalizedBool($0) == "false" ? L("Off") : label($0.lowercased()) }) {
             Picker("Signing", selection: Binding(get: { current }, set: { choose($0) })) {
                 ForEach([""] + Self.formats, id: \.self) { Text(label($0)).tag($0) }
             }
@@ -102,7 +102,7 @@ struct SigningKeyRow: View {
     }
 
     private func label(_ value: String) -> String {
-        if value.isEmpty { return format == "openpgp" ? "Key for your email" : "None" }
+        if value.isEmpty { return format == "openpgp" ? L("Key for your email") : L("None") }
         return kind(of: value).flatMap { f in model.signingKeys[f]?.first { $0.id == value }?.label } ?? value
     }
 
@@ -128,7 +128,7 @@ struct SigningKeyRow: View {
             }
         }
         .alert(L("Key"), isPresented: $typing) {
-            TextField(format == "ssh" ? "~/.ssh/id_ed25519.pub" : "Fingerprint or key ID", text: $text)
+            TextField(format == "ssh" ? "~/.ssh/id_ed25519.pub" : L("Fingerprint or key ID"), text: $text)
                 .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -167,7 +167,7 @@ struct PathRow: View {
 
     private var current: String { model.effective(key)?.value ?? "" }
     /// 欄にはファイルの名前だけ（パスは ⓘ に出る。長いパスで欄が折り返さないように）。
-    private func label(_ path: String) -> String { path.isEmpty ? "None" : L("File: %@", "\((path as NSString).lastPathComponent)") }
+    private func label(_ path: String) -> String { path.isEmpty ? L("None") : L("File: %@", "\((path as NSString).lastPathComponent)") }
 
     var body: some View {
         SettingRow(model: model, help: help, keys: [key], describe: label) {
@@ -280,7 +280,7 @@ private struct SharedTemplatesSection: View {
             ForEach(library.templates) { t in
                 Button { editing = t.id } label: {
                     HStack {
-                        Text(t.name.isEmpty ? "Untitled" : t.name).foregroundStyle(Color.primary)
+                        Text(t.name.isEmpty ? L("Untitled") : t.name).foregroundStyle(Color.primary)
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
                     }

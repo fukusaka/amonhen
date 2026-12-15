@@ -233,7 +233,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
             label.map { $0.name.isEmpty ? fallback : "\(fallback) · \($0.name)" } ?? fallback
         }
         panes = [(name(sides.labels?.current, L("Current")), current), (L("Result"), result), (name(sides.labels?.incoming, L("Incoming")), incoming)]
-        if showsBase, sides.base != nil { panes.insert(("Base", base), at: 0) }
+        if showsBase, sides.base != nil { panes.insert((L("Base"), base), at: 0) }
         let wide = traitCollection.horizontalSizeClass == .regular
         let chosen = picker.selectedSegmentIndex
         let resultIndex = panes.firstIndex { $0.column === result } ?? 0
@@ -263,13 +263,13 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
 
     private static func role(_ label: MergeSides.Label?) -> String? {
         switch label?.role {
-        case "currentBranch": "current branch"
-        case "onto": "rebasing onto"
-        case "mergedBranch": "being merged in"
-        case "replayedCommit": "your commit being rebased"
-        case "pickedCommit": "commit being cherry-picked"
-        case "revertedCommit": "commit being reverted"
-        case "patch": "patch being applied"
+        case "currentBranch": L("current branch")
+        case "onto": L("rebasing onto")
+        case "mergedBranch": L("being merged in")
+        case "replayedCommit": L("your commit being rebased")
+        case "pickedCommit": L("commit being cherry-picked")
+        case "revertedCommit": L("commit being reverted")
+        case "patch": L("patch being applied")
         default: nil
         }
     }
@@ -424,7 +424,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     private func updateBar() {
         let blocks = Self.blocks(in: result.text)
         let count = blocks.count
-        position.text = count == 0 ? (originals.isEmpty ? "No conflicts" : "✓ All resolved") : "\(selected + 1) of \(count)"
+        position.text = count == 0 ? (originals.isEmpty ? L("No conflicts") : L("✓ All resolved")) : "\(selected + 1) of \(count)"
         let enabled = !busy && sides != nil
         let previous = UIBarButtonItem(image: UIImage(systemName: "chevron.up"), primaryAction: UIAction { [weak self] _ in self?.step(-1) })
         previous.accessibilityLabel = L("Previous Conflict")
@@ -702,7 +702,7 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
     }
 
     private func confirmTakeSide(ours: Bool) {
-        let name = ours ? "Current" : L("Incoming")
+        let name = ours ? L("Current") : L("Incoming")
         let ask = UIAlertController(title: L("Take the whole %@ file?", name),
                                     message: L("%@ becomes the %@ side and is marked resolved.", path, name) + (changed ? sentenceGap + L("Your changes to Result are lost.") : ""),
                                     preferredStyle: .alert)

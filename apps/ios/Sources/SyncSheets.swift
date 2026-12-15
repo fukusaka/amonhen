@@ -568,7 +568,7 @@ final class RepositoryActions {
         let detachedReason = "HEAD is detached. Switch to a branch first."
         let pull = UIBarButtonItem(
             title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in
-                detached ? self?.inform("Can’t Pull", detachedReason) : self?.pull()
+                detached ? self?.inform(L("Can’t Pull"), detachedReason) : self?.pull()
             })
         let push = UIBarButtonItem(
             title: "Push", image: UIImage(systemName: "arrow.up"), primaryAction: UIAction { [weak self] _ in
@@ -726,7 +726,7 @@ final class RepositoryActions {
         let s = { (key: String) in command[key] as? String ?? "" }
         let branch = currentBranch ?? "HEAD"
         let text: String? = switch s("op") {
-        case "fetch": "Fetched"
+        case "fetch": L("Fetched")
         case "pull": L("Pulled into %@", "\(branch)")
         case "push": "Pushed \(s("branch")) to \(s("remote"))/\(s("remoteBranch"))"
         case "merge": L("Merged into %@", "\(branch)")
@@ -734,10 +734,10 @@ final class RepositoryActions {
         case "rebase": "Rebased onto \(s("onto"))"
         case "checkout": "Checked out \(s("branch"))"
         case "track": "Checked out \(s("remoteBranch"))"
-        case "stashPush": "Stashed the changes"
+        case "stashPush": L("Stashed the changes")
         case "stashApply": "Applied \(s("name"))"
         case "deleteBranch": "Deleted \(s("name"))"
-        case "undo": "Undone"
+        case "undo": L("Undone")
         default: nil
         }
         guard let text, let view = (host?.navigationController ?? host)?.view else { return }
@@ -924,7 +924,7 @@ final class RepositoryActions {
             }
             return (state, defaults, previews, forecast)
         }) { [self] state, defaults, previews, forecast in
-            guard let branch = state.status.branch else { return inform("Can’t Pull", L("HEAD is detached (on no branch).")) }
+            guard let branch = state.status.branch else { return inform(L("Can’t Pull"), L("HEAD is detached (on no branch).")) }
             let upstream = state.upstream
             var sources: [String] = []
             if upstream == nil {
@@ -989,7 +989,7 @@ final class RepositoryActions {
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok else { return }
                 let pull: [String: Any] = ["op": "pull", "mode": modes[sheet.pickers.last?.selected ?? 0].rawValue]
-                guard upstream == nil else { return perform([pull], failure: "Couldn’t Pull") }
+                guard upstream == nil else { return perform([pull], failure: L("Couldn’t Pull")) }
                 let picked = sources[sheet.pickers[0].selected]
                 guard let slash = picked.firstIndex(of: "/") else { return }
                 perform([
@@ -1058,11 +1058,11 @@ final class RepositoryActions {
                 title = L("Push %@ to %@?", "\(commits(outgoing.count))", "\(upstream)")
             }
             let sheet = SyncSheet(title: title, ok: replacing ? "Force Push" : "Push", destructive: replacing,
-                                  other: diverged ? "Pull…" : nil)
+                                  other: diverged ? L("Pull…") : nil)
             sheet.note = note
             if let drawing = preview?.drawing {
                 sheet.drawing = MoveDrawingView(
-                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? "After the force push" : L("After the push"),
+                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? L("After the force push") : L("After the push"),
                     lostNote: L("removed from %@", "\(upstream)"), lostColor: .systemRed)
             }
             sheet.lists = [(L("Commits to send"), outgoing)]
@@ -1166,7 +1166,7 @@ final class RepositoryActions {
                         }
                         sheet.lists = [(L("Commits to pull"), incoming)]
                         sheet.completion = { [self] choice, _ in
-                            if choice == .ok { perform([["op": "fastForward", "branch": name]], failure: "Couldn’t Pull") }
+                            if choice == .ok { perform([["op": "fastForward", "branch": name]], failure: L("Couldn’t Pull")) }
                         }
                         if let host { sheet.present(on: host) }
                         return
@@ -1417,7 +1417,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         if section == 2 { return nil }
-        return (section == 0 ? shownLocals : shownRemotes).isEmpty ? nil : section == 0 ? "Branches" : "Remote Branches"
+        return (section == 0 ? shownLocals : shownRemotes).isEmpty ? nil : section == 0 ? L("Branches") : "Remote Branches"
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -1492,7 +1492,7 @@ nonisolated private struct PullPreviews: Sendable {
                 now = only
             }
         }
-        let rebased = rebase.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: "After the rebase") }
+        let rebased = rebase.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: L("After the rebase")) }
         return (merged, rebased, now)
     }
 }
@@ -1515,9 +1515,9 @@ extension RepositoryActions {
             guard let (peek, preview) = found else { return inform(L("Nothing to Undo"), "There is no operation to undo.") }
             // 何を戻すかは記録による（ファイルだけを戻す記録は、HEAD とブランチに触らない）。
             let what = switch peek.kind {
-            case "files": "Puts the files back as they were. HEAD and the index stay."
-            case "stash": "Brings back the dropped stash."
-            case "rename": "Gives the branch its earlier name back."
+            case "files": L("Puts the files back as they were. HEAD and the index stay.")
+            case "stash": L("Brings back the dropped stash.")
+            case "rename": L("Gives the branch its earlier name back.")
             default: L("Returns HEAD and the branches to where they were.")
             }
             let sheet = SyncSheet(title: L("Undo “%@”?", "\(peek.label)"), ok: "Undo")
@@ -1529,7 +1529,7 @@ extension RepositoryActions {
                                                 lostNote: L("taken off"), lostColor: nil)
             }
             sheet.completion = { [self] choice, _ in
-                if choice == .ok { perform([["op": "undo"]], failure: "Couldn’t Undo") }
+                if choice == .ok { perform([["op": "undo"]], failure: L("Couldn’t Undo")) }
             }
             if let host { sheet.present(on: host) }
         }
@@ -1591,7 +1591,7 @@ final class ChangesPage: UITableViewController {
             content.text = item.label
             cell.accessoryType = .disclosureIndicator
         } else {
-            content.text = failure ?? (changes == nil ? "Loading…" : "No changes")
+            content.text = failure ?? (changes == nil ? L("Loading…") : L("No changes"))
             content.textProperties.color = .secondaryLabel
             cell.selectionStyle = .none
         }

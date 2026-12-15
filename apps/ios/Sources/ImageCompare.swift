@@ -122,7 +122,7 @@ final class ImageCompareView: UIView {
     @objc private func zoomTapped() { canvas.toggleActualSize() }
 
     private func updateZoom() {
-        zoomButton.setTitle(canvas.zoom == nil ? "Fit" : "\(Int((canvas.scale * 100).rounded()))%", for: .normal)
+        zoomButton.setTitle(canvas.zoom == nil ? L("Fit") : "\(Int((canvas.scale * 100).rounded()))%", for: .normal)
     }
 
     override func layoutSubviews() {
@@ -139,7 +139,7 @@ final class ImageCompareView: UIView {
     }
 
     private func updateChecker() {
-        let title = canvas.darkChecker ? "Lighten the Checkerboard" : L("Darken the Checkerboard")
+        let title = canvas.darkChecker ? L("Lighten the Checkerboard") : L("Darken the Checkerboard")
         checker.accessibilityLabel = title
         checker.toolTip = title
         var configuration = UIButton.Configuration.plain()

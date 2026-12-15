@@ -25,7 +25,7 @@ extension RepositoryActions {
             }
         }) { [self] ranges in
             let unmerged = ranges.filter { $0.1.count > 0 }
-            let sheet = SyncSheet(title: L("Delete %ld branches?", Int(names.count)), ok: unmerged.isEmpty ? "Delete" : L("Delete Anyway"), destructive: true)
+            let sheet = SyncSheet(title: L("Delete %ld branches?", Int(names.count)), ok: unmerged.isEmpty ? L("Delete") : L("Delete Anyway"), destructive: true)
             sheet.note = names.joined(separator: ", ") + "\n"
                 + (unmerged.isEmpty ? "" : "Some commits are on no other branch; they go with the branch. ") + Self.canUndo
             sheet.lists = unmerged.map { (L("Commits only on %@", "\($0.0)"), $0.1) }
@@ -58,7 +58,7 @@ extension RepositoryActions {
         var pushes: [UIMenuElement] = []
         var deletes: [UIMenuElement] = [
             UIAction(title: L("Delete %ld Tags…", Int(names.count)), image: UIImage(systemName: "trash")) { [weak self] _ in
-                self?.ask(L("Delete %ld tags?", Int(names.count)), list + "The remotes keep theirs. " + Self.canUndo, actions: [("Delete", .default, {
+                self?.ask(L("Delete %ld tags?", Int(names.count)), list + "The remotes keep theirs. " + Self.canUndo, actions: [(L("Delete"), .default, {
                     self?.perform(names.map { ["op": "deleteTag", "name": $0] }, failure: "Couldn’t Delete the Tags")
                 })])
             },
@@ -92,7 +92,7 @@ extension RepositoryActions {
                                         attributes: .destructive) { [weak self] _ in
                     var message = lines(onRemote) + L("Everyone who fetches from %@ loses them; yours stay.", remote) + sentenceGap + Self.cantUndo
                     if !checked { message += sentenceGap + L("Whether %@ has them hasn’t been checked yet (Fetch reads it).", remote) }
-                    self?.ask(onRemote.count == 1 ? L("Delete %@ from %@?", "\(onRemote[0])", "\(remote)") : L("Delete %ld tags from %@?", Int(onRemote.count), "\(remote)"), message, actions: [("Delete", .destructive, {
+                    self?.ask(onRemote.count == 1 ? L("Delete %@ from %@?", "\(onRemote[0])", "\(remote)") : L("Delete %ld tags from %@?", Int(onRemote.count), "\(remote)"), message, actions: [(L("Delete"), .destructive, {
                         self?.perform([["op": "pushTags", "remote": remote, "names": onRemote, "delete": true]], failure: L("Couldn’t Push"))
                     })])
                 })

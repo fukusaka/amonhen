@@ -243,7 +243,7 @@ extension RepositoryActions {
     /// 1 つの命令で（`git cherry-pick A B C` と同じく、コンフリクトで止まったら残りは git が覚えていて Continue・Skip で
     /// 続く）。並びは渡した順（cherry-pick は古い順、revert は新しい順）。
     func pick(_ commits: [(hex: String, isMerge: Bool)], revert: Bool) {
-        let failure = revert ? "Couldn’t Revert" : L("Couldn’t Cherry-pick")
+        let failure = revert ? L("Couldn’t Revert") : L("Couldn’t Cherry-pick")
         let oids = commits.map(\.hex)
         read(failure, { [repository] in
             let command: [String: Any] = ["op": "pickPreview", "oids": oids, "revert": revert]
@@ -254,8 +254,8 @@ extension RepositoryActions {
             let sheet = SyncSheet(title: revert ? L("Revert %@ on %@?", "\(what)", "\(onto)") : L("Cherry-pick %@ onto %@?", "\(what)", "\(onto)"),
                                   ok: revert ? "Revert" : "Cherry-pick")
             let one = commits.count == 1
-            sheet.note = (revert ? (one ? "Adds a commit that undoes it." : "Adds commits that undo them.")
-                : (one ? "Adds a copy of it." : "Adds copies of them.")) + " You can Undo this."
+            sheet.note = (revert ? (one ? "Adds a commit that undoes it." : L("Adds commits that undo them."))
+                : (one ? "Adds a copy of it." : L("Adds copies of them."))) + " You can Undo this."
             if let drawing = preview?.drawing {
                 sheet.drawing = PickDrawingView(drawing, current: onto, revert: revert)
             }

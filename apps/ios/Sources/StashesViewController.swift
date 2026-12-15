@@ -149,7 +149,7 @@ final class StashesViewController: UITableViewController {
             if b.behind > 0 {
                 part(L("not in HEAD’s history"), .systemOrange)
             } else {
-                part(b.ahead == 0 ? "at HEAD" : L("%ld behind HEAD", Int(b.ahead)))
+                part(b.ahead == 0 ? L("at HEAD") : L("%ld behind HEAD", Int(b.ahead)))
             }
         }
         if let info = infos[stash.id] {

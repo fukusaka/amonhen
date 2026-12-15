@@ -218,7 +218,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     /// Select: 行を選んで、まとめて fetch する（macOS の一覧で選んだ行の Fetch）。
     private func setSelecting(_ on: Bool) {
         table.setEditing(on, animated: true)
-        let toggle = UIBarButtonItem(title: on ? "Done" : "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(!on) })
+        let toggle = UIBarButtonItem(title: on ? L("Done") : "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(!on) })
         toggle.style = on ? .done : .plain
         navigationItem.leftBarButtonItem = toggle
         navigationController?.setToolbarHidden(!on, animated: true)
@@ -472,7 +472,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         guard let root = scanSections[section] else { return nil }
         let store = Bookmarks.shared
         if let error = store.scanErrors[root] { return error }
-        if store.found[root] == nil { return store.isScanning ? "Searching…" : nil }
+        if store.found[root] == nil { return store.isScanning ? L("Searching…") : nil }
         let depth = store.scanRoots.first { $0.path == root }?.depth ?? 3
         let count = store.found[root]?.count ?? 0
         return (count == 0 ? L("No repositories") : L("%ld repositories", Int(count)))
@@ -491,7 +491,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         guard let root = scanSections[section] else { return nil }
         let depth = Bookmarks.shared.scanRoots.first { $0.path == root }?.depth ?? 3
         return header(Bookmarks.detail(root), menu: UIMenu(children: [
-            UIAction(title: "Scan Again", image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
+            UIAction(title: L("Scan Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
             UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
                 UIAction(title: n == 1 ? "1 level" : L("%ld levels", Int(n)), state: n == depth ? .on : .off) { _ in
                     Bookmarks.shared.setDepth(n, of: root)
@@ -599,7 +599,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let path = sections[indexPath.section].paths[indexPath.row]
         if treeRows[path]?.folder != nil { return nil }
         let bookmarked = Bookmarks.shared.bookmark(path) != nil
-        let remove = UIContextualAction(style: .destructive, title: bookmarked ? "Remove" : "Forget") { _, _, done in
+        let remove = UIContextualAction(style: .destructive, title: bookmarked ? L("Remove") : "Forget") { _, _, done in
             bookmarked ? Bookmarks.shared.remove(path) : Bookmarks.shared.forget(path)
             done(true)
         }
@@ -621,13 +621,13 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             })
         }
         let colors = UIMenu(title: L("Color Label"), image: UIImage(systemName: "circle.fill"), children:
-            [UIAction(title: "None", state: bookmark?.color == nil ? .on : .off) { _ in store.update(path) { $0.color = nil } }]
+            [UIAction(title: L("None"), state: bookmark?.color == nil ? .on : .off) { _ in store.update(path) { $0.color = nil } }]
             + Bookmarks.colors.map { color in
                 UIAction(title: color.title, image: UIImage(systemName: "circle.fill")?.withTintColor(color.color, renderingMode: .alwaysOriginal),
                          state: bookmark?.color == color.name ? .on : .off) { _ in store.update(path) { $0.color = color.name } }
             })
         let edit: [UIMenuElement] = [
-            UIAction(title: bookmark?.favorite == true ? "Remove from Favorites" : "Add to Favorites",
+            UIAction(title: bookmark?.favorite == true ? L("Remove from Favorites") : L("Add to Favorites"),
                      image: UIImage(systemName: bookmark?.favorite == true ? "star.slash" : "star")) { _ in
                 store.update(path) { $0.favorite.toggle() }
             },
@@ -669,7 +669,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     /// 行のグループ（macOS の一覧の Group）: なし・あるグループ・新しいグループ。
     private func groupMenu(_ path: String, current: String?) -> UIMenu {
         let store = Bookmarks.shared
-        let choices = [UIAction(title: "None", state: current == nil ? .on : .off) { _ in store.move(path, to: nil) }]
+        let choices = [UIAction(title: L("None"), state: current == nil ? .on : .off) { _ in store.move(path, to: nil) }]
             + store.groups.map { group in
                 UIAction(title: group, state: current == group ? .on : .off) { _ in store.move(path, to: group) }
             }

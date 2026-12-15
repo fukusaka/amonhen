@@ -219,9 +219,9 @@ final class RepositorySettingsModel {
 
     func scopeLabel(_ scope: String) -> String {
         switch scope {
-        case "local": "this repository"
-        case "global": host.map { L("all repositories on %@", "\($0)") } ?? "all repositories"
-        case "worktree": "this worktree"
+        case "local": L("this repository")
+        case "global": host.map { L("all repositories on %@", "\($0)") } ?? L("all repositories")
+        case "worktree": L("this worktree")
         case "system": "system-wide"
         default: scope
         }
@@ -571,7 +571,7 @@ struct SwitchRow: View {
     var body: some View {
         let value = model.effective(key)?.value
         let on = value.map { normalizedBool($0) == "true" } ?? defaultOn
-        SettingRow(model: model, help: help, keys: [key], describe: { normalizedBool($0) == "true" ? "On" : "Off" }) {
+        SettingRow(model: model, help: help, keys: [key], describe: { normalizedBool($0) == "true" ? L("On") : L("Off") }) {
             Toggle(question, isOn: Binding(get: { on }, set: { model.set(key, $0 ? "true" : "false") }))
         }
     }
@@ -776,7 +776,7 @@ private struct BranchesPage: View {
                            keys: [key],
                            disabledReason: nil) {
                     Picker("Default branch", selection: Binding(get: { chosen ?? "" }, set: { model.set(key, $0.isEmpty ? nil : $0) })) {
-                        Text(chosen == nil ? (model.detectedBase.map { L("Detected (%@)", "\($0)") } ?? "Detected (none)") : "Detected").tag("")
+                        Text(chosen == nil ? (model.detectedBase.map { L("Detected (%@)", "\($0)") } ?? L("Detected (none)")) : "Detected").tag("")
                         ForEach(model.branches, id: \.self) { Text($0).tag($0) }
                         if let chosen, !model.branches.contains(chosen) { Text(chosen).tag(chosen) }
                     }
@@ -987,12 +987,12 @@ private struct KeysAndValuesPage: View {
                 ForEach(Array(row.levels.enumerated()), id: \.offset) { item in
                     let effective = item.element.scope == row.scope
                     (Text(model.scopeLabel(item.element.scope) + ": ").font(.caption).foregroundStyle(.secondary)
-                        + Text(item.element.value.isEmpty ? "(empty)" : item.element.value)
+                        + Text(item.element.value.isEmpty ? L("(empty)") : item.element.value)
                         .font(.system(.callout, design: .monospaced).weight(effective ? .bold : .regular))
                         .foregroundStyle(effective ? .primary : .secondary))
                 }
             } else {
-                Text(row.value.isEmpty ? "(empty)" : row.value)
+                Text(row.value.isEmpty ? L("(empty)") : row.value)
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(row.value.isEmpty ? .secondary : .primary)
                 Text(model.scopeLabel(row.scope)).font(.caption).foregroundStyle(.secondary)

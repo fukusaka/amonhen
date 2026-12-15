@@ -156,7 +156,7 @@ final class CommitFolderPicker: UITableViewController {
         self.path = path
         self.chosen = chosen
         super.init(style: .insetGrouped)
-        title = path.isEmpty ? "Export One Folder" : (path as NSString).lastPathComponent
+        title = path.isEmpty ? L("Export One Folder") : (path as NSString).lastPathComponent
     }
 
     @available(*, unavailable)

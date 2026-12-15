@@ -41,9 +41,9 @@ final class EditDrawingView: GraphDrawingView {
                     row.hollow = true
                     row.note = L("dropped")
                     row.noteColor = .systemRed
-                case "squash", "fixup": row.note = "combined with the one below"
-                case "reword": row.note = "new message"
-                case "edit": row.note = "stops here"
+                case "squash", "fixup": row.note = L("combined with the one below")
+                case "reword": row.note = L("new message")
+                case "edit": row.note = L("stops here")
                 default: break
                 }
             }

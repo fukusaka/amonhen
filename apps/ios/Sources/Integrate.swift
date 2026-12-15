@@ -101,7 +101,7 @@ extension RepositoryActions {
             // 動かすか（選べなければ設定のとおり）。
             let moves = { (sheet: SyncSheet) in sheet.pickers.isEmpty ? configured : sheet.pickers[0].selected == 0 }
             let drawings = [first, other].map { preview in
-                preview.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: "After the rebase") }
+                preview.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: L("After the rebase")) }
             }
             sheet.update = { sheet in
                 let index = moves(sheet) == configured ? 0 : 1

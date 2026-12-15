@@ -97,7 +97,7 @@ final class CleanUpBranchesSheet: UITableViewController {
 
     private func updateButton() {
         let count = chosen.count
-        let button = UIBarButtonItem(title: count == 1 ? "Delete 1 Branch" : L("Delete %ld Branches", Int(count)), primaryAction: UIAction { [weak self] _ in
+        let button = UIBarButtonItem(title: count == 1 ? L("Delete 1 Branch") : L("Delete %ld Branches", Int(count)), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             let branches = groups.flatMap(\.branches).filter { self.chosen.contains($0.name) }
             dismiss(animated: true) { self.onDelete(branches) }

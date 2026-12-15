@@ -144,9 +144,9 @@ struct PullRequest: Decodable, Sendable, Hashable {
         case .none: ""
         }
         let review = switch reviewDecision {
-        case "APPROVED": "Approved"
-        case "CHANGES_REQUESTED": "Changes requested"
-        case "REVIEW_REQUIRED": "Review required"
+        case "APPROVED": L("Approved")
+        case "CHANGES_REQUESTED": L("Changes requested")
+        case "REVIEW_REQUIRED": L("Review required")
         default: ""
         }
         return (["\(author.login) · \(headRefName) → \(baseRefName)", ci, review]).filter { !$0.isEmpty }
@@ -200,10 +200,10 @@ struct CommitCheck: Sendable, Hashable {
         case "success": "passed"
         case "failure", "error", "startup_failure": "failed"
         case "cancelled": "cancelled"
-        case "timed_out": "timed out"
+        case "timed_out": L("timed out")
         case "skipped": "skipped"
         case "neutral": "neutral"
-        case "action_required": "action required"
+        case "action_required": L("action required")
         case "stale": "stale"
         case "queued", "waiting", "requested", "expected": "queued"
         case "in_progress", "pending": "running"

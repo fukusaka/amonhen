@@ -507,10 +507,10 @@ final class HistoryViewController: UITableViewController {
         let count = commits.count
         let hexes = commits.map(\.hex)
         let copies = UIMenu(options: .displayInline, children: [
-            UIAction(title: count == 1 ? "Copy Commit ID" : "Copy Commit IDs", image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIAction(title: count == 1 ? L("Copy Commit ID") : L("Copy Commit IDs"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = hexes.joined(separator: "\n")
             },
-            UIAction(title: count == 1 ? "Copy Short ID" : "Copy Short IDs") { _ in
+            UIAction(title: count == 1 ? L("Copy Short ID") : L("Copy Short IDs")) { _ in
                 UIPasteboard.general.string = hexes.map { String($0.prefix(8)) }.joined(separator: " ")
             },
         ])
@@ -567,7 +567,7 @@ final class HistoryViewController: UITableViewController {
         }
         if count != 2 { compare.subtitle = L("Select exactly two commits.") }
         // マージはパッチにできない（git format-patch は飛ばす）。古い順に書き出す。
-        let patch = UIAction(title: count == 1 ? "Save as Patch…" : L("Save %ld Commits as Patches…", Int(count)),
+        let patch = UIAction(title: count == 1 ? L("Save as Patch…") : L("Save %ld Commits as Patches…", Int(count)),
                              image: UIImage(systemName: "doc.text"),
                              attributes: commits.contains(where: \.isMerge) ? .disabled : []) { _ in
             actions.savePatches(hexes.reversed())

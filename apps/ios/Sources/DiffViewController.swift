@@ -334,7 +334,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// SVG の見せ方を選ぶボタン。選びは覚える。
     private func pictureButton() -> UIBarButtonItem {
         let current = Self.svgView
-        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? L("Text") : L("Diff")
         let choices = [
             ("text", text, "doc.plaintext", L("Show the SVG source")), ("picture", L("Picture"), "photo", L("Draw the SVG")),
             ("mobile", L("Mobile"), "iphone", L("Check for mobile: list what breaks on Android, iOS, Flutter and React Native")),
@@ -353,7 +353,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// Markdown の見せ方（macOS の帯の Diff・Preview）を選ぶボタン。選びは覚える。
     private func markdownButton() -> UIBarButtonItem {
         let preview = Self.markdownPreview
-        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? L("Text") : L("Diff")
         let choices = [(false, text, "doc.plaintext", L("Show the Markdown source")), (true, L("Preview"), "doc.richtext", L("Show the Markdown formatted"))]
         let menu = UIMenu(title: "Markdown", children: choices.map { isPreview, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPreview == preview ? .on : .off) {
@@ -371,7 +371,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// VectorDrawable の見せ方（macOS の帯の Diff・Picture）を選ぶボタン。選びは覚える。
     private func drawableButton() -> UIBarButtonItem {
         let picture = Self.drawablePreview
-        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? L("Text") : L("Diff")
         let choices = [(false, text, "doc.plaintext", L("Show the XML source")), (true, L("Picture"), "photo", L("Draw the VectorDrawable"))]
         let menu = UIMenu(title: "VectorDrawable", children: choices.map { isPicture, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPicture == picture ? .on : .off) {
