@@ -1734,6 +1734,13 @@ First release.
 
 ## VSCode extension
 
+### Unreleased
+
+#### Fixed
+
+- A file or folder opened in All Files while History reloads (after a change in the repository) shows instead of
+  staying blank.
+
 ### [0.3.0] - 2026-12-02
 
 The sidebar's context menus follow the app's new order, with Rewrite This Branch, New and Export submenus, and add
