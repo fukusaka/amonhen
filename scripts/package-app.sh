@@ -126,6 +126,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.4</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Amon Hen waits on the local network while it shows a code for pairing an iPhone or iPad.</string>
+    <key>NSBonjourServices</key><array><string>_amonhen-pair._tcp</string></array>
     $updates
 </dict>
 </plist>

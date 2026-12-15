@@ -29,6 +29,12 @@
 	<string>17.0</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Amon Hen connects to your SSH hosts on the local network to open their repositories.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_amonhen-pair._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Amon Hen reads the pairing code that Amon Hen on a Mac shows.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>io.github.fukusaka.amonhen.ios.open</string>

@@ -4,7 +4,9 @@
 //!
 //! - 接続は接続先ごとに 1 本を使い回す（OpenSSH の ControlMaster の代わり）。`share` でないものは、その分だけの
 //!   接続を張り、つながりが切れるまで持つ。
-//! - 鍵は渡されたもの（iOS では Keychain から読んだもの）か、ssh-agent（デスクトップでの試し用）。
+//! - 鍵は渡されたもの（iOS では Keychain から読んだもの。複数なら順に試す）か、ssh-agent（デスクトップでの試し用）。
+//!   端末の鍵は [`generate_key`] で作る。
+//! - 鍵交換は ML-KEM のハイブリッド（`mlkem768x25519-sha256`）を先に出す（russh の既定の順）。
 //! - SSH 先の鍵は `known_hosts` の形のファイルで確かめる。知らない SSH 先にはつながず、指紋を添えて失敗する。
 //!   利用者が確かめたら `trust_host` で覚える。
 
@@ -23,8 +25,8 @@ use tokio_util::io::SyncIoBridge;
 
 /// SSH 先へのログインのしかた。
 pub enum Auth {
-    /// 秘密鍵（復号したもの）。
-    Key(Arc<PrivateKey>),
+    /// 秘密鍵（復号したもの）。先のものから順に試す（ハイブリッドの鍵を受け付けない古い SSH 先には、次の鍵で入る）。
+    Keys(Vec<Arc<PrivateKey>>),
     /// ssh-agent（`SSH_AUTH_SOCK`）。デスクトップで試すとき用。
     #[cfg(unix)]
     Agent,
@@ -40,15 +42,77 @@ impl Auth {
                 e = e
             )
         })?;
-        Ok(Self::Key(Arc::new(key)))
+        Ok(Self::Keys(vec![Arc::new(key)]))
     }
 
-    /// 文字列の秘密鍵（OpenSSH の形。Keychain に置いたものなど）。
+    /// 文字列の秘密鍵（OpenSSH の形。Keychain に置いたものなど）。いくつかの鍵を続けて書いたものなら、その順に試す。
     pub fn key_text(text: &str, passphrase: Option<&str>) -> Result<Self> {
-        let key = russh::keys::decode_secret_key(text, passphrase)
-            .map_err(|e| tr!("Can’t read the SSH key: {e}", e = e))?;
-        Ok(Self::Key(Arc::new(key)))
+        const END: &str = "-----END OPENSSH PRIVATE KEY-----";
+        let mut keys = Vec::new();
+        let mut rest = text;
+        while let Some(at) = rest.find(END) {
+            let (block, after) = rest.split_at(at + END.len());
+            let key = russh::keys::decode_secret_key(block.trim(), passphrase)
+                .map_err(|e| tr!("Can’t read the SSH key: {e}", e = e))?;
+            keys.push(Arc::new(key));
+            rest = after;
+        }
+        if keys.is_empty() {
+            // 古い PEM の形など（russh に任せる）。
+            let key = russh::keys::decode_secret_key(text, passphrase)
+                .map_err(|e| tr!("Can’t read the SSH key: {e}", e = e))?;
+            keys.push(Arc::new(key));
+        }
+        Ok(Self::Keys(keys))
     }
+}
+
+/// 作る鍵の種類。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyKind {
+    /// `ssh-mldsa44-ed25519`（ML-DSA-44 と Ed25519 のハイブリッド。OpenSSH 10.6 から）。
+    MlDsa44Ed25519,
+    /// `ssh-ed25519`（古い SSH 先・サービス向け）。
+    Ed25519,
+}
+
+impl KeyKind {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "ssh-mldsa44-ed25519" | "mldsa44-ed25519" => Some(Self::MlDsa44Ed25519),
+            "ssh-ed25519" | "ed25519" => Some(Self::Ed25519),
+            _ => None,
+        }
+    }
+}
+
+/// 作った鍵。
+pub struct GeneratedKey {
+    /// 秘密鍵（OpenSSH の形、暗号化なし。置き場所で守る）。
+    pub private: String,
+    /// 公開鍵の 1 行（`authorized_keys` の形、`comment` 付き）。
+    pub public: String,
+    /// 公開鍵の指紋（`SHA256:…`）。
+    pub fingerprint: String,
+}
+
+/// 端末の鍵を作る。
+pub fn generate_key(kind: KeyKind, comment: &str) -> Result<GeneratedKey> {
+    use russh::keys::ssh_key::LineEnding;
+    let algorithm = match kind {
+        KeyKind::MlDsa44Ed25519 => russh::keys::Algorithm::MlDsa44Ed25519,
+        KeyKind::Ed25519 => russh::keys::Algorithm::Ed25519,
+    };
+    let failed = |e: &dyn std::fmt::Display| tr!("Can’t make an SSH key: {e}", e = e);
+    let mut key = PrivateKey::random(&mut rand::rng(), algorithm).map_err(|e| failed(&e))?;
+    key.set_comment(comment);
+    let private = key.to_openssh(LineEnding::LF).map_err(|e| failed(&e))?;
+    let public = key.public_key().to_openssh().map_err(|e| failed(&e))?;
+    Ok(GeneratedKey {
+        private: private.to_string(),
+        public,
+        fingerprint: key.public_key().fingerprint(HashAlg::Sha256).to_string(),
+    })
 }
 
 /// プロセスの中の SSH。
@@ -182,20 +246,27 @@ impl NativeSsh {
             Err(e) => return Err(self.failed(address, e)),
         };
         let accepted = match &self.auth {
-            Auth::Key(key) => {
+            Auth::Keys(keys) => {
                 let hash = handle
                     .best_supported_rsa_hash()
                     .await
                     .map_err(|e| self.failed(address, e))?
                     .flatten();
-                handle
-                    .authenticate_publickey(
-                        address.user.clone(),
-                        PrivateKeyWithHashAlg::new(key.clone(), hash),
-                    )
-                    .await
-                    .map_err(|e| self.failed(address, e))?
-                    .success()
+                let mut accepted = false;
+                for key in keys {
+                    accepted = handle
+                        .authenticate_publickey(
+                            address.user.clone(),
+                            PrivateKeyWithHashAlg::new(key.clone(), hash),
+                        )
+                        .await
+                        .map_err(|e| self.failed(address, e))?
+                        .success();
+                    if accepted {
+                        break;
+                    }
+                }
+                accepted
             }
             #[cfg(unix)]
             Auth::Agent => self.login_with_agent(&mut handle, address).await?,
@@ -551,5 +622,39 @@ impl client::Handler for Client {
             Err(russh::keys::Error::IO(e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e.into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_keys_read_back_in_order() {
+        let hybrid = generate_key(KeyKind::MlDsa44Ed25519, "amonhen:test").unwrap();
+        let classic = generate_key(KeyKind::Ed25519, "amonhen:test").unwrap();
+        assert!(hybrid.public.starts_with("ssh-mldsa44-ed25519 "));
+        assert!(hybrid.public.ends_with(" amonhen:test"));
+        assert!(classic.public.starts_with("ssh-ed25519 "));
+        assert!(hybrid.fingerprint.starts_with("SHA256:"));
+        let both = format!("{}\n{}", hybrid.private, classic.private);
+        // Windows では Agent がないので、ここは必ず Keys（`let … else` にすると到達しない else の警告になる）。
+        #[allow(irrefutable_let_patterns)]
+        let Auth::Keys(keys) = Auth::key_text(&both, None).unwrap() else {
+            panic!("not keys")
+        };
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[0].public_key().to_openssh().unwrap(), hybrid.public);
+        assert_eq!(keys[1].public_key().to_openssh().unwrap(), classic.public);
+    }
+
+    #[test]
+    fn key_kind_names() {
+        assert_eq!(
+            KeyKind::parse("ssh-mldsa44-ed25519"),
+            Some(KeyKind::MlDsa44Ed25519)
+        );
+        assert_eq!(KeyKind::parse("ed25519"), Some(KeyKind::Ed25519));
+        assert_eq!(KeyKind::parse("ssh-rsa"), None);
     }
 }

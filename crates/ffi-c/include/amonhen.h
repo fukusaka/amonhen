@@ -2072,7 +2072,7 @@ bool amonhen_daemon_start(const char *daemon);
 
 #if defined(AMONHEN_NATIVE_SSH)
 /**
- * 秘密鍵 `key`（OpenSSH の形の文字列。NULL なら ssh-agent。agent は試しの用で、iOS のシミュレータに手元の
+ * 秘密鍵 `key`（OpenSSH の形の文字列。いくつか続けて書けば、その順に試す。NULL なら ssh-agent。agent は試しの用で、iOS のシミュレータに手元の
  * `SSH_AUTH_SOCK` を渡して使う）、パスフレーズ `passphrase`（NULL ならなし）、SSH 先の鍵を確かめる
  * known_hosts の形のファイル `known_hosts`、場所に利用者名がないときの利用者名 `user` で、SSH を用意する。
  *
@@ -2083,6 +2083,19 @@ AmonhenNativeSsh *amonhen_native_ssh_new(const char *key,
                                          const char *passphrase,
                                          const char *known_hosts,
                                          const char *user);
+#endif
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * 端末の鍵を作る。`kind` は `ssh-mldsa44-ed25519` か `ssh-ed25519`、`comment` は公開鍵の行の終わりに付ける
+ * 名前。`{"private": "…", "public": "…", "fingerprint": "SHA256:…"}` の JSON を返す（`amonhen_string_free` で
+ * 解放）。失敗したら NULL（`amonhen_last_error`）。
+ *
+ * # Safety
+ * `kind`・`comment` は NUL 終端の UTF-8 であること。
+ */
+char *amonhen_ssh_generate_key(const char *kind,
+                               const char *comment);
 #endif
 
 #if defined(AMONHEN_NATIVE_SSH)
@@ -2138,6 +2151,22 @@ char *amonhen_find_remote_repositories_native_ssh(const AmonhenNativeSsh *ssh,
                                                   const char *excludes,
                                                   const char *daemons_dir,
                                                   const char *host_options);
+#endif
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
+ * `location`（`ssh://[user@]host[:port]/…`。パスは使わない）の SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・
+ * 最近開いたもの（`amonhen places` の JSON）を返す（`amonhen_string_free` で解放）。ペアリングした Mac を開くときの
+ * 候補。失敗したら NULL（`amonhen_last_error`）。
+ *
+ * # Safety
+ * `ssh` は有効なもの、`location`・`daemons_dir` は NUL 終端の UTF-8、`host_options` は NULL か NUL 終端の UTF-8 で
+ * あること。
+ */
+char *amonhen_host_places_native_ssh(const AmonhenNativeSsh *ssh,
+                                     const char *location,
+                                     const char *daemons_dir,
+                                     const char *host_options);
 #endif
 
 #ifdef __cplusplus

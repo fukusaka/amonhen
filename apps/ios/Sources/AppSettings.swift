@@ -1,4 +1,5 @@
 import AmonhenKit
+import SwiftUI
 import UIKit
 
 /// アプリ全体の設定（macOS の Settings のうち、iOS に当てはまるもの）。値は macOS と同じ名前で UserDefaults に置く
@@ -190,7 +191,7 @@ final class AppSettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         // History（macOS の Appearance の History）: 並び順の 1 行と、行の項目。GitHub は macOS の Accounts。
-        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 1, 1, 2, aiRows.count][section]
+        [general.count, 3 + HistoryDisplay.entries.count, 4 + SyntaxTheme.imported.count + Self.backdropRows, 5, hosts.count + 2, 1, 2, aiRows.count][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -473,6 +474,10 @@ final class AppSettingsViewController: UITableViewController {
                 content.text = "Add an SSH Host…"
                 content.textProperties.color = tableView.tintColor
                 cell.selectionStyle = .default
+            } else if indexPath.row == hosts.count + 1 {
+                content.text = "This Device’s SSH Keys"
+                cell.accessoryType = .disclosureIndicator
+                cell.selectionStyle = .default
             } else {
                 let host = hosts[indexPath.row]
                 let dimmed = unreachable.contains(host)
@@ -593,7 +598,13 @@ final class AppSettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         if indexPath.section == Self.hostSection {
-            if indexPath.row == hosts.count { addHost() } else { openHost(hosts[indexPath.row]) }
+            if indexPath.row == hosts.count {
+                addHost()
+            } else if indexPath.row == hosts.count + 1 {
+                navigationController?.pushViewController(UIHostingController(rootView: DeviceKeysView()), animated: true)
+            } else {
+                openHost(hosts[indexPath.row])
+            }
             return
         }
         if indexPath.section == Self.themeSection, indexPath.row == 3 { return importTheme() }

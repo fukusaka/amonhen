@@ -88,6 +88,8 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
         recent.delegate = self
         menu.addItem(submenu(recent))
         menu.addItem(.separator())
+        menu.addItem(item(L("Pair iPhone or iPad…"), #selector(pairDevices(_:)), "", target: self))
+        menu.addItem(.separator())
         menu.addItem(item(L("Close"), #selector(NSWindow.performClose(_:)), "w"))
         return menu
     }

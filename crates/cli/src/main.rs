@@ -77,6 +77,7 @@ usage: amonhen [<path>]
        amonhen install [--quiet] [--no-link] [--force]   (puts the engine in ~/.local/share/amonhen and links ~/.local/bin/amonhen)
        amonhen engine   (the engine to start as the shared daemon)
        amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)
+       amonhen places   (this machine's bookmarks, folders to scan and recent repositories as JSON; used by paired devices)
        amonhen --version
        amonhen --serve [<socket>] | --stdio <repo> | --socket   (runs as a daemon; used by FEs and SSH hosts)
 
@@ -193,6 +194,7 @@ fn main() -> ExitCode {
         Some("am") => patch::am(&args[1..]),
         Some("apply") => patch::apply(&args[1..]),
         Some("find-repositories") => find_repositories(&args[1..]),
+        Some("places") => places(&args[1..]),
         Some("daemon") => daemon(&args[1..]),
         Some("install") => install::install(&args[1..]),
         Some("engine") => install::engine(&args[1..]),
@@ -932,6 +934,47 @@ fn worktree(args: &[String]) -> Result<ExitCode> {
 }
 
 // MARK: - merge-file
+
+/// `amonhen places`: この機械のブックマーク・探すフォルダ・最近開いたもの（アプリ・TUI と同じ `bookmarks.json`・
+/// `recent.json`）を JSON で出す。ペアリングした iPhone・iPad が、この機械を SSH 先として開くときの候補に使う
+/// （docs/ios.md の「Pairing with a Mac」）。ないフォルダは除く。ファイルがなければ空の一覧。
+fn places(args: &[String]) -> Result<ExitCode> {
+    if let Some(other) = args.first() {
+        return Err(format!(
+            "{}\n\n{}",
+            tr!("Unknown argument: {argument}", argument = other),
+            usage()
+        )
+        .into());
+    }
+    // 消したフォルダは出さない（ペアリングした端末で開いても失敗するだけ）。
+    let exists = |path: &str| amonhen_backend_cli::expand_home(path).exists();
+    let bookmarks = amonhen_model::bookmarks::read().unwrap_or_default();
+    let roots = amonhen_model::bookmarks::scan_roots().unwrap_or_default();
+    let recent = amonhen_model::recent::read().unwrap_or_default();
+    let bookmarks: Vec<_> = bookmarks.iter().filter(|b| exists(&b.path)).collect();
+    let roots: Vec<_> = roots.iter().filter(|r| exists(&r.path)).collect();
+    let recent: Vec<_> = recent.iter().filter(|r| exists(&r.path)).collect();
+    let json = serde_json::json!({
+        "home": amonhen_backend_cli::expand_home("~").display().to_string(),
+        "bookmarks": bookmarks.iter().map(|b| serde_json::json!({
+            "path": b.path,
+            "name": b.name,
+            "group": b.group,
+            "favorite": b.favorite,
+        })).collect::<Vec<_>>(),
+        "scanRoots": roots.iter().map(|r| serde_json::json!({
+            "path": r.path,
+            "depth": r.depth,
+        })).collect::<Vec<_>>(),
+        "recent": recent.iter().map(|r| serde_json::json!({
+            "path": r.path,
+            "openedAt": r.opened_at,
+        })).collect::<Vec<_>>(),
+    });
+    println!("{json}");
+    Ok(ExitCode::SUCCESS)
+}
 
 /// `amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…`: `dir` の下のリポジトリを、`dir` からの相対
 /// パスで 1 行ずつ出す（アプリのリポジトリの一覧の「スキャンするフォルダ」と同じ規則。SSH 先のスキャンで使う）。`dir` の
