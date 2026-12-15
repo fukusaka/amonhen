@@ -1752,7 +1752,10 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.3.1] - 2026-12-15
+
+A file opened in All Files while History reloads now shows instead of staying blank. The bundled engine has the fixes of
+the app and engine 0.4.0.
 
 #### Fixed
 
