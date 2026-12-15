@@ -94,7 +94,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| All・Favorites・Places・グループのあるリポジトリのページ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | △ | TUI: Ctrl-o かコマンドの一覧の Repositories で、画面に重ねる。Quick Open にも並ぶ。<br>iOS: 最初の画面に Favorites・Bookmarks・Recent を並べ、Quick Open で絞る。グループと探すフォルダはない（手元のリポジトリがない）。一覧はこの端末のもの。 |
+| All・Favorites・Places・グループのあるリポジトリのページ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | TUI: Ctrl-o かコマンドの一覧の Repositories で、画面に重ねる。Quick Open にも並ぶ。<br>iOS: 最初の画面に Favorites・グループ・Bookmarks・Recent・探すフォルダを並べ、Quick Open で絞る。Show で All・Favorites・場所（SSH のホストかペアリングした Mac）・グループに絞る。一覧はこの端末のもの。 |
 | 手元・SSH のリポジトリを足す | ✓ | ✓ | ✓ | n/a | n/a | ✓ | ✓ | TUI: リポジトリのページの `a`。この機械のパスか `ssh://host/path` を打つ。<br>iOS: + で SSH 先のリポジトリ（`ssh://user@host/path`）を開かずに足す。手元のリポジトリは当てはまらない。 |
 | この機械の探すフォルダー（深さ・見張り） | △ | △ | △ | n/a | n/a | △ | n/a | macOS: 除くものは決まった一覧。<br>GTK4: 除くものは決まった一覧。<br>Windows: 除外は決まったもの。フォルダは Repositories を出している間だけ見張る。<br>TUI: 除外は決まった並び。リポジトリのページの `a` で足し、🔍 の上で `d` 深さ、`r` 探し直し、`x` やめる。ページを開いている間は見張る。<br>iOS: リポジトリは SSH 先だけで、端末では git を動かさない。 |
 | SSH 先の探すフォルダー | ✓ | ✓ | ✓ | n/a | △ | ✓ | △ | CLI: `find-repositories` がアプリのために探す。<br>TUI: SSH 先のエンジンが探す（要れば、送ってよいか聞いてから）。<br>iOS: Repositories の画面の + の Add a Folder to Scan。フォルダごとの節に Scan Again・Depth・Remove Folder、下に引くと探し直す。エンジンを送っていない SSH 先は、聞かずに先にリポジトリを開くよう書く。 |
