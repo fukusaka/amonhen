@@ -439,7 +439,8 @@ enum AssistSettings {
         if cli == .apple {
             result = try await AppleModel.stream(prompt: prompt, purpose: purpose, onText: onText)
         } else {
-            result = try await runCLI(cli, model: model, prompt: prompt, in: repository!).trimmingCharacters(in: .whitespacesAndNewlines)
+            result = try await runCLI(cli, model: model, prompt: prompt, in: repository!, onPartial: onText)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             await onText(result)
         }
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
@@ -456,16 +457,27 @@ extension Assistant {
         let stderr: String?
     }
 
+    /// 動いている CLI の標準出力の、前に読んだ所からの行（エンジンの `assistantOutput`）。
+    private struct CLIPartial: Decodable {
+        let text: String
+        let next: UInt64
+    }
+
     /// SSH 先の Claude Code・Codex に `prompt` を渡して、答えの全文を返す（エンジンの `assistant`。リポジトリの場所で
     /// 動かす。macOS と同じ引数で、ファイルを読むツールだけを許す・プロジェクトの設定は読まない・Codex は読み取りだけ）。
-    nonisolated static func runCLI(_ cli: AssistantCLI, model: String, prompt: String, in repository: Repository) async throws -> String {
+    /// `onPartial` を渡すと、Claude Code の答えを流しながら渡す（それまでの全文。Codex は途中の文字を出さないので
+    /// macOS と同じくまとめて届く）。
+    nonisolated static func runCLI(
+        _ cli: AssistantCLI, model: String, prompt: String, in repository: Repository,
+        onPartial: (@MainActor (String) -> Void)? = nil
+    ) async throws -> String {
         var args: [String]
         switch cli {
         case .claude:
             // リポジトリのファイルを読むことだけを許す（書く・コマンドを実行するのは許さない。macOS と同じ）。
             let tools = "Read,Grep,Glob"
-            args = ["-p", "--output-format", "stream-json", "--verbose", "--tools", tools, "--allowedTools", tools,
-                    "--no-session-persistence", "--setting-sources", "user"]
+            args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                    "--tools", tools, "--allowedTools", tools, "--no-session-persistence", "--setting-sources", "user"]
             if !model.isEmpty { args += ["--model", model] }
         case .codex:
             args = ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
@@ -474,9 +486,48 @@ extension Assistant {
         case .none, .apple:
             throw Failure(description: L("No AI CLI is selected."))
         }
-        let output = try await Task.detached(priority: .userInitiated) {
-            try repository.info(["op": "assistant", "program": cli.rawValue, "args": args, "input": prompt], as: CLIOutput.self)
-        }.value
+        var command: [String: Any] = ["op": "assistant", "program": cli.rawValue, "args": args, "input": prompt]
+        // 流すとき: CLI が動いている間、そこまでの出力を別の問い合わせで読み、途中の文字をつないで渡す。
+        let stream = cli == .claude && onPartial != nil ? UUID().uuidString : nil
+        if let stream { command["stream"] = stream }
+        let json = try Repository.json(command)
+        let poller = stream.map { name in
+            Task.detached(priority: .userInitiated) {
+                var from: UInt64 = 0
+                var text = ""
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let part = try? repository.info(
+                        ["op": "assistantOutput", "stream": name, "from": from], as: CLIPartial.self) else { continue }
+                    from = part.next
+                    var grew = false
+                    for line in part.text.split(separator: "\n") {
+                        guard let data = line.data(using: .utf8),
+                              let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                              let delta = claudeDelta(event) else { continue }
+                        text += delta
+                        grew = true
+                    }
+                    if grew, !Task.isCancelled, let onPartial {
+                        let shown = text
+                        await onPartial(shown)
+                    }
+                }
+            }
+        }
+        let output: CLIOutput
+        do {
+            output = try await Task.detached(priority: .userInitiated) {
+                try repository.info(json: json, as: CLIOutput.self)
+            }.value
+        } catch {
+            poller?.cancel()
+            await poller?.value
+            throw error
+        }
+        // 最後の全文を渡す前に止める（後から途中の文字で上書きしないよう）。
+        poller?.cancel()
+        await poller?.value
         guard output.found else {
             throw Failure(description: L("%@ isn’t installed on the SSH host. Install it there and sign in.", cli.title))
         }
@@ -491,6 +542,14 @@ extension Assistant {
         if let final, output.status == 0 { return final }
         let stderr = (output.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         throw Failure(description: failure ?? (stderr.isEmpty ? L("%@ ended without an answer.", cli.title) : stderr))
+    }
+
+    /// Claude Code の途中の文字（`--include-partial-messages` の `content_block_delta` の `text_delta`。macOS と同じ）。
+    nonisolated private static func claudeDelta(_ json: [String: Any]) -> String? {
+        guard json["type"] as? String == "stream_event", let event = json["event"] as? [String: Any],
+              event["type"] as? String == "content_block_delta", let delta = event["delta"] as? [String: Any],
+              delta["type"] as? String == "text_delta" else { return nil }
+        return delta["text"] as? String
     }
 
     /// 最後の全文。Claude Code は `result`、Codex は `item.completed` の `agent_message`（macOS と同じ）。
