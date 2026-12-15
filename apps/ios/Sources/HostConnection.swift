@@ -207,6 +207,8 @@ struct HostConnectionView: View {
 struct HostEnvironmentView: View {
     let location: String
     let repository: Repository
+    /// ログインシェルの切り替えを戻す（macOS の Environment Variables の Undo と同じ）。
+    let undo: UndoManager
     @State private var vars: [Variable] = []
     @State private var loaded = false
     @State private var error: String?
@@ -237,11 +239,7 @@ struct HostEnvironmentView: View {
         List {
             if !onWindows {
                 Section {
-                    Toggle(L("Use the login shell’s environment variables"), isOn: Binding(get: { loginShell }, set: { on in
-                        loginShell = on
-                        Session.setLoginShell(on, for: authority)
-                        reload()
-                    }))
+                    Toggle(L("Use the login shell’s environment variables"), isOn: Binding(get: { loginShell }, set: setLoginShell))
                 } footer: {
                     Text(L("Starts the engine on %@ through its login shell, so it and git get the PATH and GIT_* set in ~/.profile and the like, which a command run over ssh lacks. A repository already open keeps its engine until it’s opened again.", authority))
                 }
@@ -273,6 +271,24 @@ struct HostEnvironmentView: View {
             loginShell = Session.loginShell(for: authority)
             load(from: repository)
         }
+    }
+
+    /// Undo のボタンの付いたページ。
+    static func controller(location: String, repository: Repository) -> UIViewController {
+        let undo = UndoManager()
+        let page = UndoPageController(undo: undo, rootView: HostEnvironmentView(location: location, repository: repository, undo: undo))
+        page.title = L("Environment Variables")
+        return page
+    }
+
+    private func setLoginShell(_ on: Bool) {
+        let old = loginShell
+        guard on != old else { return }
+        undo.registerUndo(withTarget: undo) { _ in setLoginShell(old) }
+        undo.setActionName(L("Change %@", L("Environment Variables")))
+        loginShell = on
+        Session.setLoginShell(on, for: authority)
+        reload()
     }
 
     private func load(from repository: Repository) {

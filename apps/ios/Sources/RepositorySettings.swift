@@ -1024,8 +1024,7 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
             self.onOpen?(page)
         }, openEnvironment: { [weak self] in
             guard let self, let location, let host else { return }
-            let page = UIHostingController(rootView: HostEnvironmentView(location: location, repository: repository))
-            page.title = L("Environment Variables")
+            let page = HostEnvironmentView.controller(location: location, repository: repository)
             page.navigationItem.prompt = host
             self.onOpen?(page)
         })
@@ -1053,16 +1052,24 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
     }
 }
 
-/// 設定のページ。書き換えを戻す Undo のボタン（長押しで Redo）を置き、⌘Z・3 本指もモデルの Undo に向ける
-/// （macOS の設定のページの ⌘Z・⇧⌘Z と同じ）。
-final class SettingsPageController: UIHostingController<SettingsPageView> {
-    private let model: RepositorySettingsModel
+typealias SettingsPageController = UndoPageController<SettingsPageView>
 
-    init(model: RepositorySettingsModel, rootView: SettingsPageView) {
-        self.model = model
+extension UndoPageController where Content == SettingsPageView {
+    convenience init(model: RepositorySettingsModel, rootView: SettingsPageView) {
+        self.init(undo: model.undo, rootView: rootView)
+    }
+}
+
+/// 設定のページ。書き換えを戻す Undo のボタン（長押しで Redo）を置き、⌘Z・3 本指もページの Undo に向ける
+/// （macOS の設定のページの ⌘Z・⇧⌘Z と同じ）。
+final class UndoPageController<Content: View>: UIHostingController<Content> {
+    private let undo: UndoManager
+
+    init(undo: UndoManager, rootView: Content) {
+        self.undo = undo
         super.init(rootView: rootView)
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
-            NotificationCenter.default.addObserver(self, selector: #selector(undoChanged), name: name, object: model.undo)
+            NotificationCenter.default.addObserver(self, selector: #selector(undoChanged), name: name, object: undo)
         }
         layoutUndo()
     }
@@ -1070,7 +1077,7 @@ final class SettingsPageController: UIHostingController<SettingsPageView> {
     @available(*, unavailable)
     @MainActor required dynamic init?(coder: NSCoder) { fatalError() }
 
-    override var undoManager: UndoManager? { model.undo }
+    override var undoManager: UndoManager? { undo }
     override var canBecomeFirstResponder: Bool { true }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -1081,7 +1088,7 @@ final class SettingsPageController: UIHostingController<SettingsPageView> {
     @objc private func undoChanged() { layoutUndo() }
 
     private func layoutUndo() {
-        let undo = model.undo
+        let undo = undo
         let button = UIBarButtonItem(title: L("Undo"), image: UIImage(systemName: "arrow.uturn.backward"), primaryAction: UIAction { _ in
             if undo.canUndo { undo.undo() }
         }, menu: UIMenu(children: [UIAction(title: undo.canRedo ? undo.redoMenuItemTitle : L("Redo"), image: UIImage(systemName: "arrow.uturn.forward"),
