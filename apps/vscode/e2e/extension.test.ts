@@ -3413,12 +3413,6 @@ async function historySelectionFlow(): Promise<void> {
     await panel.history.handle({ type: 'treeFile', oid: s4oid, path: 's4.txt' });
     const file = await waitPosted('treeFile', opened, (m) => m.oid === s4oid && m.path === 's4.txt');
     assert.deepEqual(file.view.kind === 'text' && file.view.lines.map((l) => [l.text, l.mark]), [['s4', 'added']], JSON.stringify(file.view));
-    // 読み直しの途中（History を開き直している間）に求めても、答えが来る
-    const reloading = posted.length;
-    const reset = panel.history.reset();
-    await panel.history.handle({ type: 'treeFile', oid: s4oid, path: 's4.txt' });
-    await waitPosted('treeFile', reloading, (m) => m.oid === s4oid && m.path === 's4.txt');
-    await reset;
 
     // 離れた 2 つは取り方を選べる。逆にすると足した行が消した行になる
     const pair = await select(2, [s4, s1]);
@@ -3503,6 +3497,13 @@ async function historySelectionFlow(): Promise<void> {
     await applyEditMode([{ ...combined[0]!, newMessage: 's3 and s4' }, combined[1]!]);
     await until('まとめたコミット', () => git('log', '-1', '--format=%s').trim() === 's3 and s4' || undefined);
     assert.equal(git('rev-parse', 'HEAD~1').trim(), before);
+
+    // すべてのファイル: 読み直しの途中（History を開き直している間）に求めても、答えが来る
+    const reloading = posted.length;
+    const reset = panel.history.reset();
+    await panel.history.handle({ type: 'treeFile', oid: s4oid, path: 's4.txt' });
+    await waitPosted('treeFile', reloading, (m) => m.oid === s4oid && m.path === 's4.txt');
+    await reset;
 
   } finally {
     (vscode.window as { showWarningMessage: unknown }).showWarningMessage = warning;
