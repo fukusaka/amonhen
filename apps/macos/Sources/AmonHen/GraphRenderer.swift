@@ -241,9 +241,12 @@ final class GraphRenderer {
         drawnFrames += 1
         encode(history: history, into: drawable.texture, size: size, scale: Float(layer.contentsScale),
                scrollY: scrollY, animate: true, commands: commands)
+        #if os(macOS)
+        // iOS の SDK には表示した時刻の知らせがない（計測だけに使う）。
         if let onPresented {
             drawable.addPresentedHandler { onPresented($0.presentedTime) }
         }
+        #endif
         if let onCompleted {
             commands.addCompletedHandler { onCompleted($0.gpuEndTime) }
         }

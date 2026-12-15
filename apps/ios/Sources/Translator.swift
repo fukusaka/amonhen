@@ -1,0 +1,259 @@
+import NaturalLanguage
+import SwiftUI
+import UIKit
+#if canImport(Translation)
+import Translation
+#endif
+
+/// コミットメッセージの翻訳（macOS の View > Show the Message Translated）。iOS では Apple の翻訳（iOS 18 から、
+/// 端末の中だけで訳す）で訳し、結果はコミットの詳細の原文の箇所に出す。分け方・戻し方は macOS と同じ。
+enum Translator {
+    struct Failure: Error, CustomStringConvertible { let description: String }
+
+    /// Apple の翻訳が使える iOS か。
+    static var supported: Bool {
+        if #available(iOS 18.0, *) { true } else { false }
+    }
+
+    /// 訳す先の言語（端末の言語の設定の先頭）。
+    static var targetLanguage: Locale.Language {
+        let preferred = Locale.preferredLanguages.first.map { Locale.Language(identifier: $0) } ?? Locale.current.language
+        // 地域（ja-JP の JP）は付けない（地域付きの組は「訳せない」と答えることがある）。
+        return Locale.Language(languageCode: preferred.languageCode, script: preferred.script)
+    }
+
+    // MARK: - メッセージを訳す単位に分ける
+
+    /// 訳す単位。`lead`（箇条書きの印・字下げ）はそのまま残し、`text` だけを訳す。`translates` が偽のもの
+    /// （空行・コードの行）は訳さずに戻す。
+    struct Piece: Equatable {
+        var lead: String
+        var text: String
+        var translates: Bool
+    }
+
+    /// 件名・段落・箇条書きの項目ごとに分ける。段落と項目の中の折り返し（git の慣習の 72 桁）は 1 行につなぐ
+    /// （行ごとに訳すと文が途中で切れる）。字下げしたコードと ``` で囲んだ部分は訳さない。
+    nonisolated static func pieces(of message: String) -> [Piece] {
+        var pieces: [Piece] = []
+        var fenced = false
+        /// 今つないでいる段落か項目（nil なら次の行から新しく始める）。
+        var open: Int?
+        var openIndent = 0
+        let bullet = try! NSRegularExpression(pattern: #"^(\s*)([-*+•]|\d+[.)])\s+"#)
+        for (number, line) in message.components(separatedBy: "\n").enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                fenced.toggle()
+                pieces.append(Piece(lead: line, text: "", translates: false))
+                open = nil
+                continue
+            }
+            if fenced || trimmed.isEmpty {
+                pieces.append(Piece(lead: line, text: "", translates: false))
+                open = nil
+                continue
+            }
+            let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+            let ns = line as NSString
+            if number > 0, let match = bullet.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) {
+                let lead = ns.substring(with: match.range)
+                pieces.append(Piece(lead: lead, text: ns.substring(from: match.range.upperBound), translates: true))
+                open = pieces.count - 1
+                openIndent = lead.count
+                continue
+            }
+            // 項目の続きの行（項目の印より深く字下げしたもの）。
+            if let index = open, !pieces[index].lead.isEmpty, indent >= openIndent - 1, indent > 0 {
+                pieces[index].text += " " + trimmed
+                continue
+            }
+            // 字下げしたコード（段落の続きでも、項目の続きでもないもの）。
+            if indent >= 4 {
+                pieces.append(Piece(lead: line, text: "", translates: false))
+                open = nil
+                continue
+            }
+            // 件名は 1 行で 1 つ（すぐ下に空行のない本文が続いても、つながない）。
+            if number > 0, let index = open, pieces[index].lead.isEmpty {
+                pieces[index].text += " " + trimmed
+                continue
+            }
+            pieces.append(Piece(lead: "", text: trimmed, translates: true))
+            open = number == 0 ? nil : pieces.count - 1
+            openIndent = 0
+        }
+        return pieces
+    }
+
+    /// 訳したものを戻す。`translated` は `translates` の単位の順の訳。
+    nonisolated static func join(_ pieces: [Piece], translated: [String]) -> String {
+        var next = translated.makeIterator()
+        return pieces.map { piece in
+            piece.translates ? piece.lead + (next.next() ?? piece.text) : piece.lead
+        }.joined(separator: "\n")
+    }
+
+    /// 訳さない部分を原文の書き方に戻す。訳さない印を付けても、文頭に動いたパスや URL の頭が大文字になる
+    /// （`Src/cache.rs`）ので、大文字・小文字だけが違うものを原文の綴りにする。
+    nonisolated static func restoreUntranslated(_ translated: String, source: String) -> String {
+        var out = translated
+        for range in untranslatedRanges(in: source) {
+            let kept = String(source[range])
+            var search = out.startIndex..<out.endIndex
+            while let found = out.range(of: kept, options: .caseInsensitive, range: search) {
+                if out[found] != kept { out.replaceSubrange(found, with: kept) }
+                guard let next = out.range(of: kept, range: found.lowerBound..<out.endIndex) else { break }
+                search = next.upperBound..<out.endIndex
+            }
+        }
+        return out
+    }
+
+    /// 訳さない部分（`` `コード` ``・URL・コミット ID・パス）の範囲。macOS 26.4 から、この印を付けて渡す。
+    nonisolated static func untranslatedRanges(in text: String) -> [Range<String.Index>] {
+        let pattern = #"`[^`\n]+`|https?://\S+|\b[0-9a-f]{7,40}\b|(?:[\w.-]+/)+[\w.-]+"#
+        let regex = try! NSRegularExpression(pattern: pattern)
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+    }
+}
+
+/// Apple の翻訳を呼ぶ口。翻訳の窓口は SwiftUI の `translationTask` からしか受け取れない（言語のデータが
+/// なければ、そこで OS がダウンロードを確かめる）ので、見えない小さな SwiftUI のビューを詳細に置いておく。
+@available(iOS 18.0, *)
+final class AppleTranslationHost {
+    @Observable final class Model {
+        var configuration: TranslationSession.Configuration?
+        @ObservationIgnored var job: ((Session) async -> Void)?
+    }
+
+    /// `translationTask` が渡す窓口（Sendable ではない）を、訳す間だけ持ち回る包み。
+    struct Session: @unchecked Sendable {
+        let session: TranslationSession
+    }
+
+    private struct Host: View {
+        let model: Model
+        var body: some View {
+            Color.clear.translationTask(model.configuration) { session in
+                let box = Session(session: session)
+                await model.job?(box)
+            }
+        }
+    }
+
+    private let model = Model()
+    let controller: UIViewController
+
+    init() {
+        // 隠すと `translationTask` が動かないことがあるので、透明な 1 点にする。
+        let hosting = UIHostingController(rootView: Host(model: model))
+        hosting.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        hosting.view.alpha = 0.01
+        hosting.view.isUserInteractionEnabled = false
+        hosting.view.backgroundColor = .clear
+        controller = hosting
+    }
+
+    /// 同じ文と言語なら、前の訳をすぐ返す（端末の中で訳すので、ファイルには残さない）。
+    private static var cache: [String: String] = [:]
+
+    func translate(_ message: String) async throws -> String {
+        let target = Translator.targetLanguage
+        let key = target.maximalIdentifier + "\u{0}" + message
+        if let cached = Self.cache[key] { return cached }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(message)
+        let source = recognizer.dominantLanguage.map { Locale.Language(identifier: $0.rawValue) }
+        if let source, source.languageCode == target.languageCode,
+           source.script == nil || target.script == nil || source.script == target.script {
+            throw Translator.Failure(description: "The message is already in \(Self.languageName(target)).")
+        }
+        if let source, await LanguageAvailability().status(from: source, to: target) == .unsupported {
+            throw Translator.Failure(description: "Apple Translation can’t translate \(Self.languageName(source)) into \(Self.languageName(target)).")
+        }
+        let pieces = Translator.pieces(of: message)
+        let texts = pieces.filter(\.translates).map(\.text)
+        let started = CACurrentMediaTime()
+        let translated: [String]
+        do {
+            translated = try await run(texts, source: source, target: target)
+        } catch let error as CocoaError where error.code == .userCancelled {
+            throw Translator.Failure(description: "The languages weren’t downloaded. Choose Translate again to download them.")
+        }
+        PerformanceLog.record("Translation (Apple)", ms: (CACurrentMediaTime() - started) * 1000)
+        let result = Translator.join(pieces, translated: translated)
+        Self.cache[key] = result
+        return result
+    }
+
+    private static func languageName(_ language: Locale.Language) -> String {
+        Locale.current.localizedString(forIdentifier: language.minimalIdentifier) ?? language.minimalIdentifier
+    }
+
+    /// 前の頼みがまだ終わっていなければ、それはやめる（`translationTask` が前の処理を取り消す）。
+    private var pending: (id: Int, continuation: CheckedContinuation<[String], Error>)?
+    private var lastID = 0
+
+    private func run(_ texts: [String], source: Locale.Language?, target: Locale.Language) async throws -> [String] {
+        pending?.continuation.resume(throwing: CancellationError())
+        pending = nil
+        lastID += 1
+        let id = lastID
+        return try await withCheckedThrowingContinuation { continuation in
+            pending = (id, continuation)
+            model.job = { [weak self] session in
+                do {
+                    let out = try await Self.perform(session, texts: texts)
+                    self?.finish(id, .success(out))
+                } catch {
+                    self?.finish(id, .failure(error))
+                }
+            }
+            let configuration = TranslationSession.Configuration(source: source, target: target)
+            if model.configuration == configuration {
+                // 同じ言語の組でも、もう一度動かす。
+                model.configuration?.invalidate()
+            } else {
+                model.configuration = configuration
+            }
+        }
+    }
+
+    private func finish(_ id: Int, _ result: Result<[String], Error>) {
+        // 取り消した後に届いた結果は捨てる（続きはもう済んでいる）。
+        guard let pending, pending.id == id else { return }
+        self.pending = nil
+        pending.continuation.resume(with: result)
+    }
+
+    /// 訳して、頼んだ順に並べ直す（返る順は決まっていない）。
+    nonisolated private static func perform(_ box: Session, texts: [String]) async throws -> [String] {
+        let requests = texts.enumerated().map { request($1, id: $0) }
+        let responses = try await box.session.translations(from: requests)
+        var out = texts
+        for response in responses {
+            if let id = response.clientIdentifier.flatMap(Int.init), out.indices.contains(id) {
+                out[id] = Translator.restoreUntranslated(response.targetText, source: texts[id])
+            }
+        }
+        return out
+    }
+
+    nonisolated private static func request(_ text: String, id: Int) -> TranslationSession.Request {
+        if #available(iOS 26.4, *) {
+            var attributed = AttributedString()
+            var at = text.startIndex
+            for range in Translator.untranslatedRanges(in: text) {
+                attributed += AttributedString(String(text[at..<range.lowerBound]))
+                var kept = AttributedString(String(text[range]))
+                kept.skipsTranslation = true
+                attributed += kept
+                at = range.upperBound
+            }
+            attributed += AttributedString(String(text[at...]))
+            return TranslationSession.Request(sourceText: attributed, clientIdentifier: String(id))
+        }
+        return TranslationSession.Request(sourceText: text, clientIdentifier: String(id))
+    }
+}

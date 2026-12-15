@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import UIKit
+#endif
 import CoreText
 import Metal
 import QuartzCore
@@ -51,11 +55,7 @@ final class GlyphAtlas {
     func symbol(_ name: String, pointSize: CGFloat, scale: CGFloat) -> Entry? {
         let key = Key(font: "symbol:" + name, size: pointSize * scale, glyph: 0, subpixel: 0)
         if let cached = entries[key] { return cached }
-        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
-        // 共通のアイコンがあればそれを（CI の小さな丸は点のまま）。
-        let shared = name.hasPrefix("circle") ? nil : AppIcons.image(symbol: name, pointSize: pointSize, config: config)
-        guard let image = shared ?? NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-        else {
+        guard let image = SymbolImage(name, pointSize: pointSize) else {
             entries[key] = .some(nil)
             return nil
         }
@@ -67,14 +67,7 @@ final class GlyphAtlas {
             guard let ctx = CGContext(
                 data: buf.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info) else { return }
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-            let rect = NSRect(x: 1, y: 1, width: CGFloat(width - 2), height: CGFloat(height - 2))
-            image.draw(in: rect)
-            // テンプレートの画像を白にする（形だけを残す）。
-            NSColor.white.set()
-            rect.fill(using: .sourceIn)
-            NSGraphicsContext.restoreGraphicsState()
+            image.drawWhite(in: ctx, rect: CGRect(x: 1, y: 1, width: CGFloat(width - 2), height: CGFloat(height - 2)))
         }
         texture.replace(
             region: MTLRegionMake2D(slot.x, slot.y, width, height), mipmapLevel: 0, withBytes: pixels, bytesPerRow: width * 4)
@@ -410,9 +403,12 @@ final class TextRenderer {
         guard size.width > 0, size.height > 0, let drawable = layer.nextDrawable(),
               let commands = queue.makeCommandBuffer() else { return }
         encode(into: drawable.texture, size: size, background: background, commands: commands)
+        #if os(macOS)
+        // iOS の SDK には表示した時刻の知らせがない（計測だけに使う）。
         if let onPresented {
             drawable.addPresentedHandler { onPresented($0.presentedTime) }
         }
+        #endif
         if layer.presentsWithTransaction {
             commands.commit()
             commands.waitUntilScheduled()
@@ -571,4 +567,54 @@ final class TextRenderer {
         return float4(in.color.rgb * a, a);
     }
     """
+}
+
+/// SF Symbols（と共通のアイコン）の画像。アトラスに白で描く。
+private struct SymbolImage {
+    #if canImport(AppKit)
+    let image: NSImage
+
+    init?(_ name: String, pointSize: CGFloat) {
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        // 共通のアイコンがあればそれを（CI の小さな丸は点のまま）。
+        let shared = name.hasPrefix("circle") ? nil : AppIcons.image(symbol: name, pointSize: pointSize, config: config)
+        guard let image = shared ?? NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        else { return nil }
+        self.image = image
+    }
+
+    var size: CGSize { image.size }
+
+    func drawWhite(in ctx: CGContext, rect: CGRect) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        image.draw(in: rect)
+        // テンプレートの画像を白にする（形だけを残す）。
+        NSColor.white.set()
+        rect.fill(using: .sourceIn)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    #else
+    let image: UIImage
+
+    init?(_ name: String, pointSize: CGFloat) {
+        let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        guard let image = UIImage(systemName: name, withConfiguration: config) else { return nil }
+        self.image = image
+    }
+
+    var size: CGSize { image.size }
+
+    func drawWhite(in ctx: CGContext, rect: CGRect) {
+        // UIKit は上から下の座標で描くので、ビットマップの向きに合わせて裏返す。
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: CGFloat(ctx.height))
+        ctx.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(ctx)
+        image.withTintColor(.white, renderingMode: .alwaysOriginal)
+            .draw(in: CGRect(x: rect.minX, y: CGFloat(ctx.height) - rect.maxY, width: rect.width, height: rect.height))
+        UIGraphicsPopContext()
+        ctx.restoreGState()
+    }
+    #endif
 }

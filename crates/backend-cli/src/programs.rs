@@ -54,6 +54,47 @@ pub fn programs(name: &str) -> Vec<Program> {
     found
 }
 
+/// `name` の実行ファイル: PATH で最初に見つかるもの、なければよく置かれる場所のもの（SSH の非対話のシェルの
+/// PATH には Homebrew などの場所が入っていないことがある）。
+/// AI の CLI（`claude`・`codex`）。PATH とよくある場所のほか、ホームの下の入れ場所も見る（macOS のアプリと同じ）。
+pub fn find_assistant(name: &str) -> Option<PathBuf> {
+    find(name).or_else(|| {
+        let home = PathBuf::from(std::env::var_os("HOME")?);
+        let under: &[&str] = match name {
+            "claude" => &[".local/bin/claude", ".claude/local/claude"],
+            _ => &[".local/bin/codex", ".npm-global/bin/codex"],
+        };
+        under.iter().map(|p| home.join(p)).find(|p| executable(p))
+    })
+}
+
+pub fn find(name: &str) -> Option<PathBuf> {
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let usual: &[&str] = if cfg!(windows) {
+        &[]
+    } else {
+        &[
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/opt/local/bin",
+            "/home/linuxbrew/.linuxbrew/bin",
+            "/usr/bin",
+        ]
+    };
+    path_dirs
+        .iter()
+        .map(|d| d.join(&file))
+        .chain(usual.iter().map(|d| Path::new(d).join(&file)))
+        .find(|p| executable(p))
+}
+
 fn executable(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;

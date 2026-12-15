@@ -1539,6 +1539,115 @@ impl Operations for Git {
         crate::directory::list(path)
     }
 
+    fn bundle_file(&self, path: &str) -> Result<Option<amonhen_model::BundleInfo>> {
+        Ok(crate::bundle_info(&crate::directory::expand_home(
+            path.trim(),
+        )))
+    }
+
+    fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
+        let dest = crate::directory::expand_home(request.path.trim());
+        if dest.exists() {
+            return Err(tr!("{path} already exists", path = request.path.trim()).into());
+        }
+        // `~` で始まる URL は、その機械のホームからの bundle のファイル。
+        let url = request.url.trim();
+        let url = if url.starts_with('~') {
+            crate::directory::expand_home(url).display().to_string()
+        } else {
+            url.to_owned()
+        };
+        crate::clone(
+            &url,
+            &dest,
+            &crate::CloneOptions {
+                filter: request.filter.clone(),
+                depth: request.depth,
+                sparse: request.sparse,
+                branch: request.branch.clone(),
+                recurse_submodules: request.recurse_submodules,
+            },
+        )?;
+        Ok(dest.display().to_string())
+    }
+
+    fn gh(&self, args: &[String]) -> Result<Option<amonhen_model::GhOutput>> {
+        // AMONHEN_GH で別の gh を指せる（macOS のアプリと同じ。試しの偽の gh など）。
+        let gh = std::env::var_os("AMONHEN_GH")
+            .filter(|p| !p.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| crate::programs::find("gh"));
+        let Some(gh) = gh else {
+            return Ok(None);
+        };
+        // 尋ねるプロンプト・色・ページャを出さない（端末がない）。
+        let out = amonhen_model::process::command(gh)
+            .args(args)
+            .current_dir(&self.workdir)
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GH_NO_UPDATE_NOTIFIER", "1")
+            .env("NO_COLOR", "1")
+            .env("GH_PAGER", "")
+            .stdin(std::process::Stdio::null())
+            .output()?;
+        Ok(Some(amonhen_model::GhOutput {
+            status: out.status.code(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        }))
+    }
+
+    fn assistant(
+        &self,
+        program: &str,
+        args: &[String],
+        input: &str,
+    ) -> Result<Option<amonhen_model::GhOutput>> {
+        use std::io::Write;
+        // 動かせるのは AI の CLI だけ（任意のプログラムは動かさない）。
+        if program != "claude" && program != "codex" {
+            return Err(tr!("Unknown AI command: {program}", program = program).into());
+        }
+        let Some(cli) = crate::programs::find_assistant(program) else {
+            return Ok(None);
+        };
+        // ログインの外では PATH が短い（CLI が node などを探せるように、よくある場所を足す）。
+        let mut path = cli
+            .parent()
+            .map(|d| d.as_os_str().to_owned())
+            .unwrap_or_default();
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            path.push(":");
+            path.push(dir);
+        }
+        if let Some(rest) = std::env::var_os("PATH") {
+            path.push(":");
+            path.push(rest);
+        }
+        let mut child = amonhen_model::process::command(&cli)
+            .args(args)
+            .current_dir(&self.workdir)
+            .env("PATH", path)
+            .env("NO_COLOR", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // 大きな入力で詰まらないよう、書くのは別のスレッドで。
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        let input = input.to_owned();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(input.as_bytes());
+        });
+        let out = child.wait_with_output()?;
+        let _ = writer.join();
+        Ok(Some(amonhen_model::GhOutput {
+            status: out.status.code(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        }))
+    }
+
     fn process_environment(&self) -> Result<Vec<(String, String)>> {
         let mut vars: Vec<(String, String)> = std::env::vars_os()
             .map(|(k, v)| {

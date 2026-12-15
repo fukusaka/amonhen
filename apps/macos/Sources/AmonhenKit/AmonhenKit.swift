@@ -53,6 +53,8 @@ public enum CoreLanguage {
 
 public final class Repository: @unchecked Sendable {
     let raw: OpaquePointer
+    /// つながりを動かしているもの（プロセスの中の SSH）。リポジトリより後に手放す。
+    private var keepAlive: AnyObject?
 
     /// 手元のリポジトリの status で、git の fsmonitor を使うか。リポジトリごとに `git fsmonitor--daemon` が
     /// 常駐して変化を覚えておき、status が全ファイルを調べずに済む。
@@ -87,6 +89,18 @@ public final class Repository: @unchecked Sendable {
         }
         self.raw = raw
     }
+
+    #if AMONHEN_NATIVE_SSH
+    /// `location`（`ssh://…`）を、プロセスの中の SSH `ssh` で開く（`ssh` コマンドを起動できない iOS 向け）。
+    /// `daemons` は SSH 先に送るエンジン `amonhen-<os>-<arch>` を置いたディレクトリ。
+    public init(location: String, ssh: NativeSSH, daemons: String, cacheDirectory: URL? = nil, hostOptions: String? = nil) throws {
+        guard let raw = amonhen_repo_open_native_ssh(ssh.raw, location, daemons, cacheDirectory?.path, hostOptions) else {
+            throw AmonhenError.last()
+        }
+        self.raw = raw
+        self.keepAlive = ssh
+    }
+    #endif
 
     deinit {
         amonhen_repo_free(raw)

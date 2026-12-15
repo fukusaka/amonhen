@@ -7,6 +7,24 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### [0.4.0] - 2026-12-15
+
+A Mac can now pair with Amon Hen on an iPhone or iPad: File > Pair iPhone or iPad… shows a QR code, and the device then
+signs in over SSH with its own post-quantum keys to list and open the Mac's repositories. Push no longer offers to
+publish a branch whose upstream was set after the repository was opened.
+
+#### Added
+
+- macOS: File > Pair iPhone or iPad… shows a QR code that lets Amon Hen on an iPhone or iPad sign in to this Mac over
+  SSH with its own keys; paired devices are listed, and removed, in Settings > Git > Local > iPhone & iPad.
+- `amonhen places` prints this machine's bookmarks, folders to scan and recent repositories as JSON.
+
+#### Fixed
+
+- An upstream set after the repository was opened (by Publish or by `git config` in a terminal) is seen without
+  reopening it, so Push no longer offers to publish the branch again.
+- While a Split or an Edit stops a rebase, the band names the commit it stopped at instead of leaving the subject blank.
+
 ### [0.3.9] - 2026-12-13
 
 On the Mac, the app no longer crashes while Working Copy's list of changes or the sidebar updates, which could happen
