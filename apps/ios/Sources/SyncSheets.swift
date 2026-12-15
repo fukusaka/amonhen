@@ -637,7 +637,10 @@ final class RepositoryActions {
                 self?.newBranch()
             },
         ].merging(ai.map { [.assistant: $0] } ?? [:]) { a, _ in a }
-        item.rightBarButtonItems = ToolbarTool.chosen.reversed().compactMap { tools[$0] } + [spinner].compactMap { $0 }
+        // Text Only なら文字だけ（タイトルはどのボタンにもある）。スペースは置くたびに新しく作る。
+        if ToolbarTool.textOnly { tools.values.forEach { $0.image = nil } }
+        item.rightBarButtonItems = ToolbarTool.chosen.reversed().compactMap { $0 == .space ? .fixedSpace(12) : tools[$0] }
+            + [spinner].compactMap { $0 }
     }
 
     /// Merge・Rebase のボタンとメニュー（⌥⌘M・⌥⌘R）: 取り込むブランチを選んでから、それぞれの確認に進む（macOS のツールバーの

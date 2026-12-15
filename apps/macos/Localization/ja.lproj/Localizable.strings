@@ -2342,3 +2342,7 @@
 "The private keys stay in this device’s Keychain and aren’t synced to iCloud. To use them on a host, add a public key to ~/.ssh/authorized_keys there, or pair with Amon Hen on a Mac." = "秘密鍵はこの端末の Keychain に置き、iCloud には同期しません。SSH 先で使うには、そこの ~/.ssh/authorized_keys に公開鍵を足すか、Mac の Amon Hen とペアリングしてください。";
 "Mac" = "Mac";
 "User" = "ユーザー";
+"Space" = "スペース";
+"Separates the buttons on either side" = "両側のボタンを分けます";
+"Icon Only" = "アイコンのみ";
+"Text Only" = "テキストのみ";
