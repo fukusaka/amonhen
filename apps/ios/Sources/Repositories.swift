@@ -119,15 +119,14 @@ final class Bookmarks {
             let lock = NSLock()
             DispatchQueue.concurrentPerform(iterations: roots.count) { i in
                 let root = roots[i]
+                // エンジンを送ってよいか決めていない SSH 先は、開くときと同じく聞く（macOS と同じ）。
                 let result = Result {
-                    do {
-                        return try Session.shared.ssh().findRepositories(
-                            location: root.path, depth: root.depth, excludes: root.excludes, daemons: engines,
-                            hostOptions: Session.hostOptions(for: root.path))
-                    } catch {
-                        // エンジンを送ってよいか決めていない SSH 先（聞くのはリポジトリを開くとき）。
-                        guard "\(error)".contains("[amonhen:send-engine ") else { throw error }
-                        throw AmonhenError(description: "Amon Hen hasn’t sent its engine to this host yet. Open a repository on it first.")
+                    try Session.shared.withEngineConsent(
+                        root.path,
+                        refused: "Amon Hen didn’t send its engine to %@, so the folder can’t be scanned. Scan again to be asked again, or install amonhen on the host’s PATH."
+                    ) { options in
+                        try Session.shared.ssh().findRepositories(
+                            location: root.path, depth: root.depth, excludes: root.excludes, daemons: engines, hostOptions: options)
                     }
                 }
                 lock.lock(); results.append((root.path, result)); lock.unlock()
