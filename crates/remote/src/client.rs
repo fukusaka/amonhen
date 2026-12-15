@@ -1387,6 +1387,31 @@ impl Operations for RemoteOperations {
         self.op(Op::ListDirectory(path.to_owned()))
     }
 
+    fn gh(&self, args: &[String]) -> Result<Option<amonhen_model::GhOutput>> {
+        self.op(Op::Gh(args.to_vec()))
+    }
+
+    fn assistant(
+        &self,
+        program: &str,
+        args: &[String],
+        input: &str,
+    ) -> Result<Option<amonhen_model::GhOutput>> {
+        self.op(Op::Assistant {
+            program: program.to_owned(),
+            args: args.to_vec(),
+            input: input.to_owned(),
+        })
+    }
+
+    fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
+        self.op(Op::CloneRepository(request.clone()))
+    }
+
+    fn bundle_file(&self, path: &str) -> Result<Option<amonhen_model::BundleInfo>> {
+        self.op(Op::BundleFile(path.to_owned()))
+    }
+
     fn excludes_file(&self) -> Result<(String, Option<String>)> {
         self.op(Op::ExcludesFile)
     }

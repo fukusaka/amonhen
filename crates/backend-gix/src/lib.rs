@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use amonhen_model::Operations as _;
 use amonhen_model::{
@@ -19,13 +19,28 @@ mod mailmap;
 
 /// 読み取りは gix で同じプロセスの中で行い、書き込みと status は git に任せる（`amonhen_backend_cli`）。
 pub struct GixBackend {
-    repo: gix::ThreadSafeRepository,
+    /// 開いたリポジトリと、そのときの `config` の印。gix は設定を開いたときに一度だけ読むので、`config` が
+    /// 変わったら（Publish で上流を決めた、端末で `git config` した）開き直す（`local`）。
+    repo: RwLock<Opened>,
+    /// リポジトリの `config`（worktree が違っても共通の git dir のもの）。
+    config_path: std::path::PathBuf,
     /// bare リポジトリでは `None`。
     git: Option<amonhen_backend_cli::Git>,
     filters: Mutex<Option<Filters>>,
     /// 開いた場所（mailmap の設定を読み直すため、開き直す）。
     opened_from: std::path::PathBuf,
     mailmap: mailmap::MailmapCache,
+}
+
+struct Opened {
+    repo: gix::ThreadSafeRepository,
+    config: Option<(std::time::SystemTime, u64)>,
+}
+
+/// ファイルの印（更新時刻と大きさ）。読めなければ `None`。
+fn stamp(path: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 /// 改行の変換などの pipeline と属性の引き方。作るのに大きなリポジトリでは数 ms かかる（`.gitattributes` の対応表を
@@ -39,6 +54,23 @@ struct Filters {
 
 impl GixBackend {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let repo = Self::discover(path.as_ref())?;
+        let git = repo.work_dir().map(amonhen_backend_cli::Git::new);
+        let config_path = repo.to_thread_local().common_dir().join("config");
+        Ok(Self {
+            repo: RwLock::new(Opened {
+                config: stamp(&config_path),
+                repo,
+            }),
+            config_path,
+            git,
+            filters: Mutex::new(None),
+            opened_from: path.as_ref().to_path_buf(),
+            mailmap: Default::default(),
+        })
+    }
+
+    fn discover(path: &Path) -> Result<gix::ThreadSafeRepository> {
         // gix は、開いたときの pack の数から読める pack の枠を決め（既定は 1.1 倍、最低 32）、後から増やせない。
         // partial clone では中身を取るたびに pack が 1 つ増える（fetch も、git が自分で取るときも）ので、開いた
         // ままでも読めるよう枠を多めにとる。
@@ -46,19 +78,31 @@ impl GixBackend {
             multiplier: 2.0,
             minimum: 4096,
         };
-        let repo = gix::ThreadSafeRepository::discover_opts(
-            path.as_ref(),
+        Ok(gix::ThreadSafeRepository::discover_opts(
+            path,
             Default::default(),
             |opts, _| opts.object_store_slots(slots),
-        )?;
-        let git = repo.work_dir().map(amonhen_backend_cli::Git::new);
-        Ok(Self {
-            repo,
-            git,
-            filters: Mutex::new(None),
-            opened_from: path.as_ref().to_path_buf(),
-            mailmap: Default::default(),
-        })
+        )?)
+    }
+
+    /// このスレッドで使うリポジトリ。`config` が開いたときから変わっていれば、開き直してから返す（ブランチの
+    /// 上流やリモートなど、設定から読むものを新しくする）。変わっていなければ印を見るだけ（stat 1 回）。
+    fn local(&self) -> gix::Repository {
+        let now = stamp(&self.config_path);
+        {
+            let opened = self.repo.read().unwrap_or_else(|e| e.into_inner());
+            if opened.config == now {
+                return opened.repo.to_thread_local();
+            }
+        }
+        let mut opened = self.repo.write().unwrap_or_else(|e| e.into_inner());
+        if opened.config != now {
+            // 開き直せなければ（途中まで書かれた設定など）、前のまま使い、次の呼び出しでまた試す。
+            if let Ok(repo) = Self::discover(&self.opened_from) {
+                *opened = Opened { repo, config: now };
+            }
+        }
+        opened.repo.to_thread_local()
     }
 }
 
@@ -352,7 +396,7 @@ impl GixBackend {
         };
         // 足りなければ git に読ませる（取ってくる）。どの版の git でも 1 つなら取れる。
         self.blob(&blob)?;
-        read(&self.repo.to_thread_local())
+        read(&self.local())
     }
 
     /// 改行の変換などの pipeline を使う（index が変わっていれば作り直す）。
@@ -360,7 +404,7 @@ impl GixBackend {
         &self,
         f: impl FnOnce(&mut Filters, &gix::Repository) -> Result<T>,
     ) -> Result<T> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let stamp = std::fs::metadata(repo.index_path())
             .ok()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
@@ -404,7 +448,7 @@ fn builtin_filters(
 
 impl GitBackend for GixBackend {
     fn head(&self) -> Result<Option<Oid>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         match repo.head_id() {
             Ok(id) => Ok(Some(to_oid(id.as_ref())?)),
             Err(_) if repo.head()?.is_unborn() => Ok(None),
@@ -413,7 +457,7 @@ impl GitBackend for GixBackend {
     }
 
     fn tips(&self) -> Result<Vec<Oid>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let mut seen = OidSet::default();
         let mut tips = Vec::new();
         let mut add = |id: Oid| {
@@ -446,7 +490,7 @@ impl GitBackend for GixBackend {
     }
 
     fn shallow(&self) -> Result<Vec<Oid>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let Some(commits) = repo.shallow_commits()? else {
             return Ok(Vec::new());
         };
@@ -467,7 +511,7 @@ impl GitBackend for GixBackend {
         tips: &[Oid],
         known: &(dyn Fn(&Oid) -> bool + Sync),
     ) -> Result<Vec<RawCommit>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let graph = repo.commit_graph_if_enabled()?;
         let hash = repo.object_hash();
         let shallow: OidSet = self.shallow()?.into_iter().collect();
@@ -503,8 +547,7 @@ impl GitBackend for GixBackend {
                             .unwrap_or(threads)
                             .min(threads);
                         let mut reader = readers[slot].lock().unwrap_or_else(|e| e.into_inner());
-                        let (repo, buf) =
-                            reader.get_or_insert_with(|| (self.repo.to_thread_local(), Vec::new()));
+                        let (repo, buf) = reader.get_or_insert_with(|| (self.local(), Vec::new()));
                         amonhen_model::i18n::with(lang, || {
                             read_commit(repo, graph.as_ref(), hash, buf, &shallow, id)
                         })
@@ -525,7 +568,7 @@ impl GitBackend for GixBackend {
     }
 
     fn paths(&self) -> RepoPaths {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         RepoPaths {
             git_dir: repo.git_dir().to_owned(),
             common_dir: repo.common_dir().to_owned(),
@@ -539,7 +582,7 @@ impl GitBackend for GixBackend {
     }
 
     fn refs(&self) -> Result<Refs> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let mut entries = Vec::new();
         let platform = repo.references()?;
         let mut push = |kind, iter: gix::reference::iter::Iter<'_, '_>| -> Result<()> {
@@ -624,7 +667,7 @@ impl GitBackend for GixBackend {
     }
 
     fn commit_changes(&self, commit: &Oid) -> Result<Vec<FileChange>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let commit = repo.find_commit(gix::ObjectId::from_bytes_or_panic(&commit.0))?;
         // shallow clone の境界のコミットは、git と同じく親のないコミットとして全体を足した差分にする。
         let boundary = repo
@@ -641,7 +684,7 @@ impl GitBackend for GixBackend {
 
     fn changes_between(&self, old: Option<&Oid>, new: &Oid) -> Result<Vec<FileChange>> {
         use gix::object::tree::diff::ChangeDetached as C;
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let tree = |id: &Oid| -> Result<gix::Tree<'_>> {
             Ok(repo
                 .find_commit(gix::ObjectId::from_bytes_or_panic(&id.0))?
@@ -745,7 +788,7 @@ impl GitBackend for GixBackend {
     fn stash_changes(&self, stash: &Oid) -> Result<Vec<FileChange>> {
         let mut changes = self.commit_changes(stash)?;
         // untracked のファイルを含めた stash は、3 番目の親にそれらだけを持つ。
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let commit = repo.find_commit(gix::ObjectId::from_bytes_or_panic(&stash.0))?;
         if let Some(untracked) = commit.parent_ids().nth(2) {
             let tree = untracked.object()?.into_commit().tree()?;
@@ -774,7 +817,7 @@ impl GitBackend for GixBackend {
     }
 
     fn blob(&self, id: &Oid) -> Result<Arc<Vec<u8>>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let mut buf = Vec::new();
         let Some(data) = repo
             .objects
@@ -798,7 +841,7 @@ impl GitBackend for GixBackend {
     }
 
     fn prefetch_blobs(&self, ids: &[Oid]) -> Result<()> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let Some(remote) = promisor_remote(&repo) else {
             return Ok(());
         };
@@ -816,7 +859,7 @@ impl GitBackend for GixBackend {
     }
 
     fn missing_blobs(&self, ids: &[Oid]) -> Result<Vec<Oid>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         if ids.is_empty() || promisor_remote(&repo).is_none() {
             return Ok(Vec::new());
         }
@@ -836,7 +879,7 @@ impl GitBackend for GixBackend {
         limit: usize,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<amonhen_model::ContentsToFetch> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let mut found = amonhen_model::ContentsToFetch::default();
         let Some(remote) = promisor_remote(&repo) else {
             return Ok(found);
@@ -890,7 +933,7 @@ impl GitBackend for GixBackend {
 
     fn commit_extras(&self, commit: &Oid) -> Result<amonhen_model::CommitExtras> {
         // partial clone で変わったファイルの中身が手元になければ、行数は数えない（git は数えるために取ってくる）。
-        let stats = promisor_remote(&self.repo.to_thread_local()).is_none() || {
+        let stats = promisor_remote(&self.local()).is_none() || {
             let ids: Vec<Oid> = self
                 .commit_changes(commit)?
                 .iter()
@@ -908,7 +951,7 @@ impl GitBackend for GixBackend {
     }
 
     fn tag_objects(&self, ids: &[Oid]) -> Result<Vec<Option<Vec<u8>>>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         ids.iter()
             .map(|id| {
                 let oid = gix::ObjectId::from_bytes_or_panic(&id.0);
@@ -930,7 +973,7 @@ impl GitBackend for GixBackend {
 
     /// gix が reflog の置き場所を決める（`refs/heads/*` のものは linked worktree からでも共通の git dir）。
     fn branch_created_at(&self, names: &[&str]) -> Result<Vec<Option<Oid>>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         names
             .iter()
             .map(|name| {
@@ -955,7 +998,7 @@ impl GitBackend for GixBackend {
 
     /// `HEAD` は開いた worktree の git dir の、ブランチは共通の git dir の reflog（置き場所は gix が決める）。
     fn reflog(&self, name: &str, limit: usize) -> Result<Vec<amonhen_model::ReflogEntry>> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let Ok(reference) = repo.find_reference(name) else {
             return Ok(Vec::new());
         };
@@ -1032,7 +1075,7 @@ impl GitBackend for GixBackend {
     fn tree_entries(&self, commit: &Oid, path: &str) -> Result<Vec<amonhen_model::TreeEntry>> {
         use amonhen_model::{TreeEntry, TreeEntryKind as K};
         use gix::object::tree::EntryKind;
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let root = repo
             .find_commit(gix::ObjectId::from_bytes_or_panic(&commit.0))?
             .tree()?;
@@ -1070,7 +1113,7 @@ impl GitBackend for GixBackend {
     fn tree_paths(&self, commit: &Oid) -> Result<Vec<amonhen_model::TreeEntry>> {
         use amonhen_model::{TreeEntry, TreeEntryKind as K};
         use gix::object::tree::EntryKind;
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let root = repo
             .find_commit(gix::ObjectId::from_bytes_or_panic(&commit.0))?
             .tree_id()?
@@ -1259,16 +1302,12 @@ impl GitBackend for GixBackend {
     }
 
     fn has_commit_graph(&self) -> Result<bool> {
-        Ok(self
-            .repo
-            .to_thread_local()
-            .commit_graph_if_enabled()?
-            .is_some())
+        Ok(self.local().commit_graph_if_enabled()?.is_some())
     }
 
     // gix には commit-graph を書く機能がないので git に任せる。書き込み系の CliBackend を作ったら移す。
     fn write_commit_graph(&self, split: bool) -> Result<()> {
-        let repo = self.repo.to_thread_local();
+        let repo = self.local();
         let write = |args: &[&str]| -> Result<()> {
             let out = amonhen_model::process::command("git")
                 .arg("--git-dir")
@@ -1295,12 +1334,11 @@ impl GitBackend for GixBackend {
     }
 
     fn mailmap(&self) -> Result<Arc<amonhen_model::Mailmap>> {
-        self.mailmap
-            .get(&self.repo.to_thread_local(), &self.opened_from)
+        self.mailmap.get(&self.local(), &self.opened_from)
     }
 
     fn commit_texts(&self, ids: &[Oid]) -> Result<Vec<CommitText>> {
-        let mut repo = self.repo.to_thread_local();
+        let mut repo = self.local();
         repo.object_cache_size_if_unset(64 * 1024 * 1024);
         let hash = repo.object_hash();
         ids.iter()
@@ -1412,7 +1450,7 @@ mod tests {
         commit(6000, &[("src/b.rs", Some("b3"))]);
 
         let backend = GixBackend::open(dir).unwrap();
-        let repo = backend.repo.to_thread_local();
+        let repo = backend.local();
         let tip = [Oid::from_hex(&git(dir, 0, &["rev-parse", "HEAD"])).unwrap()];
         let count = |scope: &LogScope, with_git: bool| {
             let mut ids = Vec::new();

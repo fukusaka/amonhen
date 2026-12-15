@@ -213,6 +213,36 @@ pub struct Directory {
     pub entries: Vec<DirectoryEntry>,
 }
 
+/// git を動かしている機械で clone する（`Operations::clone_repository`。SSH 先のリポジトリを開いている iOS のアプリが、
+/// 同じ SSH 先に clone するため）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CloneRequest {
+    pub url: String,
+    /// clone する先（まだないフォルダ）。`~` で始まればその機械のホームから。
+    pub path: String,
+    /// partial clone の `--filter`（`blob:none` など）。
+    pub filter: Option<String>,
+    /// 最近のこの数のコミットだけ（`--depth`）。
+    pub depth: Option<u32>,
+    /// 根のファイルだけを取り出す（`--sparse`）。
+    pub sparse: bool,
+    /// 取り出すブランチ（`-b`）。
+    pub branch: Option<String>,
+    /// submodule も取り出す（`--recurse-submodules`）。
+    pub recurse_submodules: bool,
+}
+
+/// `gh`（GitHub CLI）を動かした結果（`Operations::gh`）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct GhOutput {
+    /// 終了コード（シグナルで止まったなら `None`）。
+    pub status: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
 /// フォルダの中の 1 つ。
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -880,6 +910,30 @@ pub trait Operations: Send + Sync {
     fn programs(&self, name: &str) -> Result<Vec<Program>> {
         let _ = name;
         Ok(Vec::new())
+    }
+    /// git を動かしている機械の `gh`（GitHub CLI）を、リポジトリのフォルダで `args` を付けて動かす。gh が
+    /// 見つからなければ `None`。ログインとトークンは gh に任せる（SSH 先のリポジトリなら SSH 先の gh）。
+    fn gh(&self, args: &[String]) -> Result<Option<GhOutput>> {
+        let _ = args;
+        Ok(None)
+    }
+    /// git を動かしている機械の AI の CLI（`program` は `claude` か `codex` だけ）を、リポジトリのフォルダで
+    /// `args` を付けて動かし、`input` を標準入力に渡す。CLI が見つからなければ `None`。ログインは CLI に任せる
+    /// （SSH 先のリポジトリなら SSH 先の CLI。iOS のアプリの AI のため）。
+    fn assistant(&self, program: &str, args: &[String], input: &str) -> Result<Option<GhOutput>> {
+        let _ = (program, args, input);
+        Ok(None)
+    }
+    /// git を動かしている機械で clone し、clone した先の絶対パスを返す。先がもうあれば断る。
+    fn clone_repository(&self, request: &CloneRequest) -> Result<String> {
+        let _ = request;
+        Err(crate::tr!("Can’t clone on the machine running git here").into())
+    }
+    /// git を動かしている機械の `path` のファイルが bundle なら、その見出し（`~` で始まればその機械のホームから）。
+    /// bundle でなければ、または読めなければ `None`。
+    fn bundle_file(&self, path: &str) -> Result<Option<crate::BundleInfo>> {
+        let _ = path;
+        Ok(None)
     }
     /// git を動かしている機械の `path` のフォルダの中身。`~` で始まればその機械のホームから、相対パスもホームから。
     fn list_directory(&self, path: &str) -> Result<Directory> {

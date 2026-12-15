@@ -683,6 +683,46 @@ pub enum Command {
     ListDirectory {
         path: String,
     },
+    /// git を動かしている機械の `gh`（GitHub CLI）を、リポジトリのフォルダで `args` を付けて動かす（`info`:
+    /// `found`（gh があったか）・`status`（終了コード）・`stdout`・`stderr`）。ログインとトークンは gh に任せる。
+    /// SSH 先のリポジトリなら SSH 先の gh（iOS のアプリが GitHub を読むため）。
+    Gh {
+        args: Vec<String>,
+    },
+    /// git を動かしている機械の AI の CLI（`program` は `claude` か `codex`）を、リポジトリのフォルダで `args` を
+    /// 付けて動かし、`input` を標準入力に渡す（`info` は `gh` と同じ形）。ログインは CLI に任せる。SSH 先の
+    /// リポジトリなら SSH 先の CLI（iOS のアプリの AI のため）。
+    Assistant {
+        program: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        input: String,
+    },
+    /// git を動かしている機械で `url` を `path`（まだないフォルダ。`~` はその機械のホームから）に clone する
+    /// （`info`: `path`（clone した先の絶対パス））。`filter`・`depth`・`sparse`・`branch`・
+    /// `recurse_submodules` は手元の clone と同じ。SSH 先のリポジトリなら SSH 先で（iOS のアプリが同じ SSH 先に
+    /// clone するため）。
+    CloneRepository {
+        url: String,
+        path: String,
+        #[serde(default)]
+        filter: Option<String>,
+        #[serde(default)]
+        depth: Option<u32>,
+        #[serde(default)]
+        sparse: bool,
+        #[serde(default)]
+        branch: Option<String>,
+        #[serde(default)]
+        recurse_submodules: bool,
+    },
+    /// git を動かす機械の `path` のファイルが bundle なら、その見出し（`info`: refs（HEAD を除く ref）・head
+    /// （HEAD が入っている）・prerequisites（前提のコミットの数。あれば clone できない））。bundle でなければ
+    /// `info` は null。`~` で始まればその機械のホームから。
+    BundleFile {
+        path: String,
+    },
     /// 設定を変える。`value` がなければ消す。`scope` が `"global"` なら、git を動かしているユーザー全体の
     /// 設定（SSH 先のリポジトリなら SSH 先のユーザーのもの）、なければこのリポジトリ（local）。`values` があれば
     /// `value` の代わりに、その段の値をすべてそれにする（いくつも値を持てる `remote.origin.fetch` などを消した後に
@@ -876,6 +916,11 @@ pub enum Command {
     /// フックを作る: `#!/bin/sh` だけの雛形を置いて実行の許可を付ける。すでにあればエラー。
     CreateHook {
         name: String,
+    },
+    /// あるフックの中身を書き換える。実行の許可（Enabled）はそのまま。なければエラー（作るのは `createHook`）。
+    SaveHook {
+        name: String,
+        text: String,
     },
     /// `git lfs track <pattern>`（`track` が false なら `untrack`）。
     LfsTrack {
@@ -1803,11 +1848,22 @@ impl Repository {
                     if action == "exec" {
                         step["subject"] = line["exec".len()..].trim().into();
                     } else {
-                        if let Some(oid) = parts.next() {
+                        let oid = parts.next();
+                        if let Some(oid) = oid {
                             step["oid"] = oid.into();
                         }
-                        if let Some(subject) = parts.next() {
-                            step["subject"] = subject.trim_start_matches("# ").into();
+                        let subject = parts
+                            .next()
+                            .map(|s| s.trim_start_matches("# ").trim())
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
+                        // アプリが書いた手順（Split・Edit Message など）は件名を付けないので、コミットから読む。
+                        let subject = subject.or_else(|| {
+                            oid.and_then(|h| Oid::from_hex(h.trim()))
+                                .and_then(|o| subject_of(&o))
+                        });
+                        if let Some(subject) = subject {
+                            step["subject"] = subject.into();
                         }
                     }
                     info["step"] = step;
@@ -5212,6 +5268,80 @@ impl Repository {
                 info: Some(serde_json::to_value(ops.list_directory(&path)?)?),
                 ..Default::default()
             }),
+            Command::Gh { args } => {
+                let info = match ops.gh(&args)? {
+                    Some(out) => serde_json::json!({
+                        "found": true,
+                        "status": out.status,
+                        "stdout": out.stdout,
+                        "stderr": out.stderr,
+                    }),
+                    None => serde_json::json!({ "found": false }),
+                };
+                Ok(Response {
+                    ok: true,
+                    info: Some(info),
+                    ..Default::default()
+                })
+            }
+            Command::Assistant {
+                program,
+                args,
+                input,
+            } => {
+                let info = match ops.assistant(&program, &args, &input)? {
+                    Some(out) => serde_json::json!({
+                        "found": true,
+                        "status": out.status,
+                        "stdout": out.stdout,
+                        "stderr": out.stderr,
+                    }),
+                    None => serde_json::json!({ "found": false }),
+                };
+                Ok(Response {
+                    ok: true,
+                    info: Some(info),
+                    ..Default::default()
+                })
+            }
+            Command::CloneRepository {
+                url,
+                path,
+                filter,
+                depth,
+                sparse,
+                branch,
+                recurse_submodules,
+            } => {
+                let dest = ops.clone_repository(&amonhen_model::CloneRequest {
+                    url,
+                    path,
+                    filter,
+                    depth,
+                    sparse,
+                    branch,
+                    recurse_submodules,
+                })?;
+                Ok(Response {
+                    ok: true,
+                    info: Some(serde_json::json!({ "path": dest })),
+                    ..Default::default()
+                })
+            }
+            Command::BundleFile { path } => {
+                let info = ops.bundle_file(&path)?.map(|b| {
+                    serde_json::json!({
+                        "refs": b.refs,
+                        "head": b.head,
+                        "prerequisites": b.prerequisites,
+                    })
+                });
+                Ok(Response {
+                    ok: true,
+                    info: Some(info.unwrap_or(serde_json::Value::Null)),
+                    ..Default::default()
+                })
+            }
             Command::ConfigSet {
                 key,
                 value,
@@ -5529,6 +5659,23 @@ impl Repository {
                 }
                 files.write(root, &path, b"#!/bin/sh\n\n")?;
                 files.set_mode(root, &path, 0o755)?;
+                ok()
+            }
+            Command::SaveHook { name, text } => {
+                if !HOOK_NAMES.contains(&name.as_str()) {
+                    return Err(tr!("Unknown hook: {name}", name = name).into());
+                }
+                let (root, dir) = hooks_location(ops.config_list()?.as_slice());
+                if dir.is_empty() {
+                    return Err(tr!("core.hooksPath is outside the working tree").into());
+                }
+                let files = self.backend().files();
+                let path = format!("{dir}/{name}");
+                let Some(mode) = files.mode(root, &path)? else {
+                    return Err(tr!("There is no hook named {name}", name = name).into());
+                };
+                files.write(root, &path, text.as_bytes())?;
+                files.set_mode(root, &path, mode)?;
                 ok()
             }
             Command::LfsTrack { pattern, track } => {
@@ -8687,7 +8834,10 @@ mod tests {
         let r = rewrite(&repo, serde_json::json!({"kind": "split", "oid": xy}));
         assert_eq!(r["outcome"], "stopped", "{r}");
         // todo は edit・pick の 2 行で、edit で止まり、変更が作業ツリーに戻っている。
-        assert_eq!(run(&repo, r#"{"op":"sequence"}"#)["text"], "rebase (1/2)");
+        let sequence = run(&repo, r#"{"op":"sequence"}"#);
+        assert_eq!(sequence["text"], "rebase (1/2)");
+        // 手順に件名がなくても、止まっているコミットの件名を帯に出せる。
+        assert_eq!(sequence["info"]["step"]["subject"], "x and y", "{sequence}");
         assert_eq!(log(dir), ["first"]);
         assert_eq!(git(dir, &["status", "--porcelain"]), "?? x.txt\n?? y.txt");
         // 止まっている間は記録しない（保留）。
@@ -9550,6 +9700,109 @@ mod tests {
             let r = run(&repo, r#"{"op":"machineGit"}"#);
             assert_eq!(r["info"]["source"], "path", "{r}");
         });
+    }
+
+    #[test]
+    fn runs_gh_in_the_repository_when_there_is_one() {
+        let (_tmp, repo) = setup();
+        let r = run(&repo, r#"{"op":"gh","args":["--version"]}"#);
+        assert_eq!(r["ok"], true, "{r}");
+        // gh のない機械では found が false。あれば終了コード 0 で版を出す。
+        if r["info"]["found"] == true {
+            assert_eq!(r["info"]["status"], 0, "{r}");
+            assert!(
+                r["info"]["stdout"].as_str().unwrap().contains("gh version"),
+                "{r}"
+            );
+        } else {
+            assert_eq!(r["info"]["found"], false, "{r}");
+        }
+    }
+
+    #[test]
+    fn clones_on_the_machine_running_git() {
+        let (tmp, repo) = setup();
+        git(
+            tmp.path(),
+            &["commit", "-q", "--allow-empty", "-m", "second"],
+        );
+        let out = tempfile::tempdir().unwrap();
+        let dest = out.path().join("nested").join("copy");
+        let request = serde_json::json!({
+            "op": "cloneRepository",
+            "url": file_url_of(tmp.path()),
+            "path": dest,
+            "depth": 1,
+        });
+        let r = run(&repo, &request.to_string());
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["info"]["path"], dest.display().to_string(), "{r}");
+        assert_eq!(git(&dest, &["rev-list", "--count", "HEAD"]), "1");
+
+        // 先がもうあれば断る。
+        let r = run(&repo, &request.to_string());
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(
+            r["error"].as_str().unwrap().contains("already exists"),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn reads_a_bundle_file_and_clones_from_it() {
+        let (tmp, repo) = setup();
+        git(tmp.path(), &["branch", "topic"]);
+        let out = tempfile::tempdir().unwrap();
+        let file = out.path().join("topic.bundle");
+        git(
+            tmp.path(),
+            &["bundle", "create", file.to_str().unwrap(), "topic"],
+        );
+        let r = run(
+            &repo,
+            &serde_json::json!({ "op": "bundleFile", "path": file }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(
+            r["info"]["refs"],
+            serde_json::json!(["refs/heads/topic"]),
+            "{r}"
+        );
+        assert_eq!(r["info"]["head"], false, "{r}");
+        assert_eq!(r["info"]["prerequisites"], 0, "{r}");
+
+        // bundle でないファイルは null。
+        let r = run(
+            &repo,
+            &serde_json::json!({ "op": "bundleFile", "path": tmp.path().join("f.txt") })
+                .to_string(),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(r["info"].is_null(), "{r}");
+
+        // HEAD のない bundle から: ブランチを選ばなくても、その 1 本を取り出す。
+        let dest = out.path().join("copy");
+        let r = run(
+            &repo,
+            &serde_json::json!({ "op": "cloneRepository", "url": file, "path": dest }).to_string(),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(git(&dest, &["branch", "--show-current"]), "topic");
+    }
+
+    #[test]
+    fn runs_only_the_ai_command_line_tools() {
+        let (_tmp, repo) = setup();
+        let r = run(
+            &repo,
+            r#"{"op":"assistant","program":"sh","args":["-c","true"]}"#,
+        );
+        assert_eq!(r["ok"], false, "{r}");
+        let r = run(
+            &repo,
+            r#"{"op":"assistant","program":"claude","args":["--version"]}"#,
+        );
+        assert_eq!(r["ok"], true, "{r}");
     }
 
     #[test]
@@ -10470,6 +10723,31 @@ mod tests {
         );
         assert_eq!(
             run(&repo, r#"{"op":"createHook","name":"nope"}"#)["ok"],
+            false
+        );
+        // フックの書き換え: 中身が変わり、実行の許可は残る。ないフックはエラー。
+        assert_eq!(
+            run(
+                &repo,
+                r##"{"op":"saveHook","name":"commit-msg","text":"#!/bin/sh\nexit 0\n"}"##
+            )["ok"],
+            true
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".git/hooks/commit-msg")).unwrap(),
+            "#!/bin/sh\nexit 0\n"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join(".git/hooks/commit-msg"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111, "{mode:o}");
+        }
+        assert_eq!(
+            run(&repo, r#"{"op":"saveHook","name":"pre-rebase","text":"x"}"#)["ok"],
             false
         );
 

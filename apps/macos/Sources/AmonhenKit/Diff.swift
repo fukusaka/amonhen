@@ -473,7 +473,7 @@ extension Repository {
 
 extension Data {
     /// 16 進の文字列から（偶数桁、16 進でない文字があれば nil）。
-    init?(hex: String) {
+    public init?(hex: String) {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(hex.utf8.count / 2)
         var high: UInt8?

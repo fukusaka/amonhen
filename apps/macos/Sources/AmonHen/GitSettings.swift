@@ -27,6 +27,8 @@ struct GitSettings: View {
     enum HostPage: Hashable {
         case connection
         case git(SettingsPage)
+        /// ローカルだけ: この Mac とペアリングした iPhone・iPad。
+        case devices
     }
 
     var body: some View {
@@ -46,6 +48,8 @@ struct GitSettings: View {
                 if page == .connection { page = .git(.author) }
                 openLocal()
             } else if let host {
+                // iPhone・iPad のページはローカルだけ。
+                if page == .devices { page = .connection }
                 session(for: host)
             }
         }
@@ -194,6 +198,7 @@ struct GitSettings: View {
             List(selection: Binding(get: { Optional(page) }, set: { if let p = $0 { page = p } })) {
                 if selected != Self.local { Text(L("Connection")).tag(HostPage.connection) }
                 ForEach(SettingsPage.cases(for: .allRepositories)) { Text($0.title).tag(HostPage.git($0)) }
+                if selected == Self.local { Text(L("iPhone & iPad")).tag(HostPage.devices) }
             }
             .listStyle(.sidebar)
             .disabled(selected == nil)
@@ -236,11 +241,13 @@ struct GitSettings: View {
     }
 
     @ViewBuilder private var content: some View {
-        if selected == Self.local {
+        if selected == Self.local, page == .devices {
+            PairedDevicesPage()
+        } else if selected == Self.local {
             localContent
         } else if let selected, let session = sessions[selected] {
             switch page {
-            case .connection:
+            case .connection, .devices:
                 ConnectionPage(session: session)
             case let .git(gitPage):
                 switch session.state {

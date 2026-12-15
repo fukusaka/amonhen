@@ -337,20 +337,100 @@ fn session_refused(stderr: &str) -> bool {
     stderr.contains("Session open refused") || stderr.contains("mux_client_request_session")
 }
 
+/// SSH 先でコマンドを動かす手段。ふだんは OpenSSH の `ssh` を起動する（`OpenSsh`）。`ssh` を起動できない所
+/// （iOS）では、プロセスの中の SSH の実装を渡す。`share` は、接続先ごとの使い回しの接続に載せるか（載せないなら、
+/// このコマンドだけの接続を張る）。
+pub trait Transport: Send + Sync {
+    /// `command` を（SSH 先の既定のシェルが）実行し、標準出力を返す。`input` は標準入力に流す。`limit` を過ぎても
+    /// 終わらなければ、止めて失敗にする。
+    fn exec(
+        &self,
+        target: &Target,
+        command: &str,
+        input: Option<&[u8]>,
+        share: bool,
+        limit: Option<Duration>,
+    ) -> std::result::Result<String, RunError>;
+
+    /// `command` を起動し、その標準入出力でつなぐ（エンジンの `--stdio`）。
+    fn open(&self, target: &Target, command: &str, share: bool) -> Result<Arc<Connection>>;
+
+    /// 手元の `local` を SSH 先の `remote`（`/` 区切り）に置く（Windows の SSH 先にエンジンを送るとき）。
+    fn upload(&self, target: &Target, local: &std::path::Path, remote: &str) -> Result<()>;
+}
+
+/// OpenSSH の `ssh`（と `scp`）を起動する。中身は ssh のコマンド（テストでは偽物）。
+pub struct OpenSsh(pub String);
+
+impl Transport for OpenSsh {
+    fn exec(
+        &self,
+        target: &Target,
+        command: &str,
+        input: Option<&[u8]>,
+        share: bool,
+        limit: Option<Duration>,
+    ) -> std::result::Result<String, RunError> {
+        run_on(&self.0, target, command, input, share, limit)
+    }
+
+    fn open(&self, target: &Target, command: &str, share: bool) -> Result<Arc<Connection>> {
+        let mut args = base_args(target, share);
+        args.push(command.to_owned());
+        Connection::spawn(&self.0, &args)
+    }
+
+    fn upload(&self, target: &Target, local: &std::path::Path, remote: &str) -> Result<()> {
+        let ssh = &self.0;
+        let mut args = vec!["-q".to_owned(), "-S".into(), ssh.clone()];
+        // ssh の引数（`-T` と接続先を除く）は、scp にもそのまま渡せる。
+        let ssh_args = base_args(target, true);
+        args.extend(ssh_args[1..ssh_args.len() - 1].iter().map(|a| {
+            if a == "-p" {
+                "-P".to_owned()
+            } else {
+                a.clone()
+            }
+        }));
+        args.push(scp_local_path(local));
+        args.push(format!("{}:{remote}", target.destination));
+        let out = amonhen_model::process::command(scp_program(ssh))
+            .args(&args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| {
+                tr!(
+                    "Can’t start {program}: {e}",
+                    program = scp_program(ssh),
+                    e = e
+                )
+            })?;
+        if !out.status.success() {
+            return Err(tr!(
+                "Error on the SSH host ({host}): {message}",
+                host = target.destination,
+                message = String::from_utf8_lossy(&out.stderr).trim()
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
 /// 調べる・置くなどの短いコマンドの ssh を待つ上限。ssh が終わらないことがある（Windows で、SSH のセッションの中から
 /// 起動した ssh は、標準出力がパイプだと、SSH 先のコマンドが終わっても終わらない）。待ち続けると、共有の daemon と、
 /// それを待つ CLI・アプリが黙って止まる。エンジンを送る・リポジトリを探すなど、長くかかりうるものには付けない。
 const SHORT_COMMAND_LIMIT: Duration = Duration::from_secs(60);
 
 /// SSH 先で sh の `script` を実行し、標準出力を返す。`input` は標準入力に流す。
-fn run(ssh: &str, target: &Target, script: &str, input: Option<&[u8]>) -> Result<String> {
+fn run(ssh: &dyn Transport, target: &Target, script: &str, input: Option<&[u8]>) -> Result<String> {
     run_command(ssh, target, &in_sh(script), input, None)
 }
 
 /// SSH 先で `command` を（既定のシェルが）実行し、標準出力を返す。`limit` を過ぎても ssh が終わらなければ、止めて
 /// 失敗にする。
 fn run_command(
-    ssh: &str,
+    ssh: &dyn Transport,
     target: &Target,
     command: &str,
     input: Option<&[u8]>,
@@ -362,27 +442,30 @@ fn run_command(
 /// `run_command` の、失敗したのが SSH 先のコマンドか（ssh はつながったか）がわかる形。使い回しの接続がセッションを
 /// 断ったら、この ssh だけの接続でやり直す。
 fn run_detailed(
-    ssh: &str,
+    ssh: &dyn Transport,
     target: &Target,
     command: &str,
     input: Option<&[u8]>,
     limit: Option<Duration>,
 ) -> std::result::Result<String, RunError> {
-    match run_on(ssh, target, command, input, true, limit) {
-        Err(RunError::Refused) => run_on(ssh, target, command, input, false, limit),
+    match ssh.exec(target, command, input, true, limit) {
+        Err(RunError::Refused) => ssh.exec(target, command, input, false, limit),
         result => result,
     }
 }
 
-enum RunError {
+/// SSH 先でのコマンドの失敗。
+pub enum RunError {
+    /// 使い回しの接続が、新しいセッションを断った（この接続だけの接続でやり直す）。
     Refused,
     /// SSH 先のコマンドが失敗した（ssh はつながった）。
     Command(amonhen_model::Error),
+    /// つながらないなど、SSH そのものの失敗。
     Other(amonhen_model::Error),
 }
 
 impl RunError {
-    fn into_error(self) -> amonhen_model::Error {
+    pub fn into_error(self) -> amonhen_model::Error {
         match self {
             RunError::Command(e) | RunError::Other(e) => e,
             RunError::Refused => tr!("The SSH host refused another session").into(),
@@ -605,11 +688,20 @@ pub fn connect(
     daemons: &Daemons,
     options: &HostOptions,
 ) -> Result<Arc<Connection>> {
+    connect_with(&OpenSsh(ssh.to_owned()), target, daemons, options)
+}
+
+/// `connect` の、SSH の手段（`Transport`）を選べる形。
+pub fn connect_with(
+    ssh: &dyn Transport,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+) -> Result<Arc<Connection>> {
     let engine = prepare(ssh, target, daemons, options)?;
     // 使い回しの接続に載せられるのは、接続先ごとに `SHARED_ENGINES` 個まで。
     let slot = SharedSlot::take(&destination_key(target));
-    let mut args = base_args(target, slot.is_some());
-    args.push(match engine.windows {
+    let command = match engine.windows {
         // 片付けは調べるときに済んでいる。既定のシェルが直接起動する（標準入出力をそのまま渡す）。
         Some(shell) => {
             let mut words = vec!["--stdio".to_owned()];
@@ -631,8 +723,8 @@ pub fn connect(
                 through_login_shell(options, start.trim_end())
             ))
         }
-    });
-    let conn = Connection::spawn(ssh, &args)?;
+    };
+    let conn = ssh.open(target, &command, slot.is_some())?;
     if let Some(slot) = slot {
         conn.hold(Box::new(slot));
     }
@@ -645,6 +737,25 @@ pub fn connect(
 /// `/~/prj/x` の形）。
 pub fn find_repositories(
     ssh: &str,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+    depth: u32,
+    excludes: &[String],
+) -> Result<Vec<String>> {
+    find_repositories_with(
+        &OpenSsh(ssh.to_owned()),
+        target,
+        daemons,
+        options,
+        depth,
+        excludes,
+    )
+}
+
+/// `find_repositories` の、SSH の手段（`Transport`）を選べる形。
+pub fn find_repositories_with(
+    ssh: &dyn Transport,
     target: &Target,
     daemons: &Daemons,
     options: &HostOptions,
@@ -705,6 +816,39 @@ pub fn find_repositories(
         .collect())
 }
 
+/// SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・最近開いたもの（エンジンの `places` の JSON。形は
+/// `amonhen places`）。ペアリングした端末が、その機械を開くときの候補に使う。
+pub fn places_with(
+    ssh: &dyn Transport,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+) -> Result<String> {
+    let engine = prepare(ssh, target, daemons, options)?;
+    match engine.windows {
+        Some(shell) => run_command(
+            ssh,
+            target,
+            &shell.command(&engine.path, &["places"])?,
+            None,
+            None,
+        ),
+        None => {
+            let start = format!("exec {} places", shell_quote(&engine.path));
+            run(
+                ssh,
+                target,
+                &format!(
+                    "{}; {}",
+                    cleanup_script(&engine),
+                    through_login_shell(options, &start)
+                ),
+                None,
+            )
+        }
+    }
+}
+
 /// シェルの文（`command`。エンジンの起動と、PATH の amonhen を探す文）を、選んでいれば SSH 先のログインシェルの
 /// 環境で（`HostOptions::login_shell`）。ログインシェルの中で sh を起動して環境を書き出し（`export -p`）、それを
 /// 取り込んでから `command` を実行する。ログインシェルの起動ファイルが何かを表示しても、印より前は捨てるので通信に
@@ -736,7 +880,7 @@ fn through_login_shell(options: &HostOptions, command: &str) -> String {
 
 /// SSH 先で使うエンジンを決め、なければ送り込む。
 fn prepare(
-    ssh: &str,
+    ssh: &dyn Transport,
     target: &Target,
     daemons: &Daemons,
     options: &HostOptions,
@@ -928,9 +1072,10 @@ fn prepare(
 }
 
 /// Windows の SSH 先の `dir` に、手元の `local` を送る。scp で一時的な名前で送ってから置き換え、中身のハッシュ
-/// （`digest`）を確かめる。合わなければ消してやめる。scp は使っている ssh で（`-S`）、同じ使い回しの接続の上で。
+/// （`digest`）を確かめる。合わなければ消してやめる。OpenSSH では scp を使っている ssh で（`-S`）、同じ使い回しの
+/// 接続の上で。
 fn push_windows(
-    ssh: &str,
+    ssh: &dyn Transport,
     target: &Target,
     local: &std::path::Path,
     dir: &str,
@@ -944,41 +1089,7 @@ fn push_windows(
         Some(SHORT_COMMAND_LIMIT),
     )?;
     let tmp = format!("amonhen.tmp.{}", std::process::id());
-    let mut args = vec!["-q".to_owned(), "-S".into(), ssh.to_owned()];
-    // ssh の引数（`-T` と接続先を除く）は、scp にもそのまま渡せる。
-    let ssh_args = base_args(target, true);
-    args.extend(ssh_args[1..ssh_args.len() - 1].iter().map(|a| {
-        if a == "-p" {
-            "-P".to_owned()
-        } else {
-            a.clone()
-        }
-    }));
-    args.push(scp_local_path(local));
-    args.push(format!(
-        "{}:{}/{tmp}",
-        target.destination,
-        dir.replace('\\', "/")
-    ));
-    let out = amonhen_model::process::command(scp_program(ssh))
-        .args(&args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| {
-            tr!(
-                "Can’t start {program}: {e}",
-                program = scp_program(ssh),
-                e = e
-            )
-        })?;
-    if !out.status.success() {
-        return Err(tr!(
-            "Error on the SSH host ({host}): {message}",
-            host = target.destination,
-            message = String::from_utf8_lossy(&out.stderr).trim()
-        )
-        .into());
-    }
+    ssh.upload(target, local, &format!("{}/{tmp}", dir.replace('\\', "/")))?;
     let got = run_command(
         ssh,
         target,
@@ -1147,9 +1258,15 @@ mod tests {
         // 出力は届くのに終わらない ssh（Windows で SSH のセッションの中から起動したときのように）。
         let stuck = fake_ssh(dir.path(), "echo hi; sleep 30");
         let started = Instant::now();
-        let err = run_command(&stuck, &target, "x", None, Some(Duration::from_millis(500)))
-            .unwrap_err()
-            .to_string();
+        let err = run_command(
+            &OpenSsh(stuck),
+            &target,
+            "x",
+            None,
+            Some(Duration::from_millis(500)),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "{:?}",
@@ -1159,7 +1276,14 @@ mod tests {
         // 終わるものは、上限があっても今までどおり出力を返す。
         let quick = fake_ssh(dir.path(), "echo hi");
         assert_eq!(
-            run_command(&quick, &target, "x", None, Some(Duration::from_secs(10))).unwrap(),
+            run_command(
+                &OpenSsh(quick),
+                &target,
+                "x",
+                None,
+                Some(Duration::from_secs(10))
+            )
+            .unwrap(),
             "hi\n"
         );
     }

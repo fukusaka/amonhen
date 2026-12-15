@@ -614,6 +614,8 @@
 "Working Copy Changes" = "Working Copy の変更";
 "Delete Saved Conversations" = "残した会話を消す";
 "Conversations are kept on this Mac per repository (the latest 20)." = "会話はリポジトリごとにこの Mac に残します（最近の 20 件）。";
+"Conversations are kept on this device per repository (the latest 20)." = "会話はリポジトリごとにこの端末に残します（最近の 20 件）。";
+"Forgot the per-repository permissions." = "リポジトリごとの許可を消しました";
 "Question" = "質問";
 "Reading %@…" = "%@ を読んでいます…";
 "Searching for %@…" = "%@ を探しています…";
@@ -735,6 +737,7 @@
 "(none)" = "（なし）";
 "── Suggestion ──" = "── 提案 ──";
 "Put in the AI’s suggestion (⌘Z to undo)." = "AI の提案を入れました（⌘Z で戻せる）";
+"Put in the AI’s suggestion." = "AI の提案を入れました";
 "Mark Resolved" = "解決済みにする";
 
 /* FileTools.swift */
@@ -2105,6 +2108,7 @@
 "View Options" = "表示の設定";
 "Monospaced Message" = "メッセージを等幅で";
 "AI: Explain This Commit" = "AI: このコミットを解説";
+"AI: Explain This Hunk" = "AI: この hunk を解説";
 "Open at Commit" = "この時点で開く";
 "Blame" = "Blame";
 "History" = "履歴";
@@ -2279,3 +2283,61 @@
 "Purpose" = "用途";
 "Translate Message" = "メッセージの翻訳";
 "Suggest Message" = "メッセージの提案";
+
+/* iOS: Customize Toolbar…（ツールバーのボタンを選ぶシート） */
+"Customize Toolbar…" = "ツールバーをカスタマイズ…";
+"Customize Toolbar" = "ツールバーをカスタマイズ";
+"Restore Defaults" = "既定に戻す";
+"More Items" = "ほかの項目";
+"Drag to reorder. The toolbar shows them from left to right." = "ドラッグで並べ替えます。ツールバーには左から順に並びます。";
+"Undo the last operation" = "最後の操作を取り消す";
+"Fetch all remotes" = "すべてのリモートを fetch";
+"Review the incoming commits and how to integrate them" = "取り込むコミットと取り込み方を確かめる";
+"Review the commits to send" = "送るコミットを確かめる";
+"Merge a branch into the current branch" = "ブランチを今のブランチにマージする";
+"Rebase the current branch onto a branch" = "今のブランチをほかのブランチの上に rebase する";
+"Stash your uncommitted changes" = "コミットしていない変更を stash する";
+"Apply the latest stash and remove it" = "最新の stash を戻して消す";
+"New branch from HEAD" = "HEAD から新しいブランチ";
+"Show the AI conversations (when an AI is chosen in Settings)" = "AI の会話を表示（Settings で AI を選んでいるとき）";
+"Merge into the Current Branch" = "今のブランチにマージ";
+"Rebase the Current Branch" = "今のブランチを rebase";
+"Pop Latest Stash" = "最新の stash を pop";
+"Pair iPhone or iPad…" = "iPhone・iPad とペアリング…";
+"Pair iPhone or iPad" = "iPhone・iPad とペアリング";
+"iPhone & iPad" = "iPhone・iPad";
+"None of the device’s keys can be used with this Mac’s SSH." = "この Mac の SSH で使える鍵が、端末にありません。";
+"Turn on Remote Login" = "リモートログインを入れてください";
+"An iPhone or iPad opens this Mac’s repositories over SSH. Turn on Remote Login in System Settings > General > Sharing, then try again." = "iPhone・iPad は、この Mac のリポジトリを SSH で開きます。システム設定 > 一般 > 共有 で「リモートログイン」を入れてから、もう一度試してください。";
+"Open Sharing Settings" = "共有の設定を開く";
+"Scan this code in Amon Hen on your iPhone or iPad" = "iPhone・iPad の Amon Hen でこのコードを読んでください";
+"Signs in to this Mac as %@ over SSH (%@). Both must be on the same network. The code works once, for five minutes." = "SSH で %1$@ としてこの Mac（%2$@）にログインします。同じネットワークにつないでください。コードは 1 回だけ、5 分間使えます。";
+"Allow “%@” to open this Mac’s repositories?" = "「%@」がこの Mac のリポジトリを開けるようにしますか？";
+"Its keys are added to ~/.ssh/authorized_keys, so it can sign in as %@ over SSH. You can remove it in Settings > Git > Local > iPhone & iPad." = "端末の鍵を ~/.ssh/authorized_keys に足し、SSH で %@ としてログインできるようにします。Settings > Git > ローカル > iPhone・iPad で外せます。";
+"Don’t Allow" = "許可しない";
+"Allow" = "許可";
+"Paired with “%@”" = "「%@」とペアリングしました";
+"Pair Another Device" = "ほかの端末とペアリング";
+"The code has expired." = "コードの期限が切れました。";
+"Show a New Code" = "新しいコードを出す";
+"No iPhone or iPad is paired with this Mac." = "この Mac とペアリングした iPhone・iPad はありません。";
+"Paired devices sign in to this Mac over SSH with their own keys (lines marked amonhen: in ~/.ssh/authorized_keys)." = "ペアリングした端末は、それぞれの鍵で SSH でこの Mac にログインします（~/.ssh/authorized_keys の amonhen: の付いた行）。";
+"Pair with a Mac" = "Mac とペアリング";
+"On the Mac, choose File > Pair iPhone or iPad… in Amon Hen, then scan the code." = "Mac の Amon Hen で ファイル > iPhone・iPad とペアリング… を選び、出たコードを読んでください。";
+"Paste the Code" = "コードをペースト";
+"The clipboard has no pairing code." = "クリップボードにペアリングのコードがありません。";
+"Name of This Device" = "この端末の名前";
+"The Mac shows this name when it asks, and in its list of paired devices." = "Mac で許可を聞くときと、ペアリングした端末の一覧に出る名前です。";
+"Pair" = "ペアリング";
+"Allow this device on %@." = "%@ でこの端末を許可してください。";
+"Amon Hen on the Mac asks whether to add this device’s keys." = "Mac の Amon Hen が、この端末の鍵を足すかを聞きます。";
+"Paired with %@" = "%@ とペアリングしました";
+"Its repositories are listed under its name in Repositories. They are read again from the Mac each time the list is refreshed." = "その Mac のリポジトリは、Repositories のその Mac の名前の下に並びます。一覧を新しくするたびに Mac から読み直します。";
+"Scan Again" = "もう一度読む";
+"This Device’s SSH Keys" = "この端末の SSH の鍵";
+"Copy Public Key" = "公開鍵をコピー";
+"Share Public Key" = "公開鍵を共有";
+"Post-quantum hybrid key. Hosts with OpenSSH 10.6 or later accept it; others use the next key." = "耐量子のハイブリッドの鍵です。OpenSSH 10.6 以降の SSH 先が受け付けます。ほかの SSH 先では次の鍵を使います。";
+"The private keys stay in this device’s Keychain and aren’t synced to iCloud. To use them on a host, add a public key to ~/.ssh/authorized_keys there, or pair with Amon Hen on a Mac." = "秘密鍵はこの端末の Keychain に置き、iCloud には同期しません。SSH 先で使うには、そこの ~/.ssh/authorized_keys に公開鍵を足すか、Mac の Amon Hen とペアリングしてください。";
+"Mac" = "Mac";
+"User" = "ユーザー";

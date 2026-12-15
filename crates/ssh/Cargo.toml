@@ -1,0 +1,22 @@
+[package]
+name = "amonhen-ssh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+amonhen-model.workspace = true
+amonhen-remote.workspace = true
+# 暗号は ring で（aws-lc-rs は iOS に向けると C のビルドが重い）。鍵交換は ML-KEM のハイブリッド
+# （mlkem768x25519-sha256。OpenSSH 10.0 からの既定）を先に、鍵は ML-DSA のハイブリッド（ssh-mldsa44-ed25519。
+# OpenSSH 10.6 から）も使う。どちらも純粋な Rust。
+russh = { version = "0.66.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
+# 端末の鍵を作る（russh と同じ版）。
+rand = { version = "0.10", features = ["thread_rng"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util"] }
+tokio-util = { version = "0.7", features = ["io-util"] }
+
+[dev-dependencies]
+amonhen-core.workspace = true

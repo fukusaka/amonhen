@@ -147,6 +147,9 @@
 "Connect to ssh:// locations with ssh::connect (to send the daemon there)" = "ssh:// の場所は ssh::connect でつなぐ（daemon を送り込むため）";
 "Not an ssh:// location" = "ssh:// で始まる場所ではありません";
 "No SSH destination" = "SSH の接続先がありません";
+"Can’t send {name} to the SSH host ({host}): {e}" = "{name} を SSH 先（{host}）に送れません: {e}";
+"No SSH" = "SSH を用意していません";
+"No SSH key" = "SSH の鍵がありません";
 "No engine (amonhen) for the SSH host ({platform}) in {dir}, and the SSH host has none of this build" = "{dir} に SSH 先（{platform}）に合うエンジン（amonhen）がなく、SSH 先にもこのビルドのものがありません";
 "Error on the SSH host ({host}): {message}" = "SSH 先（{host}）でエラー: {message}";
 "ssh to {host} didn’t finish in {seconds} seconds" = "{host} への ssh が {seconds} 秒たっても終わりません";
@@ -324,6 +327,7 @@
 "Hooks can’t be disabled on Windows (git runs them whatever their permissions)" = "Windows ではフックを無効にできません（git は権限にかかわらず実行します）";
 "core.hooksPath is outside the working tree" = "core.hooksPath が作業ツリーの外にある";
 "There is already a hook named {name}" = "{name} というフックはすでにある";
+"There is no hook named {name}" = "{name} というフックはない";
 "No SSH agent is set (SSH_AUTH_SOCK), so keys that need a passphrase can’t be used" = "SSH の agent が決まっていない（SSH_AUTH_SOCK）ので、パスフレーズのある鍵を使えません";
 "The SSH agent ({path}) isn’t running, so keys that need a passphrase can’t be used" = "SSH の agent（{path}）がいないので、パスフレーズのある鍵を使えません";
 "The engine to start as the shared daemon ({path}) isn’t there" = "共有の daemon として起動するエンジン（{path}）がありません";
@@ -342,6 +346,7 @@
 "Can’t read the excludes file here" = "ここでは無視するパターンのファイルを読めません";
 "Can’t write the excludes file here" = "ここでは無視するパターンのファイルに書けません";
 "Can’t look at folders of the machine running git here" = "ここでは、git を動かす機械のフォルダを見られません";
+"Can’t clone on the machine running git here" = "ここでは、git を動かす機械で clone できません";
 "There’s no folder at {path}" = "{path} にフォルダがありません";
 "{path} isn’t a folder" = "{path} はフォルダではありません";
 "Couldn’t run git ({git}): {error}" = "git（{git}）を動かせませんでした: {error}";
@@ -2655,3 +2660,14 @@
 "Moves {name} forward (fast-forward)." = "{name} を進めます（fast-forward）。";
 "Expand All" = "すべて開く";
 "Collapse All" = "すべて畳む";
+"Can’t read the SSH key {path}: {e}" = "SSH の鍵 {path} を読めません: {e}";
+"Can’t read the SSH key: {e}" = "SSH の鍵を読めません: {e}";
+"Can’t start SSH: {e}" = "SSH を始められません: {e}";
+"Not a port number: {port}" = "ポート番号ではありません: {port}";
+"The SSH host ({host}) didn’t show its key" = "SSH 先（{host}）が鍵を示しませんでした";
+"The SSH host ({host}) isn’t known yet. Check that its key is {fingerprint} before trusting it" = "SSH 先（{host}）はまだ知らない相手です。鍵が {fingerprint} であることを確かめてから信頼してください";
+"The SSH host ({host}) didn’t accept the key for {user}" = "SSH 先（{host}）が {user} の鍵を受け付けませんでした";
+"Can’t reach ssh-agent: {e}" = "ssh-agent に届きません: {e}";
+"Can’t connect to the SSH host ({host}): {e}" = "SSH 先（{host}）につなげません: {e}";
+"The SSH host ({host}) closed the session without an exit status" = "SSH 先（{host}）が終了コードなしでセッションを閉じました";
+"Unknown AI command: {program}" = "知らない AI のコマンドです: {program}";

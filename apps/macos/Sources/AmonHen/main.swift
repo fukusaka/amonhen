@@ -496,6 +496,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// File > Clone…（⌃⌘C）: clone して、前のウィンドウのタブで開く（ブックマークにも入れる）。
+    /// File > Pair iPhone or iPad…: この Mac を iPhone・iPad の SSH 先にする（QR を出す）。
+    @objc func pairDevices(_ sender: Any?) {
+        PairDevicesWindowController.show()
+    }
+
     @objc func cloneRepository(_ sender: Any?) {
         CloneSheet.show(in: NSApp.keyWindow ?? NSApp.mainWindow) { [weak self] path in
             Bookmarks.shared.add(path)
