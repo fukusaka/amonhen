@@ -75,7 +75,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
                 let action = UIAction(title: store.displayName(path), subtitle: Bookmarks.detail(path),
                                       state: path == location ? .on : .off) { [weak self] _ in
                     guard let self, path != self.location else { return }
-                    self.replace(with: path, waiting: "Opening “\(store.displayName(path))”…", failure: "Couldn’t Open")
+                    self.replace(with: path, waiting: L("Opening “%@”…", store.displayName(path)), failure: L("Couldn’t Open"))
                 }
                 return action
             })
@@ -594,7 +594,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     private func openWorktree(_ path: String, failure: String = "Couldn’t Open the Worktree") {
         guard let target = location(of: path) else { return }
         let name = path.split(separator: "/").last.map(String.init) ?? path
-        replace(with: target, waiting: "Opening “\(name)”…", failure: failure)
+        replace(with: target, waiting: L("Opening “%@”…", name), failure: failure)
     }
 
     /// `target` のリポジトリを開き、この画面と替える。
@@ -1031,7 +1031,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         switch page {
         case .workingCopy:
             Item(section: .workspace, name: "Working Copy", target: nil, isHead: false,
-                 detail: changes.map { $0 == 0 ? "No changes" : "\($0) changed" }, marks: formMarks(.workingCopy))
+                 detail: changes.map { $0 == 0 ? "No changes" : L("%ld changed", Int($0)) }, marks: formMarks(.workingCopy))
         case .history: Item(section: .workspace, name: "History", target: nil, isHead: false, detail: nil, marks: formMarks(.history))
         case .stashes:
             Item(section: .workspace, name: "Stashes", target: nil, isHead: false, detail: stashCount.flatMap { $0 == 0 ? nil : "\($0)" })
@@ -1069,14 +1069,14 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     /// worktree の行: 印（✎ ⌂ ⑂）と名前、ブランチと変更の数（macOS のサイドバーと同じ）。
     private func worktreeItem(_ w: WorktreeInfo) -> Item {
-        var detail = w.bare ? "bare" : w.branch ?? (w.head.map { "detached at \($0.prefix(8))" } ?? "detached")
+        var detail = w.bare ? "bare" : w.branch ?? (w.head.map { L("detached at %@", String($0.prefix(8))) } ?? "detached")
         if w.prunable != nil {
             detail = "Folder missing"
         } else if !w.current, let count = worktreeChanges[w.path], count > 0 {
-            detail += " · \(count) changed"
+            detail += " · " + L("%ld changed", Int(count))
         }
         var marks: [Mark] = []
-        if let reason = w.locked { marks.append(Mark(symbol: "lock", help: reason.isEmpty ? "Locked" : "Locked: \(reason)")) }
+        if let reason = w.locked { marks.append(Mark(symbol: "lock", help: reason.isEmpty ? "Locked" : L("Locked: %@", "\(reason)"))) }
         return Item(section: .workspace, name: w.path, target: nil, isHead: w.current, detail: detail, marks: marks,
                     title: "\(w.mark) \(w.name)", worktree: w)
     }
@@ -1139,7 +1139,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             let help = !sparse.cone ? L("Sparse checkout: only the files matching its patterns are checked out.")
                 : sparse.folders.isEmpty ? L("Sparse checkout: only the files at the top are checked out.")
                 : sparse.folders.count == 1 ? "Sparse checkout: only 1 folder is checked out."
-                : "Sparse checkout: only \(sparse.folders.count) folders are checked out."
+                : L("Sparse checkout: only %ld folders are checked out.", Int(sparse.folders.count))
             return [Mark(symbol: "folder.badge.minus", help: help)]
         default:
             return []
@@ -1384,7 +1384,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let items = (refs?.items ?? []).filter { $0.kind == .submodule }.map { ref in
             let state = submoduleStates[ref.name]
             return Item(section: .submodules, name: ref.name, target: nil, isHead: false,
-                        detail: state.map { $0.initialized ? $0.branch.map { "Follows \($0)" } : "Not checked out" } ?? nil,
+                        detail: state.map { $0.initialized ? $0.branch.map { L("Follows %@", "\($0)") } : "Not checked out" } ?? nil,
                         marks: (state?.marks ?? []).map { Mark(symbol: $0.symbol, help: $0.help) })
         }
         guard !items.isEmpty else {
@@ -1424,7 +1424,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                     })
                 }
             }
-            open.append(UIAction(title: "Update \(name)", image: UIImage(systemName: "arrow.down.circle")) { _ in
+            open.append(UIAction(title: L("Update %@", "\(name)"), image: UIImage(systemName: "arrow.down.circle")) { _ in
                 actions.updateSubmodules([name])
             })
             open.append(actions.updateSubmodulesMenu([name], title: "Update With Options"))
@@ -1627,7 +1627,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             onArchive: {
                 then {
                     actions.perform([["op": "configSet", "key": "branch.\(name).amonhenArchived", "value": "true"]],
-                                    failure: "Couldn’t archive \(name)") { [weak self] in self?.reloadBranchGroups() }
+                                    failure: L("Couldn’t archive %@", name)) { [weak self] in self?.reloadBranchGroups() }
                 }
             },
             onOpenWorktree: { path in then { actions.onOpenWorktree?(path) } },
@@ -1692,7 +1692,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         items.append(UIAction(title: archived ? "Unarchive" : L("Archive"),
                               image: UIImage(systemName: archived ? "tray.and.arrow.up" : "archivebox")) { _ in
             run([["op": "configSet", "key": "branch.\(name).amonhenArchived", "value": archived ? NSNull() : "true"]],
-                archived ? "Couldn’t unarchive \(name)" : "Couldn’t archive \(name)")
+                archived ? L("Couldn’t unarchive %@", name) : L("Couldn’t archive %@", name))
         })
         return items
     }
@@ -1759,7 +1759,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             let f = facts[ref.name]
             if let f, (f.merged && !f.atBase) || f.pullRequest != nil, ref.name != head, ref.name != baseName {
                 marks.append(Mark(symbol: "arrow.triangle.merge",
-                                  help: f.pullRequest.map { "Merged by pull request #\($0)" } ?? "Merged into \(groups?.base ?? "main")"))
+                                  help: f.pullRequest.map { L("Merged by pull request #%ld", Int($0)) } ?? "Merged into \(groups?.base ?? "main")"))
             }
             if ref.gone { marks.append(Mark(symbol: "icloud.slash", help: "Its upstream \(ref.detail ?? "") no longer exists on the remote")) }
             return Item(section: .branches, name: ref.name, target: ref.target, isHead: ref.name == head, detail: detail,
@@ -1999,7 +1999,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                 UIAction(title: L("Copy URL"), image: UIImage(systemName: "link")) { _ in UIPasteboard.general.string = pr.url },
             ])]
             if let actions, let target {
-                children.append(UIAction(title: "Checkout #\(pr.number)…", image: UIImage(systemName: "arrow.down.to.line")) { _ in
+                children.append(UIAction(title: L("Checkout #%ld…", Int(pr.number)), image: UIImage(systemName: "arrow.down.to.line")) { _ in
                     actions.checkoutPullRequest(pr, target: target)
                 })
             }
@@ -2092,7 +2092,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             UIAction(title: L("Open on GitHub"), image: UIImage(systemName: "safari")) { _ in actions.openOnGitHub() },
         ] : []) + [
             UIMenu(options: .displayInline, children: [
-                UIAction(title: "Fetch \(remote)", image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
+                UIAction(title: L("Fetch %@", remote), image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
                     actions.fetch(remote: remote)
                 },
                 UIAction(title: L("Edit…"), image: UIImage(systemName: "pencil")) { _ in actions.editRemote(remote) },
@@ -2114,17 +2114,17 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         var items: [UIMenuElement] = []
         if let upstream = ref.detail, !ref.gone {
             if ref.behind > 0 {
-                items.append(UIAction(title: "Pull \(name) from \(upstream)…", image: UIImage(systemName: "arrow.down")) { _ in
+                items.append(UIAction(title: L("Pull %@ from %@…", "\(name)", "\(upstream)"), image: UIImage(systemName: "arrow.down")) { _ in
                     actions.pullBranch(name)
                 })
             }
             if ref.ahead > 0 {
-                items.append(UIAction(title: "Push \(name) to \(upstream)…", image: UIImage(systemName: "arrow.up")) { _ in
+                items.append(UIAction(title: L("Push %@ to %@…", "\(name)", "\(upstream)"), image: UIImage(systemName: "arrow.up")) { _ in
                     actions.push(branch: name)
                 })
             }
         } else if !remoteNames.isEmpty {
-            items.append(UIAction(title: "Publish \(name)…", image: UIImage(systemName: "icloud.and.arrow.up")) { _ in
+            items.append(UIAction(title: L("Publish %@…", "\(name)"), image: UIImage(systemName: "icloud.and.arrow.up")) { _ in
                 actions.publish(branch: name)
             })
         }
@@ -2137,7 +2137,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         guard actions.gitHub != nil else { return nil }
         var items: [UIMenuElement] = []
         if let pr = pullRequests.first(where: { $0.headRefName == name }) {
-            items.append(UIAction(title: "Open Pull Request #\(pr.number)", image: UIImage(systemName: "arrow.triangle.pull")) { _ in
+            items.append(UIAction(title: L("Open Pull Request #%ld", Int(pr.number)), image: UIImage(systemName: "arrow.triangle.pull")) { _ in
                 if let url = URL(string: pr.url) { UIApplication.shared.open(url) }
             })
         } else if actions.canCreatePullRequest(from: name, defaultBranch: defaultBranchName) {
@@ -2163,7 +2163,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let locals = Set(refs.items.filter { $0.kind == .local }.map(\.name))
         var children: [UIMenuElement] = []
         func checkout(_ target: RepositoryActions.CheckoutTarget) {
-            children.append(UIAction(title: "Checkout \(name)", image: UIImage(systemName: "arrow.right.circle")) { _ in
+            children.append(UIAction(title: L("Checkout %@", name), image: UIImage(systemName: "arrow.right.circle")) { _ in
                 actions.checkout(target)
             })
         }
@@ -2185,7 +2185,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             })
             // ほかの worktree が checkout しているブランチは、そこを開く。していなければ新しい worktree で checkout できる。
             if let other = worktrees.first(where: { $0.branch == name && !$0.current }) {
-                children.append(UIAction(title: "Open Worktree “\(other.name)”", image: UIImage(systemName: "folder")) { _ in
+                children.append(UIAction(title: L("Open Worktree “%@”", other.name), image: UIImage(systemName: "folder")) { _ in
                     actions.onOpenWorktree?(other.path)
                 })
             } else if name != head {
@@ -2195,7 +2195,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             }
             if name != head {
                 children.append(UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Delete \(name)…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    UIAction(title: L("Delete %@…", "\(name)"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                         actions.deleteBranch(name)
                     },
                 ]))
@@ -2205,7 +2205,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             // 同じ名前の手元のブランチがあれば git は作るのを断るので、そのブランチへ移る（今のブランチなら Checkout はない）。
             let local = String(name.split(separator: "/", maxSplits: 1).last ?? "")
             if locals.contains(local) {
-                if local != head { children.append(UIAction(title: "Checkout \(local)", image: UIImage(systemName: "arrow.right.circle")) { _ in
+                if local != head { children.append(UIAction(title: L("Checkout %@", local), image: UIImage(systemName: "arrow.right.circle")) { _ in
                     actions.checkout(.branch(local))
                 }) }
             } else {
@@ -2233,20 +2233,20 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         if item.section != .branches || name != head {
             let current = head ?? "HEAD"
             var rewrite: [UIMenuElement] = [
-                UIAction(title: "Merge \(name) into \(current)…", image: UIImage(systemName: "arrow.triangle.merge")) { _ in
+                UIAction(title: L("Merge %@ into %@…", "\(name)", "\(current)"), image: UIImage(systemName: "arrow.triangle.merge")) { _ in
                     actions.merge(name, into: current)
                 },
-                UIAction(title: "Rebase \(current) onto \(name)…", image: UIImage(systemName: "arrow.up.and.down.text.horizontal")) { _ in
+                UIAction(title: L("Rebase %@ onto %@…", "\(current)", "\(name)"), image: UIImage(systemName: "arrow.up.and.down.text.horizontal")) { _ in
                     actions.rebase(current, onto: name)
                 },
             ]
             if let target = item.target {
                 let hex = target.map { String(format: "%02x", $0) }.joined()
-                rewrite.append(UIAction(title: "Reset \(current) to \(name)…", image: UIImage(systemName: "arrow.counterclockwise")) { _ in
+                rewrite.append(UIAction(title: L("Reset %@ to %@…", "\(current)", "\(name)"), image: UIImage(systemName: "arrow.counterclockwise")) { _ in
                     actions.reset(to: hex, label: name)
                 })
             }
-            children.insert(UIMenu(title: "Current Branch (\(current))", options: .displayInline, children: rewrite),
+            children.insert(UIMenu(title: L("Current Branch (%@)", "\(current)"), options: .displayInline, children: rewrite),
                             at: min(children.count, 1))
         }
         // 上の方に置く（iPhone では長いメニューの下が隠れる）。Checkout と Current Branch の節のすぐ下。
@@ -2328,7 +2328,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     private func updateSelectionBar() {
         let count = selectedRefs.count
         let label = UILabel()
-        label.text = count == 1 ? "1 Selected" : "\(count) Selected"
+        label.text = L("%ld Selected", Int(count))
         label.font = .preferredFont(forTextStyle: .subheadline)
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: [
             UIDeferredMenuElement.uncached { [weak self] done in done(self?.selectionMenu() ?? []) },
@@ -2349,7 +2349,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let head = refs.headBranch
         let names = selected.map(\.name)
         var top: [UIMenuElement] = [
-            UIAction(title: "Copy \(names.count) Names", image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIAction(title: L("Copy %ld Names", Int(names.count)), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = names.joined(separator: "\n")
             },
         ]
@@ -2370,7 +2370,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let full = selected.map { item in
             (item.section == .branches ? "refs/heads/" : item.section == .remotes ? "refs/remotes/" : "refs/tags/") + item.name
         }
-        top.append(UIAction(title: "Save \(full.count) as Bundle…", image: UIImage(systemName: "shippingbox")) { _ in
+        top.append(UIAction(title: L("Save %ld as Bundle…", Int(full.count)), image: UIImage(systemName: "shippingbox")) { _ in
             actions.saveBundle(refs: full, names: names, label: names[0])
         })
         var menu: [UIMenuElement] = [UIMenu(options: .displayInline, children: top)]
@@ -2381,7 +2381,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             let allArchived = names.allSatisfy(archived.contains)
             let reload: () -> Void = { [weak self] in self?.reloadBranchGroups() }
             var manage: [UIMenuElement] = [
-                UIAction(title: allPinned ? "Remove \(names.count) from Favorites" : "Add \(names.count) to Favorites",
+                UIAction(title: allPinned ? L("Remove %ld from Favorites", Int(names.count)) : L("Add %ld to Favorites", Int(names.count)),
                          image: UIImage(systemName: allPinned ? "star.slash" : "star")) { _ in
                     // お気に入りの順を 1 から振り直す（外したものは消す）。
                     let kept = allPinned ? order.filter { !names.contains($0) } : order + names.filter { !order.contains($0) }
@@ -2391,7 +2391,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                     if allPinned { commands += names.map { ["op": "configSet", "key": "branch.\($0).amonhenPinned", "value": NSNull()] } }
                     actions.perform(commands, failure: "Couldn’t change Favorites", succeeded: reload)
                 },
-                UIAction(title: allArchived ? "Unarchive \(names.count) Branches" : "Archive \(names.count) Branches",
+                UIAction(title: allArchived ? L("Unarchive %ld Branches", Int(names.count)) : L("Archive %ld Branches", Int(names.count)),
                          image: UIImage(systemName: allArchived ? "tray.and.arrow.up" : "archivebox")) { _ in
                     actions.perform(names.map {
                         ["op": "configSet", "key": "branch.\($0).amonhenArchived", "value": allArchived ? NSNull() : "true"]
@@ -2401,7 +2401,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             // 上流より先にだけあるブランチは、まとめて上流へ Push する。
             let items = names.compactMap { name in refs.items.first { $0.kind == .local && $0.name == name } }
             if items.count == names.count, items.allSatisfy({ $0.detail != nil && !$0.gone && $0.ahead > 0 && $0.behind == 0 }) {
-                manage.append(UIAction(title: "Push \(items.count) Branches…", image: UIImage(systemName: "arrow.up")) { _ in
+                manage.append(UIAction(title: L("Push %ld Branches…", Int(items.count)), image: UIImage(systemName: "arrow.up")) { _ in
                     actions.pushBranches(items)
                 })
             }
@@ -2409,7 +2409,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             // 今のブランチと、ほかの worktree が checkout しているブランチは消せない（git が断る）。
             if names.allSatisfy({ name in name != head && !worktrees.contains { $0.branch == name && !$0.current } }) {
                 menu.append(UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Delete \(names.count) Branches…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    UIAction(title: L("Delete %ld Branches…", Int(names.count)), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                         actions.deleteBranches(names)
                     },
                 ]))
@@ -2630,7 +2630,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         up.isEnabled = !matches.isEmpty
         down.isEnabled = !matches.isEmpty
         let position = currentFind.flatMap { matches.firstIndex(of: $0) }
-        let count = UIBarButtonItem(title: matches.isEmpty ? "Not Found" : position.map { "\($0 + 1) of \(matches.count)" } ?? "\(matches.count) Found")
+        let count = UIBarButtonItem(title: matches.isEmpty ? L("Not Found") : position.map { L("%ld of %ld", $0 + 1, matches.count) } ?? L("%ld Found", matches.count))
         count.isEnabled = false
         navigationItem.rightBarButtonItems = [down, up, count]
     }
@@ -2969,7 +2969,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         guard info != nil, Section(rawValue: section) == .files, let changes else { return nil }
         var label = UIListContentConfiguration.groupedHeader()
-        label.text = "\(changes.items.count) Changed Files"
+        label.text = L("%ld Changed Files", changes.items.count)
         let header = UIListContentView(configuration: label)
         let control = UISegmentedControl(items: [UIImage(systemName: "list.bullet")!, UIImage(systemName: "list.bullet.indent")!])
         control.selectedSegmentIndex = asTree ? 1 : 0
@@ -3006,7 +3006,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         switch Section(rawValue: section)! {
         case .header: return nil
         case .message: return body == nil ? nil : "Message"
-        case .files: return changes.map { "\($0.items.count) Changed Files" }
+        case .files: return changes.map { L("%ld Changed Files", $0.items.count) }
         }
     }
 
@@ -3210,7 +3210,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             var look: [UIMenuElement] = []
             if !item.isSubmodule {
                 if item.kind != .deleted {
-                    look.append(UIAction(title: "Blame at \(short)", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
+                    look.append(UIAction(title: L("Blame at %@", "\(short)"), image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
                         tools.blame(item.path, rev: oid, repository: repository)
                     })
                 }

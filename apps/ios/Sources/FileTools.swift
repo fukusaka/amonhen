@@ -33,7 +33,7 @@ extension RepositoryActions {
     /// 同じく作業ツリーだけ）。
     func restore(_ path: String, paths: [String], rev: String, before: Bool) {
         let short = String(rev.prefix(8))
-        let title = before ? "Restore \(path) as It Was Before \(short)?" : "Restore \(path) as It Is in \(short)?"
+        let title = before ? L("Restore %@ as It Was Before %@?", "\(path)", "\(short)") : L("Restore %@ as It Is in %@?", "\(path)", "\(short)")
         let run = { [weak self] (staged: Bool) in
             self?.perform([["op": "restoreFiles", "rev": rev, "paths": paths, "staged": staged]], failure: "Couldn’t Restore")
         }
@@ -97,7 +97,7 @@ final class FileHistoryViewController: UITableViewController {
     }
 
     private func updateTitle() {
-        title = complete ? "File History (\(entries.count))" : entries.isEmpty ? "File History" : "File History (\(entries.count)+)"
+        title = complete ? L("File History (%ld)", entries.count) : entries.isEmpty ? "File History" : L("File History (%ld+)", entries.count)
     }
 
     private func load() {
@@ -215,7 +215,7 @@ final class FileHistoryViewController: UITableViewController {
             guard let self else { return nil }
             var first: [UIMenuElement] = [
                 UIAction(title: L("Show in History"), image: UIImage(systemName: "clock")) { [host] _ in host.showInHistory(id) },
-                UIAction(title: "Blame at \(short)", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) {
+                UIAction(title: L("Blame at %@", "\(short)"), image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) {
                     [host, repository] _ in host.blame(entry.path, rev: entry.oid, repository: repository)
                 },
             ]

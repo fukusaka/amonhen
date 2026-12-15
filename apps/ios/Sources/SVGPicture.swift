@@ -165,7 +165,7 @@ final class MobileCheckView: UIView {
             out.append(NSAttributedString(string: error + "\n", attributes: [.font: head[.font]!, .foregroundColor: UIColor.systemRed]))
         }
         if !preview.messages.isEmpty {
-            out.append(NSAttributedString(string: "What \(preview.title) reports\n", attributes: head))
+            out.append(NSAttributedString(string: L("What %@ reports", preview.title) + "\n", attributes: head))
             for message in preview.messages { out.append(NSAttributedString(string: "    " + message + "\n", attributes: mono)) }
         }
         if out.length > 0 { out.append(NSAttributedString(string: "\n", attributes: body)) }

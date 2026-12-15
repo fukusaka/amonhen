@@ -98,7 +98,7 @@ enum DeviceKeys {
         ]
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
-            throw AmonhenError(description: "Can’t keep the SSH key in the Keychain (\(status))")
+            throw AmonhenError(description: L("Can’t keep the SSH key in the Keychain (%ld)", Int(status)))
         }
     }
     #endif

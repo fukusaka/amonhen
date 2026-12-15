@@ -142,7 +142,7 @@ struct CloneView: View {
     private var chosenDownload: Download { bundle == nil ? download : .everything }
 
     private static func depthTitle(_ n: Int) -> String {
-        n == 1 ? "1 Commit" : "\(NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal)) Commits"
+        n == 1 ? "1 Commit" : L("%@ Commits", "\(NumberFormatter.localizedString(from: NSNumber(value: n), number: .decimal))")
     }
 
     var body: some View {
@@ -180,7 +180,7 @@ struct CloneView: View {
                     }
                 } footer: {
                     if !folderName.isEmpty {
-                        Text(host.map { "Cloned into \(destination) on \($0)." } ?? "Cloned into \(destination).")
+                        Text(host.map { L("Cloned into %@ on %@.", destination, $0) } ?? L("Cloned into %@.", destination))
                     }
                 }
                 Section {
@@ -334,8 +334,8 @@ struct CloneView: View {
         let numbers = version?.split(separator: ".").prefix(2).compactMap { Int($0) } ?? []
         if numbers.count == 2, (numbers[0], numbers[1]) < (2, 27), let version {
             sparse = false
-            sparseUnavailable = host.map { "Needs git 2.27 or later. The git on \($0) is \(version)." }
-                ?? "Needs git 2.27 or later. This git is \(version)."
+            sparseUnavailable = host.map { L("Needs git 2.27 or later. The git on %@ is %@.", $0, version) }
+                ?? L("Needs git 2.27 or later. This git is %@.", version)
         }
     }
 }
@@ -374,7 +374,7 @@ extension RepositoryActions {
         case .contentsWhenNeeded: command["filter"] = "blob:none"
         case .recentHistory: command["depth"] = answer.depth
         }
-        let waiting = UIAlertController(title: "Cloning \(answer.url)…", message: nil, preferredStyle: .alert)
+        let waiting = UIAlertController(title: L("Cloning %@…", "\(answer.url)"), message: nil, preferredStyle: .alert)
         host?.present(waiting, animated: true)
         struct Cloned: Decodable { let path: String }
         DispatchQueue.global(qos: .userInitiated).async { [repository, location] in
@@ -430,14 +430,14 @@ extension RepositoryActions {
         ) { [weak self] folder in
             self?.host?.dismiss(animated: true) {
                 guard let folder else { return done() }
-                let waiting = UIAlertController(title: "Checking out \(folder)…", message: nil, preferredStyle: .alert)
+                let waiting = UIAlertController(title: L("Checking out %@…", "\(folder)"), message: nil, preferredStyle: .alert)
                 self?.host?.present(waiting, animated: true)
                 DispatchQueue.global(qos: .userInitiated).async {
                     let result = Result { try cloned.run(["op": "sparseCheckout", "folders": [folder]]) }
                     DispatchQueue.main.async {
                         waiting.dismiss(animated: true) {
                             if case let .failure(error) = result {
-                                self?.inform("Couldn’t Check Out \(folder)", "\(error)")
+                                self?.inform(L("Couldn’t Check Out %@", folder), "\(error)")
                             }
                             done()
                         }

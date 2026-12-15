@@ -22,7 +22,7 @@ final class PatchSheet: UITableViewController, UIAdaptivePresentationControllerD
         single = UserDefaults.standard.bool(forKey: "patchSingleFile")
         coverLetter = UserDefaults.standard.bool(forKey: "patchCoverLetter")
         super.init(style: .insetGrouped)
-        title = count == 1 ? "Save as Patch" : "Save \(count) Commits as Patches"
+        title = count == 1 ? "Save as Patch" : L("Save %ld Commits as Patches", Int(count))
     }
 
     @available(*, unavailable)
@@ -355,10 +355,10 @@ extension RepositoryActions {
             let title: String
             let note: String
             if summary.isMailbox {
-                title = summary.patches.count == 1 ? "Apply “\(summary.patches[0].subject)”?" : "Apply \(summary.patches.count) Patches?"
-                note = "Each patch becomes a commit on \(onto) (git am). You can Undo this."
+                title = summary.patches.count == 1 ? L("Apply “%@”?", "\(summary.patches[0].subject)") : L("Apply %ld Patches?", Int(summary.patches.count))
+                note = L("Each patch becomes a commit on %@ (git am).", onto) + sentenceGap + L("You can Undo this.")
             } else {
-                title = names.count == 1 ? "Apply \(names[0])?" : "Apply \(names.count) Patches?"
+                title = names.count == 1 ? L("Apply %@?", "\(names[0])") : L("Apply %ld Patches?", Int(names.count))
                 note = "The changes go into the working tree (git apply). You can Undo this."
             }
             let drawing = preview?.drawing.map { PickDrawingView(patches: $0, current: onto) }

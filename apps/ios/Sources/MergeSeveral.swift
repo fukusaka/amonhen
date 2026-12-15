@@ -31,16 +31,16 @@ extension RepositoryActions {
             return (octopus, forecast, early[0], other)
         }) { [self] octopus, forecast, last, movedForecast in
             if octopus?.upToDate == true {
-                return inform("Already Up to Date", "\(target) already has all of them.")
+                return inform(L("Already Up to Date"), L("%@ already has all of them.", target))
             }
             let modes = MergeMode.allCases.filter { $0 != .fastForwardOnly }
-            let sheet = SyncSheet(title: "Merge \(sources.count) into \(target)?", ok: "Merge", other: "Change the Order…")
+            let sheet = SyncSheet(title: L("Merge %@ into %@?", "\(sources.count)", "\(target)"), ok: "Merge", other: "Change the Order…")
             sheet.pickers = [
                 .init(title: L("Integrate with"), options: modes.map(\.title)),
                 .init(title: L("Commits"), options: ["One Merge Commit", "One by One"]),
             ]
             if let last {
-                sheet.pickers.append(.init(title: L("Order"), options: ["As Listed", "Put \(revs[last]) Last"]))
+                sheet.pickers.append(.init(title: L("Order"), options: ["As Listed", L("Put %@ Last", "\(revs[last])")]))
             }
             let drawing = octopus?.drawing.map {
                 OctopusDrawingView($0, current: target, order: revs, subject: Self.mergeMessage(sources, into: branch))
@@ -76,8 +76,8 @@ extension RepositoryActions {
                     if !early.isEmpty, !oneByOne {
                         let names = early.map { ordered[$0].rev }
                         lines.append(early.count == 1 && last != nil
-                            ? "⚠︎ \(names[0]) conflicts, and git stops when one before the last conflicts. Put it last to resolve the conflicts in this merge, or merge them one by one."
-                            : "⚠︎ \(ListFormatter.localizedString(byJoining: names)) conflict, and git stops when one before the last conflicts. Merge them one by one instead.")
+                            ? L("⚠︎ %@ conflicts, and git stops when one before the last conflicts. Put it last to resolve the conflicts in this merge, or merge them one by one.", "\(names[0])")
+                            : L("⚠︎ %@ conflict, and git stops when one before the last conflicts. Merge them one by one instead.", "\(ListFormatter.localizedString(byJoining: names))"))
                     } else if let forecast {
                         lines.append(forecast.text)
                     }
@@ -120,7 +120,7 @@ extension RepositoryActions {
             return true
         }, finished: { [self] result in
             guard !result.remaining.isEmpty else { return }
-            inform("Not merged yet: \(ListFormatter.localizedString(byJoining: result.remaining))",
+            inform(L("Not merged yet: %@", "\(ListFormatter.localizedString(byJoining: result.remaining))"),
                    L("Merge them again after resolving these conflicts."))
         })
     }

@@ -664,8 +664,8 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
                     case (0, true, _): nil
                     case (0, _, true): "Magic Merge can’t resolve this conflict."
                     case (0, _, _): "Magic Merge found nothing it can resolve."
-                    case (let n, true, _): "Magic Merge resolved \(n) of the conflicts when the file opened (Undo brings them back)."
-                    case (let n, _, _): "Magic Merge resolved \(n); \(magic.remaining) left."
+                    case (let n, true, _): L("Magic Merge resolved %ld of the conflicts when the file opened (Undo brings them back).", Int(n))
+                    case (let n, _, _): L("Magic Merge resolved %ld; %ld left.", Int(n), Int(magic.remaining))
                     }
                 case let .failure(error):
                     if !safe { alert("Couldn’t Magic Merge", "\(error)") }
@@ -703,10 +703,10 @@ final class MergeEditorViewController: UIViewController, UITextViewDelegate {
 
     private func confirmTakeSide(ours: Bool) {
         let name = ours ? "Current" : L("Incoming")
-        let ask = UIAlertController(title: "Take the whole \(name) file?",
-                                    message: "\(path) becomes the \(name) side and is marked resolved." + (changed ? " Your changes to Result are lost." : ""),
+        let ask = UIAlertController(title: L("Take the whole %@ file?", name),
+                                    message: L("%@ becomes the %@ side and is marked resolved.", path, name) + (changed ? sentenceGap + L("Your changes to Result are lost.") : ""),
                                     preferredStyle: .alert)
-        ask.addAction(UIAlertAction(title: "Take \(name)", style: .destructive) { [weak self] _ in self?.takeSide(ours: ours) })
+        ask.addAction(UIAlertAction(title: L("Take %@", name), style: .destructive) { [weak self] _ in self?.takeSide(ours: ours) })
         ask.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(ask, animated: true)
     }

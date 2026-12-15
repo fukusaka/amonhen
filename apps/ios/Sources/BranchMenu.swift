@@ -6,7 +6,7 @@ func carryNote(_ changed: Int) -> String? {
     switch changed {
     case 0: nil
     case 1: "1 file with uncommitted changes comes along."
-    default: "\(changed) files with uncommitted changes come along."
+    default: L("%ld files with uncommitted changes come along.", Int(changed))
     }
 }
 
@@ -26,12 +26,12 @@ extension RepositoryActions {
     func checkout(_ target: CheckoutTarget) {
         read("Couldn’t Read the Status", { [repository] in try repository.loadStatus() }) { [self] status in
             let (title, command, lead): (String, [String: Any], String?) = switch target {
-            case let .branch(name): ("Checkout \(name)?", ["op": "checkout", "branch": name], nil)
+            case let .branch(name): (L("Checkout %@?", "\(name)"), ["op": "checkout", "branch": name], nil)
             case let .track(remote):
-                ("Checkout \(remote)?", ["op": "track", "remoteBranch": remote],
-                 "Creates \(String(remote.split(separator: "/", maxSplits: 1).last ?? "")) tracking \(remote).")
+                (L("Checkout %@?", "\(remote)"), ["op": "track", "remoteBranch": remote],
+                 L("Creates %@ tracking %@.", String(remote.split(separator: "/", maxSplits: 1).last ?? ""), remote))
             case let .detach(oid, name):
-                ("Checkout \(name)?", ["op": "detach", "oid": oid], L("HEAD is detached (on no branch)."))
+                (L("Checkout %@?", "\(name)"), ["op": "detach", "oid": oid], L("HEAD is detached (on no branch)."))
             }
             let changed = status.items.filter { $0.kind != .untracked }.count
             let message = [lead, carryNote(changed)].compactMap { $0 }.joined(separator: "\n")
@@ -43,7 +43,7 @@ extension RepositoryActions {
 
     /// ブランチの名前を変える（Undo で前の名前に戻る）。
     func renameBranch(_ name: String) {
-        let alert = UIAlertController(title: "Rename \(name)", message: L("New name of the branch."), preferredStyle: .alert)
+        let alert = UIAlertController(title: L("Rename %@", "\(name)"), message: L("New name of the branch."), preferredStyle: .alert)
         alert.addTextField { field in
             field.text = name
             field.autocapitalizationType = .none
@@ -79,13 +79,13 @@ extension RepositoryActions {
             return (range, preview)
         }) { [self] range, preview in
             let unmerged = range.count > 0
-            let sheet = SyncSheet(title: "Delete \(name)?", ok: unmerged ? "Delete Anyway" : L("Delete"), destructive: true)
+            let sheet = SyncSheet(title: L("Delete %@?", "\(name)"), ok: unmerged ? "Delete Anyway" : L("Delete"), destructive: true)
             sheet.note = (unmerged ? "Some commits are on no other branch; they go with the branch. " : "") + "You can Undo this."
             if let drawing = preview?.drawing {
                 sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: L("After deleting"),
                                                 lostNote: L("goes with the branch"), lostColor: .systemRed, removes: true)
             }
-            if unmerged { sheet.lists = [("Commits only on \(name)", range)] }
+            if unmerged { sheet.lists = [(L("Commits only on %@", "\(name)"), range)] }
             sheet.completion = { [self] choice, _ in
                 guard choice == .ok else { return }
                 perform([["op": "deleteBranch", "name": name, "force": unmerged]], failure: L("Couldn’t Delete the Branch"))

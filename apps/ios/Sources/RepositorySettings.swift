@@ -180,7 +180,7 @@ final class RepositorySettingsModel {
         if form.shallow { items.append(("Shallow clone", "Older history isn’t fetched. Fetch more in Fetching and Folders.")) }
         if let partial = form.partial {
             items.append(("Partial clone (\(partial.filter ?? "?"))",
-                          "Contents are fetched from \(partial.remote) when needed. Fetch all of them in Fetching and Folders."))
+                          L("Contents are fetched from %@ when needed. Fetch all of them in Fetching and Folders.", partial.remote)))
         }
         if let sparse = form.sparse {
             items.append(("Sparse checkout (\(sparse.folders.count) \(sparse.cone ? "folders" : "patterns"))",
@@ -220,7 +220,7 @@ final class RepositorySettingsModel {
     func scopeLabel(_ scope: String) -> String {
         switch scope {
         case "local": "this repository"
-        case "global": host.map { "all repositories on \($0)" } ?? "all repositories"
+        case "global": host.map { L("all repositories on %@", "\($0)") } ?? "all repositories"
         case "worktree": "this worktree"
         case "system": "system-wide"
         default: scope
@@ -252,7 +252,7 @@ final class RepositorySettingsModel {
         let changes = writes.map { Change(key: $0.key, old: localAll($0.key), new: $0.value.map { [$0] } ?? []) }
             .filter { $0.old != $0.new }
         guard !changes.isEmpty else { return }
-        let name = changes.count == 1 ? "Change \(changes[0].key)" : "Change Settings"
+        let name = changes.count == 1 ? L("Change %@", "\(changes[0].key)") : "Change Settings"
         run(changes.map(command), failure: "Couldn’t Change the Setting") { [weak self] result in
             guard let self, case .success = result else { return }
             undo.registerUndo(withTarget: self) { m in m.replay(changes.reversed().map(\.inverse), name: name) }
@@ -318,7 +318,7 @@ final class RepositorySettingsModel {
             }
             DispatchQueue.main.async { [self] in
                 writing -= 1
-                if case let .failure(failure) = result { error = "Couldn’t Save .git/info/exclude: \(failure)" }
+                if case let .failure(failure) = result { error = L("Couldn’t Save .git/info/exclude: %@", "\(failure)") }
                 load()
             }
         }
@@ -335,7 +335,7 @@ final class RepositorySettingsModel {
                 writing -= 1
                 switch result {
                 case let .success(count): then(count.count ?? 0)
-                case let .failure(failure): error = "Couldn’t Forget the Resolutions: \(failure)"
+                case let .failure(failure): error = L("Couldn’t Forget the Resolutions: %@", "\(failure)")
                 }
                 load()
             }
@@ -390,7 +390,7 @@ struct SettingsPagesView: View {
                 .textCase(nil)
             } footer: {
                 if let host = model.host {
-                    Text("The git on \(host) runs this repository. Every repository on that host uses it.")
+                    Text(L("The git on %@ runs this repository. Every repository on that host uses it.", "\(host)"))
                 }
             }
             if let host = model.host {
@@ -419,9 +419,9 @@ struct SettingsPagesView: View {
                         }
                     }
                 } header: {
-                    Text("All Repositories on \(host)").textCase(nil)
+                    Text(L("All Repositories on %@", host)).textCase(nil)
                 } footer: {
-                    Text("Written to ~/.gitconfig on \(host). A repository’s own settings above win over these.")
+                    Text(L("Written to ~/.gitconfig on %@. A repository’s own settings above win over these.", host))
                 }
             }
             if let error = model.error {
@@ -430,7 +430,7 @@ struct SettingsPagesView: View {
             Section {
                 Picker("Fetch automatically", selection: $autoFetch) {
                     Text("Never").tag(0)
-                    ForEach(AutoFetch.choices, id: \.self) { Text("Every \($0) minutes").tag($0) }
+                    ForEach(AutoFetch.choices, id: \.self) { Text(L("Every %ld minutes", Int($0))).tag($0) }
                 }
                 .onChange(of: autoFetch) { NotificationCenter.default.post(name: AutoFetch.changed, object: nil) }
                 Toggle(L("Resolve unambiguous conflicts when the merge editor opens"), isOn: $autoMagicMerge)
@@ -544,11 +544,11 @@ struct SettingRow<Control: View>: View {
                         let o = model.origin(of: key)
                         Text(o.file.map { "\(o.label) (\($0))" } ?? o.label).foregroundStyle(.secondary)
                     } else {
-                        Text("\(key) is not set").font(.system(.body, design: .monospaced))
+                        Text(L("%@ is not set", "\(key)")).font(.system(.body, design: .monospaced))
                         Text("git’s default").foregroundStyle(.secondary)
                     }
                     if model.local(key) != nil, let above = model.inherited(key) {
-                        Text("Without the override here: \(describe(above.value))").foregroundStyle(.secondary)
+                        Text(L("Without the override here: %@", "\(describe(above.value))")).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -776,14 +776,14 @@ private struct BranchesPage: View {
                            keys: [key],
                            disabledReason: nil) {
                     Picker("Default branch", selection: Binding(get: { chosen ?? "" }, set: { model.set(key, $0.isEmpty ? nil : $0) })) {
-                        Text(chosen == nil ? (model.detectedBase.map { "Detected (\($0))" } ?? "Detected (none)") : "Detected").tag("")
+                        Text(chosen == nil ? (model.detectedBase.map { L("Detected (%@)", "\($0)") } ?? "Detected (none)") : "Detected").tag("")
                         ForEach(model.branches, id: \.self) { Text($0).tag($0) }
                         if let chosen, !model.branches.contains(chosen) { Text(chosen).tag(chosen) }
                     }
                     .pickerStyle(.menu)
                 }
                 if let chosen, model.loaded, !model.branches.contains(chosen) {
-                    Text("⚠ There is no branch named \(chosen), so the detected branch is used.").font(.caption).foregroundStyle(.orange)
+                    Text("⚠ " + L("There is no branch named %@, so the detected branch is used.", chosen)).font(.caption).foregroundStyle(.orange)
                 }
             }
         }
@@ -936,24 +936,24 @@ private struct KeysAndValuesPage: View {
                 }
             }
             if rows.isEmpty {
-                Text(mode == "customized" ? "Nothing is set in \(place)." : "No keys.").foregroundStyle(.secondary)
+                Text(mode == "customized" ? L("Nothing is set in %@.", place) : L("No keys.")).foregroundStyle(.secondary)
             }
         }
         .searchable(text: $filter, prompt: L("Search by key or value"))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { newKey = ""; newValue = ""; adding = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add a key to \(place)")
+                    .accessibilityLabel(L("Add a key to %@", place))
             }
         }
         .alert(editing ?? "", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("Value in \(place)", text: $newValue)
+            TextField(L("Value in %@", place), text: $newValue)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Set")) { if let editing { model.set(editing, newValue.isEmpty ? nil : newValue) } }
         } message: {
-            Text("Leave it empty to remove it from \(place).")
+            Text(L("Leave it empty to remove it from %@.", place))
         }
         .alert("Add a Key", isPresented: $adding) {
             TextField("Key (section.name)", text: $newKey)
@@ -1048,7 +1048,7 @@ final class RepositorySettingsViewController: UIHostingController<SettingsPagesV
         let target = hostWide ? hostModel ?? model : model
         let controller = SettingsPageController(model: target, rootView: SettingsPageView(model: target, page: page))
         controller.title = page.title
-        if hostWide, let host = target.host { controller.navigationItem.prompt = "All Repositories on \(host)" }
+        if hostWide, let host = target.host { controller.navigationItem.prompt = L("All Repositories on %@", host) }
         return controller
     }
 }

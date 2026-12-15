@@ -47,33 +47,33 @@ struct BranchStatusView: View {
         let item = facts.item
         let upstream = item.detail ?? ""
         if merged, let pr = facts.branch?.pullRequest {
-            return ("arrow.triangle.merge", .green, "Merged by pull request #\(pr)",
-                    "Pull request #\(pr) was merged into \(base) by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete.")
+            return ("arrow.triangle.merge", .green, L("Merged by pull request #%ld", Int(pr)),
+                    L("Pull request #%1$ld was merged into %2$@ by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete.", Int(pr), base))
         }
         if merged, item.gone {
             return ("arrow.triangle.merge", .green, L("Merged and cleaned up on the remote"),
-                    "All of this branch’s commits are in \(base), and its upstream \(upstream) has been deleted on the remote (typically after the pull request was merged). It is safe to delete.")
+                    L("All of this branch’s commits are in %@, and its upstream %@ has been deleted on the remote (typically after the pull request was merged). It is safe to delete.", "\(base)", "\(upstream)"))
         }
         if merged {
-            return ("arrow.triangle.merge", .green, "Merged into \(base)",
-                    "All of this branch’s commits are reachable from \(base) (found in the local history, not from GitHub). A branch merged by squash or rebase on GitHub does not count, because its commits were rewritten.")
+            return ("arrow.triangle.merge", .green, L("Merged into %@", "\(base)"),
+                    L("All of this branch’s commits are reachable from %@ (found in the local history, not from GitHub). A branch merged by squash or rebase on GitHub does not count, because its commits were rewritten.", "\(base)"))
         }
         if item.gone {
             return ("icloud.slash", .orange, L("Upstream is gone"),
-                    "This branch tracks \(upstream), which no longer exists on the remote. Its commits are not in \(base) in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting.")
+                    L("This branch tracks %@, which no longer exists on the remote. Its commits are not in %@ in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting.", "\(upstream)", "\(base)"))
         }
         if let other = facts.otherWorktree {
             return (other.main ? "house" : "arrow.triangle.branch", other.main ? .secondary : .green,
-                    "Checked out in the worktree “\(other.name)”",
-                    "Git lets a branch be checked out in only one worktree, so it can’t be checked out here. Open that worktree to work on it (its folder: \(other.path)).")
+                    L("Checked out in the worktree “%@”", "\(other.name)"),
+                    L("Git lets a branch be checked out in only one worktree, so it can’t be checked out here. Open that worktree to work on it (its folder: %@).", "\(other.path)"))
         }
         if item.ahead > 0 || item.behind > 0 {
-            let title = item.ahead > 0 && item.behind > 0 ? "Diverged from \(upstream)"
-                : item.ahead > 0 ? "Ahead of \(upstream)" : "Behind \(upstream)"
+            let title = item.ahead > 0 && item.behind > 0 ? L("Diverged from %@", "\(upstream)")
+                : item.ahead > 0 ? L("Ahead of %@", "\(upstream)") : L("Behind %@", "\(upstream)")
             let text = item.ahead > 0 && item.behind > 0
-                ? "\(item.ahead) commits here are not on the upstream, and \(item.behind) commits there are not here. Pull brings theirs in (merge or rebase), then Push sends yours."
-                : item.ahead > 0 ? "\(item.ahead) commits here are not on the upstream yet. Push sends them."
-                : "\(item.behind) commits on the upstream are not here yet. Pull brings them in."
+                ? L("%1$ld commits here are not on the upstream, and %2$ld commits there are not here. Pull brings theirs in (merge or rebase), then Push sends yours.", Int(item.ahead), Int(item.behind))
+                : item.ahead > 0 ? L("%ld commits here are not on the upstream yet. Push sends them.", Int(item.ahead))
+                : L("%ld commits on the upstream are not here yet. Pull brings them in.", Int(item.behind))
             return ("arrow.up.arrow.down", .secondary, title, text)
         }
         return ("arrow.triangle.branch", .secondary, item.name, "")
@@ -89,8 +89,8 @@ struct BranchStatusView: View {
             rows.append((L("Last commit"), Self.dates.string(from: Date(timeIntervalSince1970: TimeInterval(time))), .primary))
         }
         if let upstream = item.detail {
-            let state = item.gone ? "\(upstream) (deleted on the remote)"
-                : [item.ahead > 0 ? "\(item.ahead) ahead" : nil, item.behind > 0 ? "\(item.behind) behind" : nil]
+            let state = item.gone ? L("%@ (deleted on the remote)", "\(upstream)")
+                : [item.ahead > 0 ? L("%ld ahead", Int(item.ahead)) : nil, item.behind > 0 ? L("%ld behind", Int(item.behind)) : nil]
                     .compactMap { $0 }.joined(separator: ", ")
             rows.append((L("Upstream"), state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
                          item.gone ? .orange : .primary))
@@ -137,7 +137,7 @@ struct BranchStatusView: View {
                 }
                 if checksForecast {
                     GridRow {
-                        Text("Merging into \(base)")
+                        Text(L("Merging into %@", "\(base)"))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                         Text(forecast ?? L("Checking for conflicts…"))
@@ -173,7 +173,7 @@ struct BranchStatusView: View {
             // プルリクエスト: 開いていればそれを開く。なければ、push 済み（上流があり先行コミットがない）で未マージの
             // ときに作る（macOS と同じ）。
             if let pr = facts.pullRequest {
-                Button("Open Pull Request #\(pr.number)") {
+                Button(L("Open Pull Request #%ld", Int(pr.number))) {
                     if let url = URL(string: pr.url) { UIApplication.shared.open(url) }
                 }
                 .buttonStyle(.borderedProminent)

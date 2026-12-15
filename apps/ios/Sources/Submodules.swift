@@ -125,7 +125,7 @@ extension RepositoryActions {
 
     /// Edit URL…: `.gitmodules` の URL を変え、このリポジトリの設定にも写す。
     func editSubmoduleURL(_ submodule: SubmoduleState) {
-        askText("Edit URL of \(submodule.path)",
+        askText(L("Edit URL of %@", "\(submodule.path)"),
                 L("Changes the URL in .gitmodules and copies it to this repository’s settings (git submodule set-url). Commit .gitmodules to share it."),
                 initial: submodule.url ?? "", placeholder: L("Repository URL"), button: L("Save"), allowEmpty: false) { [weak self] url in
             self?.perform([["op": "changeSubmodule", "change": ["kind": "setUrl", "path": submodule.path, "url": url]]],
@@ -135,7 +135,7 @@ extension RepositoryActions {
 
     /// Branch to Follow…: 空なら既定（リモートの HEAD）。
     func setSubmoduleBranch(_ submodule: SubmoduleState) {
-        askText("Branch to Follow for \(submodule.path)",
+        askText(L("Branch to Follow for %@", "\(submodule.path)"),
                 L("Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Leave it empty for the remote’s default branch."),
                 initial: submodule.branch ?? "", placeholder: L("Default branch"), button: L("Save"), allowEmpty: true) { [weak self] branch in
             self?.perform([["op": "changeSubmodule",
@@ -163,9 +163,9 @@ extension RepositoryActions {
                             "change": ["kind": "remove", "path": submodule.path, "deleteGitDir": deleteGitDir] as [String: Any]]],
                           failure: "Couldn’t Remove the Submodule")
         }
-        ask("Remove \(submodule.path)?",
+        ask(L("Remove %@?", "\(submodule.path)"),
             "Removes the folder and its entry in .gitmodules, and stages that. Commit to keep it. This can’t be undone.\n\n"
-                + "Keeping its repository data (.git/modules/\(submodule.name)) brings back the submodule’s commits and stashes when you add it again, including ones not pushed.",
+                + L("Keeping its repository data (.git/modules/%@) brings back the submodule’s commits and stashes when you add it again, including ones not pushed.", submodule.name),
             actions: [(L("Remove Submodule"), .destructive, { remove(false) }),
                       ("Remove and Delete Its Repository Data", .destructive, { remove(true) })])
     }

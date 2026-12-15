@@ -149,7 +149,7 @@ final class StashesViewController: UITableViewController {
             if b.behind > 0 {
                 part(L("not in HEAD’s history"), .systemOrange)
             } else {
-                part(b.ahead == 0 ? "at HEAD" : "\(b.ahead) behind HEAD")
+                part(b.ahead == 0 ? "at HEAD" : L("%ld behind HEAD", Int(b.ahead)))
             }
         }
         if let info = infos[stash.id] {
@@ -221,16 +221,16 @@ final class StashesViewController: UITableViewController {
         return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
             UIMenu(children: [
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Apply \(name)…", image: UIImage(systemName: "arrow.uturn.down")) { _ in
+                    UIAction(title: L("Apply %@…", "\(name)"), image: UIImage(systemName: "arrow.uturn.down")) { _ in
                         self?.actions?.applyStash(name, message: stash.item.detail, pop: false)
                     },
-                    UIAction(title: "Pop \(name)…", image: UIImage(systemName: "tray.and.arrow.up")) { _ in
+                    UIAction(title: L("Pop %@…", "\(name)"), image: UIImage(systemName: "tray.and.arrow.up")) { _ in
                         self?.actions?.applyStash(name, message: stash.item.detail, pop: true)
                     },
-                    UIAction(title: "New Branch from \(name)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
+                    UIAction(title: L("New Branch from %@…", "\(name)"), image: UIImage(systemName: "arrow.triangle.branch")) { _ in
                         self?.actions?.branchFromStash(name)
                     },
-                    UIAction(title: "Drop \(name)…", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    UIAction(title: L("Drop %@…", "\(name)"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                         self?.actions?.dropStash(name, message: stash.item.detail)
                     },
                 ]),
@@ -247,7 +247,7 @@ extension RepositoryActions {
     func applyStash(_ name: String, message: String?, pop: Bool) {
         let what = pop ? L("Applies it to the working tree and removes it from the list.")
             : L("Applies it to the working tree. It stays in the list.")
-        ask(pop ? "Pop \(name)?" : "Apply the stash \(name)?", (message.map { "“\($0)”\n" } ?? "") + what, actions: [
+        ask(pop ? L("Pop %@?", "\(name)") : L("Apply the stash %@?", "\(name)"), (message.map { "“\($0)”\n" } ?? "") + what, actions: [
             (pop ? "Pop" : L("Apply"), .default, { [self] in
                 perform([["op": "stashApply", "name": name, "pop": pop]], failure: pop ? "Couldn’t Pop the Stash" : L("Couldn’t Apply the Stash"))
             }),
@@ -256,7 +256,7 @@ extension RepositoryActions {
 
     /// stash を戻さずに消す。
     func dropStash(_ name: String, message: String?) {
-        ask("Drop \(name)?", (message.map { "“\($0)”\n" } ?? "") + "The stash is removed without being applied.", actions: [
+        ask(L("Drop %@?", "\(name)"), (message.map { "“\($0)”\n" } ?? "") + "The stash is removed without being applied.", actions: [
             ("Drop", .destructive, { [self] in perform([["op": "stashDrop", "name": name]], failure: "Couldn’t Drop the Stash") }),
         ])
     }
@@ -264,7 +264,7 @@ extension RepositoryActions {
     /// `git stash branch`: 土台から新しいブランチを作って切り替え、そこに戻す。
     func branchFromStash(_ name: String) {
         let alert = UIAlertController(
-            title: "New Branch from \(name)",
+            title: L("New Branch from %@", "\(name)"),
             message: L("Created where the stash was made, checked out, and the stash applied there (then dropped)."),
             preferredStyle: .alert)
         alert.addTextField { field in

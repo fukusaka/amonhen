@@ -70,7 +70,7 @@ final class BundleSheet: UITableViewController, UIAdaptivePresentationController
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { newer ? 3 : 2 }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        "\(what), in one file that git can clone or fetch from (git bundle)."
+        L("%@, in one file that git can clone or fetch from (git bundle).", "\(what)")
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -183,7 +183,7 @@ extension RepositoryActions {
             if check.missing > 0 {
                 discard()
                 return inform(L("Can’t Fetch the Bundle"),
-                              "This repository lacks \(check.missing) commits the bundle needs (it has only the commits after them).")
+                              L("This repository lacks %ld commits the bundle needs (it has only the commits after them).", Int(check.missing)))
             }
             let branches = check.refs.filter { $0.hasPrefix("refs/heads/") }.map { String($0.dropFirst(11)) }
             guard !branches.isEmpty else {
@@ -193,7 +193,7 @@ extension RepositoryActions {
             let shown = branches.prefix(5).joined(separator: ", ") + (branches.count > 5 ? ", …" : "")
             let alert = UIAlertController(
                 title: L("Fetch from Bundle"),
-                message: "\(url.lastPathComponent) has \(branches.count) branches (\(shown)). They are fetched under the name below, like a remote’s branches; tags aren’t fetched.",
+                message: L("%@ has %ld branches (%@). They are fetched under the name below, like a remote’s branches; tags aren’t fetched.", "\(url.lastPathComponent)", Int(branches.count), "\(shown)"),
                 preferredStyle: .alert)
             alert.addTextField { field in
                 field.text = check.name

@@ -64,7 +64,7 @@ struct HostConnectionView: View {
                         Text(URL(string: root.path)?.path ?? root.path).font(.body.monospaced())
                         Spacer()
                         Picker("", selection: Binding(get: { root.depth }, set: { Bookmarks.shared.setDepth($0, of: root.path) })) {
-                            ForEach(1...6, id: \.self) { Text($0 == 1 ? "1 level" : "\($0) levels").tag($0) }
+                            ForEach(1...6, id: \.self) { Text($0 == 1 ? "1 level" : L("%ld levels", Int($0))).tag($0) }
                         }
                         .labelsHidden().fixedSize()
                     }
@@ -93,7 +93,7 @@ struct HostConnectionView: View {
                 Bookmarks.shared.addScanRoot("ssh://\(authority)" + (path.hasPrefix("~") ? "/" + path : path))
             }
         } message: {
-            Text("A folder on \(authority). The engine searches up to 3 levels below it.")
+            Text(L("A folder on %@. The engine searches up to 3 levels below it.", authority))
         }
         .onReceive(NotificationCenter.default.publisher(for: .bookmarksChanged)) { _ in roots = hostRoots }
         .onAppear {
@@ -133,7 +133,7 @@ struct HostConnectionView: View {
         switch state {
         case .connected: Text("Connected").foregroundStyle(.secondary)
         case .checking: HStack(spacing: 6) { ProgressView(); Text("Checking…").foregroundStyle(.secondary) }
-        case .checked(let ms): Text("Connected (\(ms) ms)").foregroundStyle(.secondary)
+        case .checked(let ms): Text(L("Connected (%ld ms)", Int(ms))).foregroundStyle(.secondary)
         case .failed(let reason): Text(reason).foregroundStyle(.red).textSelection(.enabled)
         }
     }
@@ -201,7 +201,7 @@ struct HostEnvironmentView: View {
                         reload()
                     }))
                 } footer: {
-                    Text("Starts the engine on \(authority) through its login shell, so it and git get the PATH and GIT_* set in ~/.profile and the like, which a command run over ssh lacks. A repository already open keeps its engine until it’s opened again.")
+                    Text(L("Starts the engine on %@ through its login shell, so it and git get the PATH and GIT_* set in ~/.profile and the like, which a command run over ssh lacks. A repository already open keeps its engine until it’s opened again.", authority))
                 }
             }
             Section {
@@ -221,7 +221,7 @@ struct HostEnvironmentView: View {
                     .onTapGesture { if masked { revealed.insert(v.name) } }
                 }
             } header: {
-                Text("The engine’s environment, which git on \(authority) gets").textCase(nil)
+                Text(L("The engine’s environment, which git on %@ gets", "\(authority)")).textCase(nil)
             } footer: {
                 if vars.contains(where: { SecretNames.isSecret($0.name) }) { Text("Tap a hidden value to show it.") }
             }

@@ -79,7 +79,7 @@ struct HostFilePicker: View {
                 if !value.isEmpty { pick(value) }
             }
         } message: {
-            Text(host.map { "A path on \($0)." } ?? "A path.")
+            Text(host.map { L("A path on %@.", $0) } ?? L("A path."))
         }
     }
 

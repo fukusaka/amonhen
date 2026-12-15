@@ -19,7 +19,7 @@ final class StashSheet: UITableViewController, UIAdaptivePresentationControllerD
         self.paths = paths
         super.init(style: .insetGrouped)
         title = paths.isEmpty ? L("Stash Changes")
-            : paths.count == 1 ? "Stash Changes in \((paths[0] as NSString).lastPathComponent)" : "Stash Changes in \(paths.count) Files"
+            : paths.count == 1 ? L("Stash Changes in %@", "\((paths[0] as NSString).lastPathComponent)") : L("Stash Changes in %ld Files", Int(paths.count))
         untracked = untrackedChosen
     }
 

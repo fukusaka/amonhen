@@ -122,7 +122,7 @@ struct SigningKeyRow: View {
                 }
                 .pickerStyle(.menu)
                 if let k = kind(of: current), k != format {
-                    Text("⚠ This is an \(SigningRow.name(k)) key, but the format is \(SigningRow.name(format)).")
+                    Text("⚠ " + L("This is an %1$@ key, but the format is %2$@.", SigningRow.name(k), SigningRow.name(format)))
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -138,7 +138,7 @@ struct SigningKeyRow: View {
                 if value != current { model.set(key, value.isEmpty ? nil : value) }
             }
         } message: {
-            Text(format == "ssh" ? "A public key file on the host, or the key itself." : "A key the host’s \(SigningRow.name(format)) tool knows.")
+            Text(format == "ssh" ? L("A public key file on the host, or the key itself.") : L("A key the host’s %@ tool knows.", SigningRow.name(format)))
         }
     }
 
@@ -167,7 +167,7 @@ struct PathRow: View {
 
     private var current: String { model.effective(key)?.value ?? "" }
     /// 欄にはファイルの名前だけ（パスは ⓘ に出る。長いパスで欄が折り返さないように）。
-    private func label(_ path: String) -> String { path.isEmpty ? "None" : "File: \((path as NSString).lastPathComponent)" }
+    private func label(_ path: String) -> String { path.isEmpty ? "None" : L("File: %@", "\((path as NSString).lastPathComponent)") }
 
     var body: some View {
         SettingRow(model: model, help: help, keys: [key], describe: label) {
@@ -250,7 +250,7 @@ struct CommitsPage: View {
                     }
                     .buttonStyle(.borderless)
                 case .shared(let name) where library.text(named: name) == nil:
-                    Text("“\(name)” is a shared template on another device. Add one with the same name below to use it here.")
+                    Text(L("“%@” is a shared template on another device. Add one with the same name below to use it here.", name))
                         .font(.caption).foregroundStyle(.secondary)
                 case .shared, .file, .none:
                     EmptyView()
@@ -395,13 +395,13 @@ struct TemplateRow: View {
             Picker("Message template", selection: Binding(get: { current }, set: { choose($0) })) {
                 Text("None").tag("")
                 if case .shared(let n) = choice, !templates.contains(where: { $0.name == n }) {
-                    Text("Shared: \(n)").tag("lib:" + n)
+                    Text(L("Shared: %@", n)).tag("lib:" + n)
                 }
                 if !templates.isEmpty {
                     Section(L("Shared")) { ForEach(templates) { Text($0.name).tag("lib:" + $0.name) } }
                 }
                 if !model.hostWide { Text("This repository’s own").tag(Self.own) }
-                if case .file(let f) = choice { Text("File: \((f as NSString).lastPathComponent)").tag("file:" + f) }
+                if case .file(let f) = choice { Text(L("File: %@", "\((f as NSString).lastPathComponent)")).tag("file:" + f) }
                 Divider()
                 Text("A file…").tag(Self.pick)
             }

@@ -137,7 +137,7 @@ nonisolated struct RewritePreview: Decodable, Sendable {
     func lines() -> [String] {
         let names = { (list: [Branch]) in list.map(\.name).joined(separator: ", ") }
         var out: [String] = []
-        if !moving.isEmpty { out.append("Also moves \(names(moving)).") }
+        if !moving.isEmpty { out.append(L("Also moves %@.", "\(names(moving))")) }
         let stay = { (reason: String) in (staying ?? []).filter { $0.reason == reason } }
         if !stay("setting").isEmpty { out.append("\(names(stay("setting"))) stays where it is (rebase.updateRefs is off).") }
         if !stay("git").isEmpty { out.append("\(names(stay("git"))) stays where it is (moving it needs git 2.38).") }
@@ -151,8 +151,8 @@ nonisolated struct RewritePreview: Decodable, Sendable {
         if let conflicts {
             if let first = conflicts.first {
                 let files = first.files.prefix(3).joined(separator: ", ") + (first.files.count > 3 ? ", …" : "")
-                out.append(conflicts.count == 1 ? "⚠︎ Conflicts expected at \(first.oid.prefix(8)): \(files)"
-                    : "⚠︎ Conflicts expected at \(conflicts.count) commits, first at \(first.oid.prefix(8)): \(files)")
+                out.append(conflicts.count == 1 ? L("⚠︎ Conflicts expected at %@: %@", "\(first.oid.prefix(8))", "\(files)")
+                    : L("⚠︎ Conflicts expected at %ld commits, first at %@: %@", Int(conflicts.count), "\(first.oid.prefix(8))", "\(files)"))
             } else {
                 out.append(L("No conflicts expected."))
             }
@@ -408,7 +408,7 @@ class GraphDrawingView: UIView {
                     noteColor: row.noteColor, isNew: row.isNew)
         }
         for gap in gaps {
-            NSString(string: gap.text ?? "and \(gap.count) more").draw(at: CGPoint(x: textX, y: gap.y + 4), withAttributes: [
+            NSString(string: gap.text ?? L("and %ld more", Int(gap.count))).draw(at: CGPoint(x: textX, y: gap.y + 4), withAttributes: [
                 .font: Self.font, .foregroundColor: UIColor.tertiaryLabel,
             ])
         }
@@ -424,7 +424,7 @@ class GraphDrawingView: UIView {
         guard let time = base?.time, time > 0 else { return nil }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
-        return "split off \(formatter.localizedString(for: Date(timeIntervalSince1970: TimeInterval(time)), relativeTo: Date()))"
+        return L("split off %@", "\(formatter.localizedString(for: Date(timeIntervalSince1970: TimeInterval(time)), relativeTo: Date()))")
     }
 
     private func drawRow(at dot: CGPoint, layout: RowLayout, right: CGFloat, subject: String, dim: Bool, highlighted: Bool,
@@ -691,7 +691,7 @@ final class OctopusDrawingView: GraphDrawingView {
         }
         if rest > 0 {
             // 線は引かず、文だけ。
-            gaps.append(Gap(lane: -1, y: y, count: rest, text: "and \(rest) more branches"))
+            gaps.append(Gap(lane: -1, y: y, count: rest, text: L("and %ld more branches", Int(rest))))
             y += Self.rowHeight
         }
         return drawColumn(width: width, measure: measure, rows: rows, baseY: y, base: d.base, gaps: gaps,

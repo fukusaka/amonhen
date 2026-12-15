@@ -339,8 +339,8 @@ struct ActivityView: View {
                         Text("\(sorted.count)×")
                         Text("p50 \(ms(q(0.5)))")
                         Text("p95 \(ms(q(0.95)))").foregroundStyle(q(0.95) > 16.7 ? .orange : .secondary)
-                        Text("max \(ms(sorted.last ?? 0))")
-                        Text("last \(ms(metric.values.last ?? 0))")
+                        Text(L("max %@", ms(sorted.last ?? 0)))
+                        Text(L("last %@", ms(metric.values.last ?? 0)))
                     }
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -417,7 +417,7 @@ struct ActivityRecordView: View {
 extension RepositoryActions {
     /// 操作ログの新しいほうから `count` 個を戻す（macOS の Undo・Undo to Here）。先に確かめる。
     func undo(count: Int, label: String) {
-        let title = count == 1 ? "Undo “\(label)”?" : "Undo the last \(count) operations?"
+        let title = count == 1 ? L("Undo “%@”?", "\(label)") : L("Undo the last %ld operations?", Int(count))
         let alert = UIAlertController(title: title, message: L("Returns HEAD and the branches to where they were."), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: L("Undo"), style: .destructive) { [weak self] _ in

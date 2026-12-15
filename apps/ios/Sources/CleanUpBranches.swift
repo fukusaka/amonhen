@@ -32,7 +32,7 @@ extension RepositoryActions {
                 } catch GitHub.Failure.missing {
                     // gh がなければ探さない（知らせない。macOS と同じ）。
                 } catch {
-                    note = "Couldn’t read the merged pull requests: \(error.localizedDescription)"
+                    note = L("Couldn’t read the merged pull requests: %@", "\(error.localizedDescription)")
                 }
             }
             let prs = merged.map { ["number": $0.number, "branch": $0.headRefName, "oid": $0.headRefOid] as [String: Any] }
@@ -41,7 +41,7 @@ extension RepositoryActions {
             let base = cleanup.base ?? "main"
             guard !cleanup.branches.isEmpty else {
                 return inform(L("No Branches to Clean Up"),
-                              "No branch is merged into \(base), merged by a pull request, or left without its upstream."
+                              L("No branch is merged into %@, merged by a pull request, or left without its upstream.", "\(base)")
                                   + (note.map { "\n\n" + $0 } ?? ""))
             }
             let sheet = CleanUpBranchesSheet(cleanup: cleanup, note: note) { [self] chosen in
@@ -69,7 +69,7 @@ final class CleanUpBranchesSheet: UITableViewController {
         self.note = note
         let base = cleanup.base ?? "main"
         let titles: [(String, String)] = [
-            ("merged", "Merged into \(base)"),
+            ("merged", L("Merged into %@", "\(base)")),
             ("pullRequest", L("Merged by a pull request (squash or rebase)")),
             ("gone", L("Upstream gone, not merged (their own commits go with them)")),
         ]
@@ -97,7 +97,7 @@ final class CleanUpBranchesSheet: UITableViewController {
 
     private func updateButton() {
         let count = chosen.count
-        let button = UIBarButtonItem(title: count == 1 ? "Delete 1 Branch" : "Delete \(count) Branches", primaryAction: UIAction { [weak self] _ in
+        let button = UIBarButtonItem(title: count == 1 ? "Delete 1 Branch" : L("Delete %ld Branches", Int(count)), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             let branches = groups.flatMap(\.branches).filter { self.chosen.contains($0.name) }
             dismiss(animated: true) { self.onDelete(branches) }

@@ -216,7 +216,7 @@ struct PairWithMacView: View {
         case let .waiting(invitation):
             VStack(spacing: 16) {
                 ProgressView()
-                Text("Allow this device on \(invitation.host).").font(.headline)
+                Text(L("Allow this device on %@.", "\(invitation.host)")).font(.headline)
                 Text("Amon Hen on the Mac asks whether to add this device’s keys.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
             }
@@ -224,7 +224,7 @@ struct PairWithMacView: View {
         case let .paired(host):
             VStack(spacing: 16) {
                 Image(systemName: "checkmark.circle").font(.system(size: 56)).foregroundStyle(.green)
-                Text("Paired with \(host)").font(.headline)
+                Text(L("Paired with %@", "\(host)")).font(.headline)
                 Text("Its repositories are listed under its name in Repositories. They are read again from the Mac each time the list is refreshed.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
@@ -269,7 +269,7 @@ struct PairWithMacView: View {
                     }
                 }
             } catch {
-                await MainActor.run { step = .failed("Couldn’t reach the Mac: \(error)") }
+                await MainActor.run { step = .failed(L("Couldn’t reach the Mac: %@", "\(error)")) }
             }
         }
     }

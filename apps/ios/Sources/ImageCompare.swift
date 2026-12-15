@@ -36,7 +36,7 @@ final class ImageCompareView: UIView {
     init(before: Data?, after: Data?, top: CGFloat = 0, decode: (Data) -> UIImage? = { UIImage(data: $0) }, notes: [String] = []) {
         let old = before.flatMap(decode), new = after.flatMap(decode)
         canvas = ImageCompareCanvas(before: old, after: new)
-        baseCaption = "Before: \(Self.describe(before, old))    →    After: \(Self.describe(after, new))"
+        baseCaption = L("Before: %@    →    After: %@", Self.describe(before, old), Self.describe(after, new))
             + notes.map { "\n" + $0 }.joined()
         super.init(frame: .zero)
         backgroundColor = .systemBackground

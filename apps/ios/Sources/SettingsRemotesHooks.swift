@@ -25,7 +25,7 @@ struct RemoteEntry: Decodable, Hashable, Identifiable {
         let chars = Array(url.prefix(2))
         if chars.count == 2, chars[0].isASCII, chars[0].isLetter, chars[1] == ":" { return "A path" }
         if lower.hasPrefix("ssh://") || lower.hasPrefix("git+ssh://"), let host = URL(string: url)?.host {
-            return "SSH host \(host)"
+            return L("SSH host %@", "\(host)")
         }
         // scp の形（user@host:path）。
         if !lower.contains("://"), let colon = url.firstIndex(of: ":") {
@@ -119,7 +119,7 @@ extension RepositorySettingsModel {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
                 let c = try repository.info(["op": "checkRemote", "url": url], as: Check.self)
-                return "Reachable: \(c.branches) branches, \(c.tags) tags" + (c.head.map { ", HEAD at \($0)" } ?? "")
+                return L("Reachable: %ld branches, %ld tags", Int(c.branches), Int(c.tags)) + (c.head.map { L(", HEAD at %@", "\($0)") } ?? "")
             }
             DispatchQueue.main.async { then(result) }
         }
@@ -173,7 +173,7 @@ struct RemotesPage: View {
         .sheet(item: $sheet) { target in
             RemoteSheetView(model: model, remote: target.remote, apply: { model.changeRemote($0, failure: $1) }) { removing = $0 }
         }
-        .alert(pruning.map { "Prune \($0)?" } ?? "", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } })) {
+        .alert(pruning.map { L("Prune %@?", "\($0)") } ?? "", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } })) {
             Button(L("Cancel"), role: .cancel) {}
             Button("Prune", role: .destructive) {
                 if let pruning { model.changeRemote([["kind": "prune", "name": pruning]], failure: "Couldn’t Prune") }
@@ -181,7 +181,7 @@ struct RemotesPage: View {
         } message: {
             Text("Removes the remote-tracking branches whose branches are gone from \(pruning ?? "") (git remote prune). This can’t be undone.")
         }
-        .alert(removing.map { "Remove \($0)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+        .alert(removing.map { L("Remove %@?", "\($0)") } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Remove Remote"), role: .destructive) {
                 if let removing { model.changeRemote([["kind": "remove", "name": removing]], failure: "Couldn’t Remove the Remote") }
@@ -348,7 +348,7 @@ struct HooksLFSPage: View {
                 }
                 if model.hooks.isEmpty, model.loaded {
                     Text(model.hooksPath.map { $0.hasPrefix("/") || $0.hasPrefix("~")
-                        ? "core.hooksPath (\($0)) is outside the working tree, so its contents can’t be shown."
+                        ? L("core.hooksPath (%@) is outside the working tree, so its contents can’t be shown.", "\($0)")
                         : L("No hooks. .sample files aren’t counted.") } ?? L("No hooks. .sample files aren’t counted."))
                         .foregroundStyle(.secondary)
                 }
@@ -361,7 +361,7 @@ struct HooksLFSPage: View {
             }
             Section {
                 if model.lfs {
-                    Text(model.lfsFiles.map { "Installed. \($0) files are in LFS." } ?? "Installed (filter.lfs is set)")
+                    Text(model.lfsFiles.map { L("Installed. %ld files are in LFS.", Int($0)) } ?? "Installed (filter.lfs is set)")
                 } else {
                     Text("Not installed. Install git-lfs on the host and run git lfs install.")
                         .foregroundStyle(model.lfsPatterns.isEmpty ? Color.secondary : Color.orange)
@@ -462,7 +462,7 @@ private struct HookScriptView: View {
                 }
             }
         }
-        .confirmationDialog("Discard your changes to \(name)?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+        .confirmationDialog(L("Discard your changes to %@?", name), isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button(L("Discard Changes"), role: .destructive) { close() }
         }
         .onAppear {

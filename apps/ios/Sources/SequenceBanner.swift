@@ -138,7 +138,7 @@ final class SequenceBanner: UIView {
     /// 標準エラー）だけを 2 行目に。
     func showDisconnected(host: String, reason: String) {
         disconnected = true
-        let heading = "Lost connection to \(host)"
+        let heading = L("Lost connection to %@", "\(host)")
         var reason = reason
         if reason.hasPrefix(heading) {
             let rest = reason.dropFirst(heading.count)
@@ -164,7 +164,7 @@ final class SequenceBanner: UIView {
         detail.text = Self.detail(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers.count)
         self.withoutMarkers = withoutMarkers
         markResolved.superview?.isHidden = withoutMarkers.isEmpty
-        markResolved.configuration?.title = "Mark \(withoutMarkers.count) Without Markers Resolved"
+        markResolved.configuration?.title = L("Mark %ld Without Markers Resolved", Int(withoutMarkers.count))
         // コンフリクトを解くときと、edit で止めたとき（Split で分けてコミットする）に。macOS はサイドバーに Working Copy が
         // いつも見えるのでコンフリクトのときだけだが、iPhone では History から 1 段戻らないと見えない。
         workingCopy.isHidden = conflicts == 0 && sequence.editing != true
@@ -183,13 +183,13 @@ final class SequenceBanner: UIView {
     static func title(_ s: SequenceInfo) -> String {
         let from = s.merging.map { ListFormatter.localizedString(byJoining: $0) } ?? s.from
         let title = switch (s.kind, s.branch, s.onto ?? from) {
-        case let ("rebase", branch?, onto?): "Rebasing \(branch) onto \(onto)"
-        case let ("merge", branch?, from?): "Merging \(from) into \(branch)"
-        case let ("cherry-pick", branch?, _): "Cherry-picking into \(branch)"
-        case let ("squash", branch?, from?): "Squashing \(from) into \(branch)"
+        case let ("rebase", branch?, onto?): L("Rebasing %@ onto %@", "\(branch)", "\(onto)")
+        case let ("merge", branch?, from?): L("Merging %@ into %@", "\(from)", "\(branch)")
+        case let ("cherry-pick", branch?, _): L("Cherry-picking into %@", "\(branch)")
+        case let ("squash", branch?, from?): L("Squashing %@ into %@", "\(from)", "\(branch)")
         case ("squash", _, _): L("Squash in progress")
-        case let ("revert", branch?, _): "Reverting in \(branch)"
-        case let ("am", branch?, _): "Applying patches to \(branch)"
+        case let ("revert", branch?, _): L("Reverting in %@", "\(branch)")
+        case let ("am", branch?, _): L("Applying patches to %@", "\(branch)")
         case ("am", _, _): L("Applying patches")
         case ("rebase", _, _): L("Rebase in progress")
         case ("merge", _, _): L("Merge in progress")
@@ -197,7 +197,7 @@ final class SequenceBanner: UIView {
         default: L("Revert in progress")
         }
         guard let current = s.current, let total = s.total else { return title }
-        return "\(title) · step \(current) of \(total)"
+        return "\(title) · " + L("step %ld of %ld", Int(current), Int(total))
     }
 
     static func canRetryThreeWay(_ s: SequenceInfo, conflicts: Int) -> Bool {
@@ -211,9 +211,9 @@ final class SequenceBanner: UIView {
             return "The command \(subject ?? "") failed. Fix the problem, then Continue."
         }
         if conflicts > 0 {
-            let files = conflicts == 1 ? "1 file has conflicts" : "\(conflicts) files have conflicts"
-            let none = withoutMarkers > 0 ? " (\(withoutMarkers) without markers)" : ""
-            return "\(files)\(subject.map { " at \($0)" } ?? "")\(none). Resolve them in Working Copy, then Continue."
+            let files = L("%ld files have conflicts", Int(conflicts))
+            let none = withoutMarkers > 0 ? L(" (%ld without markers)", Int(withoutMarkers)) : ""
+            return files + (subject.map { L(" at %@", $0) } ?? "") + none + L(". Resolve them in Working Copy, then Continue.")
         }
         if s.editing == true {
             return "Stopped to edit \(subject ?? ""). Change files or amend the commit, then Continue."
