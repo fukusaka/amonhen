@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 import Security
 
 /// iPhone・iPad と Mac のペアリング（docs/ios.md の「Pairing with a Mac」）。
@@ -233,15 +234,25 @@ public enum Pairing {
     static func withTimeout<T: Sendable>(_ seconds: TimeInterval, onTimeout: @escaping @Sendable () -> Void = {},
                                          message: String = "The Mac didn’t answer",
                                          _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
+        // `onTimeout` で終わった `work` の答え（取り消しのエラーなど）が先に届いても、時間切れとして返す。
+        let timedOut = OSAllocatedUnfairLock(initialState: false)
+        return try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask { try await work() }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                timedOut.withLock { $0 = true }
                 onTimeout()
                 throw Failure(message)
             }
             defer { group.cancelAll() }
-            return try await group.next()!
+            do {
+                let value = try await group.next()!
+                if timedOut.withLock({ $0 }) { throw Failure(message) }
+                return value
+            } catch {
+                if timedOut.withLock({ $0 }) { throw Failure(message) }
+                throw error
+            }
         }
     }
 
