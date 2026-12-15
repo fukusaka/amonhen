@@ -46,7 +46,8 @@ struct ProgramsPage: View {
         }
         .sheet(isPresented: $browsingGit) {
             HostFilePicker(repository: model.repository, title: L("Program on %@", model.host ?? ""), host: model.host,
-                           current: git?.chosen ?? found["git"]?.first?.path ?? "", prompt: L("Choose the program on the host.")) { value in
+                           current: git?.chosen ?? found["git"]?.first?.path ?? "", prompt: L("Choose the program on the host."),
+                           executables: true, places: HostFilePicker.programPlaces) { value in
                 setGit(value)
             }
         }
@@ -162,7 +163,8 @@ private struct ConfigProgramRow: View {
         .sheet(isPresented: $browsing) {
             HostFilePicker(repository: model.repository, title: L("Program on %@", model.host ?? ""), host: model.host,
                            current: current.isEmpty ? candidates.first?.path ?? "" : current,
-                           prompt: L("Choose the program on the host.")) { set($0) }
+                           prompt: L("Choose the program on the host."), executables: true,
+                           places: HostFilePicker.programPlaces) { set($0) }
         }
     }
 
