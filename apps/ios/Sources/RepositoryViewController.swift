@@ -736,6 +736,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     @objc func keyAppSettings() {
         let settings = AppSettingsViewController()
         settings.repository = repository
+        settings.repositoryHost = URL(string: location)?.host
         present(UINavigationController(rootViewController: settings), animated: true)
     }
     /// 左の列（ブランチの一覧）を出す・隠す。

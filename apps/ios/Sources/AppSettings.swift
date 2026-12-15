@@ -63,6 +63,10 @@ enum AppSettings {
 final class AppSettingsViewController: UITableViewController {
     /// 開いているリポジトリ（AI の Try で SSH 先の CLI を動かす）。
     var repository: Repository?
+    /// そのリポジトリの SSH 先（AI の CLI の場所と版を出す）。
+    var repositoryHost: String?
+    /// 選んだ AI の CLI の、リポジトリの SSH 先での場所と版（macOS の Settings > AI と同じ）。読んでいなければ nil。
+    private var cliInfo: (cli: AssistantCLI, text: String)?
     private enum Row: CaseIterable { case autoBookmark }
     private let general: [Row] = [.autoBookmark]
     /// SSH Hosts の節（macOS の Settings > SSH Hosts の一覧）。
@@ -211,12 +215,36 @@ final class AppSettingsViewController: UITableViewController {
         ][section]
     }
 
-    /// AI の節の説明: 選んだものが使えなければその理由。
+    /// AI の節の説明: 選んだものが使えなければその理由。CLI ならリポジトリの SSH 先での場所と版も。
     private var aiFooter: String {
-        switch AssistSettings.assistant {
-        case .none: L("Explains commits, hunks and conflicts, and suggests commit messages.")
-        case .apple: AppleModel.unavailableReason ?? L("Runs on this device; nothing is sent out.")
-        case .claude, .codex: L("Runs the CLI on the repository’s SSH host, signed in there. The repository’s content goes to the service the CLI uses.")
+        let current = AssistSettings.assistant
+        switch current {
+        case .none: return L("Explains commits, hunks and conflicts, and suggests commit messages.")
+        case .apple: return AppleModel.unavailableReason ?? L("Runs on this device; nothing is sent out.")
+        case .claude, .codex:
+            let about = L("Runs the CLI on the repository’s SSH host, signed in there. The repository’s content goes to the service the CLI uses.")
+            guard let info = cliInfo, info.cli == current else {
+                loadCLIInfo()
+                return about
+            }
+            return about + "\n\n" + info.text
+        }
+    }
+
+    /// 選んだ CLI を、開いているリポジトリの SSH 先で探し、場所と版を読む（macOS の Settings > AI の場所と版）。
+    /// リポジトリの外から開いた Settings では読まない（どの SSH 先かが決まらない）。
+    private var loadingCLI: AssistantCLI?
+    private func loadCLIInfo() {
+        let cli = AssistSettings.assistant
+        guard let repository, cli == .claude || cli == .codex, loadingCLI != cli else { return }
+        loadingCLI = cli
+        let host = repositoryHost ?? "SSH host"
+        Task { [weak self] in
+            let text = await Task.detached { HostConnectionView.describe(cli, on: repository) }.value
+            guard let self else { return }
+            self.loadingCLI = nil
+            self.cliInfo = (cli, "\(host): " + text)
+            self.tableView.reloadSections([Self.aiSection], with: .none)
         }
     }
 
