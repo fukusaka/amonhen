@@ -663,6 +663,52 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.fitBanner() }
     }
 
+    // MARK: - メニューバーとキーの届け先
+
+    /// メニューバーの項目とキーは first responder から順に呼び先を探すので、何も選ばれていない（開いた直後、
+    /// 文字の欄やシートを閉じた後）と、どれも届かない。そのときはこの画面が受ける（macOS の窓と同じく、
+    /// いつも届く）。
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if focusObservers.isEmpty {
+            let center = NotificationCenter.default
+            let names = [UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification,
+                         UIWindow.didBecomeKeyNotification, UIScene.didActivateNotification]
+            focusObservers = names.map { name in
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.takeKeysSoon() }
+                }
+            }
+        }
+        takeKeysSoon()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        focusObservers.forEach(NotificationCenter.default.removeObserver)
+        focusObservers = []
+    }
+
+    override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        super.dismiss(animated: flag) { [weak self] in
+            completion?()
+            self?.takeKeysSoon()
+        }
+    }
+
+    private var focusObservers: [any NSObjectProtocol] = []
+
+    /// 次の回で、窓に first responder がなければこの画面がなる（閉じる途中の欄・シートが手放すのを待つ）。
+    private func takeKeysSoon() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = view.window, window.isKeyWindow, presentedViewController == nil,
+                  UIResponder.current == nil else { return }
+            becomeFirstResponder()
+        }
+    }
+
     /// 帯の高さだけ中身の safe area を縮める。出し入れと回転のときに測る（配置のたびに測ると、safe area を変える
     /// たびに配置し直して回り続ける）。
     private func fitBanner() {
