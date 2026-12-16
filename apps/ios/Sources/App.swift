@@ -189,3 +189,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// 窓をいくつも開けるか（iPad。iPhone は 1 つ）。
     static var canOpenWindows: Bool { UIApplication.shared.supportsMultipleScenes && UIDevice.current.userInterfaceIdiom == .pad }
 }
+
+extension UIResponder {
+    private nonisolated(unsafe) static weak var found: UIResponder?
+
+    /// 今の first responder（ないときは nil）。呼び先なしの操作を送り、受けたものを覚える。
+    static var current: UIResponder? {
+        found = nil
+        UIApplication.shared.sendAction(#selector(noteFirstResponder), to: nil, from: nil, for: nil)
+        return found
+    }
+
+    @objc private func noteFirstResponder() { UIResponder.found = self }
+}
