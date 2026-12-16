@@ -42,7 +42,10 @@ export class DaemonController implements vscode.Disposable {
     try {
       if (message.type === 'daemonStart') {
         await startDaemon(daemon);
-        if ((await daemonConnections()).some((c) => c.closed)) this.reconnect();
+        // 切れたつながりがあるか、開いたつながりが 1 つもなければ、つなぎ直す。Stop の後に頼んだ読み込みが
+        // 止まりかけの daemon につないで失敗すると、切れたつながりは一覧から消えている
+        const connections = await daemonConnections();
+        if (connections.some((c) => c.closed) || !connections.some((c) => !c.closed)) this.reconnect();
       } else {
         await controlDaemon(daemon, 'stop');
       }
