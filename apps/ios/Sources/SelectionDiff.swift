@@ -175,6 +175,32 @@ final class SelectionDiffViewController: UITableViewController {
         return cell
     }
 
+    /// 見出しのファイルのパス（つながらない選択の「パス — 短い ID」、名前を変えた「前 → 後」から）。
+    static func path(of name: String) -> String {
+        var path = name
+        if let dash = path.range(of: " — ", options: .backwards) { path = String(path[..<dash.lowerBound]) }
+        if let arrow = path.range(of: " → ") { path = String(path[arrow.upperBound...]) }
+        return path
+    }
+
+    /// 差分の前と後のコミット（プレビューの画像と VectorDrawable の色を読む版）。コミットごとに並べたときは
+    /// 決まらないので nil。共通の祖先からのときは後だけが決まる。
+    private func revisions() -> (base: Data?, tip: Data)? {
+        guard let newest = commits.first?.id, let oldest = commits.last?.id else { return nil }
+        let hex = { (id: Data) in id.map { String(format: "%02x", $0) }.joined() }
+        switch kind {
+        case .range?:
+            return ((try? repository.resolveCommit(hex(oldest) + "^")).flatMap { Data(hex: $0) }, newest)
+        case .pair?:
+            switch pair {
+            case .forward: return (oldest, newest)
+            case .reverse: return (newest, oldest)
+            case .mergeBase: return (nil, newest)
+            }
+        default: return nil
+        }
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch Section(rawValue: indexPath.section)! {
@@ -184,6 +210,24 @@ final class SelectionDiffViewController: UITableViewController {
             guard let stacked else { return }
             // macOS と同じく全ファイルを縦に並べ、押したファイルの見出しから見せる。
             let index = indexPath.row, count = files.count, repository = repository
+            // 画像・SVG・Markdown・VectorDrawable は 1 つのファイルの画面で前後を絵や整形で見せる（コミットと同じ。
+            // macOS の差分のプレビュー）。差分はこのファイルだけを開き、ほかは見出しだけにする。
+            let path = Self.path(of: files[index].name)
+            if CommitTreeViewController.previewable(path) {
+                let page = DiffViewController(path: path, label: files[index].name) {
+                    try stacked.setContext(index, 3, in: repository)
+                    return stacked.view(collapsed: (0..<count).map { $0 != index })
+                }
+                page.imageBlobs = {
+                    try? stacked.setContext(index, 3, in: repository)
+                    return (stacked.blob(index, after: false), stacked.blob(index, after: true))
+                }
+                if let (base, tip) = revisions() {
+                    page.previewImage = CommitTreeViewController.fileReader(repository: repository, commit: tip)
+                    if let base { page.drawableSource = CommitTreeViewController.drawableSource(repository: repository, commit: tip, base: base) }
+                }
+                return navigationController?.pushViewController(page, animated: true) ?? ()
+            }
             let page = DiffViewController(path: "\(commits.count) Commits", label: "\(count) Changed Files") {
                 // まだ差分を取っていないファイル（ファイルの多い選択）なら、ここで取る。
                 for file in 0..<count { try stacked.setContext(file, 3, in: repository) }
