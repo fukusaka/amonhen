@@ -464,6 +464,9 @@ final class HistoryViewController: UITableViewController {
         return (hex, chunk(for: row)?.subject(row: row) ?? String(hex.prefix(10)))
     }
 
+    /// メニューの Save as Patch…・Export Archive… の相手: 選んでいるコミット（新しい順）。
+    var menuCommits: [(hex: String, isMerge: Bool)] { selectedCommits.map { ($0.hex, $0.isMerge) } }
+
     /// 選んだ行（新しい順）とコミット。
     private var selectedCommits: [(row: Int, hex: String, isMerge: Bool)] {
         guard let history else { return [] }
@@ -796,23 +799,15 @@ final class HistoryViewController: UITableViewController {
         select(commit: id)
     }
 
-    /// 選んでいる行から、最初の親・最初の子へ（macOS と同じ ⌥⌘↓ / ⌥⌘↑）。
-    @objc private func goToParent() { goToRelated(parent: true) }
-    @objc private func goToChild() { goToRelated(parent: false) }
+    /// 選んでいる行から、最初の親・最初の子へ（macOS と同じ ⌥⌘↓ / ⌥⌘↑。キーはメニューバーの Navigate）。
+    func goToParent() { goToRelated(parent: true) }
+    func goToChild() { goToRelated(parent: false) }
 
     private func goToRelated(parent: Bool) {
         guard !isEditing, let row = tableView.indexPathForSelectedRow?.row, let id = history?.commitID(row: row) else { return }
         related(of: id.map { String(format: "%02x", $0) }.joined()) { [weak self] up, down in
             self?.goTo(parent ? up : down)
         }
-    }
-
-    override var keyCommands: [UIKeyCommand]? {
-        let parent = UIKeyCommand(title: L("Go to Parent"), action: #selector(goToParent), input: UIKeyCommand.inputDownArrow,
-                                  modifierFlags: [.command, .alternate])
-        let child = UIKeyCommand(title: L("Go to Child"), action: #selector(goToChild), input: UIKeyCommand.inputUpArrow,
-                                 modifierFlags: [.command, .alternate])
-        return (super.keyCommands ?? []) + [parent, child]
     }
 
     /// HEAD のコミットの行を選ぶ（macOS の Go to HEAD）。

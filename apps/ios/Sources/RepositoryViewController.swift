@@ -737,6 +737,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     /// 途中の操作の帯を出す・隠す。
     private func showSequence(_ sequence: SequenceInfo?, conflicts: Int, withoutMarkers: [String]) {
+        inSequence = sequence != nil
         sidebar.show(conflicts: conflicts)
         if let sequence { banner.show(sequence, conflicts: conflicts, withoutMarkers: withoutMarkers) }
         banner.isHidden = sequence == nil && !banner.disconnected
@@ -799,6 +800,83 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         settings.repositoryHost = URL(string: location)?.host
         present(UINavigationController(rootViewController: settings), animated: true)
     }
+    /// merge・rebase・cherry-pick などの途中か（メニューの Continue・Skip・Abort を押せるか）。
+    private var inSequence = false
+
+    @objc func keyForcePush() { actions.push(force: true) }
+    @objc func keyNewOrphanBranch() { actions.newOrphanBranch() }
+    @objc func keyRenameBranch() {
+        guard let branch = actions.currentBranch else { return }
+        actions.renameBranch(branch)
+    }
+    @objc func keyCleanUpBranches() { actions.cleanUpBranches() }
+    @objc func keyNewWorktree() { actions.newWorktree() }
+    @objc func keyPruneWorktrees() { actions.pruneWorktrees() }
+    @objc func keyAddRemote() { actions.editRemote(nil) }
+    @objc func keyAddSubmodule() { actions.addSubmodule() }
+    @objc func keyUpdateSubmodules() { actions.updateSubmodules([]) }
+    @objc func keyAddSubtree() { actions.addSubtree() }
+    /// 今のブランチを、最後に書き換える前の版と比べる（macOS の Compare with Previous Version）。
+    @objc func keyCompareWithPrevious() { actions.onRangeDiff?(nil, actions.currentBranch) }
+    @objc func keyContinue() { actions.continueSequence() }
+    @objc func keySkip() { actions.skipStep() }
+    @objc func keyAbort() { actions.abortSequence() }
+    @objc func keyDeleteIgnoredFiles() { actions.deleteIgnoredFiles() }
+    @objc func keyCreatePullRequest() {
+        guard let branch = actions.currentBranch else { return }
+        actions.createPullRequest(from: branch)
+    }
+    @objc func keyOpenOnGitHub() { actions.openOnGitHub(branch: actions.currentBranch) }
+    @objc func keyTranslateMessage() { details.translateMessage() }
+    @objc func keyGoToParent() {
+        showMiddle(.history)
+        history.goToParent()
+    }
+    @objc func keyGoToChild() {
+        showMiddle(.history)
+        history.goToChild()
+    }
+    /// Commit メニュー（macOS と同じ）。Working Copy を出してから行う。
+    @objc func keyCommit() {
+        showMiddle(.workingCopy)
+        workingCopy.commitFromMenu()
+    }
+    @objc func keyCommitAndPush() {
+        showMiddle(.workingCopy)
+        workingCopy.commitFromMenu(thenPush: true)
+    }
+    @objc func keyStageAll() { workingCopy.stageAllFromMenu() }
+    /// History で選んでいるコミットをパッチにする（マージは除く。古い順）。
+    @objc func keySavePatch() {
+        let hexes = history.menuCommits.filter { !$0.isMerge }.map(\.hex)
+        guard !hexes.isEmpty else { return }
+        actions.savePatches(hexes.reversed())
+    }
+    /// History で 1 つ選んでいればそのコミット、なければ HEAD を書き出す（macOS と同じ）。
+    @objc func keyExportArchive() {
+        let selected = history.menuCommits
+        if middle.viewControllers.first === history, selected.count == 1 {
+            actions.exportArchive(commit: selected[0].hex, label: String(selected[0].hex.prefix(7)))
+        } else {
+            actions.exportArchive(commit: "HEAD", label: actions.currentBranch ?? "HEAD")
+        }
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(keyContinue), #selector(keySkip), #selector(keyAbort): inSequence
+        case #selector(keyRenameBranch), #selector(keyCompareWithPrevious): actions.currentBranch != nil
+        case #selector(keyCreatePullRequest): actions.gitHub?.target != nil && actions.currentBranch != nil
+        case #selector(keyOpenOnGitHub): actions.gitHub != nil
+        case #selector(keyAddSubtree): sidebar.subtreesAvailable
+        case #selector(keyTranslateMessage): details.canTranslate
+        case #selector(keySavePatch): history.menuCommits.contains { !$0.isMerge }
+        case #selector(keyCommit), #selector(keyCommitAndPush): workingCopy.canCommit
+        case #selector(keyStageAll): workingCopy.canStageAll
+        default: super.canPerformAction(action, withSender: sender)
+        }
+    }
+
     /// 左の列（ブランチの一覧）を出す・隠す。
     /// AI の欄を開け閉めする（macOS の View > Show AI、⌥⌘0）。
     @objc func keyShowAssistant() {
@@ -833,6 +911,8 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         super.validate(command)
         switch command.action {
         case #selector(keyWrapLongLines): command.state = DiffWrap.on ? .on : .off
+        case #selector(keyTranslateMessage):
+            command.title = details.showsTranslation ? L("Show Original") : L("Show the Message Translated")
         case #selector(keyShowSidebar):
             command.state = [.twoBesideSecondary, .twoOverSecondary, .twoDisplaceSecondary].contains(displayMode) ? .on : .off
         default: break
@@ -1406,7 +1486,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     /// subtree（`git subtree` で取り込んだフォルダ）と、SSH 先の git に subtree があるか。
     private var subtrees: [SubtreeInfo] = []
-    private var subtreesAvailable = false
+    private(set) var subtreesAvailable = false
 
     /// Subtrees（あるときだけ見出しごと出す。macOS と同じ）。
     private func applySubtrees() {
@@ -2912,7 +2992,9 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         }
     }
 
-    private var canTranslate: Bool { appleTranslation != nil && info != nil && !stash }
+    var canTranslate: Bool { appleTranslation != nil && info != nil && !stash }
+    /// 訳を出しているか（メニューの題を Show Original にする）。
+    var showsTranslation: Bool { translation != nil }
 
     private func resetTranslation() {
         translationTask?.cancel()
@@ -2946,14 +3028,6 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             translation = result
             tableView.reloadData()
         }
-    }
-
-    override var keyCommands: [UIKeyCommand]? {
-        guard canTranslate else { return super.keyCommands }
-        let command = UIKeyCommand(
-            title: translation == nil ? L("Show the Message Translated") : L("Show Original"),
-            action: #selector(translateMessage), input: "t", modifierFlags: [.command, .control])
-        return (super.keyCommands ?? []) + [command]
     }
 
     private var body: String? {
