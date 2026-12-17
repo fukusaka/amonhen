@@ -111,7 +111,8 @@ struct HostConnectionView: View {
         .sheet(isPresented: $choosingEngine) {
             HostFilePicker(repository: repository, title: L("Engine on %@", authority), host: nil,
                            current: engineChoice.flatMap { Session.isAbsoluteHostPath($0) ? $0 : nil } ?? "~/.local/share/amonhen",
-                           prompt: L("Choose amonhen on the host. It must be this build."), absolute: true) { path in
+                           prompt: L("Choose amonhen on the host. It must be this build."), absolute: true,
+                           executables: true) { path in
                 guard Session.isAbsoluteHostPath(path) else { return }
                 engineChoice = path
                 Session.setEngine(path, for: authority)
