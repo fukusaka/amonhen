@@ -29,6 +29,11 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private var treeRows: [String: (depth: Int, folder: String?)] = [:]
     /// たたんだフォルダの行（起動の間だけ覚える）。
     private var collapsed: Set<String> = []
+    /// 見せる範囲（macOS の Repositories の左の木: すべて・お気に入り・場所・グループ）。
+    private enum Scope: Equatable {
+        case all, favorites, host(String), group(String)
+    }
+    private var scope = Scope.all
 
     init(initial: String? = nil) {
         self.initial = initial
@@ -104,6 +109,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 UIMenu(options: .displayInline, children: [SceneDelegate.newWindowAction].compactMap { $0 }),
             ])),
             sortButton(),
+            scopeButton(),
             UIBarButtonItem(title: L("Settings"), image: UIImage(systemName: "gearshape"),
                             primaryAction: UIAction { [weak self] _ in
                                 self?.present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
@@ -310,6 +316,84 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         return item
     }
 
+    /// 見せる範囲を選ぶメニュー（macOS の左の木に当たる。場所は SSH のホストとペアリングした Mac ごと）。
+    private func scopeButton() -> UIBarButtonItem {
+        let item = UIBarButtonItem(title: L("Show"), image: UIImage(systemName: "line.3.horizontal.decrease.circle"), menu: nil)
+        item.menu = UIMenu(title: L("Show"), children: [UIDeferredMenuElement.uncached { [weak self] provide in
+            guard let self else { return provide([]) }
+            func action(_ title: String, _ image: String, _ scope: Scope) -> UIAction {
+                UIAction(title: title, image: UIImage(systemName: image), state: scope == self.scope ? .on : .off) { [weak self] _ in
+                    self?.setScope(scope)
+                }
+            }
+            let store = Bookmarks.shared
+            var menus: [UIMenuElement] = [UIMenu(options: .displayInline, children: [
+                action(L("All"), "tray.full", .all), action(L("Favorites"), "star", .favorites),
+            ])]
+            let hosts = self.knownHosts()
+            if !hosts.isEmpty {
+                menus.append(UIMenu(title: L("Places"), options: .displayInline,
+                                    children: hosts.map { action($0, "network", .host($0)) }))
+            }
+            if !store.groups.isEmpty {
+                menus.append(UIMenu(title: L("Groups"), options: .displayInline,
+                                    children: store.groups.map { action($0, "folder", .group($0)) }))
+            }
+            provide(menus)
+        }])
+        return item
+    }
+
+    private func setScope(_ scope: Scope) {
+        self.scope = scope
+        navigationItem.title = switch scope {
+        case .all: "Repositories"
+        case .favorites: L("Favorites")
+        case .host(let host), .group(let host): host
+        }
+        reloadList()
+    }
+
+    private static func host(_ path: String) -> String? { URL(string: path)?.host }
+
+    /// 場所の候補: ブックマーク・最近・探すフォルダのホストと、ペアリングした Mac。
+    private func knownHosts() -> [String] {
+        let store = Bookmarks.shared
+        let paths = store.items.map(\.path) + store.recent.map(\.path) + store.scanRoots.map(\.path)
+        let hosts = Set(paths.compactMap(Self.host) + PairedMacs.shared.macs.map(\.host))
+        return hosts.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// すべて以外の範囲の節。場所は、そのホストの探すフォルダごとの木と、それ以外をフォルダごとに（macOS の場所の木）。
+    private func scopedSections() {
+        let store = Bookmarks.shared
+        switch scope {
+        case .all: return
+        case .favorites:
+            sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))]
+        case .group(let group):
+            groupSections[0] = group
+            sections = [(group, sorted(store.items.filter { $0.group == group }.map(\.path)))]
+        case .host(let host):
+            sections = []
+            let roots = store.scanRoots.filter { Self.host($0.path) == host }
+            for root in roots {
+                scanSections[sections.count] = root.path
+                sections.append((Bookmarks.detail(root.path), tree(store.found[root.path] ?? [], under: root.path)))
+            }
+            let mac = PairedMacs.shared.macs.first { $0.host == host }?.repositories ?? []
+            var seen = Set<String>()
+            let others = (store.items.map(\.path) + store.recent.map(\.path) + mac).filter { path in
+                (Self.host(path) == host || mac.contains(path)) && seen.insert(path).inserted
+                    && !roots.contains { path == $0.path || path.hasPrefix($0.path + "/") }
+            }
+            let folders = Dictionary(grouping: others) { ((URL(string: $0)?.path ?? $0) as NSString).deletingLastPathComponent }
+            for folder in folders.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+                sections.append((host + ":" + folder, sorted(folders[folder]!)))
+            }
+        }
+    }
+
     private func sorted(_ paths: [String]) -> [String] {
         let store = Bookmarks.shared
         switch sortOrder {
@@ -342,7 +426,11 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         treeRows = [:]
         groupSections = [:]
         macSections = [:]
-        if query.isEmpty {
+        if case .group(let group) = scope, !store.groups.contains(group) { scope = .all }
+        if query.isEmpty, scope != .all {
+            scanSections = [:]
+            scopedSections()
+        } else if query.isEmpty {
             // お気に入り、グループ（空でも出す。macOS のサイドバーと同じ）、グループのないブックマーク、最近。
             sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty }
             for group in store.groups {
