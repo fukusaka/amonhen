@@ -249,9 +249,9 @@ final class AppSettingsViewController: UITableViewController {
     }
 
     /// AI の節の行。会話の出し方は iPad だけ（iPhone はいつもシート）。
-    private enum AIRow { case assistant, model, language, prompts, layout, forget, deleteConversations }
+    private enum AIRow { case assistant, model, translation, language, prompts, layout, forget, deleteConversations }
     private var aiRows: [AIRow] {
-        [.assistant, .model, .language, .prompts] + (traitCollection.userInterfaceIdiom == .pad ? [.layout] : [])
+        [.assistant, .model, .translation, .language, .prompts] + (traitCollection.userInterfaceIdiom == .pad ? [.layout] : [])
             + [.forget, .deleteConversations]
     }
 
@@ -290,9 +290,18 @@ final class AppSettingsViewController: UITableViewController {
                 let chosen = AssistSettings.model(current)
                 menu(L("Model"), models.map { ($0.title, $0.id == chosen) }) { AssistSettings.setModel(models[$0].id, for: current) }
             }
+        case .translation:
+            // メッセージの翻訳に使うもの（macOS の Settings > AI の Translation）。
+            let engines = TranslationEngine.allCases
+            let chosen = AssistSettings.translationEngine
+            menu(L("Translate messages with"), engines.map { ($0.title, $0 == chosen) }) { AssistSettings.translationEngine = engines[$0] }
+            if chosen == .ai, !Translator.aiAvailable {
+                content.secondaryText = L("No AI is available. Apple Translation is used instead.")
+                content.secondaryTextProperties.color = .systemRed
+            }
         case .language:
             let languages = ["日本語", "English"]
-            menu(L("Language"), languages.map { ($0, $0 == AssistSettings.language) }) { AssistSettings.language = languages[$0] }
+            menu(L("Language for translations and explanations"), languages.map { ($0, $0 == AssistSettings.language) }) { AssistSettings.language = languages[$0] }
         case .prompts:
             content.text = L("Prompts")
             cell.accessoryType = .disclosureIndicator

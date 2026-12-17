@@ -5,8 +5,29 @@ import UIKit
 import Translation
 #endif
 
-/// コミットメッセージの翻訳（macOS の View > Show the Message Translated）。iOS では Apple の翻訳（iOS 18 から、
-/// 端末の中だけで訳す）で訳し、結果はコミットの詳細の原文の箇所に出す。分け方・戻し方は macOS と同じ。
+/// コミットメッセージの翻訳に使うもの（macOS と同じ）。Apple の翻訳（iOS 18 から、端末の中だけで訳す）か、
+/// 設定の AI で選んだ AI。
+enum TranslationEngine: String, CaseIterable {
+    case apple, ai
+
+    var title: String {
+        switch self {
+        case .apple: L("Apple Translation")
+        case .ai: L("The AI Above")
+        }
+    }
+}
+
+extension AssistSettings {
+    /// 翻訳に使うもの（既定は Apple の翻訳。macOS と同じ）。
+    static var translationEngine: TranslationEngine {
+        get { UserDefaults.standard.string(forKey: "translationEngine").flatMap(TranslationEngine.init) ?? .apple }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "translationEngine") }
+    }
+}
+
+/// コミットメッセージの翻訳（macOS の View > Show the Message Translated）。Apple の翻訳か AI で訳し、結果は
+/// コミットの詳細の原文の箇所に出す。分け方・戻し方は macOS と同じ。
 enum Translator {
     struct Failure: Error, CustomStringConvertible { let description: String }
 
@@ -15,11 +36,52 @@ enum Translator {
         if #available(iOS 18.0, *) { true } else { false }
     }
 
-    /// 訳す先の言語（端末の言語の設定の先頭）。
+    /// 使える AI があるか（端末のモデルは使えるとき、CLI は選んであれば）。
+    @MainActor static var aiAvailable: Bool {
+        switch AssistSettings.assistant {
+        case .none: false
+        case .apple: AppleModel.unavailableReason == nil
+        default: true
+        }
+    }
+
+    /// 実際に使うもの。選んだものが使えなければもう一方、どちらも使えなければ nil（訳すボタンを出さない）。
+    @MainActor static var engine: TranslationEngine? {
+        switch AssistSettings.translationEngine {
+        case .apple: supported ? .apple : aiAvailable ? .ai : nil
+        case .ai: aiAvailable ? .ai : supported ? .apple : nil
+        }
+    }
+
+    /// 訳す先の言語。設定の「翻訳・解説の言語」を言語に読み替える（macOS と同じ）。読み替えられなければ
+    /// 端末の言語の設定の先頭。
     static var targetLanguage: Locale.Language {
+        if let language = resolveLanguage(AssistSettings.language) { return language }
         let preferred = Locale.preferredLanguages.first.map { Locale.Language(identifier: $0) } ?? Locale.current.language
         // 地域（ja-JP の JP）は付けない（地域付きの組は「訳せない」と答えることがある）。
         return Locale.Language(languageCode: preferred.languageCode, script: preferred.script)
+    }
+
+    /// 言語の名前（「日本語」「English」「ja」など）を言語に読み替える（macOS と同じ）。
+    nonisolated static func resolveLanguage(_ text: String) -> Locale.Language? {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        func key(_ s: String) -> String {
+            s.lowercased().replacingOccurrences(of: "（", with: "(").replacingOccurrences(of: "）", with: ")")
+                .replacingOccurrences(of: " ", with: "")
+        }
+        let wanted = key(name)
+        let ids = Locale.LanguageCode.isoLanguageCodes.map(\.identifier) + ["zh-Hans", "zh-Hant", "pt-BR", "pt-PT"]
+        if let id = ids.first(where: { key($0) == wanted || key($0.replacingOccurrences(of: "-", with: "_")) == wanted }) {
+            return Locale.Language(identifier: id)
+        }
+        let namers = [Locale.current, Locale(identifier: "en"), Locale(identifier: L10n.language ?? "en")]
+        for id in ids.reversed() {  // 文字の種類のある書き方（zh-Hans）を、ただの zh より先に見る
+            let own = Locale(identifier: id)
+            let names = (namers + [own]).compactMap { $0.localizedString(forIdentifier: id) }
+            if names.contains(where: { key($0) == wanted }) { return Locale.Language(identifier: id) }
+        }
+        return nil
     }
 
     // MARK: - メッセージを訳す単位に分ける
