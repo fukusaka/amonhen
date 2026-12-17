@@ -59,14 +59,14 @@ struct CommitHeaderRenderer {
 
     private let text = NSMutableAttributedString()
     private var body: [NSAttributedString.Key: Any] {
-        [.font: monospacedBody ? NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular) : NSFont.systemFont(ofSize: 12),
+        [.font: monospacedBody ? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) : NSFont.systemFont(ofSize: 13),
          .foregroundColor: NSColor.labelColor]
     }
     private let dim: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
     private let mono: [NSAttributedString.Key: Any] = [
         .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor,
     ]
-    private let subjectAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
+    private let subjectAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 14), .foregroundColor: NSColor.labelColor]
     private let refAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 11), .foregroundColor: NSColor.systemBlue]
 
     /// 本文を等幅で出すか（git の慣習の 72 桁の改行が崩れない）。

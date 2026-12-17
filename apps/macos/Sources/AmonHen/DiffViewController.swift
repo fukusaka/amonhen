@@ -3033,10 +3033,10 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         // 訳しているあいだと訳したあとは、件名の上の一行に状態と「原文に戻す」を出す（右上には置かない）。
         switch translation {
         case .working(let partial):
-            renderer.translation = partial
+            renderer.translation = partial.map { Translator.fold($0) }
             renderer.messageNote = (L("Translating…"), false)
         case .done(let text, let engine):
-            renderer.translation = text
+            renderer.translation = Translator.fold(text)
             renderer.messageNote = (L("Translated with %@", engine), false)
         case .failed(let message):
             renderer.messageNote = (message, true)
