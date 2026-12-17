@@ -10,6 +10,8 @@ struct Bookmark: Codable, Hashable {
     var favorite = false
     /// 色ラベル（`Bookmarks.colors` の名前）。
     var color: String?
+    /// この窓の背景（なければアプリの設定。macOS と同じ）。
+    var backdrop: BackdropSettings?
 }
 
 /// ブックマークと最近開いたリポジトリ。macOS と同じ形の `bookmarks.json`・`recent.json` を Application Support に

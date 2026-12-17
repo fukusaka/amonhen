@@ -634,6 +634,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             UIAction(title: L("Rename…"), image: UIImage(systemName: "pencil")) { [weak self] _ in self?.rename(path) },
             groupMenu(path, current: bookmark?.group),
             colors,
+            UIAction(title: L("Window Background…"), image: UIImage(systemName: "photo")) { [weak self] _ in
+                self?.showBackdrop(for: path)
+            },
         ]
         var keep: [UIMenuElement] = []
         if bookmark == nil {
@@ -649,6 +652,18 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let copy = UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path }
         return [UIMenu(options: .displayInline, children: open), UIMenu(options: .displayInline, children: edit),
                 UIMenu(options: .displayInline, children: keep), copy]
+    }
+
+    /// このリポジトリの窓の背景を、アプリの設定から変えるページ（macOS の Window Background…）。
+    private func showBackdrop(for path: String) {
+        weak var page: UIViewController?
+        let view = RepositoryBackdropView(location: path, title: Bookmarks.shared.displayName(path)) {
+            page?.dismiss(animated: true)
+        }
+        let host = UIHostingController(rootView: NavigationStack { view })
+        page = host
+        host.modalPresentationStyle = .formSheet
+        present(host, animated: true)
     }
 
     /// 行のグループ（macOS の一覧の Group）: なし・あるグループ・新しいグループ。
