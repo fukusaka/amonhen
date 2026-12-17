@@ -1396,12 +1396,18 @@ impl Operations for RemoteOperations {
         program: &str,
         args: &[String],
         input: &str,
+        stream: Option<&str>,
     ) -> Result<Option<amonhen_model::GhOutput>> {
         self.op(Op::Assistant {
             program: program.to_owned(),
             args: args.to_vec(),
             input: input.to_owned(),
+            stream: stream.map(str::to_owned),
         })
+    }
+
+    fn assistant_output(&self, stream: &str, from: u64) -> Result<(String, u64)> {
+        self.op(Op::AssistantOutput(stream.to_owned(), from))
     }
 
     fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {

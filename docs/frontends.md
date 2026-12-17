@@ -371,7 +371,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Resolve every file with AI | — | — | — | — | — | — | — | Designed in docs/ux.md (chapter 9), not built: the merge editor resolves one conflict at a time. |
 | Explain a conflict | ✓ | ✓ | — | — | — | — | ✓ |  |
 | First-time confirmation per repository and for repository prompts | ✓ | ✓ | — | — | — | — | ✓ |  |
-| Streamed and cached results | ✓ | ✓ | — | — | — | — | △ | iOS: Apple Intelligence streams; Claude Code and Codex answers arrive whole. Results are cached. |
+| Streamed and cached results | ✓ | ✓ | — | — | — | — | ✓ | iOS: Apple Intelligence and Claude Code stream (Claude Code’s output on the SSH host is read as it comes); Codex answers arrive whole, as on macOS. Results are cached. |
 
 ## 10. Activity
 

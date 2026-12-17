@@ -691,13 +691,23 @@ pub enum Command {
     },
     /// git を動かしている機械の AI の CLI（`program` は `claude` か `codex`）を、リポジトリのフォルダで `args` を
     /// 付けて動かし、`input` を標準入力に渡す（`info` は `gh` と同じ形）。ログインは CLI に任せる。SSH 先の
-    /// リポジトリなら SSH 先の CLI（iOS のアプリの AI のため）。
+    /// リポジトリなら SSH 先の CLI（iOS のアプリの AI のため）。`stream` の名前を渡すと、動いている間の標準出力を
+    /// `assistantOutput` で読める。
     Assistant {
         program: String,
         #[serde(default)]
         args: Vec<String>,
         #[serde(default)]
         input: String,
+        #[serde(default)]
+        stream: Option<String>,
+    },
+    /// `assistant` に `stream` の名前を渡して動かしている CLI の標準出力の、`from` バイト目から最後の改行までの
+    /// 行（`info`: `text`・`next`（次に読むときの `from`））。CLI が終わった後は空。
+    AssistantOutput {
+        stream: String,
+        #[serde(default)]
+        from: u64,
     },
     /// git を動かしている機械で `url` を `path`（まだないフォルダ。`~` はその機械のホームから）に clone する
     /// （`info`: `path`（clone した先の絶対パス））。`filter`・`depth`・`sparse`・`branch`・
@@ -3703,8 +3713,9 @@ impl Repository {
             .workdir
             .map(|w| w.to_string_lossy().into_owned())
             .unwrap_or_default();
-        // Activity が数秒ごとに読む問い合わせ（daemon の記録、キャッシュの書き込み）は、記録しない（一覧がそれで埋まる）。
-        if name == "remoteActivity" || name == "historyCache" {
+        // Activity が数秒ごとに読む問い合わせ（daemon の記録、キャッシュの書き込み）と、AI の CLI の出力を流すときの
+        // 問い合わせは、記録しない（一覧がそれで埋まる）。
+        if name == "remoteActivity" || name == "historyCache" || name == "assistantOutput" {
             return self.run(command);
         }
         amonhen_model::activity::track("command", &repo, name, || self.run(command))
@@ -5284,12 +5295,21 @@ impl Repository {
                     ..Default::default()
                 })
             }
+            Command::AssistantOutput { stream, from } => {
+                let (text, next) = ops.assistant_output(&stream, from)?;
+                Ok(Response {
+                    ok: true,
+                    info: Some(serde_json::json!({ "text": text, "next": next })),
+                    ..Default::default()
+                })
+            }
             Command::Assistant {
                 program,
                 args,
                 input,
+                stream,
             } => {
-                let info = match ops.assistant(&program, &args, &input)? {
+                let info = match ops.assistant(&program, &args, &input, stream.as_deref())? {
                     Some(out) => serde_json::json!({
                         "found": true,
                         "status": out.status,

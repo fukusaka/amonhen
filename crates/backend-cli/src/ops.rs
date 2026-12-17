@@ -1602,8 +1602,9 @@ impl Operations for Git {
         program: &str,
         args: &[String],
         input: &str,
+        stream: Option<&str>,
     ) -> Result<Option<amonhen_model::GhOutput>> {
-        use std::io::Write;
+        use std::io::{Read, Write};
         // 動かせるのは AI の CLI だけ（任意のプログラムは動かさない）。
         if program != "claude" && program != "codex" {
             return Err(tr!("Unknown AI command: {program}", program = program).into());
@@ -1639,12 +1640,46 @@ impl Operations for Git {
         let writer = std::thread::spawn(move || {
             let _ = stdin.write_all(input.as_bytes());
         });
-        let out = child.wait_with_output()?;
+        let Some(stream) = stream else {
+            let out = child.wait_with_output()?;
+            let _ = writer.join();
+            return Ok(Some(amonhen_model::GhOutput {
+                status: out.status.code(),
+                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            }));
+        };
+        // 流すとき: 届いた分から `assistant_output` に足す（読む側は別の要求で、そこまでの行を読む）。
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        let mut stderr = child.stderr.take().expect("piped stderr");
+        let errors = std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stderr.read_to_end(&mut text);
+            text
+        });
+        amonhen_model::assistant_output::begin(stream);
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 8192];
+        let read = loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) => break Ok(()),
+                Ok(n) => {
+                    out.extend_from_slice(&chunk[..n]);
+                    amonhen_model::assistant_output::append(stream, &chunk[..n]);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => break Err(e),
+            }
+        };
+        amonhen_model::assistant_output::end(stream);
+        let status = child.wait();
         let _ = writer.join();
+        let errors = errors.join().unwrap_or_default();
+        read?;
         Ok(Some(amonhen_model::GhOutput {
-            status: out.status.code(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            status: status?.code(),
+            stdout: String::from_utf8_lossy(&out).into_owned(),
+            stderr: String::from_utf8_lossy(&errors).into_owned(),
         }))
     }
 

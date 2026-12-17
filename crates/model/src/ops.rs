@@ -919,10 +919,22 @@ pub trait Operations: Send + Sync {
     }
     /// git を動かしている機械の AI の CLI（`program` は `claude` か `codex` だけ）を、リポジトリのフォルダで
     /// `args` を付けて動かし、`input` を標準入力に渡す。CLI が見つからなければ `None`。ログインは CLI に任せる
-    /// （SSH 先のリポジトリなら SSH 先の CLI。iOS のアプリの AI のため）。
-    fn assistant(&self, program: &str, args: &[String], input: &str) -> Result<Option<GhOutput>> {
-        let _ = (program, args, input);
+    /// （SSH 先のリポジトリなら SSH 先の CLI。iOS のアプリの AI のため）。`stream` の名前を渡すと、動いている間の
+    /// 標準出力を `assistant_output` で読めるようにする。
+    fn assistant(
+        &self,
+        program: &str,
+        args: &[String],
+        input: &str,
+        stream: Option<&str>,
+    ) -> Result<Option<GhOutput>> {
+        let _ = (program, args, input, stream);
         Ok(None)
+    }
+    /// `assistant` に `stream` の名前を渡して動かしている CLI の標準出力の、`from` バイト目からの行と、次に読む
+    /// ときの `from`（`assistant_output::read`）。CLI を動かしている側（SSH 先なら daemon）で読む。
+    fn assistant_output(&self, stream: &str, from: u64) -> Result<(String, u64)> {
+        Ok(crate::assistant_output::read(stream, from))
     }
     /// git を動かしている機械で clone し、clone した先の絶対パスを返す。先がもうあれば断る。
     fn clone_repository(&self, request: &CloneRequest) -> Result<String> {

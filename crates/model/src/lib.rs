@@ -1,6 +1,7 @@
 //! 内部モデル。FE のことを知らず、git の処理と計算に都合の良い形だけを持つ。
 
 pub mod activity;
+pub mod assistant_output;
 mod backend;
 pub mod bookmarks;
 mod bundle_file;
