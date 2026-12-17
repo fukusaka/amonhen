@@ -1,4 +1,5 @@
-# cargo deny check licenses（CI）: 配るものに入る依存が、許したライセンスだけかを確かめる（about.toml と同じ一覧）。
+# cargo deny check licenses advisories（CI）: 配るものに入る依存が、許したライセンスだけか（about.toml と同じ一覧）、
+# RustSec に知られた脆弱性がないかを確かめる。
 [graph]
 targets = [
     "aarch64-apple-darwin",
@@ -16,6 +17,7 @@ allow = [
     "MIT",
     "MIT-0",
     "BSD-3-Clause",
+    "BSL-1.0",
     "ISC",
     "Zlib",
     "0BSD",

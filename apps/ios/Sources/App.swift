@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// iOS の試作。SSH 先のリポジトリだけを、プロセスの中の SSH で開き、History を出す。
@@ -29,7 +30,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             "go-to-head": #selector(R.keyGoToHead), "go-to-parent": #selector(R.keyGoToParent),
             "go-to-child": #selector(R.keyGoToChild), "find-in-history": #selector(R.keyFindInHistory),
             "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
-            "force-push": #selector(R.keyForcePush),
+            "force-push": #selector(R.keyForcePush), "set-upstream": #selector(R.keySetUpstream),
             "new-branch": #selector(R.keyNewBranch), "new-orphan-branch": #selector(R.keyNewOrphanBranch),
             "rename-branch": #selector(R.keyRenameBranch), "clean-up-branches": #selector(R.keyCleanUpBranches),
             "new-tag": #selector(R.keyNewTag),
@@ -59,6 +60,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         builder.remove(menu: .preferences)
         // フォーマット（フォント・文字の向き）は、macOS のメニューバーにない。
         builder.remove(menu: .format)
+        // Amon Hen について（macOS のアプリのメニューの先頭）。
+        if builder.menu(for: .about) != nil {
+            builder.replaceChildren(ofMenu: .about) { _ in
+                [UICommand(title: L("About Amon Hen"), action: #selector(AppDelegate.showAbout))]
+            }
+        }
         if #available(iOS 26.0, *), builder.menu(for: .findPanel) != nil {
             builder.replaceChildren(ofMenu: .findPanel) { children in
                 children.filter { ($0 as? UICommand)?.action != #selector(UIResponder.findAndReplace(_:)) }
@@ -106,6 +113,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                             children: sections(CommandTable.commitMenu))
         builder.insertSibling(commit, afterMenu: repository.identifier)
         builder.insertChild(section([CommandTable.repositories, CommandTable.activity].compactMap(item)), atStartOfMenu: .window)
+    }
+
+    /// Amon Hen について: アイコン・名前・版（macOS の標準の About の窓と同じ中身）を、前の窓にシートで出す。
+    @objc func showAbout() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+              var top = scene.keyWindow?.rootViewController ?? scene.windows.first?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let about = UIHostingController(rootView: AboutView())
+        about.modalPresentationStyle = .formSheet
+        about.preferredContentSize = CGSize(width: 320, height: 300)
+        top.present(about, animated: true)
     }
 
     /// 閉じた窓の覚えを消す。
@@ -216,4 +235,30 @@ extension UIResponder {
     }
 
     @objc private func noteFirstResponder() { UIResponder.found = self }
+}
+
+/// Amon Hen について の中身。
+private struct AboutView: View {
+    @Environment(\.dismiss) private var dismiss
+    private var info: [String: Any] { Bundle.main.infoDictionary ?? [:] }
+    /// アプリのアイコン（アセットカタログのアプリのアイコンは名前では引けないので、Info.plist の一番大きいファイル）。
+    private var icon: UIImage? {
+        let key = UIDevice.current.userInterfaceIdiom == .pad ? "CFBundleIcons~ipad" : "CFBundleIcons"
+        let icons = (info[key] ?? info["CFBundleIcons"]) as? [String: Any]
+        let files = (icons?["CFBundlePrimaryIcon"] as? [String: Any])?["CFBundleIconFiles"] as? [String]
+        return files?.reversed().lazy.compactMap { UIImage(named: $0) }.first
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let icon {
+                Image(uiImage: icon).resizable().frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 22))
+            }
+            Text("Amon Hen").font(.title2.bold())
+            Text(L("Version %@ (%@)", info["CFBundleShortVersionString"] as? String ?? "", info["CFBundleVersion"] as? String ?? ""))
+                .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+            Button(L("OK")) { dismiss() }.buttonStyle(.borderedProminent).padding(.top, 8)
+        }
+        .padding(32)
+    }
 }
