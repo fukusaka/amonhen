@@ -796,6 +796,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
         actions.renameBranch(branch)
     }
     @objc func keyCleanUpBranches() { actions.cleanUpBranches() }
+    @objc func keySetUpstream() {
+        guard let branch = actions.currentBranch else { return }
+        actions.setUpstream(of: branch)
+    }
     @objc func keyNewWorktree() { actions.newWorktree() }
     @objc func keyPruneWorktrees() { actions.pruneWorktrees() }
     @objc func keyAddRemote() { actions.editRemote(nil) }
@@ -851,7 +855,7 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
         case #selector(keyContinue), #selector(keySkip), #selector(keyAbort): inSequence
-        case #selector(keyRenameBranch), #selector(keyCompareWithPrevious): actions.currentBranch != nil
+        case #selector(keyRenameBranch), #selector(keyCompareWithPrevious), #selector(keySetUpstream): actions.currentBranch != nil
         case #selector(keyCreatePullRequest): actions.gitHub?.target != nil && actions.currentBranch != nil
         case #selector(keyOpenOnGitHub): actions.gitHub != nil
         case #selector(keyAddSubtree): sidebar.subtreesAvailable

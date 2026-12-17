@@ -29,7 +29,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             "go-to-head": #selector(R.keyGoToHead), "go-to-parent": #selector(R.keyGoToParent),
             "go-to-child": #selector(R.keyGoToChild), "find-in-history": #selector(R.keyFindInHistory),
             "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
-            "force-push": #selector(R.keyForcePush),
+            "force-push": #selector(R.keyForcePush), "set-upstream": #selector(R.keySetUpstream),
             "new-branch": #selector(R.keyNewBranch), "new-orphan-branch": #selector(R.keyNewOrphanBranch),
             "rename-branch": #selector(R.keyRenameBranch), "clean-up-branches": #selector(R.keyCleanUpBranches),
             "new-tag": #selector(R.keyNewTag),
