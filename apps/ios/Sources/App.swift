@@ -24,14 +24,28 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             "refresh": #selector(R.keyRefresh), "rebuild-history": #selector(R.keyRebuildHistory),
             "verify-signatures-again": #selector(R.keyVerifySignaturesAgain),
             "show-sidebar": #selector(R.keyShowSidebar), "show-assistant": #selector(R.keyShowAssistant),
-            "wrap-long-lines": #selector(R.keyWrapLongLines),
+            "wrap-long-lines": #selector(R.keyWrapLongLines), "translate-message": #selector(R.keyTranslateMessage),
             "switch-branch": #selector(R.keySwitchBranch), "filter-branches": #selector(R.keyFilterBranches),
-            "go-to-head": #selector(R.keyGoToHead), "find-in-history": #selector(R.keyFindInHistory),
+            "go-to-head": #selector(R.keyGoToHead), "go-to-parent": #selector(R.keyGoToParent),
+            "go-to-child": #selector(R.keyGoToChild), "find-in-history": #selector(R.keyFindInHistory),
             "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
-            "new-branch": #selector(R.keyNewBranch), "new-tag": #selector(R.keyNewTag),
-            "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase), "apply-patch": #selector(R.keyApplyPatch),
+            "force-push": #selector(R.keyForcePush),
+            "new-branch": #selector(R.keyNewBranch), "new-orphan-branch": #selector(R.keyNewOrphanBranch),
+            "rename-branch": #selector(R.keyRenameBranch), "clean-up-branches": #selector(R.keyCleanUpBranches),
+            "new-tag": #selector(R.keyNewTag),
+            "new-worktree": #selector(R.keyNewWorktree), "prune-worktrees": #selector(R.keyPruneWorktrees),
+            "add-remote": #selector(R.keyAddRemote), "add-submodule": #selector(R.keyAddSubmodule),
+            "update-submodules": #selector(R.keyUpdateSubmodules), "add-subtree": #selector(R.keyAddSubtree),
+            "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase),
+            "compare-with-previous": #selector(R.keyCompareWithPrevious), "apply-patch": #selector(R.keyApplyPatch),
             "save-bundle": #selector(R.keySaveBundle), "fetch-bundle": #selector(R.keyFetchBundle),
-            "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop), "undo": #selector(R.keyUndo),
+            "continue": #selector(R.keyContinue), "skip": #selector(R.keySkip), "abort": #selector(R.keyAbort),
+            "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop),
+            "delete-ignored-files": #selector(R.keyDeleteIgnoredFiles), "undo": #selector(R.keyUndo),
+            "create-pull-request": #selector(R.keyCreatePullRequest), "open-on-github": #selector(R.keyOpenOnGitHub),
+            "commit": #selector(R.keyCommit), "commit-and-push": #selector(R.keyCommitAndPush),
+            "stage-all": #selector(R.keyStageAll), "save-patch": #selector(R.keySavePatch),
+            "export-archive": #selector(R.keyExportArchive),
             "repository-settings": #selector(R.keySettings),
             "quick-open": #selector(ConnectViewController.keyQuickOpen),
             "repositories": #selector(R.keyRepositories), "activity": #selector(R.keyActivity),
@@ -43,6 +57,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         builder.remove(menu: .sidebar)
         builder.remove(menu: .toolbar)
         builder.remove(menu: .preferences)
+        // フォーマット（フォント・文字の向き）は、macOS のメニューバーにない。
+        builder.remove(menu: .format)
         if #available(iOS 26.0, *), builder.menu(for: .findPanel) != nil {
             builder.replaceChildren(ofMenu: .findPanel) { children in
                 children.filter { ($0 as? UICommand)?.action != #selector(UIResponder.findAndReplace(_:)) }
@@ -86,6 +102,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         if let settings = item(CommandTable.settings) { builder.insertSibling(section([settings]), afterMenu: .about) }
         builder.insertSibling(navigate, afterMenu: .view)
         builder.insertSibling(repository, afterMenu: navigate.identifier)
+        let commit = UIMenu(title: "Commit", identifier: UIMenu.Identifier("\(SceneDelegate.openActivity).commit"),
+                            children: sections(CommandTable.commitMenu))
+        builder.insertSibling(commit, afterMenu: repository.identifier)
         builder.insertChild(section([CommandTable.repositories, CommandTable.activity].compactMap(item)), atStartOfMenu: .window)
     }
 
