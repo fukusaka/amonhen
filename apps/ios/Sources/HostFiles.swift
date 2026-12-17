@@ -27,6 +27,8 @@ struct HostFilePicker: View {
     let prompt: String
     /// フォルダを選ぶ（ファイルは押せない。「Choose」で今のフォルダに決める。最初は今の値のフォルダそのもの）。
     var choosesFolder = false
+    /// 絶対パスで返す（`~/…` と書かない。SSH 先のエンジンの場所など、シェルを通らずに使う値）。
+    var absolute = false
     let onPick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var path: [String] = []
@@ -42,7 +44,7 @@ struct HostFilePicker: View {
                 if let start {
                     // 最初のフォルダだけ「..」で上へ（そのフォルダに替える。進んだ先は戻るボタンで戻る）。
                     HostFolderList(repository: repository, path: start, current: current, showHidden: $showHidden,
-                                   choosesFolder: choosesFolder, orHome: true, up: { self.start = $0 }, pick: pick)
+                                   choosesFolder: choosesFolder, absolute: absolute, orHome: true, up: { self.start = $0 }, pick: pick)
                         .id(start)
                 } else {
                     ProgressView()
@@ -50,7 +52,7 @@ struct HostFilePicker: View {
             }
             .navigationDestination(for: String.self) { folder in
                 HostFolderList(repository: repository, path: folder, current: current, showHidden: $showHidden,
-                               choosesFolder: choosesFolder, pick: pick)
+                               choosesFolder: choosesFolder, absolute: absolute, pick: pick)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
@@ -96,6 +98,7 @@ private struct HostFolderList: View {
     let current: String
     @Binding var showHidden: Bool
     var choosesFolder = false
+    var absolute = false
     /// 読めなければホームを出す（最初のフォルダ。今の値のフォルダがもうないとき）。
     var orHome = false
     /// 上のフォルダへ（最初のフォルダのときだけ）。
@@ -119,6 +122,7 @@ private struct HostFolderList: View {
     private func written(_ name: String) -> String { tilde(full(name)) }
 
     private func tilde(_ p: String) -> String {
+        if absolute { return p }
         if let home = folder?.home, p == home { return "~" }
         if let home = folder?.home, p.hasPrefix(home + "/") { return "~" + p.dropFirst(home.count) }
         return p
