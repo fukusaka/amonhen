@@ -1017,6 +1017,7 @@
 /* MainMenu.swift */
 "Help" = "ヘルプ";
 "About Amon Hen" = "Amon Hen について";
+"Version %@ (%@)" = "バージョン %@ (%@)";
 "Check for Updates…" = "アップデートを確認…";
 "Updates" = "アップデート";
 "Check for updates automatically" = "アップデートを自動で確認";
