@@ -1042,7 +1042,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     /// Commit を押せるか（Amend なら何も stage していなくてよい。macOS と同じ）。
-    private var canCommit: Bool {
+    var canCommit: Bool {
         !busy && (hasStaged || amending) && !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -1061,8 +1061,14 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         }
     }
 
-    @objc private func commitFromKey() { commit() }
-    @objc private func commitAndPushFromKey() { commit(thenPush: true) }
+    /// メニューバーの Commit・Commit and Push（⌘Return・⇧⌘Return。メッセージの欄にいても効く）。
+    func commitFromMenu(thenPush: Bool = false) { commit(thenPush: thenPush) }
+    /// メニューバーの Stage All: 変更をすべて stage する（macOS と同じ）。
+    var canStageAll: Bool { !busy && !unstaged.isEmpty }
+    func stageAllFromMenu() {
+        guard canStageAll else { return }
+        stage(unstaged)
+    }
 
     private func commit(thenPush: Bool = false) {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1840,20 +1846,15 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     // MARK: - キーボード（macOS と同じく、Space で stage・unstage、⌫ で変更を捨てる）
 
     override var keyCommands: [UIKeyCommand]? {
-        // ⌘Return で Commit、⇧⌘Return で Commit and Push（macOS と同じキー。メッセージの欄にいても効く）。
-        let commit = UIKeyCommand(title: L("Commit"), action: #selector(commitFromKey), input: "\r", modifierFlags: .command)
-        let push = UIKeyCommand(title: "Commit and Push", action: #selector(commitAndPushFromKey), input: "\r",
-                                modifierFlags: [.command, .shift])
-        commit.wantsPriorityOverSystemBehavior = true
-        push.wantsPriorityOverSystemBehavior = true
+        // ⌘Return の Commit・⇧⌘Return の Commit and Push は、メニューバーの Commit にある。
         // 文字を打っている欄（メッセージ・絞り込み）では、Space と ⌫ はその欄のもの。
         guard !message.isFirstResponder, navigationItem.searchController?.searchBar.searchTextField.isFirstResponder != true
-        else { return (super.keyCommands ?? []) + [commit, push] }
+        else { return super.keyCommands }
         let toggle = UIKeyCommand(title: "Stage or Unstage", action: #selector(toggleSelectedFiles), input: " ")
         let discard = UIKeyCommand(title: "Discard Changes…", action: #selector(discardSelectedFile), input: "\u{8}")
         toggle.wantsPriorityOverSystemBehavior = true
         discard.wantsPriorityOverSystemBehavior = true
-        return (super.keyCommands ?? []) + [commit, push, toggle, discard]
+        return (super.keyCommands ?? []) + [toggle, discard]
     }
 
     /// 選んでいるファイル（選んでいる間はそのすべて、そうでなければ開いている 1 つ）。
@@ -1863,7 +1864,6 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(commitFromKey) || action == #selector(commitAndPushFromKey) { return canCommit }
         if action == #selector(toggleSelectedFiles) {
             return !busy && keyboardTargets.contains { $0.0.kind != .unmerged || !$0.1 }
         }
