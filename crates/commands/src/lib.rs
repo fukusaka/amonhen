@@ -415,14 +415,17 @@ fn swift_string(s: &str) -> String {
     format!("{s:?}")
 }
 
-/// macOS の `keyEquivalent` と修飾キー。
-fn swift_shortcut(shortcut: Option<&str>) -> (String, String) {
+/// macOS の `keyEquivalent` と修飾キー（`ios` なら UIKit の `UIKeyCommand` の `input` と修飾キー）。
+fn swift_shortcut(shortcut: Option<&str>, ios: bool) -> (String, String) {
     let Some(shortcut) = shortcut else {
-        return ("\"\"".to_owned(), "[.command]".to_owned());
+        let mods = if ios { "[]" } else { "[.command]" };
+        return ("\"\"".to_owned(), mods.to_owned());
     };
     let (mods, key) = split(shortcut);
     let key = match key {
         "Return" => "\"\\r\"".to_owned(),
+        "Down" if ios => "UIKeyCommand.inputDownArrow".to_owned(),
+        "Up" if ios => "UIKeyCommand.inputUpArrow".to_owned(),
         "Down" => "String(UnicodeScalar(NSDownArrowFunctionKey)!)".to_owned(),
         "Up" => "String(UnicodeScalar(NSUpArrowFunctionKey)!)".to_owned(),
         "Comma" => "\",\"".to_owned(),
@@ -434,6 +437,7 @@ fn swift_shortcut(shortcut: Option<&str>) -> (String, String) {
         .filter_map(|m| match *m {
             "Primary" => Some(".command"),
             "Control" => Some(".control"),
+            "Alt" if ios => Some(".alternate"),
             "Alt" => Some(".option"),
             "Shift" => Some(".shift"),
             _ => None,
@@ -444,26 +448,51 @@ fn swift_shortcut(shortcut: Option<&str>) -> (String, String) {
 
 /// macOS の FE に渡す Swift のファイル（`CommandTable.swift`）の中身。
 pub fn swift_source() -> String {
-    let mut out = String::from(
+    swift_table(false)
+}
+
+/// iOS（iPad のメニューバー）に渡す Swift のファイル（`apps/ios/Sources/CommandTable.swift`）の中身。
+/// macOS と同じ表で、型だけ UIKit のもの。
+pub fn swift_ios_source() -> String {
+    swift_table(true)
+}
+
+fn swift_table(ios: bool) -> String {
+    let (framework, modifiers, receiver, binder) = if ios {
+        (
+            "UIKit",
+            "UIKeyModifierFlags",
+            "`AppDelegate`。iOS は使わない",
+            "`AppDelegate.buildMenu`",
+        )
+    } else {
+        (
+            "AppKit",
+            "NSEvent.ModifierFlags",
+            "`AppDelegate`",
+            "`Commands`",
+        )
+    };
+    let mut out = format!(
         "// 生成したファイル。手で直さない: 元は crates/commands（`AMONHEN_UPDATE=1 cargo test -p amonhen-commands` で作り直す）。\n\
-         import AppKit\n\n\
-         /// 操作の表（crates/commands の `COMMANDS`）。呼び先は `Commands` が結びつける。\n\
-         enum CommandTable {\n    \
-         struct Entry {\n        \
+         import {framework}\n\n\
+         /// 操作の表（crates/commands の `COMMANDS`）。呼び先は {binder} が結びつける。\n\
+         enum CommandTable {{\n    \
+         struct Entry {{\n        \
          let id: String\n        \
          /// 英語の名前（`localized` なら訳の鍵）。\n        \
          let title: String\n        \
          let localized: Bool\n        \
          let key: String\n        \
-         let modifiers: NSEvent.ModifierFlags\n        \
+         let modifiers: {modifiers}\n        \
          /// 説明（訳の鍵）。\n        \
          let toolTip: String?\n        \
-         /// アプリ（`AppDelegate`）が受けるか。\n        \
+         /// アプリ（{receiver}）が受けるか。\n        \
          let app: Bool\n    \
-         }\n\n",
+         }}\n\n",
     );
     for c in COMMANDS {
-        let (key, mods) = swift_shortcut(c.shortcut);
+        let (key, mods) = swift_shortcut(c.shortcut, ios);
         let tip = c.tooltip.map_or("nil".to_owned(), swift_string);
         out.push_str(&format!(
             "    static let {} = Entry(\n        id: {}, title: {}, localized: {}, key: {}, modifiers: {},\n        toolTip: {}, app: {})\n",
@@ -638,6 +667,22 @@ mod tests {
         assert!(
             committed == source,
             "CommandTable.swift が表と違う。AMONHEN_UPDATE=1 cargo test -p amonhen-commands で作り直す"
+        );
+    }
+
+    #[test]
+    fn swift_ios_table_is_up_to_date() {
+        let path = root().join("apps/ios/Sources/CommandTable.swift");
+        let source = swift_ios_source();
+        if std::env::var_os("AMONHEN_UPDATE").is_some() {
+            std::fs::write(&path, &source).unwrap();
+        }
+        let committed = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert!(
+            committed == source,
+            "apps/ios/Sources/CommandTable.swift が表と違う。AMONHEN_UPDATE=1 cargo test -p amonhen-commands で作り直す"
         );
     }
 

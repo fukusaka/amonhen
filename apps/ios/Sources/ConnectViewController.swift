@@ -44,6 +44,11 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         DispatchQueue.main.async { [search] in search.searchBar.becomeFirstResponder() }
     }
 
+    /// ⌘,（macOS の Settings…）: アプリの設定。リポジトリを開く前でも開ける（右上の歯車と同じ）。
+    @objc func keyAppSettings() {
+        present(UINavigationController(rootViewController: AppSettingsViewController()), animated: true)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Repositories"

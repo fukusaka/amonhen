@@ -6,6 +6,8 @@
 
 /* SyncSheets.swift */
 "Can’t Publish" = "Publish できません";
+"Can’t Set the Upstream" = "上流を設定できません";
+"Couldn’t Set the Upstream" = "上流を設定できませんでした";
 "This repository has no remotes. Add one in Repository > Add Remote…." = "このリポジトリにはリモートがありません。Repository > リモートを追加… で追加してください。";
 "Remote" = "リモート";
 "Name there" = "そこでの名前";
@@ -1015,6 +1017,7 @@
 /* MainMenu.swift */
 "Help" = "ヘルプ";
 "About Amon Hen" = "Amon Hen について";
+"Version %@ (%@)" = "バージョン %@ (%@)";
 "Check for Updates…" = "アップデートを確認…";
 "Updates" = "アップデート";
 "Check for updates automatically" = "アップデートを自動で確認";
