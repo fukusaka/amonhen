@@ -142,7 +142,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Theme: 構文と差分の色（内蔵のテーマ・VSCode のテーマ・差分は標準の色） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode 自身のテーマに従う。<br>Windows: Windows のアプリ モード（明るい・暗い）に合わせ、外観ごとにテーマを選ぶ。<br>TUI: 端末の色に従う。<br>iOS: 明るい・暗い外観それぞれに同じ内蔵のテーマ、ファイルから読み込む VSCode のテーマ、差分の標準の色。Settings > Theme で |
 | Diff & Merge: 開いたときに迷わないコンフリクトを解く | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: ファイルを開くと確かな規則をかける（Settings の This App で切れる）。いくつ解いたかと Undo で戻せることを知らせる。 |
 | Diff & Merge: unified/split・空白・前後の行・折り返し・タブの幅 | — | — | — | — | n/a | n/a | — |  |
-| AI: 使う AI・CLI の場所と版・モデル・言語・リポジトリごとの許可 | ✓ | ✓ | — | — | n/a | — | △ | どちらのアプリも CLI のログインの状態は読まない。CLI がなければ、入れてサインインするよう案内する。<br>iOS: 端末の Apple Intelligence か、リポジトリの SSH 先の Claude Code・Codex。モデル・言語・リポジトリごとの許可。CLI の場所・版はない（CLI は SSH 先で探す）。 |
+| AI: 使う AI・CLI の場所と版・モデル・言語・リポジトリごとの許可 | ✓ | ✓ | — | — | n/a | — | ✓ | どちらのアプリも CLI のログインの状態は読まない。CLI がなければ、入れてサインインするよう案内する。<br>iOS: 端末の Apple Intelligence か、リポジトリの SSH 先の Claude Code・Codex。モデル・言語・リポジトリごとの許可。SSH 先の CLI の場所と版は、リポジトリの窓から開いた Settings と SSH 先の「接続」のページに出る。 |
 | 目的ごとの AI のプロンプト（編集・既定に戻す・試す） | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | AI のプロンプト: 目的ごとのタブ、その場で編集 | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | Performance: commit-graph・共有の daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | △ | VSCode: VSCode の設定の `amonhen.writeCommitGraph`・`amonhen.daemon.enabled`・`amonhen.daemon.path`。<br>iOS: Settings に Write commit-graph automatically（開いたときと Fetch・Pull の後に SSH 先で書く）。共有の daemon はない |

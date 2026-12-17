@@ -653,6 +653,7 @@ fn handle_op(backend: &dyn GitBackend, op: Op, cancel: &AtomicBool) -> Result<Ve
             stream,
         } => encode(&ops.assistant(&program, &args, &input, stream.as_deref())?),
         Op::AssistantOutput(stream, from) => encode(&ops.assistant_output(&stream, from)?),
+        Op::AssistantCli(program) => encode(&ops.assistant_cli(&program)?),
         Op::CloneRepository(request) => encode(&ops.clone_repository(&request)?),
         Op::BundleFile(path) => encode(&ops.bundle_file(&path)?),
         Op::ExcludesFile => encode(&ops.excludes_file()?),

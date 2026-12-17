@@ -1410,6 +1410,10 @@ impl Operations for RemoteOperations {
         self.op(Op::AssistantOutput(stream.to_owned(), from))
     }
 
+    fn assistant_cli(&self, program: &str) -> Result<Option<(String, Option<String>)>> {
+        self.op(Op::AssistantCli(program.to_owned()))
+    }
+
     fn clone_repository(&self, request: &amonhen_model::CloneRequest) -> Result<String> {
         self.op(Op::CloneRepository(request.clone()))
     }

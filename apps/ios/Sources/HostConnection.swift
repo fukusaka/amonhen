@@ -14,6 +14,8 @@ struct HostConnectionView: View {
     @State private var roots: [ScanRoot] = []
     @State private var adding = false
     @State private var newFolder = ""
+    /// この SSH 先の AI の CLI の場所と版（macOS の Settings > AI の場所と版）。読む前は nil。
+    @State private var clis: [AssistantCLI: String] = [:]
 
     enum CheckState: Equatable {
         case connected
@@ -44,6 +46,17 @@ struct HostConnectionView: View {
                 Text("Engine")
             } footer: {
                 Text("Amon Hen runs its engine on the host: the amonhen on the host’s PATH if it is this build, else one sent earlier, else the one Amon Hen sends.")
+            }
+            Section {
+                ForEach([AssistantCLI.claude, .codex], id: \.self) { cli in
+                    LabeledContent(cli.title) {
+                        Text(clis[cli] ?? "…").foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }
+            } header: {
+                Text("AI")
+            } footer: {
+                Text(L("Runs the CLI on the repository’s SSH host, signed in there. The repository’s content goes to the service the CLI uses."))
             }
             Section {
                 ForEach(roots, id: \.path) { root in
@@ -88,7 +101,27 @@ struct HostConnectionView: View {
             push = Session.push(for: authority)
             let repository = repository
             Task.detached { let found = repository.remoteEngine; await MainActor.run { engine = found } }
+            for cli in [AssistantCLI.claude, .codex] {
+                Task.detached {
+                    let text = Self.describe(cli, on: repository)
+                    await MainActor.run { clis[cli] = text }
+                }
+            }
         }
+    }
+
+    /// SSH 先の AI の CLI の場所と版（`path (version)`）。見つからなければ、入れてログインするよう言う。
+    nonisolated static func describe(_ cli: AssistantCLI, on repository: Repository) -> String {
+        struct Found: Decodable { let found: Bool; let path: String?; let version: String? }
+        guard let found = try? repository.info(["op": "assistantCli", "program": cli.rawValue], as: Found.self) else {
+            return "Unknown"
+        }
+        if found.found, let path = found.path {
+            return found.version.map { L("%@ (%@)", path, $0) } ?? path
+        }
+        return cli == .claude
+            ? L("Not found. Install %@ (%@) and sign in with the CLI.", "Claude Code", "claude")
+            : L("Not found. Install %@ (%@) and sign in with the CLI.", "Codex", "codex")
     }
 
     /// 探すフォルダのうち、この SSH 先のもの（利用者名・ポートまで同じ）。
