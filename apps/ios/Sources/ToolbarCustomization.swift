@@ -4,11 +4,22 @@ import UIKit
 /// Customize Toolbar… で選び、UserDefaults に置く（どの窓・どのリポジトリでも同じ。macOS と同じくアプリで 1 つ）。
 enum ToolbarTool: String, CaseIterable {
     case undo, fetch, pull, push, merge, rebase, stash, pop, newBranch, assistant
+    /// 間を空ける（macOS のツールバーのスペース。iOS 26 ではボタンのまとまりを分ける）。いくつでも置ける。
+    case space
 
     static let changed = Notification.Name("toolbarToolsChanged")
     private static let key = "toolbarTools"
     /// 既定の並び（左から。今までのツールバーと同じ）。
     static let defaults: [ToolbarTool] = [.undo, .fetch, .pull, .push, .assistant]
+
+    /// ボタンの出し方（macOS のツールバーの Show。iOS のバーはアイコンと文字を並べないので、どちらか）。
+    static var textOnly: Bool {
+        get { UserDefaults.standard.bool(forKey: "toolbarTextOnly") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "toolbarTextOnly")
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
+    }
 
     /// 並べるボタン（左から）。
     static var chosen: [ToolbarTool] {
@@ -38,6 +49,7 @@ enum ToolbarTool: String, CaseIterable {
         case .pop: "Pop"
         case .newBranch: "Branch"
         case .assistant: "AI"
+        case .space: L("Space")
         }
     }
 
@@ -53,6 +65,7 @@ enum ToolbarTool: String, CaseIterable {
         case .pop: "archivebox.circle"
         case .newBranch: "plus.square.on.square"
         case .assistant: "sparkles"
+        case .space: "space"
         }
     }
 
@@ -69,6 +82,7 @@ enum ToolbarTool: String, CaseIterable {
         case .pop: L("Apply the latest stash and remove it")
         case .newBranch: L("New branch from HEAD")
         case .assistant: L("Show the AI conversations (when an AI is chosen in Settings)")
+        case .space: L("Separates the buttons on either side")
         }
     }
 }
@@ -77,7 +91,8 @@ enum ToolbarTool: String, CaseIterable {
 /// 下がほかに置けるもの（＋で足す）。変えるとすぐ窓のツールバーに出る。
 final class ToolbarCustomizationController: UITableViewController {
     private var chosen = ToolbarTool.chosen
-    private var others: [ToolbarTool] { ToolbarTool.allCases.filter { !chosen.contains($0) } }
+    /// ほかに置けるもの（スペースはいくつでも置けるので、いつも出す）。
+    private var others: [ToolbarTool] { ToolbarTool.allCases.filter { $0 == .space || !chosen.contains($0) } }
 
     init() {
         super.init(style: .insetGrouped)
@@ -98,21 +113,21 @@ final class ToolbarCustomizationController: UITableViewController {
                 self?.tableView.reloadData()
             })
         tableView.isEditing = true
-        tableView.allowsSelectionDuringEditing = false
+        tableView.allowsSelectionDuringEditing = true
     }
 
     private func save() {
         ToolbarTool.chosen = chosen
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? chosen.count : others.count
+        [chosen.count, others.count, 2][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? L("Toolbar") : L("More Items")
+        [L("Toolbar"), L("More Items"), L("Show")][section]
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -120,6 +135,17 @@ final class ToolbarCustomizationController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        if indexPath.section == 2 {
+            // 出し方（macOS の Show: Icon Only・Text Only）。
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var content = cell.defaultContentConfiguration()
+            let text = indexPath.row == 1
+            content.text = text ? L("Text Only") : L("Icon Only")
+            cell.contentConfiguration = content
+            // 表は編集中なので、印は編集中の付属品に置く。
+            cell.editingAccessoryType = text == ToolbarTool.textOnly ? .checkmark : .none
+            return cell
+        }
         let tool = indexPath.section == 0 ? chosen[indexPath.row] : others[indexPath.row]
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var content = UIListContentConfiguration.subtitleCell()
@@ -132,7 +158,21 @@ final class ToolbarCustomizationController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle {
-        indexPath.section == 0 ? .delete : .insert
+        [.delete, .insert, .none][indexPath.section]
+    }
+
+    override func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool {
+        indexPath.section != 2
+    }
+
+    override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        indexPath.section == 2 ? indexPath : nil
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        ToolbarTool.textOnly = indexPath.row == 1
+        tableView.reloadSections([2], with: .none)
     }
 
     override func tableView(_ tableView: UITableView, titleForDeleteConfirmationButtonForRowAt indexPath: IndexPath) -> String? {
