@@ -35,6 +35,8 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
     private var failure: String?
     private var task: Task<Void, Never>?
     private(set) var running = false
+    /// Claude Code が今していること（答えの文字が来るまで「Thinking…」の代わりに出す）。
+    private var activity: String?
     /// 最後の答えを使う操作（コミットメッセージを欄に入れる、コンフリクトを置き換える など）。
     private var use: (title: String, action: (String) -> Void)?
     /// 入力の箱に添えたもの（送るまで）。
@@ -131,6 +133,11 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
         text.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
         text.alwaysBounceVertical = true
         text.backgroundColor = .clear
+        session.onActivity = { [weak self] line in
+            guard let self, self.running else { return }
+            self.activity = line
+            self.render()
+        }
 
         placeholder.text = L("Ask anything. ✨ on a hunk or a commit starts a conversation about it.")
         placeholder.font = .preferredFont(forTextStyle: .subheadline)
@@ -364,6 +371,7 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
 
     private func setRunning(_ on: Bool) {
         running = on
+        activity = nil
         guard isViewLoaded else { return }
         if on { spinner.startAnimating() } else { spinner.stopAnimating() }
         updateSend()
@@ -488,7 +496,7 @@ final class AssistantViewController: UIViewController, UITextFieldDelegate {
             }
             gap()
             if turn.answer.isEmpty, running, i == turns.count - 1 {
-                out.append(NSAttributedString(string: L("Thinking…"), attributes: [.font: body, .foregroundColor: UIColor.secondaryLabel]))
+                out.append(NSAttributedString(string: activity ?? L("Thinking…"), attributes: [.font: body, .foregroundColor: UIColor.secondaryLabel]))
             } else {
                 out.append(Self.markdown(turn.answer, font: body))
             }

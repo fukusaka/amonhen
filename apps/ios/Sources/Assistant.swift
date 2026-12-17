@@ -439,7 +439,8 @@ enum AssistSettings {
         if cli == .apple {
             result = try await AppleModel.stream(prompt: prompt, purpose: purpose, onText: onText)
         } else {
-            result = try await runCLI(cli, model: model, prompt: prompt, in: repository!, onPartial: onText)
+            result = try await runCLI(cli, model: model, prompt: prompt, in: repository!, onPartial: onText,
+                                      onActivity: session?.onActivity)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             await onText(result)
         }
@@ -469,7 +470,7 @@ extension Assistant {
     /// macOS と同じくまとめて届く）。
     nonisolated static func runCLI(
         _ cli: AssistantCLI, model: String, prompt: String, in repository: Repository,
-        onPartial: (@MainActor (String) -> Void)? = nil
+        onPartial: (@MainActor (String) -> Void)? = nil, onActivity: (@MainActor (String) -> Void)? = nil
     ) async throws -> String {
         var args: [String]
         switch cli {
@@ -503,8 +504,11 @@ extension Assistant {
                     var grew = false
                     for line in part.text.split(separator: "\n") {
                         guard let data = line.data(using: .utf8),
-                              let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                              let delta = claudeDelta(event) else { continue }
+                              let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                        if let activity = claudeActivity(event), !Task.isCancelled, let onActivity {
+                            await onActivity(activity)
+                        }
+                        guard let delta = claudeDelta(event) else { continue }
                         text += delta
                         grew = true
                     }
@@ -542,6 +546,26 @@ extension Assistant {
         if let final, output.status == 0 { return final }
         let stderr = (output.stderr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         throw Failure(description: failure ?? (stderr.isEmpty ? L("%@ ended without an answer.", cli.title) : stderr))
+    }
+
+    /// Claude Code が使っているツールの一言（読んでいるファイル・探している語。macOS と同じ）。
+    nonisolated private static func claudeActivity(_ json: [String: Any]) -> String? {
+        guard json["type"] as? String == "assistant", let message = json["message"] as? [String: Any],
+              let content = message["content"] as? [[String: Any]] else { return nil }
+        for item in content where item["type"] as? String == "tool_use" {
+            let input = item["input"] as? [String: Any] ?? [:]
+            switch item["name"] as? String {
+            case "Read":
+                if let path = input["file_path"] as? String { return L("Reading %@…", (path as NSString).lastPathComponent) }
+            case "Grep":
+                if let pattern = input["pattern"] as? String { return L("Searching for %@…", pattern) }
+            case "Glob":
+                if let pattern = input["pattern"] as? String { return L("Looking for %@…", pattern) }
+            default:
+                break
+            }
+        }
+        return nil
     }
 
     /// Claude Code の途中の文字（`--include-partial-messages` の `content_block_delta` の `text_delta`。macOS と同じ）。
@@ -748,6 +772,8 @@ struct AssistFile: Sendable, Codable {
 @MainActor final class AssistSession {
     var basePrompt: String?
     var files: [AssistFile] = []
+    /// Claude Code が今していること（読んでいるファイルなど。macOS と同じ一言）。
+    var onActivity: ((String) -> Void)?
 
     init(basePrompt: String? = nil, files: [AssistFile] = []) {
         self.basePrompt = basePrompt

@@ -350,7 +350,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Claude Code and Codex | ✓ | ✓ | — | — | — | — | △ | iOS: Run on the repository’s SSH host with read-only tools (Claude Code gets Read, Grep and Glob; Codex runs in its read-only sandbox). |
+| Claude Code and Codex | ✓ | ✓ | — | — | — | — | ✓ | iOS: Run on the repository’s SSH host with read-only tools (Claude Code gets Read, Grep and Glob; Codex runs in its read-only sandbox); while Claude Code works, the panel shows the file it is reading, as on macOS. The CLI must be signed in on the SSH host; a macOS host keeps the sign-in in its keychain, which can't be read over SSH, so export `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) in `~/.zshenv`. |
 | Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — | ✓ |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — | — |  |
 | Translate in one click (Translate at the end of the subject, a shortcut) | ✓ | ✓ | — | — | — | — | — |  |
