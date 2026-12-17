@@ -1170,7 +1170,7 @@ export class HistoryController implements vscode.Disposable {
    * では 1 つごとに往復になる
    */
   private async sendTreePaths(oid: string): Promise<void> {
-    const client = this.daemon?.client;
+    const client = await this.openedClient();
     if (!client) return;
     const reply = await client.call({ op: 'run', command: { op: 'treePaths', oid } });
     const info = reply.json['info'] as { entries?: TreeEntry[] } | undefined;
@@ -1183,7 +1183,7 @@ export class HistoryController implements vscode.Disposable {
 
   /** コミットの木のフォルダの中身を送る（「すべてのファイル」。エンジンだけ） */
   private async sendTreeEntries(oid: string, path: string): Promise<void> {
-    const client = this.daemon?.client;
+    const client = await this.openedClient();
     if (!client) return;
     const reply = await client.call({ op: 'run', command: { op: 'treeEntries', oid, path } });
     const info = reply.json['info'] as { entries?: TreeEntry[] } | undefined;
@@ -1203,7 +1203,7 @@ export class HistoryController implements vscode.Disposable {
    */
   private async sendTreeFile(oid: string, path: string, colors?: PictureColors, timeZone?: string): Promise<void> {
     const repo = this.repo;
-    const client = this.daemon?.client;
+    const client = await this.openedClient();
     if (!repo || !client) return;
     // 変えた行の印と、消したファイルの前の版はコミットの詳細で決める。中身を取った後（覚えた差分を捨てた）や
     // 詳細を覚えから追い出した後でも、読み直してから出す（なければ印のないただの中身になる）
@@ -1262,7 +1262,7 @@ export class HistoryController implements vscode.Disposable {
     settings: PictureSettings,
   ): Promise<void> {
     const repo = this.repo;
-    const client = this.daemon?.client;
+    const client = await this.openedClient();
     if (!repo || !client) return;
     const change = this.details.get(oid)?.files.find((f) => f.path === path);
     // このコミットで消したファイルは、前の版を出す（「このコミットで消した」と添える。アプリと同じ）
@@ -1515,6 +1515,19 @@ export class HistoryController implements vscode.Disposable {
       generation = this.generation;
       await this.resetting.catch(() => undefined);
     } while (generation !== this.generation);
+  }
+
+  /**
+   * daemon の History の client。読み直しで開き直している間（`daemon` が空）なら、開き終わるのを待つ。
+   * その間に届いた求め（すべてのファイルの木・中身）を、答えずに捨てない
+   */
+  private async openedClient(): Promise<DaemonClient | undefined> {
+    while (this.opening) {
+      const generation = this.generation;
+      await this.resetting.catch(() => undefined);
+      if (generation === this.generation) break;
+    }
+    return this.daemon?.client;
   }
 
   /** 最初から読み直す */
