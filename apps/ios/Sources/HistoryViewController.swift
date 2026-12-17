@@ -475,7 +475,7 @@ final class HistoryViewController: UITableViewController {
         guard isEditing else { return }
         let count = tableView.indexPathsForSelectedRows?.count ?? 0
         let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.setEditing(false, animated: true) })
-        let label = UIBarButtonItem(title: count == 0 ? "Select Commits" : "\(count) Selected")
+        let label = UIBarButtonItem(title: count == 0 ? L("Select Commits") : L("%ld Selected", Int(count)))
         label.isEnabled = false
         let menu = UIBarButtonItem(title: "Actions", image: UIImage(systemName: "ellipsis.circle"),
                                    menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] provide in
@@ -510,10 +510,10 @@ final class HistoryViewController: UITableViewController {
         let count = commits.count
         let hexes = commits.map(\.hex)
         let copies = UIMenu(options: .displayInline, children: [
-            UIAction(title: count == 1 ? "Copy Commit ID" : "Copy Commit IDs", image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIAction(title: count == 1 ? L("Copy Commit ID") : L("Copy Commit IDs"), image: UIImage(systemName: "doc.on.doc")) { _ in
                 UIPasteboard.general.string = hexes.joined(separator: "\n")
             },
-            UIAction(title: count == 1 ? "Copy Short ID" : "Copy Short IDs") { _ in
+            UIAction(title: count == 1 ? L("Copy Short ID") : L("Copy Short IDs")) { _ in
                 UIPasteboard.general.string = hexes.map { String($0.prefix(8)) }.joined(separator: " ")
             },
         ])
@@ -526,18 +526,18 @@ final class HistoryViewController: UITableViewController {
                 actions.editableLine { line in
                     guard let line, let first = line.firstIndex(where: { $0.oid == hexes[0] }), first + count <= line.count,
                           zip(line[first...], hexes).allSatisfy({ $0.oid == $1 && !$0.merge }) else { return provide([]) }
-                    provide([UIAction(title: "Combine \(count) Commits…", image: UIImage(systemName: "arrow.down.to.line")) { _ in
+                    provide([UIAction(title: L("Combine %ld Commits…", Int(count)), image: UIImage(systemName: "arrow.down.to.line")) { _ in
                         actions.combine(hexes, line: line)
                     }])
                 }
             }]
         }
         let picks = UIMenu(options: .displayInline, children: [
-            UIAction(title: count == 1 ? "Cherry-pick \(hexes[0].prefix(8))…" : "Cherry-pick \(count) Commits…",
+            UIAction(title: count == 1 ? L("Cherry-pick %@…", "\(hexes[0].prefix(8))") : L("Cherry-pick %ld Commits…", Int(count)),
                      image: UIImage(systemName: "arrow.right.doc.on.clipboard")) { _ in
                 actions.pick(commits.reversed().map { ($0.hex, $0.isMerge) }, revert: false)
             },
-            UIAction(title: count == 1 ? "Revert \(hexes[0].prefix(8))…" : "Revert \(count) Commits…",
+            UIAction(title: count == 1 ? L("Revert %@…", "\(hexes[0].prefix(8))") : L("Revert %ld Commits…", Int(count)),
                      image: UIImage(systemName: "arrow.uturn.backward.circle")) { _ in
                 actions.pick(commits.map { ($0.hex, $0.isMerge) }, revert: true)
             },
@@ -570,7 +570,7 @@ final class HistoryViewController: UITableViewController {
         }
         if count != 2 { compare.subtitle = L("Select exactly two commits.") }
         // マージはパッチにできない（git format-patch は飛ばす）。古い順に書き出す。
-        let patch = UIAction(title: count == 1 ? "Save as Patch…" : "Save \(count) Commits as Patches…",
+        let patch = UIAction(title: count == 1 ? L("Save as Patch…") : L("Save %ld Commits as Patches…", Int(count)),
                              image: UIImage(systemName: "doc.text"),
                              attributes: commits.contains(where: \.isMerge) ? .disabled : []) { _ in
             actions.savePatches(hexes.reversed())
@@ -603,7 +603,7 @@ final class HistoryViewController: UITableViewController {
             ]
             for label in names {
                 let name = label.name
-                copies.append(UIAction(title: label.kind == .tag ? "Copy Tag Name “\(name)”" : "Copy Branch Name “\(name)”") { _ in
+                copies.append(UIAction(title: label.kind == .tag ? L("Copy Tag Name “%@”", "\(name)") : L("Copy Branch Name “%@”", "\(name)")) { _ in
                     UIPasteboard.general.string = name
                 })
             }
@@ -629,16 +629,16 @@ final class HistoryViewController: UITableViewController {
                     }
                 }]),
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "New Branch from \(short)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
+                    UIAction(title: L("New Branch from %@…", "\(short)"), image: UIImage(systemName: "arrow.triangle.branch")) { _ in
                         actions.newBranch(at: hex)
                     },
-                    UIAction(title: "New Worktree from \(short)…", image: UIImage(systemName: "folder.badge.plus")) { _ in
+                    UIAction(title: L("New Worktree from %@…", "\(short)"), image: UIImage(systemName: "folder.badge.plus")) { _ in
                         actions.newWorktree(from: hex)
                     },
-                    UIAction(title: "New Tag at \(short)…", image: UIImage(systemName: "tag")) { _ in actions.newTag(at: hex) },
+                    UIAction(title: L("New Tag at %@…", "\(short)"), image: UIImage(systemName: "tag")) { _ in actions.newTag(at: hex) },
                 ]),
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Checkout \(short) (Detached)…", image: UIImage(systemName: "arrow.uturn.right")) { _ in
+                    UIAction(title: L("Checkout %@ (Detached)…", "\(short)"), image: UIImage(systemName: "arrow.uturn.right")) { _ in
                         actions.checkoutDetached(hex)
                     },
                     UIAction(title: "Reset \(actions.currentBranch ?? "HEAD") to \(short)…",
@@ -674,10 +674,10 @@ final class HistoryViewController: UITableViewController {
                     }
                 }]),
                 UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Cherry-pick \(short)…", image: UIImage(systemName: "arrow.right.doc.on.clipboard")) { _ in
+                    UIAction(title: L("Cherry-pick %@…", "\(short)"), image: UIImage(systemName: "arrow.right.doc.on.clipboard")) { _ in
                         actions.pick(hex, isMerge: isMerge, revert: false)
                     },
-                    UIAction(title: "Revert \(short)…", image: UIImage(systemName: "arrow.uturn.backward.circle")) { _ in
+                    UIAction(title: L("Revert %@…", "\(short)"), image: UIImage(systemName: "arrow.uturn.backward.circle")) { _ in
                         actions.pick(hex, isMerge: isMerge, revert: true)
                     },
                 ]),
@@ -704,7 +704,7 @@ final class HistoryViewController: UITableViewController {
     private func foldAction(id: Data, row: Int, history: History) -> UIAction {
         let hidden = history.hiddenCount(row: row)
         if hidden > 0 {
-            return UIAction(title: "Show \(hidden) Merged Commits", image: UIImage(systemName: "chevron.down")) { [weak self] _ in
+            return UIAction(title: L("Show %ld Merged Commits", Int(hidden)), image: UIImage(systemName: "chevron.down")) { [weak self] _ in
                 self?.toggleMerge(id)
             }
         }
@@ -1095,7 +1095,7 @@ final class CommitCell: UITableViewCell {
             badge.heightAnchor.constraint(equalToConstant: 18).isActive = true
             badge.isUserInteractionEnabled = true
             badge.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(foldBadgeTapped)))
-            badge.accessibilityLabel = "Show \(hidden) Merged Commits"
+            badge.accessibilityLabel = L("Show %ld Merged Commits", Int(hidden))
             line.insertArrangedSubview(badge, at: 0)
         }
         let offset = hidden > 0 ? 1 : 0

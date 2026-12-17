@@ -130,11 +130,11 @@ final class ReflogViewController: UITableViewController {
         return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
             guard let actions = self?.actions else { return nil }
             var sections: [UIMenuElement] = [UIMenu(options: .displayInline, children: [
-                UIAction(title: "New Branch from \(short)…", image: UIImage(systemName: "arrow.triangle.branch")) { _ in
+                UIAction(title: L("New Branch from %@…", "\(short)"), image: UIImage(systemName: "arrow.triangle.branch")) { _ in
                     actions.newBranch(at: hex)
                 },
-                UIAction(title: "New Tag at \(short)…", image: UIImage(systemName: "tag")) { _ in actions.newTag(at: hex) },
-                UIAction(title: "Checkout \(short) (Detached)…", image: UIImage(systemName: "arrow.uturn.right")) { _ in
+                UIAction(title: L("New Tag at %@…", "\(short)"), image: UIImage(systemName: "tag")) { _ in actions.newTag(at: hex) },
+                UIAction(title: L("Checkout %@ (Detached)…", "\(short)"), image: UIImage(systemName: "arrow.uturn.right")) { _ in
                     actions.checkoutDetached(hex)
                 },
                 UIAction(title: "Reset \(actions.currentBranch ?? "HEAD") to \(short)…", image: UIImage(systemName: "arrow.counterclockwise")) { _ in
@@ -168,14 +168,14 @@ final class ReflogViewController: UITableViewController {
 extension RepositoryActions {
     /// 名前を聞いて、`start` にブランチを作って切り替える。
     func newBranch(at start: String) {
-        askName("New Branch from \(String(start.prefix(8)))", L("Name of the branch. It is checked out."), ok: L("Create")) { [self] name in
+        askName(L("New Branch from %@", "\(String(start.prefix(8)))"), L("Name of the branch. It is checked out."), ok: L("Create")) { [self] name in
             perform([["op": "createBranch", "name": name, "start": start, "checkout": true]], failure: "Couldn’t Create the Branch")
         }
     }
 
     /// 名前を聞いて、`target` にタグを作る。
     func newTag(at target: String) {
-        askName("New Tag at \(String(target.prefix(8)))", L("Name of the tag."), ok: L("Create")) { [self] name in
+        askName(L("New Tag at %@", "\(String(target.prefix(8)))"), L("Name of the tag."), ok: L("Create")) { [self] name in
             perform([["op": "createTag", "name": name, "target": target]], failure: "Couldn’t Create the Tag")
         }
     }
@@ -186,7 +186,7 @@ extension RepositoryActions {
             (try? repository.loadStatus())?.items.filter { $0.kind != .untracked }.count ?? 0
         }) { [self] changed in
             let lines = [L("HEAD is detached (on no branch).")] + [carryNote(changed)].compactMap { $0 }
-            ask("Checkout \(String(oid.prefix(8)))?", lines.joined(separator: " "), actions: [
+            ask(L("Checkout %@?", "\(String(oid.prefix(8)))"), lines.joined(separator: " "), actions: [
                 ("Checkout", .default, { [self] in perform([["op": "detach", "oid": oid]], failure: L("Couldn’t Checkout")) }),
             ])
         }
@@ -204,7 +204,7 @@ extension RepositoryActions {
             return (branch, try? repository.info(command, as: MovePreview.self))
         }) { [self] branch, preview in
             let name = branch ?? "HEAD"
-            let sheet = SyncSheet(title: "Reset \(name) to \(label ?? String(target.prefix(8)))?", ok: "Reset")
+            let sheet = SyncSheet(title: L("Reset %@ to %@?", "\(name)", "\(label ?? String(target.prefix(8)))"), ok: "Reset")
             let modes = ["soft", "mixed", "hard"]
             sheet.pickers = [SyncSheet.Picker(title: "Mode", options: [
                 L("Soft: keep the changes staged"),
@@ -213,13 +213,13 @@ extension RepositoryActions {
             ], selected: 1)]
             let files = preview?.files ?? 0
             let warning = preview.flatMap { p in
-                p.upstream.flatMap { (p.upstreamHas ?? 0) > 0 ? "⚠︎ \($0) has commits this takes off, so pushing afterwards needs Force Push." : nil }
+                p.upstream.flatMap { (p.upstreamHas ?? 0) > 0 ? "⚠︎ " + L("%@ has commits this takes off, so pushing afterwards needs Force Push.", $0) : nil }
             }
             sheet.update = { sheet in
                 let what: String = switch modes[sheet.pickers[0].selected] {
-                case "soft": "The difference from now (\(files) files) stays staged."
-                case "hard": "Uncommitted changes are stashed first. The working tree matches the commit; the difference from now (\(files) files) goes away."
-                default: "The difference from now (\(files) files) stays in the working tree."
+                case "soft": L("The difference from now (%ld files) stays staged.", Int(files))
+                case "hard": L("Uncommitted changes are stashed first. The working tree matches the commit; the difference from now (%ld files) goes away.", Int(files))
+                default: L("The difference from now (%ld files) stays in the working tree.", Int(files))
                 }
                 sheet.note = ([files > 0 ? what : nil, L("Commits taken off stay in Reflog."), warning].compactMap { $0 }).joined(separator: "\n\n")
             }
@@ -243,19 +243,19 @@ extension RepositoryActions {
     /// 1 つの命令で（`git cherry-pick A B C` と同じく、コンフリクトで止まったら残りは git が覚えていて Continue・Skip で
     /// 続く）。並びは渡した順（cherry-pick は古い順、revert は新しい順）。
     func pick(_ commits: [(hex: String, isMerge: Bool)], revert: Bool) {
-        let failure = revert ? "Couldn’t Revert" : L("Couldn’t Cherry-pick")
+        let failure = revert ? L("Couldn’t Revert") : L("Couldn’t Cherry-pick")
         let oids = commits.map(\.hex)
         read(failure, { [repository] in
             let command: [String: Any] = ["op": "pickPreview", "oids": oids, "revert": revert]
             return (try repository.loadStatus().branch, try? repository.info(command, as: PickPreview.self))
         }) { [self] branch, preview in
             let onto = branch ?? "HEAD"
-            let what = commits.count == 1 ? String(oids[0].prefix(8)) : "\(commits.count) commits"
-            let sheet = SyncSheet(title: revert ? "Revert \(what) on \(onto)?" : "Cherry-pick \(what) onto \(onto)?",
+            let what = commits.count == 1 ? String(oids[0].prefix(8)) : L("%ld commits", Int(commits.count))
+            let sheet = SyncSheet(title: revert ? L("Revert %@ on %@?", "\(what)", "\(onto)") : L("Cherry-pick %@ onto %@?", "\(what)", "\(onto)"),
                                   ok: revert ? "Revert" : "Cherry-pick")
             let one = commits.count == 1
-            sheet.note = (revert ? (one ? "Adds a commit that undoes it." : "Adds commits that undo them.")
-                : (one ? "Adds a copy of it." : "Adds copies of them.")) + " You can Undo this."
+            sheet.note = (revert ? (one ? "Adds a commit that undoes it." : L("Adds commits that undo them."))
+                : (one ? "Adds a copy of it." : L("Adds copies of them."))) + " You can Undo this."
             if let drawing = preview?.drawing {
                 sheet.drawing = PickDrawingView(drawing, current: onto, revert: revert)
             }

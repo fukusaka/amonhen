@@ -167,10 +167,10 @@ final class AppleTranslationHost {
         let source = recognizer.dominantLanguage.map { Locale.Language(identifier: $0.rawValue) }
         if let source, source.languageCode == target.languageCode,
            source.script == nil || target.script == nil || source.script == target.script {
-            throw Translator.Failure(description: "The message is already in \(Self.languageName(target)).")
+            throw Translator.Failure(description: L("The message is already in %@.", "\(Self.languageName(target))"))
         }
         if let source, await LanguageAvailability().status(from: source, to: target) == .unsupported {
-            throw Translator.Failure(description: "Apple Translation can’t translate \(Self.languageName(source)) into \(Self.languageName(target)).")
+            throw Translator.Failure(description: L("Apple Translation can’t translate %@ into %@.", "\(Self.languageName(source))", "\(Self.languageName(target))"))
         }
         let pieces = Translator.pieces(of: message)
         let texts = pieces.filter(\.translates).map(\.text)

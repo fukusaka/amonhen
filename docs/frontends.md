@@ -428,7 +428,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| English UI with a Japanese translation | ✓ | ✓ | ✓ | — | ✓ | ✓ | △ | VSCode: The extension's own text is English only; the engine's messages follow VSCode's display language.<br>iOS: Uses the macOS app's Japanese translation; text that includes a name or a count is still English in places. |
+| English UI with a Japanese translation | ✓ | ✓ | ✓ | — | ✓ | ✓ | ✓ | VSCode: The extension's own text is English only; the engine's messages follow VSCode's display language.<br>iOS: Uses the macOS app's Japanese translation, including text with a name or a count. |
 
 ## 14. Worktrees
 

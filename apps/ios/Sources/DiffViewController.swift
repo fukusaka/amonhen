@@ -176,7 +176,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// 見出しから見せる。生成物は最初は畳み、見出しを押すと畳む・開く。今のファイルの見出しは上に留める。
     convenience init(stacking changes: CommitChanges, in repository: Repository, title: String, opening index: Int) {
         let files = StackedFiles(changes: changes, repository: repository, opening: index)
-        self.init(path: title, label: changes.items.count == 1 ? "1 Changed File" : "\(changes.items.count) Changed Files",
+        self.init(path: title, label: L("%ld Changed Files", changes.items.count),
                   options: { try files.view($0) })
         stackedFiles = files
         scrollToRow = { diff in Self.fileHeaders(diff).dropFirst(index).first }
@@ -290,14 +290,14 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
                                                        attributes: .disabled) { _ in }]
         let button = UIBarButtonItem(image: UIImage(systemName: "space"),
                                      menu: UIMenu(title: L("Whitespace"), children: [UIMenu(options: .displayInline, children: modes)] + note))
-        button.accessibilityLabel = "Whitespace: \(Self.title(whitespace))"
+        button.accessibilityLabel = L("Whitespace: %@", Self.title(whitespace))
         if whitespace != .exact {
             if #available(iOS 26.0, *) { button.style = .prominent } else { button.image = UIImage(systemName: "space")?.withTintColor(.tintColor) }
         }
         // 前後の行を広げる（20 行ずつ）・ファイル全体（macOS の hunk の見出しの ⇕ と Show Whole File）。畳む差分では
         // 隙間ごとに開くので、ファイル全体（すべての隙間を開く・畳む）だけ。
         let whole = foldsGaps ? showsWholeFile : self.options.context == .max
-        let more = UIAction(title: "Show 20 More Lines", subtitle: whole ? nil : "\(self.options.context) lines around each change now",
+        let more = UIAction(title: "Show 20 More Lines", subtitle: whole ? nil : L("%ld lines around each change now", Int(self.options.context)),
                             image: UIImage(systemName: "arrow.up.and.down"), attributes: whole ? .disabled : []) { [weak self] _ in
             self?.setContext(min(UInt32.max - 1, (self?.options.context ?? 3) + 20))
         }
@@ -307,7 +307,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         // 縦に並べた差分では、次に開くコミットで先頭から開くファイルの数も（macOS の Settings > Diff & Merge）。
         let openFiles = stackedFiles == nil ? [] : [UIMenu(
-            title: "Files to Open Together", subtitle: "\(DiffOpenFiles.count) from the top, when a commit’s diff opens",
+            title: "Files to Open Together", subtitle: L("%ld from the top, when a commit’s diff opens", Int(DiffOpenFiles.count)),
             image: UIImage(systemName: "rectangle.stack"),
             children: DiffOpenFiles.choices.map { n in
                 UIAction(title: "\(n)", state: n == DiffOpenFiles.count ? .on : .off) { [weak self] _ in
@@ -334,7 +334,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// SVG の見せ方を選ぶボタン。選びは覚える。
     private func pictureButton() -> UIBarButtonItem {
         let current = Self.svgView
-        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? L("Text") : L("Diff")
         let choices = [
             ("text", text, "doc.plaintext", L("Show the SVG source")), ("picture", L("Picture"), "photo", L("Draw the SVG")),
             ("mobile", L("Mobile"), "iphone", L("Check for mobile: list what breaks on Android, iOS, Flutter and React Native")),
@@ -353,7 +353,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// Markdown の見せ方（macOS の帯の Diff・Preview）を選ぶボタン。選びは覚える。
     private func markdownButton() -> UIBarButtonItem {
         let preview = Self.markdownPreview
-        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? L("Text") : L("Diff")
         let choices = [(false, text, "doc.plaintext", L("Show the Markdown source")), (true, L("Preview"), "doc.richtext", L("Show the Markdown formatted"))]
         let menu = UIMenu(title: "Markdown", children: choices.map { isPreview, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPreview == preview ? .on : .off) {
@@ -371,7 +371,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
     /// VectorDrawable の見せ方（macOS の帯の Diff・Picture）を選ぶボタン。選びは覚える。
     private func drawableButton() -> UIBarButtonItem {
         let picture = Self.drawablePreview
-        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? "Text" : "Diff"
+        let text = imageBlobs == nil && diff?.added == 0 && diff?.removed == 0 ? L("Text") : L("Diff")
         let choices = [(false, text, "doc.plaintext", L("Show the XML source")), (true, L("Picture"), "photo", L("Draw the VectorDrawable"))]
         let menu = UIMenu(title: "VectorDrawable", children: choices.map { isPicture, title, image, subtitle in
             UIAction(title: title, subtitle: subtitle, image: UIImage(systemName: image), state: isPicture == picture ? .on : .off) {
@@ -554,20 +554,20 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         let step = Int(Self.gapStep)
         if hidden > step {
             if !leading {
-                items.append(UIAction(title: "\(step) Lines Down", image: UIImage(systemName: "arrow.down")) { _ in
+                items.append(UIAction(title: L("%ld Lines Down", Int(step)), image: UIImage(systemName: "arrow.down")) { _ in
                     opening.top = grow(opening.top)
                     set(opening)
                 })
             }
             if !trailing {
-                items.append(UIAction(title: "\(step) Lines Up", image: UIImage(systemName: "arrow.up")) { _ in
+                items.append(UIAction(title: L("%ld Lines Up", Int(step)), image: UIImage(systemName: "arrow.up")) { _ in
                     opening.bottom = grow(opening.bottom)
                     set(opening)
                 })
             }
         }
         if hidden > 0 {
-            items.append(UIAction(title: "All \(hidden) Lines", image: UIImage(systemName: "arrow.up.and.down")) { _ in
+            items.append(UIAction(title: L("All %ld Lines", Int(hidden)), image: UIImage(systemName: "arrow.up.and.down")) { _ in
                 opening.bottom = .max
                 set(opening)
             })
@@ -947,7 +947,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         guard let rowActions else { return nil }
         let stage = ("\(rowActions.staged ? "Unstage" : "Stage") \(noun)", { rowActions.perform(diff, rows, false) })
-        return (stage, rowActions.staged ? nil : ("Discard \(noun)", { rowActions.perform(diff, rows, true) }))
+        return (stage, rowActions.staged ? nil : (L("Discard %@", noun), { rowActions.perform(diff, rows, true) }))
     }
 
     /// 変更のバー（行の左端）を押した: その変更のかたまりを stage・unstage する。
@@ -1305,7 +1305,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         up.isEnabled = total > 0
         down.isEnabled = total > 0
         let position = markdownPreview.map(\.findCurrent) ?? currentFind.flatMap { findRows.firstIndex(of: $0) }
-        let count = UIBarButtonItem(title: total == 0 ? "Not Found" : position.map { "\($0 + 1) of \(total)" } ?? "\(total) Found")
+        let count = UIBarButtonItem(title: total == 0 ? L("Not Found") : position.map { L("%ld of %ld", $0 + 1, total) } ?? L("%ld Found", total))
         count.isEnabled = false
         navigationItem.rightBarButtonItems = [down, up, count]
     }
@@ -1346,18 +1346,18 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             let run = { (discard: Bool) in rowActions.perform(diff, rows, discard) }
             if rowActions.staged {
                 return UIMenu(options: .displayInline, children: [
-                    UIAction(title: "Unstage \(noun)", image: UIImage(systemName: "minus.circle")) { _ in run(false) },
+                    UIAction(title: L("Unstage %@", noun), image: UIImage(systemName: "minus.circle")) { _ in run(false) },
                 ])
             }
             // 捨てるのは、macOS と同じく確かめない（Undo で戻せる）。
             return UIMenu(options: .displayInline, children: [
-                UIAction(title: "Stage \(noun)", image: UIImage(systemName: "plus.circle")) { _ in run(false) },
-                UIAction(title: "Discard \(noun)", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in run(true) },
+                UIAction(title: L("Stage %@", noun), image: UIImage(systemName: "plus.circle")) { _ in run(false) },
+                UIAction(title: L("Discard %@", noun), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in run(true) },
             ])
         }
         var menus: [UIMenu] = []
         let selected = selectedChangeRows
-        if selected.count > 1, selected.contains(row) { menus.append(items(selected, "\(selected.count) Lines")) }
+        if selected.count > 1, selected.contains(row) { menus.append(items(selected, L("%ld lines", selected.count))) }
         if let header = hunkHeader(of: row) {
             let changes = hunkChanges(below: header)
             if !changes.isEmpty { menus.append(items(changes, "Hunk")) }
@@ -1396,7 +1396,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         var items: [UIAction] = []
         let selected = selectedChangeRows
-        if selected.count > 1, selected.contains(row) { items.append(item(selected, "\(selected.count) Lines")) }
+        if selected.count > 1, selected.contains(row) { items.append(item(selected, L("%ld lines", selected.count))) }
         if let header = hunkHeader(of: row) {
             let changes = hunkChanges(below: header)
             if !changes.isEmpty { items.append(item(changes, "Hunk")) }
@@ -1564,7 +1564,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
         }
         // 隙間の行: 左に関数名、右に隠している・見せている行の数（押すと開く・畳むメニュー）。
         if gapOfRow[row] != nil {
-            let title = oldNo > 0 ? "⋯  \(oldNo) unchanged lines" : newNo > 0 ? "\(newNo) unchanged lines shown" : ""
+            let title = oldNo > 0 ? "⋯  " + L("%ld unchanged lines", Int(oldNo)) : newNo > 0 ? L("%ld unchanged lines shown", Int(newNo)) : ""
             cell.pill.configuration?.title = title
             cell.pill.menu = gapMenu(row: row)
             cell.pill.isHidden = title.isEmpty || cell.pill.menu == nil

@@ -94,8 +94,8 @@ extension RepositoryActions {
         let shown = start.count == 40 ? String(start.prefix(8)) : start
         let alert = UIAlertController(
             title: L("New Worktree"),
-            message: existingBranch ? "Checks out \(start) in a new folder."
-                : "Creates a branch from \(shown) and checks it out in a new folder.",
+            message: existingBranch ? L("Checks out %@ in a new folder.", "\(start)")
+                : L("Creates a branch from %@ and checks it out in a new folder.", "\(shown)"),
             preferredStyle: .alert)
         // フォルダの既定は、リポジトリの隣の「<名前>-<ブランチ>」（macOS と同じ）。
         let base = repositoryPath
@@ -156,7 +156,7 @@ extension RepositoryActions {
     /// 作った worktree を今開くか聞く（開くと、このリポジトリの画面はその worktree の画面に替わる）。
     private func askToOpen(_ path: String) {
         let name = path.split(separator: "/").last.map(String.init) ?? path
-        let alert = UIAlertController(title: "Open the Worktree “\(name)”?",
+        let alert = UIAlertController(title: L("Open the Worktree “%@”?", name),
                                       message: "The worktree is created. You can open it now, or later from the sidebar.",
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Not Now", style: .cancel))
@@ -178,15 +178,15 @@ extension RepositoryActions {
 
     private func confirmRemoveWorktree(_ info: WorktreeInfo, changes: Int) {
         var message = changes > 0
-            ? "\(info.path) has uncommitted changes in \(changes) files. They are lost with the folder. The branch stays. This can’t be undone."
-            : "Removes the folder \(info.path). The branch stays. This can’t be undone."
+            ? L("%@ has uncommitted changes in %ld files. They are lost with the folder. The branch stays.", info.path, changes) + sentenceGap + L("This can’t be undone.")
+            : L("Removes the folder %@. The branch stays.", info.path) + sentenceGap + L("This can’t be undone.")
         if let reason = info.locked {
-            message = (reason.isEmpty ? "This worktree is locked." : "This worktree is locked: “\(reason)”.")
+            message = (reason.isEmpty ? L("This worktree is locked.") : L("This worktree is locked: “%@”.", "\(reason)"))
                 + " Removing it unlocks it first. " + message
         }
-        let alert = UIAlertController(title: "Remove the worktree “\(info.name)”?", message: message, preferredStyle: .alert)
+        let alert = UIAlertController(title: L("Remove the worktree “%@”?", "\(info.name)"), message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: info.locked != nil ? "Unlock and Remove" : "Remove Worktree", style: .destructive) { [self] _ in
+        alert.addAction(UIAlertAction(title: info.locked != nil ? L("Unlock and Remove") : L("Remove Worktree"), style: .destructive) { [self] _ in
             perform([["op": "worktreeRemove", "path": info.path, "force": changes > 0 || info.locked != nil]],
                     failure: "Couldn’t Remove the Worktree")
         })
@@ -196,7 +196,7 @@ extension RepositoryActions {
     /// worktree をロックする（git が prune・remove・move で消したり移したりしない）。理由は git の記録に残る。
     func lockWorktree(_ info: WorktreeInfo) {
         let alert = UIAlertController(
-            title: "Lock the Worktree “\(info.name)”?",
+            title: L("Lock the Worktree “%@”?", "\(info.name)"),
             message: L("git then won’t prune, remove or move it, for example while it is on a disk that isn’t always connected (git worktree lock)."),
             preferredStyle: .alert)
         alert.addTextField { $0.placeholder = L("Reason (optional)") }
@@ -216,7 +216,7 @@ extension RepositoryActions {
     /// worktree のフォルダを移す（git worktree move）。開いている worktree は移せない（画面が古いパスを指したままになる）。
     func moveWorktree(_ info: WorktreeInfo) {
         guard !info.current else { return }
-        askFolder(title: "Move the Worktree “\(info.name)”", message: "Moves the folder and tells git where it is now (git worktree move).",
+        askFolder(title: L("Move the Worktree “%@”", "\(info.name)"), message: L("Moves the folder and tells git where it is now (git worktree move)."),
                   initial: info.path, button: L("Move")) { [self] to in
             perform([["op": "worktreeMove", "path": info.path, "to": to]], failure: "Couldn’t Move the Worktree")
         }
@@ -224,7 +224,7 @@ extension RepositoryActions {
 
     /// フォルダが見つからない worktree: 手で移した先を教えて、つながりを直す（git worktree repair）。
     func locateWorktree(_ info: WorktreeInfo) {
-        askFolder(title: "Locate the Worktree “\(info.name)”",
+        askFolder(title: L("Locate the Worktree “%@”", "\(info.name)"),
                   message: L("If you moved its folder yourself, give where it is now, and git reconnects it (git worktree repair)."),
                   initial: info.path, button: L("Reconnect")) { [self] to in
             perform([["op": "worktreeRepair", "paths": [to]]], failure: "Couldn’t Reconnect the Worktree")

@@ -81,7 +81,7 @@ struct TagStatusView: View {
                     // macOS と同じく、最初のボタンだけ強調する。
                     ForEach(Array((pushes + replaces).enumerated()), id: \.offset) { index, row in
                         let push = row.state == .missing
-                        let button = Button(push ? "Push to \(row.remote)…" : "Replace on \(row.remote)…") {
+                        let button = Button(push ? L("Push to %@…", "\(row.remote)") : L("Replace on %@…", "\(row.remote)")) {
                             push ? onPush(row.remote) : onReplace(row.remote)
                         }
                         if index == 0 { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }

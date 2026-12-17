@@ -159,7 +159,7 @@ final class InteractiveRebaseViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
-        case .rows: "\(rows.count) commits, newest first"
+        case .rows: L("%ld commits, newest first", rows.count)
         case .range: nil
         }
     }
@@ -325,7 +325,7 @@ final class InteractiveRebaseViewController: UITableViewController {
         } else {
             initial = rows[i].newMessage ?? rows[i].message
         }
-        let sheet = SyncSheet(title: combining ? "Message of the Combined Commit" : L("Edit Message"), ok: L("Change"))
+        let sheet = SyncSheet(title: combining ? L("Message of the Combined Commit") : L("Edit Message"), ok: L("Change"))
         sheet.message = initial
         sheet.completion = { [weak self] choice, sheet in
             guard let self, choice == .ok, rows.indices.contains(i) else { return }
@@ -391,10 +391,10 @@ final class InteractiveRebaseViewController: UITableViewController {
         let count = { (a: Action) in self.rows.filter { $0.action == a }.count }
         var parts: [String] = []
         if rows.map(\.oid) != originalOrder { parts.append("reordered") }
-        if count(.reword) > 0 { parts.append("\(count(.reword)) messages") }
-        if count(.squash) + count(.fixup) > 0 { parts.append("\(count(.squash) + count(.fixup)) combined") }
-        if count(.drop) > 0 { parts.append("\(count(.drop)) removed") }
-        if count(.edit) > 0 { parts.append("\(count(.edit)) to change files") }
+        if count(.reword) > 0 { parts.append(L("%ld messages", Int(count(.reword)))) }
+        if count(.squash) + count(.fixup) > 0 { parts.append(L("%ld combined", Int(count(.squash) + count(.fixup)))) }
+        if count(.drop) > 0 { parts.append(L("%ld removed", Int(count(.drop)))) }
+        if count(.edit) > 0 { parts.append(L("%ld to change files", Int(count(.edit)))) }
         guard !parts.isEmpty else { return "Tap a commit to choose what to do with it; drag the handles to reorder." }
         return "Changes: \(parts.joined(separator: ", ")). You can Undo this."
     }
@@ -502,7 +502,7 @@ final class InteractiveRebaseViewController: UITableViewController {
                     navigationItem.rightBarButtonItem?.isEnabled = hasChanges
                     return
                 }
-                var command: [String: Any] = ["op": "rewrite", "label": "Edit \(count) Commits", "edit": edit]
+                var command: [String: Any] = ["op": "rewrite", "label": L("Edit %ld Commits", Int(count)), "edit": edit]
                 if moves(sheet) != configured { command["updateRefs"] = moves(sheet) }
                 actions.perform([command], failure: "Couldn’t Edit the Commits", succeeded: { [weak self] in
                     self?.dismiss(animated: true)

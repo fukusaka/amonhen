@@ -183,8 +183,8 @@ struct FetchingPage: View {
 
     private func contentsSection(_ form: RepositoryShape, _ partial: RepositoryShape.Partial) -> some View {
         Section(L("Contents")) {
-            ActionRow(title: partial.filter.map { "Contents fetched when asked (\($0))" } ?? L("Contents fetched when asked"),
-                      help: "Diffs, blame and contents: searches fetch what they need from \(partial.remote).",
+            ActionRow(title: partial.filter.map { L("Contents fetched when asked (%@)", "\($0)") } ?? L("Contents fetched when asked"),
+                      help: L("Diffs, blame and contents: searches fetch what they need from %@.", "\(partial.remote)"),
                       disabledReason: form.canFetchAllContents ? nil : model.tooOld("2.36")) {
                 Button(L("Fetch All Contents…")) { confirmingContents = true }
                     .confirmationDialog(L("Fetch All Contents?"), isPresented: $confirmingContents, titleVisibility: .visible) {
@@ -192,7 +192,7 @@ struct FetchingPage: View {
                             model.runOperation(["op": "fetchAllContents"], failure: "Couldn’t Fetch All Contents")
                         }
                     } message: {
-                        Text("Fetches the contents of every file in the history from \(partial.remote) (git fetch --refetch). In a large repository this can take long and use a lot of disk. Afterwards it’s no longer a partial clone.")
+                        Text(L("Fetches the contents of every file in the history from %@ (git fetch --refetch). In a large repository this can take long and use a lot of disk. Afterwards it’s no longer a partial clone.", "\(partial.remote)"))
                     }
             }
         }
@@ -205,7 +205,7 @@ struct FetchingPage: View {
         let tooOld = form.canSparseCheckout ? nil : model.tooOld("2.25")
         Section(L("Folders")) {
             if let sparse = form.sparse, sparse.cone {
-                ActionRow(title: sparse.folders.isEmpty ? "Only the files at the top are checked out" : L("Only these folders are checked out"),
+                ActionRow(title: sparse.folders.isEmpty ? L("Only the files at the top are checked out") : L("Only these folders are checked out"),
                           help: sparse.folders.isEmpty ? "Add the folders to check out here."
                               : L("Files at the top, and directly in the folders above these, are checked out too."),
                           disabledReason: tooOld) {
@@ -275,7 +275,7 @@ struct FetchingPage: View {
                        isOn: Binding(get: { form.maintenance },
                                      set: { model.runOperation(["op": "maintenance", "on": $0], failure: L("Couldn’t Change git maintenance")) }))
                     .disabled(reason != nil)
-                Text(model.host.map { "Every hour git prefetches and writes the commit-graph; it’s set in the global git config and the scheduler on \($0) (git maintenance)." }
+                Text(model.host.map { L("Every hour git prefetches and writes the commit-graph; it’s set in the global git config and the scheduler on %@ (git maintenance).", "\($0)") }
                     ?? "Every hour git prefetches and writes the commit-graph; it’s set in your global git config and the scheduler (git maintenance).")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let reason { Text("⚠ " + reason).font(.caption).foregroundStyle(.orange) }

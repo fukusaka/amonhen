@@ -16,7 +16,7 @@ struct HistoryItems: OptionSet, Hashable {
 extension HistoryOrder {
     /// 設定で使う名前（macOS と同じ）。
     var name: String { self == .topo ? "topo" : "date" }
-    var title: String { self == .topo ? "Topological Order" : "Date Order" }
+    var title: String { self == .topo ? L("Topological Order") : L("Date Order") }
 }
 
 /// History の見せ方（macOS の History の上の表示のボタンのメニュー）。値は macOS と同じ名前で UserDefaults に置く。

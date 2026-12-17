@@ -34,16 +34,16 @@ final class EditDrawingView: GraphDrawingView {
             var row = GraphRow(commit: DrawingCommit(oid: step.oid, subject: after ? subject + "′" : subject),
                                lane: 0, dim: !after, y: y)
             if after {
-                if let n = step.combined, n > 0 { row.note = "\(n + 1) commits in one" }
+                if let n = step.combined, n > 0 { row.note = L("%ld commits in one", Int(n + 1)) }
             } else {
                 switch step.action {
                 case "drop":
                     row.hollow = true
                     row.note = L("dropped")
                     row.noteColor = .systemRed
-                case "squash", "fixup": row.note = "combined with the one below"
-                case "reword": row.note = "new message"
-                case "edit": row.note = "stops here"
+                case "squash", "fixup": row.note = L("combined with the one below")
+                case "reword": row.note = L("new message")
+                case "edit": row.note = L("stops here")
                 default: break
                 }
             }
@@ -87,7 +87,7 @@ extension RepositoryActions {
     func editMessage(_ oid: String, line: [(oid: String, merge: Bool)]?) {
         let short = String(oid.prefix(8))
         editWithSheet(
-            title: "Edit Message of \(short)", ok: L("Change"), label: "Reword \(short)", failure: "Couldn’t Edit the Message",
+            title: L("Edit Message of %@", short), ok: L("Change"), label: L("Reword %@", short), failure: L("Couldn’t Edit the Message"),
             message: { repository in try Self.commitMessage(oid, repository) }, subjectOID: oid,
             preview: { Self.plan(line, oldest: oid, oid: oid, action: "reword", message: $0) }
         ) { message in ["kind": "reword", "oid": oid, "message": message ?? ""] }
@@ -97,7 +97,7 @@ extension RepositoryActions {
     func squashIntoPrevious(_ oid: String, parent: String, line: [(oid: String, merge: Bool)]?) {
         let short = String(oid.prefix(8))
         editWithSheet(
-            title: "Squash \(short) into \(parent.prefix(8))?", ok: "Squash", label: "Squash \(short)", failure: "Couldn’t Squash",
+            title: L("Squash %@ into %@?", short, String(parent.prefix(8))), ok: "Squash", label: L("Squash %@", short), failure: L("Couldn’t Squash"),
             message: { repository in
                 try [parent, oid].map { try Self.commitMessage($0, repository) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
             }, subjectOID: parent,
@@ -107,7 +107,7 @@ extension RepositoryActions {
 
     func drop(_ oid: String, line: [(oid: String, merge: Bool)]?) {
         let short = String(oid.prefix(8))
-        editWithSheet(title: "Drop \(short)?", ok: "Drop", destructive: true, label: "Drop \(short)", failure: "Couldn’t Drop",
+        editWithSheet(title: L("Drop %@?", "\(short)"), ok: "Drop", destructive: true, label: L("Drop %@", short), failure: L("Couldn’t Drop"),
                       message: nil, subjectOID: nil,
                       preview: { _ in Self.plan(line, oldest: oid, oid: oid, action: "drop", message: nil) }
         ) { _ in ["kind": "drop", "oid": oid] }
@@ -119,7 +119,7 @@ extension RepositoryActions {
         guard let oldest = oids.last else { return }
         let count = oids.count
         editWithSheet(
-            title: "Combine \(count) Commits?", ok: "Combine", label: "Combine \(count) commits", failure: "Couldn’t Combine",
+            title: L("Combine %ld Commits?", Int(count)), ok: L("Combine"), label: L("Combine %ld commits", Int(count)), failure: L("Couldn’t Combine"),
             message: { repository in
                 try oids.reversed().map { try Self.commitMessage($0, repository) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
             }, subjectOID: oldest,
@@ -130,7 +130,7 @@ extension RepositoryActions {
     /// `oid` で止め、その変更を作業ツリーに戻す。分けてコミットしてから、窓の下の帯の Continue で続ける。
     func split(_ oid: String) {
         let short = String(oid.prefix(8))
-        editWithSheet(title: "Split \(short)?", ok: "Split", label: "Split \(short)", failure: "Couldn’t Split",
+        editWithSheet(title: L("Split %@?", "\(short)"), ok: "Split", label: L("Split %@", "\(short)"), failure: "Couldn’t Split",
                       lead: L("Its changes go back to the working tree; commit them in parts, then Continue."),
                       message: nil, subjectOID: nil,
                       // 絵は出さない（いくつに分けるかは後で決まるので、後の絵が描けない。macOS も確かめだけ）。
@@ -191,7 +191,7 @@ extension RepositoryActions {
                 notes.append("Also moves \(moving.map(\.name).joined(separator: ", ")).")
             }
             if preview?.currentPushed == true, let current = preview?.current {
-                notes.append("\(current) is pushed, so pushing afterwards needs Force Push.")
+                notes.append(L("%@ is pushed, so pushing afterwards needs Force Push.", "\(current)"))
             }
             notes.append("You can Undo this.")
             sheet.note = notes.joined(separator: " ")

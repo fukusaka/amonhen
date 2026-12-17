@@ -69,7 +69,7 @@ extension RepositoryActions {
     /// Pull…（`push` なら Push…）: 前に使った相手を入れておく。Pull の squash は前の選び方を先に出す。
     func pullOrPushSubtree(_ subtree: SubtreeInfo, push: Bool) {
         let alert = subtreeAlert(
-            push ? "Push \(subtree.dir)" : "Pull \(subtree.dir)",
+            push ? L("Push %@", "\(subtree.dir)") : L("Pull %@", "\(subtree.dir)"),
             push ? L("Sends the commits that changed this folder to the repository’s branch, as that repository’s own history (git subtree push).")
                 : L("Merges the repository’s branch into this folder (git subtree pull). Conflicts stop it like a merge."),
             fields: [(L("Repository URL"), subtree.url ?? ""), (L("Branch or tag"), (push ? subtree.pushRef ?? subtree.ref : subtree.ref) ?? "")])
@@ -91,7 +91,7 @@ extension RepositoryActions {
     /// Split…: このフォルダの履歴だけのブランチを作る。名前が空なら `<フォルダ>-split`。
     func splitSubtree(_ subtree: SubtreeInfo) {
         let fallback = (subtree.dir as NSString).lastPathComponent + "-split"
-        let alert = subtreeAlert("Split \(subtree.dir)",
+        let alert = subtreeAlert(L("Split %@", "\(subtree.dir)"),
                                  L("Creates a branch with only the history of this folder, its files at the top (git subtree split)."),
                                  fields: [(fallback, "")])
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))

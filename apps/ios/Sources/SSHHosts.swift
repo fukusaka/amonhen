@@ -99,7 +99,7 @@ struct HostSettingsView: View {
             Section {
                 ForEach(SettingsPage.hostWide) { p in row(p.title, p.symbol) { open(page(p)) } }
             } header: {
-                Text("All Repositories on \(host)").textCase(nil)
+                Text(L("All Repositories on %@", host)).textCase(nil)
             } footer: {
                 Text("Written to ~/.gitconfig on the host. A repository’s own settings win over these.")
             }

@@ -64,7 +64,7 @@ extension RepositoryActions {
                 }
             }
             let modes = MergeMode.allCases
-            let sheet = SyncSheet(title: "Merge \(rev) into \(current)?", ok: "Merge")
+            let sheet = SyncSheet(title: L("Merge %@ into %@?", "\(rev)", "\(current)"), ok: "Merge")
             sheet.pickers = [.init(title: L("Integrate with"), options: modes.map(\.title))]
             sheet.update = { sheet in
                 let mode = modes[sheet.pickers[0].selected]
@@ -93,7 +93,7 @@ extension RepositoryActions {
             return (first, other)
         }) { [self] first, other in
             let configured = first?.updateRefs?.configured ?? false
-            let sheet = SyncSheet(title: "Rebase \(current) onto \(rev)?", ok: "Rebase")
+            let sheet = SyncSheet(title: L("Rebase %@ onto %@?", "\(current)", "\(rev)"), ok: "Rebase")
             if other != nil {
                 sheet.pickers = [.init(title: "Stacked", options: ["Move Them Too", "Leave Them"],
                                        selected: configured ? 0 : 1)]
@@ -101,7 +101,7 @@ extension RepositoryActions {
             // 動かすか（選べなければ設定のとおり）。
             let moves = { (sheet: SyncSheet) in sheet.pickers.isEmpty ? configured : sheet.pickers[0].selected == 0 }
             let drawings = [first, other].map { preview in
-                preview.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: "After the rebase") }
+                preview.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: L("After the rebase")) }
             }
             sheet.update = { sheet in
                 let index = moves(sheet) == configured ? 0 : 1

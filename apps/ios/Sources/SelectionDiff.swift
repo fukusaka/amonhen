@@ -41,7 +41,7 @@ final class SelectionDiffViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "\(commits.count) Commits"
+        title = L("%@ Commits", "\(commits.count)")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         load()
     }
@@ -113,7 +113,7 @@ final class SelectionDiffViewController: UITableViewController {
     }
 
     private var explanation: String {
-        if let failure { return "Couldn’t load the diff: \(failure)" }
+        if let failure { return L("Couldn’t load the diff: %@", "\(failure)") }
         switch kind {
         case .range?: return L("They are consecutive, so this is the diff from the parent of the oldest to the newest (the same as squashing them into one).")
         case .pair?:
@@ -140,11 +140,11 @@ final class SelectionDiffViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
-        case .commits: return "\(commits.count) commits selected"
+        case .commits: return L("%ld commits selected", Int(commits.count))
         case .files:
             guard stacked != nil else { return nil }
             let added = files.reduce(0) { $0 + $1.added }, removed = files.reduce(0) { $0 + $1.removed }
-            return files.isEmpty ? "No changes" : "\(files.count) Changed Files  +\(added) −\(removed)"
+            return files.isEmpty ? L("No changes") : L("%ld Changed Files", files.count) + "  +\(added) −\(removed)"
         }
     }
 
@@ -228,7 +228,7 @@ final class SelectionDiffViewController: UITableViewController {
                 }
                 return navigationController?.pushViewController(page, animated: true) ?? ()
             }
-            let page = DiffViewController(path: "\(commits.count) Commits", label: "\(count) Changed Files") {
+            let page = DiffViewController(path: L("%@ Commits", "\(commits.count)"), label: L("%ld Changed Files", Int(count))) {
                 // まだ差分を取っていないファイル（ファイルの多い選択）なら、ここで取る。
                 for file in 0..<count { try stacked.setContext(file, 3, in: repository) }
                 return stacked.view(collapsed: [Bool](repeating: false, count: count))

@@ -5,7 +5,7 @@ import UIKit
 /// サイドバーのリモート・タグの長押しのメニューの操作（macOS のサイドバーの Remotes の右クリック・タグの右クリックと
 /// 同じ項目と文言）。
 extension RepositoryActions {
-    private static let canUndo = "You can Undo this."
+    private static let canUndo = L("You can Undo this.")
     private static let cantUndo = L("This can’t be undone.")
 
     // MARK: - リモート
@@ -14,10 +14,10 @@ extension RepositoryActions {
 
     /// `name` のリモート（名前・URL）を裏で読んで `then` に。
     private func remote(_ name: String, then: @escaping (RemoteEntry) -> Void) {
-        read("Couldn’t Read the Remote", { [repository] in
+        read(L("Couldn’t Read the Remote"), { [repository] in
             try repository.info(["op": "remotes"], as: RemoteList.self).remotes.first { $0.name == name }
         }) { [self] entry in
-            guard let entry else { return inform("Couldn’t Read the Remote", "\(name) isn’t a remote any more.") }
+            guard let entry else { return inform(L("Couldn’t Read the Remote"), L("%@ isn’t a remote any more.", name)) }
             then(entry)
         }
     }
@@ -60,16 +60,16 @@ extension RepositoryActions {
 
     /// Prune もリモートと話す（消えたブランチを読む）ので、先に聞く。
     func pruneRemote(_ name: String) {
-        ask("Prune \(name)?",
-            "Removes the remote-tracking branches whose branches are gone from \(name) (git remote prune). \(Self.cantUndo)",
+        ask(L("Prune %@?", "\(name)"),
+            L("Removes the remote-tracking branches whose branches are gone from %@ (git remote prune).", name) + sentenceGap + Self.cantUndo,
             actions: [("Prune", .destructive, { [self] in
                 perform([["op": "changeRemote", "change": ["kind": "prune", "name": name]]], failure: "Couldn’t Prune")
             })])
     }
 
     func removeRemote(_ name: String) {
-        ask("Remove \(name)?",
-            "This removes the remote’s settings and its remote-tracking branches (\(name)/…). The remote repository isn’t touched. \(Self.cantUndo)",
+        ask(L("Remove %@?", "\(name)"),
+            L("This removes the remote’s settings and its remote-tracking branches (%@/…). The remote repository isn’t touched.", name) + sentenceGap + Self.cantUndo,
             actions: [(L("Remove Remote"), .destructive, { [self] in
                 perform([["op": "changeRemote", "change": ["kind": "remove", "name": name]]], failure: "Couldn’t Remove the Remote")
             })])
@@ -83,23 +83,23 @@ extension RepositoryActions {
     func tagMenu(_ name: String, remotes: [String], tagRemotes: TagRemotes?) -> [UIMenuElement] {
         var pushes: [UIMenuElement] = []
         var deletes: [UIMenuElement] = [
-            UIAction(title: "Delete \(name)…", image: UIImage(systemName: "trash")) { [weak self] _ in self?.deleteTag(name) },
+            UIAction(title: L("Delete %@…", "\(name)"), image: UIImage(systemName: "trash")) { [weak self] _ in self?.deleteTag(name) },
         ]
         for remote in remotes {
             let checked = tagRemotes?.checked(remote) != nil
             let state = tagRemotes?.state(of: name, on: remote)
             if !checked || state == .missing {
-                pushes.append(UIAction(title: "Push \(name) to \(remote)…", image: UIImage(systemName: "arrow.up")) { [weak self] _ in
+                pushes.append(UIAction(title: L("Push %@ to %@…", "\(name)", "\(remote)"), image: UIImage(systemName: "arrow.up")) { [weak self] _ in
                     self?.pushTag(name, to: remote)
                 })
             }
             if checked, state == .different {
-                pushes.append(UIAction(title: "Replace \(name) on \(remote)…", image: UIImage(systemName: "arrow.up.square")) { [weak self] _ in
+                pushes.append(UIAction(title: L("Replace %@ on %@…", "\(name)", "\(remote)"), image: UIImage(systemName: "arrow.up.square")) { [weak self] _ in
                     self?.replaceTag(name, on: remote)
                 })
             }
             if !checked || state != .missing {
-                deletes.append(UIAction(title: "Delete \(name) from \(remote)…", image: UIImage(systemName: "icloud.slash"),
+                deletes.append(UIAction(title: L("Delete %@ from %@…", "\(name)", "\(remote)"), image: UIImage(systemName: "icloud.slash"),
                                         attributes: .destructive) { [weak self] _ in
                     self?.deleteTag(name, from: remote, unchecked: !checked)
                 })
@@ -112,29 +112,29 @@ extension RepositoryActions {
     }
 
     func pushTag(_ name: String, to remote: String) {
-        ask("Push \(name) to \(remote)?", "Everyone who fetches from \(remote) gets it. \(Self.cantUndo)", actions: [("Push", .default, { [self] in
+        ask(L("Push %@ to %@?", "\(name)", "\(remote)"), L("Everyone who fetches from %@ gets it.", remote) + sentenceGap + Self.cantUndo, actions: [("Push", .default, { [self] in
             perform([["op": "pushTags", "remote": remote, "names": [name]]], failure: L("Couldn’t Push"))
         })])
     }
 
     func replaceTag(_ name: String, on remote: String) {
-        ask("Replace \(name) on \(remote)?",
-            "\(remote) has a different tag with this name; yours replaces it for everyone who fetches. \(Self.cantUndo)",
+        ask(L("Replace %@ on %@?", "\(name)", "\(remote)"),
+            L("%@ has a different tag with this name; yours replaces it for everyone who fetches.", remote) + sentenceGap + Self.cantUndo,
             actions: [(L("Replace"), .destructive, { [self] in
                 perform([["op": "pushTags", "remote": remote, "names": [name], "force": true]], failure: L("Couldn’t Push"))
             })])
     }
 
     private func deleteTag(_ name: String) {
-        ask("Delete tag \(name)?", "The remotes keep theirs. \(Self.canUndo)", actions: [(L("Delete"), .default, { [self] in
+        ask(L("Delete tag %@?", "\(name)"), L("The remotes keep theirs.") + sentenceGap + Self.canUndo, actions: [(L("Delete"), .default, { [self] in
             perform([["op": "deleteTag", "name": name]], failure: "Couldn’t Delete the Tag")
         })])
     }
 
     private func deleteTag(_ name: String, from remote: String, unchecked: Bool) {
-        var message = "Everyone who fetches from \(remote) loses it; yours stays. \(Self.cantUndo)"
-        if unchecked { message += " Whether \(remote) has it hasn’t been checked yet (Fetch reads it)." }
-        ask("Delete \(name) from \(remote)?", message, actions: [("Delete", .destructive, { [self] in
+        var message = L("Everyone who fetches from %@ loses it; yours stays.", remote) + sentenceGap + Self.cantUndo
+        if unchecked { message += sentenceGap + L("Whether %@ has it hasn’t been checked yet (Fetch reads it).", remote) }
+        ask(L("Delete %@ from %@?", "\(name)", "\(remote)"), message, actions: [(L("Delete"), .destructive, { [self] in
             perform([["op": "pushTags", "remote": remote, "names": [name], "delete": true]], failure: L("Couldn’t Push"))
         })])
     }

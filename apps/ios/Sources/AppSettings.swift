@@ -150,10 +150,10 @@ final class AppSettingsViewController: UITableViewController {
             return
         }
         var parts: [String] = []
-        if !repositories.isEmpty { parts.append(repositories.count == 1 ? "1 repository" : "\(repositories.count) repositories") }
-        if !folders.isEmpty { parts.append(folders.count == 1 ? "1 folder to scan" : "\(folders.count) folders to scan") }
+        if !repositories.isEmpty { parts.append(L("%ld repositories", repositories.count)) }
+        if !folders.isEmpty { parts.append(L("%ld folders to scan", folders.count)) }
         let alert = UIAlertController(
-            title: "Forget \(host)?",
+            title: L("Forget %@?", host),
             message: "Its \(parts.joined(separator: " and ")) will be removed from Repositories. Nothing on the host is changed.",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
@@ -166,7 +166,7 @@ final class AppSettingsViewController: UITableViewController {
 
     /// SSH 先につないで、そのページの一覧を出す。
     private func openHost(_ host: String) {
-        let waiting = UIAlertController(title: "Connecting to \(host)…", message: nil, preferredStyle: .alert)
+        let waiting = UIAlertController(title: L("Connecting to %@…", "\(host)"), message: nil, preferredStyle: .alert)
         present(waiting, animated: true)
         Task.detached {
             let result = Result { try Session.shared.check(SSHHosts.location(host)) }
@@ -179,7 +179,7 @@ final class AppSettingsViewController: UITableViewController {
                         self.navigationController?.pushViewController(HostSettingsViewController(host: host, repository: repository), animated: true)
                     case let .failure(error):
                         self.mark(host, reachable: false)
-                        let alert = UIAlertController(title: "Couldn’t Connect to \(host)", message: "\(error)", preferredStyle: .alert)
+                        let alert = UIAlertController(title: L("Couldn’t Connect to %@", host), message: "\(error)", preferredStyle: .alert)
                         alert.addAction(UIAlertAction(title: "OK", style: .default))
                         self.present(alert, animated: true)
                     }
@@ -346,7 +346,7 @@ final class AppSettingsViewController: UITableViewController {
         default:
             let theme = SyntaxTheme.imported[row - 4]
             content.text = theme.name
-            content.secondaryText = theme.dark ? "Dark" : L("Light")
+            content.secondaryText = theme.dark ? L("Dark") : L("Light")
             content.prefersSideBySideTextAndSecondaryText = true
         }
     }
@@ -481,7 +481,7 @@ final class AppSettingsViewController: UITableViewController {
             }
         case 3:
             let counts = [100, 50, 30]
-            menu("Commits to read per branch", counts.map { ("Last \($0)", $0 == AppSettings.gitHubCICommits) }) {
+            menu(L("Commits to read per branch"), counts.map { (L("Last %ld", Int($0)), $0 == AppSettings.gitHubCICommits) }) {
                 AppSettings.gitHubCICommits = counts[$0]
             }
         default:
@@ -503,7 +503,7 @@ final class AppSettingsViewController: UITableViewController {
                 content.textProperties.color = tableView.tintColor
                 cell.selectionStyle = .default
             } else if indexPath.row == hosts.count + 1 {
-                content.text = "This Device’s SSH Keys"
+                content.text = L("This Device’s SSH Keys")
                 cell.accessoryType = .disclosureIndicator
                 cell.selectionStyle = .default
             } else {
@@ -743,7 +743,7 @@ extension AppSettingsViewController: UIDocumentPickerDelegate {
                 SyntaxTheme.imported = SyntaxTheme.imported.filter { $0.name != theme.name } + [theme]
                 if theme.dark { ThemeSettings.syntaxThemeDark = theme.name } else { ThemeSettings.syntaxThemeLight = theme.name }
             } catch {
-                failures.append("Couldn’t read \(url.lastPathComponent): \(error.localizedDescription)")
+                failures.append(L("Couldn’t read %@: %@", "\(url.lastPathComponent)", "\(error.localizedDescription)"))
             }
         }
         tableView.reloadSections([Self.themeSection], with: .automatic)

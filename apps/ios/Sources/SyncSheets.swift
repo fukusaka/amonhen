@@ -307,7 +307,7 @@ final class SyncSheet: UITableViewController {
             content.secondaryText = "\(commit.oid.prefix(8)) · \(commit.author) · \(date.formatted(date: .abbreviated, time: .shortened))"
             content.secondaryTextProperties.color = .secondaryLabel
         } else {
-            content.text = "\(range.count - range.commits.count) more"
+            content.text = L("and %ld more", range.count - range.commits.count)
             content.textProperties.color = .secondaryLabel
         }
         cell.contentConfiguration = content
@@ -568,7 +568,7 @@ final class RepositoryActions {
         let detachedReason = "HEAD is detached. Switch to a branch first."
         let pull = UIBarButtonItem(
             title: "Pull", image: UIImage(systemName: "arrow.down"), primaryAction: UIAction { [weak self] _ in
-                detached ? self?.inform("Can’t Pull", detachedReason) : self?.pull()
+                detached ? self?.inform(L("Can’t Pull"), detachedReason) : self?.pull()
             })
         let push = UIBarButtonItem(
             title: "Push", image: UIImage(systemName: "arrow.up"), primaryAction: UIAction { [weak self] _ in
@@ -589,7 +589,7 @@ final class RepositoryActions {
         // 戻すものがないときも同じく、薄く描いて押したら「Nothing to Undo」と言う（undoWithConfirmation が言う）。
         undo.isEnabled = running == 0
         if undoLabel == nil { undo.tintColor = .tertiaryLabel }
-        undo.accessibilityHint = undoLabel.map { "Undo: \($0)" } ?? L("Nothing to Undo")
+        undo.accessibilityHint = undoLabel.map { L("Undo: %@", $0) } ?? L("Nothing to Undo")
         var right = [push, pull, fetch, undo]
         if let onShowAssistant, AssistSettings.assistant != .none {
             let ai = UIBarButtonItem(title: "AI", image: UIImage(systemName: "sparkles"), primaryAction: UIAction { _ in onShowAssistant() })
@@ -610,7 +610,7 @@ final class RepositoryActions {
                 stack.addArrangedSubview(count)
             }
             stack.isAccessibilityElement = true
-            stack.accessibilityLabel = running == 1 ? "1 operation running" : "\(running) operations running"
+            stack.accessibilityLabel = L("%ld operations running", Int(running))
             right.append(UIBarButtonItem(customView: stack))
         }
         item.leftBarButtonItems = [branch]
@@ -651,7 +651,7 @@ final class RepositoryActions {
         }
         read("Couldn’t Read Branches", { [repository] in try repository.loadRefs() }) { [self] refs in
             let picker = BranchPicker(
-                refs: refs, recent: recentBranches, title: rebase ? "Rebase \(current) onto" : "Merge into \(current)", offersNew: false)
+                refs: refs, recent: recentBranches, title: rebase ? L("Rebase %@ onto", current) : L("Merge into %@", "\(current)"), offersNew: false)
             picker.onPick = { [self] target in
                 switch target {
                 case let .local(name), let .remote(name):
@@ -726,18 +726,18 @@ final class RepositoryActions {
         let s = { (key: String) in command[key] as? String ?? "" }
         let branch = currentBranch ?? "HEAD"
         let text: String? = switch s("op") {
-        case "fetch": "Fetched"
-        case "pull": "Pulled into \(branch)"
+        case "fetch": L("Fetched")
+        case "pull": L("Pulled into %@", "\(branch)")
         case "push": "Pushed \(s("branch")) to \(s("remote"))/\(s("remoteBranch"))"
-        case "merge": "Merged into \(branch)"
+        case "merge": L("Merged into %@", "\(branch)")
         case "mergeInto": "Merged \(s("rev")) into \(s("target"))"
         case "rebase": "Rebased onto \(s("onto"))"
         case "checkout": "Checked out \(s("branch"))"
         case "track": "Checked out \(s("remoteBranch"))"
-        case "stashPush": "Stashed the changes"
+        case "stashPush": L("Stashed the changes")
         case "stashApply": "Applied \(s("name"))"
         case "deleteBranch": "Deleted \(s("name"))"
-        case "undo": "Undone"
+        case "undo": L("Undone")
         default: nil
         }
         guard let text, let view = (host?.navigationController ?? host)?.view else { return }
@@ -830,12 +830,12 @@ final class RepositoryActions {
                 var keys: [String] = []
                 for key in names.compactMap(pruneKey) where !keys.contains(key) { keys.append(key) }
                 let settings = ListFormatter.localizedString(byJoining: keys)
-                return names.count == chosen.count ? "Remote branches deleted there are removed here too (\(settings))."
-                    : "Remote branches deleted on \(ListFormatter.localizedString(byJoining: names)) are removed here too (\(settings))."
+                return names.count == chosen.count ? L("Remote branches deleted there are removed here too (%@).", "\(settings)")
+                    : L("Remote branches deleted on %1$@ are removed here too (%2$@).", ListFormatter.localizedString(byJoining: names), settings)
             }
             if remotes.count == 1 {
                 let line = pruneLine(remotes)
-                return ask("Fetch from \(remotes[0])?", line.isEmpty ? nil : line, actions: [("Fetch", .default, { [self] in
+                return ask(L("Fetch from %@?", "\(remotes[0])"), line.isEmpty ? nil : line, actions: [("Fetch", .default, { [self] in
                     perform([["op": "fetch"]], failure: L("Couldn’t Fetch"))
                 })])
             }
@@ -924,7 +924,7 @@ final class RepositoryActions {
             }
             return (state, defaults, previews, forecast)
         }) { [self] state, defaults, previews, forecast in
-            guard let branch = state.status.branch else { return inform("Can’t Pull", L("HEAD is detached (on no branch).")) }
+            guard let branch = state.status.branch else { return inform(L("Can’t Pull"), L("HEAD is detached (on no branch).")) }
             let upstream = state.upstream
             var sources: [String] = []
             if upstream == nil {
@@ -942,8 +942,8 @@ final class RepositoryActions {
             // 取り込み方を何も決めていなければ、git は分かれたブランチの pull を断る。
             let refused = upstream != nil && outgoing.count > 0
                 && (incoming.count > 0 || defaults?.pullRefuses == "notFastForward") && unset
-            let title = upstream.map { incoming.count > 0 ? "Pull \(commits(incoming.count)) from \($0)?" : "Pull from \($0)?" }
-                ?? "Pull into \(branch)?"
+            let title = upstream.map { incoming.count > 0 ? L("Pull %@ from %@?", "\(commits(incoming.count))", "\($0)") : L("Pull from %@?", "\($0)") }
+                ?? L("Pull into %@?", "\(branch)")
             let sheet = SyncSheet(title: title, ok: "Pull")
             if !sources.isEmpty { sheet.pickers.append(.init(title: L("From"), options: sources)) }
             let modes = PullMode.allCases
@@ -960,13 +960,13 @@ final class RepositoryActions {
                 var lines: [String] = []
                 var blocked: String?
                 if upstream == nil {
-                    lines.append("Sets \(sources[sheet.pickers[0].selected]) as the upstream, then pulls.")
+                    lines.append(L("Sets %@ as the upstream, then pulls.", "\(sources[sheet.pickers[0].selected])"))
                 } else if mode == .git && refused {
                     blocked = L("git won’t pull: the branches have diverged, and neither pull.rebase nor pull.ff says how to reconcile them. Choose Merge or Rebase for this pull (your settings stay as they are).")
                 } else if incoming.count == 0 {
                     lines.append(L("Nothing new as of the last Fetch (Pull fetches first)."))
                 } else if outgoing.count == 0 {
-                    lines.append("Moves \(branch) forward (fast-forward).")
+                    lines.append(L("Moves %@ forward (fast-forward).", "\(branch)"))
                 } else {
                     switch method {
                     case .merge: lines.append("You have \(commits(outgoing.count, "local ")), so this makes a merge commit.")
@@ -980,7 +980,7 @@ final class RepositoryActions {
                         lines.append(forecast.text + (method == .rebase ? "\nRebase applies the commits one at a time, so this is only an estimate." : ""))
                     }
                 }
-                if changed > 0 { lines.append("\(changed) files have uncommitted changes. Pull stops if the incoming changes touch them.") }
+                if changed > 0 { lines.append(L("%ld files have uncommitted changes. Pull stops if the incoming changes touch them.", Int(changed))) }
                 sheet.note = lines.joined(separator: "\n")
                 sheet.blocked = blocked
                 // 押せない取り込み方では今だけ、ほかは取り込み方の後の絵。
@@ -989,7 +989,7 @@ final class RepositoryActions {
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok else { return }
                 let pull: [String: Any] = ["op": "pull", "mode": modes[sheet.pickers.last?.selected ?? 0].rawValue]
-                guard upstream == nil else { return perform([pull], failure: "Couldn’t Pull") }
+                guard upstream == nil else { return perform([pull], failure: L("Couldn’t Pull")) }
                 let picked = sources[sheet.pickers[0].selected]
                 guard let slash = picked.firstIndex(of: "/") else { return }
                 perform([
@@ -1042,34 +1042,34 @@ final class RepositoryActions {
             let (outgoing, incoming) = (state.outgoing, state.incoming)
             let diverged = !force && incoming.count > 0
             guard force || outgoing.count > 0 else {
-                return inform(L("Nothing to push"), "\(branch) has no commits that \(upstream) doesn’t have (as of the last Fetch).")
+                return inform(L("Nothing to push"), L("%@ has no commits that %@ doesn’t have (as of the last Fetch).", branch, upstream))
             }
             let replacing = force || diverged
             let title: String
             var note = ""
             if diverged {
-                title = "\(upstream) has \(commits(incoming.count)) you don’t have"
+                title = L("%@ has %ld commits you don’t have", upstream, incoming.count)
                 note = L("Pull them first, or force push to replace them. Force Push can’t be undone.")
             } else if force {
-                title = "Force push \(branch)?"
-                note = incoming.count > 0 ? "\(upstream) loses \(commits(incoming.count)). This can’t be undone."
-                    : "It fails if \(upstream) has moved since you last fetched."
+                title = L("Force push %@?", "\(branch)")
+                note = incoming.count > 0 ? L("%@ loses %ld commits. This can’t be undone.", upstream, incoming.count)
+                    : L("It fails if %@ has moved since you last fetched.", "\(upstream)")
             } else {
-                title = "Push \(commits(outgoing.count)) to \(upstream)?"
+                title = L("Push %@ to %@?", "\(commits(outgoing.count))", "\(upstream)")
             }
             let sheet = SyncSheet(title: title, ok: replacing ? "Force Push" : "Push", destructive: replacing,
-                                  other: diverged ? "Pull…" : nil)
+                                  other: diverged ? L("Pull…") : nil)
             sheet.note = note
             if let drawing = preview?.drawing {
                 sheet.drawing = MoveDrawingView(
-                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? "After the force push" : L("After the push"),
-                    lostNote: "removed from \(upstream)", lostColor: .systemRed)
+                    drawing, moving: upstream, kind: "remote", afterTitle: replacing ? L("After the force push") : L("After the push"),
+                    lostNote: L("removed from %@", "\(upstream)"), lostColor: .systemRed)
             }
             sheet.lists = [(L("Commits to send"), outgoing)]
             sheet.warnings = warnings
             sheet.repository = repository
-            if let range { sheet.allChanges = ("All changes to send (\(outgoing.count))", range.base, range.tip) }
-            if replacing { sheet.lists.append(("Commits \(upstream) will lose", incoming)) }
+            if let range { sheet.allChanges = (L("All changes to send (%ld)", Int(outgoing.count)), range.base, range.tip) }
+            if replacing { sheet.lists.append((L("Commits %@ will lose", "\(upstream)"), incoming)) }
             sheet.completion = { [self] choice, _ in
                 switch choice {
                 case .ok:
@@ -1093,7 +1093,7 @@ final class RepositoryActions {
         var out: [String] = []
         let remoteBranch = upstream.split(separator: "/", maxSplits: 1).last.map(String.init) ?? upstream
         if ["main", "master", "trunk", "develop"].contains(remoteBranch) {
-            out.append("This pushes straight to \(upstream).")
+            out.append(L("This pushes straight to %@.", "\(upstream)"))
         }
         let unfinished = outgoing.commits.filter { c in
             let s = c.subject.lowercased()
@@ -1147,7 +1147,7 @@ final class RepositoryActions {
         guard name != currentBranch else { return pull() }
         read(L("Couldn’t Pull"), { try self.syncState(branch: name) }) { [self] before in
             guard let upstream = before.upstream, let slash = upstream.firstIndex(of: "/") else {
-                return inform("Can’t Pull", "\(name) has no upstream. Set one, or Publish it.")
+                return inform(L("Can’t Pull"), L("%@ has no upstream. Set one, or Publish it.", name))
             }
             perform([["op": "fetch", "remote": String(upstream[..<slash])]], failure: L("Couldn’t Fetch"), succeeded: { [self] in
                 read(L("Couldn’t Pull"), { [repository] in
@@ -1156,23 +1156,23 @@ final class RepositoryActions {
                     return (state, preview)
                 }) { [self] state, preview in
                     let (outgoing, incoming) = (state.outgoing, state.incoming)
-                    if incoming.count == 0 { return inform("\(name) is up to date with \(upstream)", "") }
+                    if incoming.count == 0 { return inform(L("%@ is up to date with %@", "\(name)", "\(upstream)"), "") }
                     if outgoing.count == 0 {
-                        let sheet = SyncSheet(title: "Pull \(name) from \(upstream)?", ok: "Pull")
-                        sheet.note = "Moves \(name) forward (fast-forward). You can undo this."
+                        let sheet = SyncSheet(title: L("Pull %@ from %@?", "\(name)", "\(upstream)"), ok: "Pull")
+                        sheet.note = L("Moves %@ forward (fast-forward).", name) + sentenceGap + L("You can Undo this.")
                         if let drawing = preview?.drawing {
                             sheet.drawing = MoveDrawingView(drawing, moving: name, kind: "local", afterTitle: L("After the pull"),
                                                             lostNote: "", lostColor: nil)
                         }
                         sheet.lists = [(L("Commits to pull"), incoming)]
                         sheet.completion = { [self] choice, _ in
-                            if choice == .ok { perform([["op": "fastForward", "branch": name]], failure: "Couldn’t Pull") }
+                            if choice == .ok { perform([["op": "fastForward", "branch": name]], failure: L("Couldn’t Pull")) }
                         }
                         if let host { sheet.present(on: host) }
                         return
                     }
-                    ask("Checkout \(name) to Pull?",
-                        "\(name) and \(upstream) both have new commits. Merging or rebasing them needs \(name) checked out; Pull then asks how.",
+                    ask(L("Checkout %@ to Pull?", "\(name)"),
+                        L("%@ and %@ both have new commits. Merging or rebasing them needs %@ checked out; Pull then asks how.", "\(name)", "\(upstream)", "\(name)"),
                         actions: [("Checkout", .default, { [self] in
                             perform([["op": "checkout", "branch": name]], failure: L("Couldn’t Checkout"), succeeded: { [self] in pull() })
                         })])
@@ -1218,7 +1218,7 @@ final class RepositoryActions {
             let value = { (key: String) in entries.last { $0.key.lowercased() == key.lowercased() }?.value }
             let preferred = [value("branch.\(branch).pushRemote"), value("remote.pushDefault"),
                              remotes.count == 1 ? remotes[0] : "origin"].compactMap { $0 }.first { remotes.contains($0) }
-            let sheet = SyncSheet(title: "Publish \(branch)?", ok: "Publish")
+            let sheet = SyncSheet(title: L("Publish %@?", "\(branch)"), ok: "Publish")
             sheet.pickers = [.init(title: L("Remote"), options: remotes, selected: preferred.flatMap(remotes.firstIndex) ?? 0)]
             sheet.field = (L("Name there"), branch)
             sheet.note = L("This creates the branch on the remote and makes it the upstream (where Pull and Push go from now on).")
@@ -1244,12 +1244,12 @@ final class RepositoryActions {
                     return (range(target, branch), range(branch, target))
                 }) { [self] outgoing, incoming in
                     if incoming > 0 {
-                        return ask("\(target) already exists",
-                                   "It has \(commits(incoming)) that \(branch) doesn’t (as of the last Fetch), so pushing would be refused. Make it the upstream and Pull first.",
+                        return ask(L("%@ already exists", "\(target)"),
+                                   L("It has %ld commits that %@ doesn’t (as of the last Fetch), so pushing would be refused. Make it the upstream and Pull first.", Int(incoming), branch),
                                    actions: [(L("Set Upstream"), .default, { [self] in perform(setUpstream, failure: "Couldn’t Publish") })])
                     }
-                    ask("\(target) already exists",
-                        outgoing > 0 ? "This pushes \(commits(outgoing)) to it and makes it the upstream." : "It is the same as \(branch). This makes it the upstream.",
+                    ask(L("%@ already exists", "\(target)"),
+                        outgoing > 0 ? L("This pushes %ld commits to it and makes it the upstream.", Int(outgoing)) : L("It is the same as %@. This makes it the upstream.", "\(branch)"),
                         actions: [(outgoing > 0 ? "Push" : L("Set Upstream"), .default, { [self] in
                             perform([push], failure: "Couldn’t Publish", succeeded: then)
                         })])
@@ -1282,12 +1282,12 @@ final class RepositoryActions {
                 let carry = carryNote(changed)
                 switch target {
                 case let .local(name):
-                    ask("Checkout \(name)?", carry, actions: [("Checkout", .default, { [self] in
+                    ask(L("Checkout %@?", "\(name)"), carry, actions: [("Checkout", .default, { [self] in
                         perform([["op": "checkout", "branch": name]], failure: L("Couldn’t Checkout"))
                     })])
                 case let .remote(name):
                     let local = String(name.split(separator: "/", maxSplits: 1).last ?? "")
-                    ask("Checkout \(name)?", (["Creates \(local) tracking \(name)."] + [carry].compactMap { $0 }).joined(separator: "\n"),
+                    ask(L("Checkout %@?", "\(name)"), ([L("Creates %@ tracking %@.", "\(local)", "\(name)")] + [carry].compactMap { $0 }).joined(separator: "\n"),
                         actions: [("Checkout", .default, { [self] in
                             perform([["op": "track", "remoteBranch": name]], failure: L("Couldn’t Checkout"))
                         })])
@@ -1444,7 +1444,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         if section == 2 { return nil }
-        return (section == 0 ? shownLocals : shownRemotes).isEmpty ? nil : section == 0 ? "Branches" : "Remote Branches"
+        return (section == 0 ? shownLocals : shownRemotes).isEmpty ? nil : section == 0 ? L("Branches") : "Remote Branches"
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -1519,7 +1519,7 @@ nonisolated private struct PullPreviews: Sendable {
                 now = only
             }
         }
-        let rebased = rebase.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: "After the rebase") }
+        let rebased = rebase.flatMap { $0.drawing == nil ? nil : RewriteDrawingView($0, afterTitle: L("After the rebase")) }
         return (merged, rebased, now)
     }
 }
@@ -1542,12 +1542,12 @@ extension RepositoryActions {
             guard let (peek, preview) = found else { return inform(L("Nothing to Undo"), "There is no operation to undo.") }
             // 何を戻すかは記録による（ファイルだけを戻す記録は、HEAD とブランチに触らない）。
             let what = switch peek.kind {
-            case "files": "Puts the files back as they were. HEAD and the index stay."
-            case "stash": "Brings back the dropped stash."
-            case "rename": "Gives the branch its earlier name back."
+            case "files": L("Puts the files back as they were. HEAD and the index stay.")
+            case "stash": L("Brings back the dropped stash.")
+            case "rename": L("Gives the branch its earlier name back.")
             default: L("Returns HEAD and the branches to where they were.")
             }
-            let sheet = SyncSheet(title: "Undo “\(peek.label)”?", ok: "Undo")
+            let sheet = SyncSheet(title: L("Undo “%@”?", "\(peek.label)"), ok: "Undo")
             sheet.note = what
             let move = peek.moves.first { $0.name == peek.head && $0.from != nil && $0.to != nil }
                 ?? peek.moves.first { $0.from != nil && $0.to != nil }
@@ -1556,7 +1556,7 @@ extension RepositoryActions {
                                                 lostNote: L("taken off"), lostColor: nil)
             }
             sheet.completion = { [self] choice, _ in
-                if choice == .ok { perform([["op": "undo"]], failure: "Couldn’t Undo") }
+                if choice == .ok { perform([["op": "undo"]], failure: L("Couldn’t Undo")) }
             }
             if let host { sheet.present(on: host) }
         }
@@ -1604,7 +1604,7 @@ final class ChangesPage: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        changes.map { "\($0.items.count) Changed Files" }
+        changes.map { L("%ld Changed Files", $0.items.count) }
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -1618,7 +1618,7 @@ final class ChangesPage: UITableViewController {
             content.text = item.label
             cell.accessoryType = .disclosureIndicator
         } else {
-            content.text = failure ?? (changes == nil ? "Loading…" : "No changes")
+            content.text = failure ?? (changes == nil ? L("Loading…") : L("No changes"))
             content.textProperties.color = .secondaryLabel
             cell.selectionStyle = .none
         }

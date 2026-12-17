@@ -142,7 +142,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private func connect() {
         guard let text = location.text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return }
         UserDefaults.standard.set(text, forKey: "location")
-        setBusy(true, "Connecting to \(URL(string: text)?.host ?? text)…")
+        setBusy(true, L("Connecting to %@…", "\(URL(string: text)?.host ?? text)"))
         let started = Date()
         attempt += 1
         let attempt = attempt
@@ -223,7 +223,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     /// Select: 行を選んで、まとめて fetch する（macOS の一覧で選んだ行の Fetch）。
     private func setSelecting(_ on: Bool) {
         table.setEditing(on, animated: true)
-        let toggle = UIBarButtonItem(title: on ? "Done" : "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(!on) })
+        let toggle = UIBarButtonItem(title: on ? L("Done") : "Select", primaryAction: UIAction { [weak self] _ in self?.setSelecting(!on) })
         toggle.style = on ? .done : .plain
         navigationItem.leftBarButtonItem = toggle
         navigationController?.setToolbarHidden(!on, animated: true)
@@ -241,10 +241,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     private func updateSelectionBar() {
         let count = selectedPaths.count
-        let fetch = UIBarButtonItem(title: count == 0 ? "Fetch" : "Fetch \(count)", image: nil,
+        let fetch = UIBarButtonItem(title: count == 0 ? "Fetch" : L("Fetch %ld", Int(count)), image: nil,
                                     primaryAction: UIAction { [weak self] _ in self?.fetchSelected() })
         fetch.isEnabled = count > 0
-        let label = UIBarButtonItem(title: count == 0 ? "Select Repositories" : "\(count) Selected")
+        let label = UIBarButtonItem(title: count == 0 ? L("Select Repositories") : L("%ld Selected", Int(count)))
         label.isEnabled = false
         toolbarItems = [label, .flexibleSpace(), fetch]
     }
@@ -255,7 +255,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         guard !paths.isEmpty else { return }
         setSelecting(false)
         let store = Bookmarks.shared
-        let progress = UIAlertController(title: "Fetching \(paths.count) Repositories…", message: nil, preferredStyle: .alert)
+        let progress = UIAlertController(title: L("Fetching %ld Repositories…", paths.count), message: nil, preferredStyle: .alert)
         present(progress, animated: true)
         DispatchQueue.global(qos: .userInitiated).async {
             var failures: [(String, String)] = []
@@ -272,7 +272,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 progress.dismiss(animated: true) {
                     let done = paths.count - failures.count
                     let alert = UIAlertController(
-                        title: failures.isEmpty ? "Fetched \(done) Repositories" : "Fetched \(done) of \(paths.count) Repositories",
+                        title: failures.isEmpty ? L("Fetched %ld Repositories", Int(done)) : L("Fetched %ld of %ld Repositories", Int(done), paths.count),
                         message: failures.map { "\($0.0): \($0.1)" }.joined(separator: "\n\n"), preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     self?.present(alert, animated: true)
@@ -356,8 +356,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             ].filter { !$0.paths.isEmpty }
             // ペアリングした Mac ごとに、Mac のブックマーク・最近開いたもの（ここでブックマークしたものは除く）。
             for mac in PairedMacs.shared.macs {
-                let title = PairedMacs.shared.isReading(mac.host) ? "\(mac.host) (reading…)"
-                    : mac.failure != nil ? "\(mac.host) (unreachable)" : mac.host
+                let title = PairedMacs.shared.isReading(mac.host) ? L("%@ (reading…)", mac.host)
+                    : mac.failure != nil ? L("%@ (unreachable)", mac.host) : mac.host
                 macSections[sections.count] = mac.host
                 sections.append((title, mac.repositories.filter { store.bookmark($0) == nil }))
             }
@@ -472,16 +472,16 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if groupSections[section] != nil, sections[section].paths.isEmpty { return "Use Group in a repository’s menu to put it here." }
         if let host = macSections[section] {
-            return PairedMacs.shared.macs.first { $0.host == host }?.failure.map { "Couldn’t read the repositories: \($0)" }
+            return PairedMacs.shared.macs.first { $0.host == host }?.failure.map { L("Couldn’t read the repositories: %@", $0) }
         }
         guard let root = scanSections[section] else { return nil }
         let store = Bookmarks.shared
         if let error = store.scanErrors[root] { return error }
-        if store.found[root] == nil { return store.isScanning ? "Searching…" : nil }
+        if store.found[root] == nil { return store.isScanning ? L("Searching…") : nil }
         let depth = store.scanRoots.first { $0.path == root }?.depth ?? 3
         let count = store.found[root]?.count ?? 0
-        return (count == 0 ? "No repositories" : count == 1 ? "1 repository" : "\(count) repositories")
-            + (depth == 1 ? " directly in the folder" : " up to \(depth) levels below the folder") + (store.isScanning ? " · Searching…" : "")
+        return (count == 0 ? L("No repositories") : L("%ld repositories", Int(count)))
+            + (depth == 1 ? L(" directly in the folder") : L(" up to %ld levels below the folder", Int(depth))) + (store.isScanning ? L(" · Searching…") : "")
     }
 
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -496,9 +496,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         guard let root = scanSections[section] else { return nil }
         let depth = Bookmarks.shared.scanRoots.first { $0.path == root }?.depth ?? 3
         return header(Bookmarks.detail(root), menu: UIMenu(children: [
-            UIAction(title: "Scan Again", image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
+            UIAction(title: L("Scan Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in Bookmarks.shared.rescan() },
             UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
-                UIAction(title: n == 1 ? "1 level" : "\(n) levels", state: n == depth ? .on : .off) { _ in
+                UIAction(title: n == 1 ? "1 level" : L("%ld levels", Int(n)), state: n == depth ? .on : .off) { _ in
                     Bookmarks.shared.setDepth(n, of: root)
                 }
             }),
@@ -604,7 +604,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let path = sections[indexPath.section].paths[indexPath.row]
         if treeRows[path]?.folder != nil { return nil }
         let bookmarked = Bookmarks.shared.bookmark(path) != nil
-        let remove = UIContextualAction(style: .destructive, title: bookmarked ? "Remove" : "Forget") { _, _, done in
+        let remove = UIContextualAction(style: .destructive, title: bookmarked ? L("Remove") : "Forget") { _, _, done in
             bookmarked ? Bookmarks.shared.remove(path) : Bookmarks.shared.forget(path)
             done(true)
         }
@@ -626,13 +626,13 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             })
         }
         let colors = UIMenu(title: L("Color Label"), image: UIImage(systemName: "circle.fill"), children:
-            [UIAction(title: "None", state: bookmark?.color == nil ? .on : .off) { _ in store.update(path) { $0.color = nil } }]
+            [UIAction(title: L("None"), state: bookmark?.color == nil ? .on : .off) { _ in store.update(path) { $0.color = nil } }]
             + Bookmarks.colors.map { color in
                 UIAction(title: color.title, image: UIImage(systemName: "circle.fill")?.withTintColor(color.color, renderingMode: .alwaysOriginal),
                          state: bookmark?.color == color.name ? .on : .off) { _ in store.update(path) { $0.color = color.name } }
             })
         let edit: [UIMenuElement] = [
-            UIAction(title: bookmark?.favorite == true ? "Remove from Favorites" : "Add to Favorites",
+            UIAction(title: bookmark?.favorite == true ? L("Remove from Favorites") : L("Add to Favorites"),
                      image: UIImage(systemName: bookmark?.favorite == true ? "star.slash" : "star")) { _ in
                 store.update(path) { $0.favorite.toggle() }
             },
@@ -674,7 +674,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     /// 行のグループ（macOS の一覧の Group）: なし・あるグループ・新しいグループ。
     private func groupMenu(_ path: String, current: String?) -> UIMenu {
         let store = Bookmarks.shared
-        let choices = [UIAction(title: "None", state: current == nil ? .on : .off) { _ in store.move(path, to: nil) }]
+        let choices = [UIAction(title: L("None"), state: current == nil ? .on : .off) { _ in store.move(path, to: nil) }]
             + store.groups.map { group in
                 UIAction(title: group, state: current == group ? .on : .off) { _ in store.move(path, to: group) }
             }
@@ -707,7 +707,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     /// 表示名を変える（空にするとフォルダの名前に戻る）。名前を付けるとブックマークになる（macOS と同じ）。
     private func rename(_ path: String) {
-        let alert = UIAlertController(title: "Rename “\(Bookmarks.shared.displayName(path))”", message: nil, preferredStyle: .alert)
+        let alert = UIAlertController(title: L("Rename “%@”", Bookmarks.shared.displayName(path)), message: nil, preferredStyle: .alert)
         alert.addTextField { field in
             field.text = Bookmarks.shared.bookmark(path)?.name
             field.placeholder = Bookmarks.folderName(path)
@@ -855,7 +855,7 @@ final class Session: @unchecked Sendable {
                 guard let consent = EngineConsent.find(in: "\(error)") ?? Optional(consent) else { throw error }
                 switch EngineConsent.ask(consent) {
                 case .dontSend:
-                    throw AmonhenError(description: "Amon Hen didn’t send its engine to \(consent.host), so the repository can’t be opened. Open it again to be asked again, or install amonhen on the host’s PATH.")
+                    throw AmonhenError(description: L("Amon Hen didn’t send its engine to %@, so the repository can’t be opened. Open it again to be asked again, or install amonhen on the host’s PATH.", consent.host))
                 case .always:
                     UserDefaults.standard.set(true, forKey: Self.pushKey(consent.host))
                     return try attempt(Self.hostOptions(for: location))
@@ -946,8 +946,8 @@ struct EngineConsent: Decodable {
         DispatchQueue.main.async {
             let size = String(format: "%.1f", Double(consent.size) / 1e6)
             let alert = UIAlertController(
-                title: consent.update ? "Send a new version of the engine to \(consent.host)?" : "Send the engine to \(consent.host)?",
-                message: "To open repositories on this host, Amon Hen puts its engine (amonhen, \(size) MB, \(consent.platform)) on the host and runs it there.",
+                title: consent.update ? L("Send a new version of the engine to %@?", "\(consent.host)") : L("Send the engine to %@?", "\(consent.host)"),
+                message: L("To open repositories on this host, Amon Hen puts its engine (amonhen, %@ MB, %@) on the host and runs it there.", size, consent.platform),
                 preferredStyle: .alert)
             let finish = { (chosen: Answer) in answer = chosen; done.signal() }
             alert.addAction(UIAlertAction(title: L("Send"), style: .default) { _ in finish(.once) })

@@ -4,7 +4,7 @@ import UIKit
 /// サイドバーで選んだいくつものブランチ・タグをまとめて扱う（macOS のサイドバーの複数選択の右クリックと同じ項目と
 /// 文言）。
 extension RepositoryActions {
-    private static let canUndo = "You can Undo this."
+    private static let canUndo = L("You can Undo this.")
     private static let cantUndo = L("This can’t be undone.")
 
     /// いくつかのブランチをまとめて消す前に確かめる。どこにも取り込まれていないコミットのあるものは、それを並べて
@@ -25,10 +25,10 @@ extension RepositoryActions {
             }
         }) { [self] ranges in
             let unmerged = ranges.filter { $0.1.count > 0 }
-            let sheet = SyncSheet(title: "Delete \(names.count) branches?", ok: unmerged.isEmpty ? "Delete" : L("Delete Anyway"), destructive: true)
+            let sheet = SyncSheet(title: L("Delete %ld branches?", Int(names.count)), ok: unmerged.isEmpty ? L("Delete") : L("Delete Anyway"), destructive: true)
             sheet.note = names.joined(separator: ", ") + "\n"
                 + (unmerged.isEmpty ? "" : "Some commits are on no other branch; they go with the branch. ") + Self.canUndo
-            sheet.lists = unmerged.map { ("Commits only on \($0.0)", $0.1) }
+            sheet.lists = unmerged.map { (L("Commits only on %@", "\($0.0)"), $0.1) }
             let force = Set(unmerged.map(\.0))
             sheet.completion = { [self] choice, _ in
                 guard choice == .ok else { return }
@@ -41,8 +41,8 @@ extension RepositoryActions {
 
     /// ブランチをまとめてそれぞれの上流へ送る前に確かめる（送ったものは Undo では戻せない）。
     func pushBranches(_ items: [RefItem]) {
-        let lines = items.map { "\($0.name) → \($0.detail ?? "") (\($0.ahead) commits)" }
-        ask("Push \(items.count) branches?", lines.joined(separator: "\n") + "\n\n" + Self.cantUndo, actions: [("Push", .default, { [self] in
+        let lines = items.map { "\($0.name) → \($0.detail ?? "") (" + L("%ld commits", Int($0.ahead)) + ")" }
+        ask(L("Push %ld branches?", Int(items.count)), lines.joined(separator: "\n") + "\n\n" + Self.cantUndo, actions: [("Push", .default, { [self] in
             perform(items.compactMap { item in
                 guard let upstream = item.detail, let slash = upstream.firstIndex(of: "/") else { return nil }
                 return ["op": "push", "remote": String(upstream[..<slash]), "branch": item.name,
@@ -57,8 +57,8 @@ extension RepositoryActions {
         let list = names.joined(separator: "\n") + "\n\n"
         var pushes: [UIMenuElement] = []
         var deletes: [UIMenuElement] = [
-            UIAction(title: "Delete \(names.count) Tags…", image: UIImage(systemName: "trash")) { [weak self] _ in
-                self?.ask("Delete \(names.count) tags?", list + "The remotes keep theirs. " + Self.canUndo, actions: [("Delete", .default, {
+            UIAction(title: L("Delete %ld Tags…", Int(names.count)), image: UIImage(systemName: "trash")) { [weak self] _ in
+                self?.ask(L("Delete %ld tags?", Int(names.count)), list + "The remotes keep theirs. " + Self.canUndo, actions: [(L("Delete"), .default, {
                     self?.perform(names.map { ["op": "deleteTag", "name": $0] }, failure: "Couldn’t Delete the Tags")
                 })])
             },
@@ -71,28 +71,28 @@ extension RepositoryActions {
             let onRemote = checked ? names.filter { state($0) != .missing } : names
             let lines = { (tags: [String]) in tags.joined(separator: "\n") + "\n\n" }
             if !toPush.isEmpty {
-                pushes.append(UIAction(title: toPush.count == 1 ? "Push \(toPush[0]) to \(remote)…" : "Push \(toPush.count) Tags to \(remote)…", image: UIImage(systemName: "arrow.up")) { [weak self] _ in
-                    self?.ask(toPush.count == 1 ? "Push \(toPush[0]) to \(remote)?" : "Push \(toPush.count) tags to \(remote)?", lines(toPush) + "Everyone who fetches from \(remote) gets them. " + Self.cantUndo,
+                pushes.append(UIAction(title: toPush.count == 1 ? L("Push %@ to %@…", "\(toPush[0])", "\(remote)") : L("Push %ld Tags to %@…", Int(toPush.count), "\(remote)"), image: UIImage(systemName: "arrow.up")) { [weak self] _ in
+                    self?.ask(toPush.count == 1 ? L("Push %@ to %@?", "\(toPush[0])", "\(remote)") : L("Push %ld tags to %@?", Int(toPush.count), "\(remote)"), lines(toPush) + L("Everyone who fetches from %@ gets them.", remote) + sentenceGap + Self.cantUndo,
                               actions: [("Push", .default, {
                         self?.perform([["op": "pushTags", "remote": remote, "names": toPush]], failure: L("Couldn’t Push"))
                     })])
                 })
             }
             if !toReplace.isEmpty {
-                pushes.append(UIAction(title: toReplace.count == 1 ? "Replace \(toReplace[0]) on \(remote)…" : "Replace \(toReplace.count) Tags on \(remote)…", image: UIImage(systemName: "arrow.up.square")) { [weak self] _ in
-                    self?.ask(toReplace.count == 1 ? "Replace \(toReplace[0]) on \(remote)?" : "Replace \(toReplace.count) tags on \(remote)?",
-                              lines(toReplace) + "\(remote) has different tags with these names; yours replace them for everyone who fetches. " + Self.cantUndo,
+                pushes.append(UIAction(title: toReplace.count == 1 ? L("Replace %@ on %@…", "\(toReplace[0])", "\(remote)") : L("Replace %ld Tags on %@…", Int(toReplace.count), "\(remote)"), image: UIImage(systemName: "arrow.up.square")) { [weak self] _ in
+                    self?.ask(toReplace.count == 1 ? L("Replace %@ on %@?", "\(toReplace[0])", "\(remote)") : L("Replace %ld tags on %@?", Int(toReplace.count), "\(remote)"),
+                              lines(toReplace) + L("%@ has different tags with these names; yours replace them for everyone who fetches.", remote) + sentenceGap + Self.cantUndo,
                               actions: [(L("Replace"), .destructive, {
                         self?.perform([["op": "pushTags", "remote": remote, "names": toReplace, "force": true]], failure: L("Couldn’t Push"))
                     })])
                 })
             }
             if !onRemote.isEmpty {
-                deletes.append(UIAction(title: onRemote.count == 1 ? "Delete \(onRemote[0]) from \(remote)…" : "Delete \(onRemote.count) Tags from \(remote)…", image: UIImage(systemName: "icloud.slash"),
+                deletes.append(UIAction(title: onRemote.count == 1 ? L("Delete %@ from %@…", "\(onRemote[0])", "\(remote)") : L("Delete %ld Tags from %@…", Int(onRemote.count), "\(remote)"), image: UIImage(systemName: "icloud.slash"),
                                         attributes: .destructive) { [weak self] _ in
-                    var message = lines(onRemote) + "Everyone who fetches from \(remote) loses them; yours stay. " + Self.cantUndo
-                    if !checked { message += " Whether \(remote) has them hasn’t been checked yet (Fetch reads it)." }
-                    self?.ask(onRemote.count == 1 ? "Delete \(onRemote[0]) from \(remote)?" : "Delete \(onRemote.count) tags from \(remote)?", message, actions: [("Delete", .destructive, {
+                    var message = lines(onRemote) + L("Everyone who fetches from %@ loses them; yours stay.", remote) + sentenceGap + Self.cantUndo
+                    if !checked { message += sentenceGap + L("Whether %@ has them hasn’t been checked yet (Fetch reads it).", remote) }
+                    self?.ask(onRemote.count == 1 ? L("Delete %@ from %@?", "\(onRemote[0])", "\(remote)") : L("Delete %ld tags from %@?", Int(onRemote.count), "\(remote)"), message, actions: [(L("Delete"), .destructive, {
                         self?.perform([["op": "pushTags", "remote": remote, "names": onRemote, "delete": true]], failure: L("Couldn’t Push"))
                     })])
                 })

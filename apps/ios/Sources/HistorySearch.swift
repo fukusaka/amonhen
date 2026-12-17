@@ -99,12 +99,12 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
         if need.more {
             let alert = UIAlertController(
                 title: L("Too Many Contents to Fetch"),
-                message: "This search needs more than \(count) file contents not fetched yet. Narrow it with path:, after: or before:.",
+                message: L("This search needs more than %@ file contents not fetched yet. Narrow it with path:, after: or before:.", count),
                 preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
             return present(alert, animated: true)
         }
-        let alert = UIAlertController(title: L("Search the Contents?"), message: "This search fetches \(count) file contents not fetched yet.",
+        let alert = UIAlertController(title: L("Search the Contents?"), message: L("This search fetches %@ file contents not fetched yet.", "\(count)"),
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: L("Search"), style: .default) { [weak self] _ in
@@ -149,7 +149,7 @@ extension HistoryViewController: UISearchBarDelegate, UISearchResultsUpdating {
                 let partial = repository.searchPartial()
                 if partial.done > 0 || !partial.rows.isEmpty {
                     if history === base { searchRowSet = Set(partial.rows) }
-                    searchProgress = "\(partial.rows.count) found · \(Int(partial.done * 100))%"
+                    searchProgress = L("%ld found · %ld%%", partial.rows.count, Int(partial.done * 100))
                     repaintSearchRows()
                     updateSearchBar()
                 }

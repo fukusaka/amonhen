@@ -248,7 +248,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         let button = UIButton(type: .system)
         button.setImage(UIImage(systemName: showsSections ? "rectangle.split.1x2.fill" : "rectangle.split.1x2"), for: .normal)
         button.accessibilityLabel = L("Staged and Unstaged")
-        button.accessibilityValue = showsSections ? "On" : L("Off")
+        button.accessibilityValue = showsSections ? L("On") : L("Off")
         button.addAction(UIAction { [weak self] _ in self?.toggleSections() }, for: .touchUpInside)
         return button
     }
@@ -575,7 +575,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         guard isEditing else { return }
         let count = selectedItems.count
         let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.setEditing(false, animated: true) })
-        let label = UIBarButtonItem(title: count == 0 ? "Select Files" : "\(count) Selected")
+        let label = UIBarButtonItem(title: count == 0 ? L("Select Files") : L("%ld Selected", Int(count)))
         label.isEnabled = false
         let menu = UIBarButtonItem(title: "Actions", image: UIImage(systemName: "ellipsis.circle"),
                                    menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] provide in
@@ -595,27 +595,27 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         for item in stashable where !paths.contains(item.path) { paths.append(item.path) }
         var menu: [UIMenuElement] = []
         if chosen.count > 1, let status {
-            menu.append(UIAction(title: "Show Diff of \(chosen.count) Files", image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in
+            menu.append(UIAction(title: L("Show Diff of %ld Files", chosen.count), image: UIImage(systemName: "rectangle.stack")) { [weak self] _ in
                 guard let self else { return }
                 setEditing(false, animated: true)
                 onOpen?(stackedPage(chosen, in: status))
             })
         }
         if !unstaged.isEmpty {
-            menu.append(UIAction(title: unstaged.count == 1 ? "Stage" : "Stage \(unstaged.count) Files", image: UIImage(systemName: "plus.circle")) { [weak self] _ in
+            menu.append(UIAction(title: unstaged.count == 1 ? "Stage" : L("Stage %ld Files", unstaged.count), image: UIImage(systemName: "plus.circle")) { [weak self] _ in
                 self?.setEditing(false, animated: true)
                 self?.stage(unstaged)
             })
         }
         if !stagedItems.isEmpty {
-            menu.append(UIAction(title: stagedItems.count == 1 ? "Unstage" : "Unstage \(stagedItems.count) Files", image: UIImage(systemName: "minus.circle")) { [weak self] _ in
+            menu.append(UIAction(title: stagedItems.count == 1 ? "Unstage" : L("Unstage %ld Files", stagedItems.count), image: UIImage(systemName: "minus.circle")) { [weak self] _ in
                 self?.setEditing(false, animated: true)
                 self?.unstage(stagedItems)
             })
         }
         if !paths.isEmpty {
             let untracked = stashable.contains { $0.kind == .untracked }
-            menu.append(UIAction(title: paths.count == 1 ? "Stash…" : "Stash \(paths.count) Files…", image: UIImage(systemName: "archivebox")) { [weak self] _ in
+            menu.append(UIAction(title: paths.count == 1 ? "Stash…" : L("Stash %ld Files…", paths.count), image: UIImage(systemName: "archivebox")) { [weak self] _ in
                 self?.setEditing(false, animated: true)
                 self?.actions?.stash(paths: paths, untrackedChosen: untracked)
             })
@@ -1016,7 +1016,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     /// （rerere・ほかのエディタ）を片側で上書きしてしまうので確かめる（macOS と同じ）。
     private func takeSide(_ path: String, ours: Bool) {
         let repository = self.repository
-        let title = ours ? "Take Current File" : L("Take Incoming File")
+        let title = ours ? L("Take Current File") : L("Take Incoming File")
         let take: () -> Void = { [weak self] in
             self?.perform { _ = try repository.run(["op": "takeSide", "path": path, "ours": ours]) } then: { self?.actions?.refresh() }
         }
@@ -1026,7 +1026,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             let markers = (try? repository.info(["op": "conflictFiles"], as: Files.self))?.files.first { $0.path == path }?.markers
             DispatchQueue.main.async { [weak self] in
                 guard let self, markers == 0 else { return take() }
-                let ask = UIAlertController(title: "Replace the resolved content of \(path)?",
+                let ask = UIAlertController(title: L("Replace the resolved content of %@?", "\(path)"),
                                             message: L("No conflict markers are left, so it may already be resolved. It becomes one side’s whole file."),
                                             preferredStyle: .alert)
                 ask.addAction(UIAlertAction(title: title, style: .destructive) { _ in take() })
@@ -1125,11 +1125,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         let section = sections[section]
         let (title, action): (String, String?) = switch section {
         case .commit: (L("Message"), nil)
-        case .conflicts: ("Unmerged (\(conflicts.count))", nil)
-        case .staged: ("Staged (\(staged.count))", staged.isEmpty ? nil : "Unstage All")
-        case .unstaged: ("Changes (\(unstaged.count))", unstaged.isEmpty ? nil : "Stage All")
-        case .mixed: ("Changes (\(changed.filter(\.isStaged).count)/\(changed.count))", nil)
-        case .allFiles: (treeFiles == nil ? "All Files" : "All Files (\(allFilePaths.count))", nil)
+        case .conflicts: (L("Unmerged (%ld)", conflicts.count), nil)
+        case .staged: (L("Staged (%ld)", staged.count), staged.isEmpty ? nil : "Unstage All")
+        case .unstaged: (L("Changes (%ld)", unstaged.count), unstaged.isEmpty ? nil : "Stage All")
+        case .mixed: (L("Changes (%ld/%ld)", changed.filter(\.isStaged).count, changed.count), nil)
+        case .allFiles: (treeFiles == nil ? L("All Files") : L("All Files (%ld)", allFilePaths.count), nil)
         }
         var label = UIListContentConfiguration.groupedHeader()
         label.text = title
@@ -1230,7 +1230,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private func sparseButton() -> UIButton? {
         guard let sparse else { return nil }
         var config = UIButton.Configuration.plain()
-        config.title = sparse.cone ? "Only some folders are checked out (\(sparse.folders.count))" : L("Only some files are checked out")
+        config.title = sparse.cone ? L("Only some folders are checked out (%ld)", Int(sparse.folders.count)) : L("Only some files are checked out")
         config.image = UIImage(systemName: "folder.badge.minus")
         config.imagePadding = 6
         config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .footnote)
@@ -1303,8 +1303,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return cell
         }
         guard case let .file(item, depth) = row(at: indexPath) else {
-            content.text = failure ?? (section == .allFiles ? (treeFiles == nil ? "Loading…" : "No files match “\(query)”")
-                : status == nil ? "Loading…" : query.isEmpty ? "No changes" : "No changed files match “\(query)”")
+            content.text = failure ?? (section == .allFiles ? (treeFiles == nil ? L("Loading…") : L("No files match “%@”", query))
+                : status == nil ? L("Loading…") : query.isEmpty ? L("No changes") : L("No changed files match “%@”", query))
             content.textProperties.color = .secondaryLabel
             cell.contentConfiguration = content
             cell.selectionStyle = .none
@@ -1542,8 +1542,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             item.kind != .unmerged && (all ? seen.insert(item.path).inserted : staged ? item.isStaged : item.isUnstaged)
         }
         let shown = Array(candidates.prefix(DiffOpenFiles.count))
-        var label = "\(chosen.count) Files"
-        if candidates.count > shown.count { label += " (showing the first \(shown.count))" }
+        var label = L("%ld Files", chosen.count)
+        if candidates.count > shown.count { label += L(" (showing the first %ld)", shown.count) }
         let page = DiffViewController(path: label, label: label, options: { options in
             let diffs = try shown.compactMap { item, staged -> WorkingFileDiff? in
                 if all {
@@ -1589,7 +1589,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             }
         }
         guard item.kind == .unmerged || (staged ? item.isStaged : item.isUnstaged) else {
-            let note = DiffNote(staged ? "No staged changes in this file" : L("No unstaged changes in this file"))
+            let note = DiffNote(staged ? L("No staged changes in this file") : L("No unstaged changes in this file"))
             return { _ in throw note }
         }
         return { try status.diff(of: item, staged: staged, context: $0.context, openGaps: $0.gaps, whitespace: $0.whitespace) }
@@ -1711,7 +1711,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
         -> UISwipeActionsConfiguration? {
         guard let (item, isStaged) = item(at: indexPath), !isStaged, item.kind != .unmerged else { return nil }
         let untracked = item.kind == .untracked
-        let action = UIContextualAction(style: .destructive, title: untracked ? "Delete" : "Discard") { [weak self] _, _, done in
+        let action = UIContextualAction(style: .destructive, title: untracked ? L("Delete") : "Discard") { [weak self] _, _, done in
             self?.discard(item)
             done(false)
         }
@@ -1730,8 +1730,8 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
             return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
                 UIMenu(children: [
                     section == .staged || section == .mixed && Check(under) == .on
-                        ? UIAction(title: "Unstage \(under.count) Files", image: UIImage(systemName: "minus.circle")) { _ in self?.unstage(under) }
-                        : UIAction(title: "Stage \(under.count) Files", image: UIImage(systemName: "plus.circle")) { _ in self?.stage(under) },
+                        ? UIAction(title: L("Unstage %ld Files", under.count), image: UIImage(systemName: "minus.circle")) { _ in self?.unstage(under) }
+                        : UIAction(title: L("Stage %ld Files", under.count), image: UIImage(systemName: "plus.circle")) { _ in self?.stage(under) },
                     UIAction(title: L("Copy Path"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = path },
                 ])
             })
@@ -1780,7 +1780,7 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
                 let ext = (item.path as NSString).pathExtension
                 if !ext.isEmpty { patterns.append("*." + ext) }
                 look += patterns.map { pattern in
-                    UIAction(title: "Add “\(pattern)” to .gitignore", image: UIImage(systemName: "eye.slash")) { [weak self] _ in
+                    UIAction(title: L("Add “%@” to .gitignore", "\(pattern)"), image: UIImage(systemName: "eye.slash")) { [weak self] _ in
                         self?.addToGitignore(pattern)
                     }
                 }
@@ -1897,11 +1897,11 @@ final class WorkingCopyViewController: UITableViewController, UITextViewDelegate
     private func discard(_ item: StatusItem) {
         guard let actions else { return }
         if item.kind == .untracked {
-            actions.ask("Delete \(item.path)?", "It’s untracked. This can’t be undone.", actions: [
+            actions.ask(L("Delete %@?", "\(item.path)"), "It’s untracked. This can’t be undone.", actions: [
                 (L("Delete"), .destructive, { actions.perform([["op": "deleteUntracked", "paths": [item.path]]], failure: "Couldn’t Delete") }),
             ])
         } else {
-            actions.ask("Discard changes to \(item.path)?", "You can Undo this.", actions: [
+            actions.ask(L("Discard changes to %@?", "\(item.path)"), "You can Undo this.", actions: [
                 ("Discard", .destructive, { actions.perform([["op": "discard", "paths": [item.path]]], failure: L("Couldn’t Discard")) }),
             ])
         }

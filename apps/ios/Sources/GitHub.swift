@@ -144,9 +144,9 @@ struct PullRequest: Decodable, Sendable, Hashable {
         case .none: ""
         }
         let review = switch reviewDecision {
-        case "APPROVED": "Approved"
-        case "CHANGES_REQUESTED": "Changes requested"
-        case "REVIEW_REQUIRED": "Review required"
+        case "APPROVED": L("Approved")
+        case "CHANGES_REQUESTED": L("Changes requested")
+        case "REVIEW_REQUIRED": L("Review required")
         default: ""
         }
         return (["\(author.login) · \(headRefName) → \(baseRefName)", ci, review]).filter { !$0.isEmpty }
@@ -200,10 +200,10 @@ struct CommitCheck: Sendable, Hashable {
         case "success": "passed"
         case "failure", "error", "startup_failure": "failed"
         case "cancelled": "cancelled"
-        case "timed_out": "timed out"
+        case "timed_out": L("timed out")
         case "skipped": "skipped"
         case "neutral": "neutral"
-        case "action_required": "action required"
+        case "action_required": L("action required")
         case "stale": "stale"
         case "queued", "waiting", "requested", "expected": "queued"
         case "in_progress", "pending": "running"
@@ -461,11 +461,11 @@ enum GitHub {
 extension RepositoryActions {
     /// プルリクエストのブランチを SSH 先でチェックアウトする（`gh pr checkout`。macOS の Checkout #n…）。
     func checkoutPullRequest(_ pr: PullRequest, target: PullRequestTarget) {
-        let alert = UIAlertController(title: "Checkout #\(pr.number)?", message: "“\(pr.title)” is checked out as a local branch.",
+        let alert = UIAlertController(title: L("Checkout #%ld?", Int(pr.number)), message: L("“%@” is checked out as a local branch.", "\(pr.title)"),
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: "Checkout", style: .default) { [self] _ in
-            read("Couldn’t Check Out #\(pr.number)", { [repository] in
+            read(L("Couldn’t Check Out #%ld", Int(pr.number)), { [repository] in
                 try GitHub.checkout(pr.number, target: target, in: repository)
             }) { [self] in
                 onChanged?()
@@ -530,8 +530,8 @@ extension RepositoryActions {
             if !pushed {
                 if target.isFork {
                     if let item, there?.target != item.target {
-                        return ask("Push \(branch) to \(link.remote)?",
-                                   "The pull request is made from \(link.remote)/\(branch), so it is sent there first.",
+                        return ask(L("Push %@ to %@?", "\(branch)", "\(link.remote)"),
+                                   L("The pull request is made from %@, so it is sent there first.", "\(link.remote)/\(branch)"),
                                    actions: [("Push", .default, { [self] in
                                        perform([["op": "push", "remote": link.remote, "branch": branch, "remoteBranch": branch,
                                                  "force": false, "setUpstream": item.detail == nil]],
@@ -610,7 +610,7 @@ struct CreatePullRequestView: View {
                             .multilineTextAlignment(.trailing)
                     }
                 } footer: {
-                    Text("From \(branch)")
+                    Text(L("From %@", "\(branch)"))
                 }
                 Section(L("Body")) {
                     TextEditor(text: $message)
@@ -686,13 +686,13 @@ struct CIChecksView: View {
                     .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
             }
             if let failure {
-                Text("Couldn’t read the checks: \(failure)").font(.footnote).foregroundStyle(.secondary)
+                Text(L("Couldn’t read the checks: %@", "\(failure)")).font(.footnote).foregroundStyle(.secondary)
             } else if checks == nil {
                 Text("Loading the checks…").font(.footnote).foregroundStyle(.secondary)
             } else if sorted.isEmpty {
                 Text("No checks on this commit.").font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text("\(sorted.count) checks").font(.footnote).foregroundStyle(.secondary)
+                Text(L("%ld checks", Int(sorted.count))).font(.footnote).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(sorted, id: \.self) { check in
                         // 取り消しで終わったものは、失敗ではなく止まった印（灰色）。

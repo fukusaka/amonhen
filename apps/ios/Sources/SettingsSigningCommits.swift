@@ -62,7 +62,7 @@ struct SigningRow: View {
     private var signing: Bool { model.effective("commit.gpgsign").map { normalizedBool($0.value) == "true" } ?? false }
     private var current: String { signing ? Self.format(model) : "" }
 
-    private func label(_ value: String) -> String { value.isEmpty ? "No signing" : Self.name(value) }
+    private func label(_ value: String) -> String { value.isEmpty ? L("No signing") : Self.name(value) }
 
     private func choose(_ value: String) {
         if value.isEmpty {
@@ -76,7 +76,7 @@ struct SigningRow: View {
 
     var body: some View {
         SettingRow(model: model, help: "", keys: ["commit.gpgsign", "gpg.format"],
-                   describe: { normalizedBool($0) == "true" ? "On" : normalizedBool($0) == "false" ? "Off" : label($0.lowercased()) }) {
+                   describe: { normalizedBool($0) == "true" ? L("On") : normalizedBool($0) == "false" ? L("Off") : label($0.lowercased()) }) {
             Picker("Signing", selection: Binding(get: { current }, set: { choose($0) })) {
                 ForEach([""] + Self.formats, id: \.self) { Text(label($0)).tag($0) }
             }
@@ -102,7 +102,7 @@ struct SigningKeyRow: View {
     }
 
     private func label(_ value: String) -> String {
-        if value.isEmpty { return format == "openpgp" ? "Key for your email" : "None" }
+        if value.isEmpty { return format == "openpgp" ? L("Key for your email") : L("None") }
         return kind(of: value).flatMap { f in model.signingKeys[f]?.first { $0.id == value }?.label } ?? value
     }
 
@@ -122,13 +122,13 @@ struct SigningKeyRow: View {
                 }
                 .pickerStyle(.menu)
                 if let k = kind(of: current), k != format {
-                    Text("⚠ This is an \(SigningRow.name(k)) key, but the format is \(SigningRow.name(format)).")
+                    Text("⚠ " + L("This is an %1$@ key, but the format is %2$@.", SigningRow.name(k), SigningRow.name(format)))
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
         }
         .alert(L("Key"), isPresented: $typing) {
-            TextField(format == "ssh" ? "~/.ssh/id_ed25519.pub" : "Fingerprint or key ID", text: $text)
+            TextField(format == "ssh" ? "~/.ssh/id_ed25519.pub" : L("Fingerprint or key ID"), text: $text)
                 .keyboardType(.asciiCapable)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -138,7 +138,7 @@ struct SigningKeyRow: View {
                 if value != current { model.set(key, value.isEmpty ? nil : value) }
             }
         } message: {
-            Text(format == "ssh" ? "A public key file on the host, or the key itself." : "A key the host’s \(SigningRow.name(format)) tool knows.")
+            Text(format == "ssh" ? L("A public key file on the host, or the key itself.") : L("A key the host’s %@ tool knows.", SigningRow.name(format)))
         }
     }
 
@@ -167,7 +167,7 @@ struct PathRow: View {
 
     private var current: String { model.effective(key)?.value ?? "" }
     /// 欄にはファイルの名前だけ（パスは ⓘ に出る。長いパスで欄が折り返さないように）。
-    private func label(_ path: String) -> String { path.isEmpty ? "None" : "File: \((path as NSString).lastPathComponent)" }
+    private func label(_ path: String) -> String { path.isEmpty ? L("None") : L("File: %@", "\((path as NSString).lastPathComponent)") }
 
     var body: some View {
         SettingRow(model: model, help: help, keys: [key], describe: label) {
@@ -250,7 +250,7 @@ struct CommitsPage: View {
                     }
                     .buttonStyle(.borderless)
                 case .shared(let name) where library.text(named: name) == nil:
-                    Text("“\(name)” is a shared template on another device. Add one with the same name below to use it here.")
+                    Text(L("“%@” is a shared template on another device. Add one with the same name below to use it here.", name))
                         .font(.caption).foregroundStyle(.secondary)
                 case .shared, .file, .none:
                     EmptyView()
@@ -280,7 +280,7 @@ private struct SharedTemplatesSection: View {
             ForEach(library.templates) { t in
                 Button { editing = t.id } label: {
                     HStack {
-                        Text(t.name.isEmpty ? "Untitled" : t.name).foregroundStyle(Color.primary)
+                        Text(t.name.isEmpty ? L("Untitled") : t.name).foregroundStyle(Color.primary)
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel))
                     }
@@ -395,13 +395,13 @@ struct TemplateRow: View {
             Picker("Message template", selection: Binding(get: { current }, set: { choose($0) })) {
                 Text("None").tag("")
                 if case .shared(let n) = choice, !templates.contains(where: { $0.name == n }) {
-                    Text("Shared: \(n)").tag("lib:" + n)
+                    Text(L("Shared: %@", n)).tag("lib:" + n)
                 }
                 if !templates.isEmpty {
                     Section(L("Shared")) { ForEach(templates) { Text($0.name).tag("lib:" + $0.name) } }
                 }
                 if !model.hostWide { Text("This repository’s own").tag(Self.own) }
-                if case .file(let f) = choice { Text("File: \((f as NSString).lastPathComponent)").tag("file:" + f) }
+                if case .file(let f) = choice { Text(L("File: %@", "\((f as NSString).lastPathComponent)")).tag("file:" + f) }
                 Divider()
                 Text("A file…").tag(Self.pick)
             }

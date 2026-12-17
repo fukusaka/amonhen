@@ -23,9 +23,9 @@ struct RemoteEntry: Decodable, Hashable, Identifiable {
         }
         // Windows のドライブ（C:/x・C:\x）は git でもパス。
         let chars = Array(url.prefix(2))
-        if chars.count == 2, chars[0].isASCII, chars[0].isLetter, chars[1] == ":" { return "A path" }
+        if chars.count == 2, chars[0].isASCII, chars[0].isLetter, chars[1] == ":" { return L("A path") }
         if lower.hasPrefix("ssh://") || lower.hasPrefix("git+ssh://"), let host = URL(string: url)?.host {
-            return "SSH host \(host)"
+            return L("SSH host %@", "\(host)")
         }
         // scp の形（user@host:path）。
         if !lower.contains("://"), let colon = url.firstIndex(of: ":") {
@@ -33,7 +33,7 @@ struct RemoteEntry: Decodable, Hashable, Identifiable {
             return "SSH host \(left.split(separator: "@").last.map(String.init) ?? String(left))"
         }
         if let host = URL(string: url)?.host { return host }
-        return url.isEmpty ? "" : "Other"
+        return url.isEmpty ? "" : L("Other")
     }
 }
 
@@ -55,22 +55,22 @@ struct HookEntry: Decodable, Hashable, Identifiable {
     /// フックが動くとき（git の説明の要約）。
     static func when(_ hook: String) -> String {
         switch hook {
-        case "pre-commit": "Before a commit"
-        case "pre-merge-commit": "Before a merge commit"
-        case "prepare-commit-msg": "Before the message is edited"
-        case "commit-msg": "On the commit message"
-        case "post-commit": "After a commit"
-        case "pre-rebase": "Before a rebase"
-        case "post-checkout": "After a checkout"
-        case "post-merge": "After a merge"
-        case "pre-push": "Before a push"
-        case "pre-auto-gc": "Before an automatic gc"
-        case "post-rewrite": "After commits are rewritten"
-        case "applypatch-msg", "pre-applypatch", "post-applypatch": "Around git am"
-        case "post-index-change": "After the index changes"
-        case "fsmonitor-watchman": "For fsmonitor"
-        case "reference-transaction": "When refs change"
-        case "push-to-checkout", "pre-receive", "update", "post-receive", "post-update", "proc-receive", "sendemail-validate": "On the receiving side"
+        case "pre-commit": L("Before a commit")
+        case "pre-merge-commit": L("Before a merge commit")
+        case "prepare-commit-msg": L("Before the message is edited")
+        case "commit-msg": L("On the commit message")
+        case "post-commit": L("After a commit")
+        case "pre-rebase": L("Before a rebase")
+        case "post-checkout": L("After a checkout")
+        case "post-merge": L("After a merge")
+        case "pre-push": L("Before a push")
+        case "pre-auto-gc": L("Before an automatic gc")
+        case "post-rewrite": L("After commits are rewritten")
+        case "applypatch-msg", "pre-applypatch", "post-applypatch": L("Around git am")
+        case "post-index-change": L("After the index changes")
+        case "fsmonitor-watchman": L("For fsmonitor")
+        case "reference-transaction": L("When refs change")
+        case "push-to-checkout", "pre-receive", "update", "post-receive", "post-update", "proc-receive", "sendemail-validate": L("On the receiving side")
         default: ""
         }
     }
@@ -119,7 +119,7 @@ extension RepositorySettingsModel {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
                 let c = try repository.info(["op": "checkRemote", "url": url], as: Check.self)
-                return "Reachable: \(c.branches) branches, \(c.tags) tags" + (c.head.map { ", HEAD at \($0)" } ?? "")
+                return L("Reachable: %ld branches, %ld tags", Int(c.branches), Int(c.tags)) + (c.head.map { L(", HEAD at %@", "\($0)") } ?? "")
             }
             DispatchQueue.main.async { then(result) }
         }
@@ -173,7 +173,7 @@ struct RemotesPage: View {
         .sheet(item: $sheet) { target in
             RemoteSheetView(model: model, remote: target.remote, apply: { model.changeRemote($0, failure: $1) }) { removing = $0 }
         }
-        .alert(pruning.map { "Prune \($0)?" } ?? "", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } })) {
+        .alert(pruning.map { L("Prune %@?", "\($0)") } ?? "", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } })) {
             Button(L("Cancel"), role: .cancel) {}
             Button("Prune", role: .destructive) {
                 if let pruning { model.changeRemote([["kind": "prune", "name": pruning]], failure: "Couldn’t Prune") }
@@ -181,7 +181,7 @@ struct RemotesPage: View {
         } message: {
             Text("Removes the remote-tracking branches whose branches are gone from \(pruning ?? "") (git remote prune). This can’t be undone.")
         }
-        .alert(removing.map { "Remove \($0)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+        .alert(removing.map { L("Remove %@?", "\($0)") } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Remove Remote"), role: .destructive) {
                 if let removing { model.changeRemote([["kind": "remove", "name": removing]], failure: "Couldn’t Remove the Remote") }
@@ -262,12 +262,12 @@ struct RemoteSheetView: View {
                     }
                 }
             }
-            .navigationTitle(remote == nil ? "Add Remote" : "Edit Remote")
+            .navigationTitle(remote == nil ? L("Add Remote") : L("Edit Remote"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(remote == nil ? "Add" : "Save") { save() }.disabled(!canSave)
+                    Button(remote == nil ? L("Add") : L("Save")) { save() }.disabled(!canSave)
                 }
             }
         }
@@ -348,7 +348,7 @@ struct HooksLFSPage: View {
                 }
                 if model.hooks.isEmpty, model.loaded {
                     Text(model.hooksPath.map { $0.hasPrefix("/") || $0.hasPrefix("~")
-                        ? "core.hooksPath (\($0)) is outside the working tree, so its contents can’t be shown."
+                        ? L("core.hooksPath (%@) is outside the working tree, so its contents can’t be shown.", "\($0)")
                         : L("No hooks. .sample files aren’t counted.") } ?? L("No hooks. .sample files aren’t counted."))
                         .foregroundStyle(.secondary)
                 }
@@ -361,7 +361,7 @@ struct HooksLFSPage: View {
             }
             Section {
                 if model.lfs {
-                    Text(model.lfsFiles.map { "Installed. \($0) files are in LFS." } ?? "Installed (filter.lfs is set)")
+                    Text(model.lfsFiles.map { L("Installed. %ld files are in LFS.", Int($0)) } ?? L("Installed (filter.lfs is set)"))
                 } else {
                     Text("Not installed. Install git-lfs on the host and run git lfs install.")
                         .foregroundStyle(model.lfsPatterns.isEmpty ? Color.secondary : Color.orange)
@@ -447,7 +447,7 @@ private struct HookScriptView: View {
         .interactiveDismissDisabled(changed)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(changed ? "Cancel" : L("Done")) { changed ? (confirmingDiscard = true) : close() }
+                Button(changed ? L("Cancel") : L("Done")) { changed ? (confirmingDiscard = true) : close() }
             }
             if original != nil {
                 ToolbarItem(placement: .confirmationAction) {
@@ -462,7 +462,7 @@ private struct HookScriptView: View {
                 }
             }
         }
-        .confirmationDialog("Discard your changes to \(name)?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+        .confirmationDialog(L("Discard your changes to %@?", name), isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button(L("Discard Changes"), role: .destructive) { close() }
         }
         .onAppear {

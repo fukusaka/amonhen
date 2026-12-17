@@ -38,7 +38,7 @@ final class IgnoredFilesSheet: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = paths.count == 1 ? "Delete 1 Ignored Item?" : "Delete \(paths.count) Ignored Items?"
+        title = paths.count == 1 ? "Delete 1 Ignored Item?" : L("Delete %ld Ignored Items?", Int(paths.count))
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "path")
         tableView.allowsSelection = false
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
