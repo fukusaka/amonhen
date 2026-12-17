@@ -284,11 +284,20 @@ impl DirsWatch {
                 }
             })?;
         // FSEvents は 1 つずつ足すと、そのたびに作り直すので、まとめて足す。
-        let mut paths = watcher.paths_mut();
-        for dir in dirs {
-            let _ = paths.add(dir, RecursiveMode::NonRecursive);
+        // update_paths は最初に失敗したところで止まるので、見張れなかったフォルダを飛ばして残りを続ける。
+        let mut ops: Vec<_> = dirs
+            .iter()
+            .cloned()
+            .map(notify::PathOp::watch_non_recursive)
+            .collect();
+        while !ops.is_empty() {
+            match watcher.update_paths(ops) {
+                Ok(()) => break,
+                // どの操作でもない失敗（足した後の作り直しなど）は、v8 の commit と同じく返す。
+                Err(err) if err.origin.is_none() => return Err(err.source),
+                Err(err) => ops = err.remaining,
+            }
         }
-        paths.commit()?;
         Ok(Self { _watcher: watcher })
     }
 }
@@ -466,5 +475,34 @@ mod tests {
         wait_for(&repo);
         std::fs::remove_dir(&repo).unwrap();
         wait_for(&repo);
+    }
+
+    #[test]
+    fn skips_folders_it_cannot_watch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (first, last) = (root.join("first"), root.join("last"));
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&last).unwrap();
+        let (tx, rx) = mpsc::channel::<Vec<PathBuf>>();
+        let tx = Mutex::new(tx);
+        let dirs = [first, root.join("missing"), last.clone()];
+        let _watch = DirsWatch::new(&dirs, move |paths| {
+            let _ = tx.lock().unwrap().send(paths.to_vec());
+        })
+        .unwrap();
+        // 見張れないフォルダの後のフォルダも見張れている。
+        let repo = last.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let started = Instant::now();
+        loop {
+            let left = Duration::from_secs(5).saturating_sub(started.elapsed());
+            assert!(!left.is_zero(), "no change seen at {}", repo.display());
+            if let Ok(paths) = rx.recv_timeout(left)
+                && paths.iter().any(|p| p == &repo)
+            {
+                break;
+            }
+        }
     }
 }
