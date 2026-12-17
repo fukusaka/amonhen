@@ -732,7 +732,7 @@ final class DiffViewController: UITableViewController, UISearchResultsUpdating, 
             let reader: (@Sendable (String) -> Data?)? = image.map { read in { read($0) } }
             let entries: [MarkdownPreviewView.Entry] = changed
                 ? MarkdownBlock.diff(before: text(before) ?? "", after: text(after) ?? "", timeZone: .current, path: path, image: reader)
-                    .map { .init(block: $0.block, change: $0.change) }
+                    .map { .init(block: $0.block, change: $0.change, before: $0.before) }
                 : MarkdownBlock.parse(text(after ?? before) ?? "", timeZone: .current, path: path, image: reader)
                     .map { .init(block: $0, change: nil) }
             DispatchQueue.main.async { [self] in

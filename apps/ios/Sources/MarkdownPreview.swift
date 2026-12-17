@@ -9,6 +9,8 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
     struct Entry {
         let block: MarkdownBlock
         let change: MarkdownDiffEntry.Change?
+        /// 変わったブロックの前の形（図の前後を比べるのに使う）。
+        var before: MarkdownBlock? = nil
     }
 
     private let stack = UIStackView()
@@ -47,7 +49,12 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
         ])
         if entries.isEmpty { stack.addArrangedSubview(note("Empty file")) }
         for entry in entries {
-            let views = build([entry.block], depth: 0, removed: entry.change == .removed)
+            var views = build([entry.block], depth: 0, removed: entry.change == .removed)
+            if case let .diagram(_, _, after?, afterConfig, _, _) = entry.block,
+               case let .diagram(_, _, before?, beforeConfig, _, _)? = entry.before {
+                // 変えた図は前後の絵を比べられる（macOS は絵を押す。タッチでは絵の下のボタン）。
+                views.append(compareButton(before: (before, beforeConfig), after: (after, afterConfig)))
+            }
             guard let change = entry.change, change != .same else {
                 views.forEach(stack.addArrangedSubview)
                 continue
@@ -276,6 +283,36 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
         view.layer.cornerRadius = 8
         view.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         return view
+    }
+
+    /// 図の前後を比べるボタン。押すと画像の比較（2-Up・スワイプ・オニオンスキン・違うピクセル）をシートで出す。
+    private func compareButton(before: (String, MermaidThemeConfig?), after: (String, MermaidThemeConfig?)) -> UIView {
+        var configuration = UIButton.Configuration.borderless()
+        configuration.title = L("Compare this diagram before and after")
+        configuration.image = UIImage(systemName: "rectangle.split.2x1")
+        configuration.imagePadding = 6
+        configuration.contentInsets = .zero
+        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
+            self?.compare(before: before, after: after)
+        })
+        button.contentHorizontalAlignment = .leading
+        return button
+    }
+
+    private func compare(before: (String, MermaidThemeConfig?), after: (String, MermaidThemeConfig?)) {
+        guard let host = sequence(first: next, next: { $0?.next }).lazy.compactMap({ $0 as? UIViewController }).first else { return }
+        let (old, new) = (diagram(before.0, own: before.1), diagram(after.0, own: after.1))
+        let (oldData, newData) = (Data(before.0.utf8), Data(after.0.utf8))
+        // 色は今の明暗で付けた絵を使う（中身の SVG は比べる大きさの説明だけに使う）。
+        let view = ImageCompareView(before: oldData, after: newData, decode: { $0 == oldData ? old : new })
+        let controller = UIViewController()
+        controller.view = view
+        controller.title = L("Compare this diagram before and after")
+        controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            systemItem: .done, primaryAction: UIAction { [weak controller] _ in controller?.dismiss(animated: true) })
+        let navigation = UINavigationController(rootViewController: controller)
+        navigation.modalPresentationStyle = .pageSheet
+        host.present(navigation, animated: true)
     }
 
     private func pictureView(_ picture: UIImage) -> UIView {
