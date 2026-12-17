@@ -154,7 +154,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| 設定のページ（ページの一覧・git の行・行ごとの出どころ・↩︎・ⓘ） | ✓ | ✓ | ✓ | ✓ | n/a | n/a | △ | VSCode: メインビューの Repository Settings（エンジンがあるとき）で、このリポジトリの設定だけ。<br>Windows: ページを左に並べる（一般・Git・表示・差分とマージ・パフォーマンス）。設定の行には設定元・↩︎・ⓘ（段ごとの値をツールチップで）。<br>TUI: 設定のページはない。アプリと `amonhen run` が変える。<br>iOS: サイドバーの Workspace の Settings にページを並べ、ページは右に開く（iPhone では進む）。行の下に出どころ、このリポジトリで上書きしている間は ↩︎、ⓘ は吹き出し。git の行から SSH 先の Programs のページは開かない（iPhone・iPad にそのページはない）。 |
+| 設定のページ（ページの一覧・git の行・行ごとの出どころ・↩︎・ⓘ） | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | VSCode: メインビューの Repository Settings（エンジンがあるとき）で、このリポジトリの設定だけ。<br>Windows: ページを左に並べる（一般・Git・表示・差分とマージ・パフォーマンス）。設定の行には設定元・↩︎・ⓘ（段ごとの値をツールチップで）。<br>TUI: 設定のページはない。アプリと `amonhen run` が変える。<br>iOS: サイドバーの Workspace の Settings にページを並べ、ページは右に開く（iPhone では進む）。行の下に出どころ、このリポジトリで上書きしている間は ↩︎、ⓘ は吹き出し。git の行は SSH 先の Programs のページを開く（SSH 先の git・gpg・ssh-keygen・gpgsm。その他… は SSH 先の中を見て選ぶ）。 |
 | Author and Signing（署名の選択・集めた鍵・mailmap） | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | VSCode: 鍵は今の形式のものだけを集める。<br>CLI: `amonhen run`（`signingKeys`・`configSet`）から。<br>iOS: 鍵は SSH 先で集める。Allowed signers と mailmap のファイルは SSH 先のフォルダをたどって選ぶ（パスを打つこともできる）。 |
 | Commits: メッセージのテンプレート（なし・共有・独自・ファイル） | ✓ | ✓ | ✓ | △ | △ | n/a | ✓ | VSCode: なし・このリポジトリ専用（その場で書く）・ファイル（行の下に最初の数行を出す）。共有のテンプレートはない。<br>CLI: `amonhen run` から。<br>iOS: なし・このリポジトリ専用（その場で書き、コミットのメッセージに入る）・ファイル（SSH 先のフォルダをたどって選ぶか、パスを打つ）。共有のテンプレートはこのアプリの一覧で、同じページの Shared Templates で作って編集し、選んだものがコミットのメッセージに入る。Mac で選んだ名前が一覧になければ、出して外せる。 |
 | Branches: 既定のブランチを選ぶ | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | CLI: `amonhen run` から。 |

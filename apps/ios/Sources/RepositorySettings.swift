@@ -18,7 +18,7 @@ struct ConfigEntry: Decodable, Hashable {
 
 /// 設定のページ（macOS のこのリポジトリの段と同じ並び）。
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case author, commits, operations, branches, workingCopy, fetching, remotes, hooks, config
+    case author, commits, operations, branches, workingCopy, fetching, remotes, hooks, programs, config
     var id: String { rawValue }
 
     var title: String {
@@ -31,6 +31,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .fetching: L("Fetching and Folders")
         case .remotes: L("Remotes")
         case .hooks: "Hooks · LFS"
+        case .programs: L("Programs")
         case .config: L("Keys and Values")
         }
     }
@@ -45,12 +46,13 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .fetching: "square.and.arrow.down"
         case .remotes: "network"
         case .hooks: "link"
+        case .programs: "hammer"
         case .config: "list.bullet.rectangle"
         }
     }
 
     /// SSH 先のすべてのリポジトリの段（`--global`）にもあるページ（macOS のマシンの git のページ）。
-    static let hostWide: [SettingsPage] = [.author, .commits, .operations, .workingCopy, .config]
+    static let hostWide: [SettingsPage] = [.author, .commits, .operations, .workingCopy, .programs, .config]
 
     /// iOS にまだないページ（一覧に出さない）。
     static let available: [SettingsPage] = [.author, .commits, .operations, .branches, .workingCopy, .fetching, .remotes, .hooks, .config]
@@ -377,7 +379,10 @@ struct SettingsPagesView: View {
                 }
             } header: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("git \(model.gitVersion ?? "?") · \(model.host ?? "This Device")")
+                    // git の行: SSH 先のプログラムのページを開く（macOS の git の行と同じ）。
+                    Button("git \(model.gitVersion ?? "?") · \(model.host ?? "This Device")") { open(.programs, true) }
+                        .buttonStyle(.borderless)
+                        .disabled(model.host == nil)
                     ForEach(model.form, id: \.title) { item in
                         Button(item.title) { open(.fetching, false) }.buttonStyle(.borderless)
                     }
@@ -471,6 +476,7 @@ struct SettingsPageView: View {
             case .hooks: HooksLFSPage(model: model)
             case .commits: CommitsPage(model: model)
             case .fetching: FetchingPage(model: model)
+            case .programs: ProgramsPage(model: model)
             }
         }
         .safeAreaInset(edge: .bottom) {
