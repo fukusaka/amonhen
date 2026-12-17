@@ -350,7 +350,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS | Notes |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| Claude Code と Codex | ✓ | ✓ | — | — | — | — | △ | iOS: リポジトリの SSH 先で、読むだけのツールで動かす（Claude Code には Read・Grep・Glob、Codex は読むだけのサンドボックス）。Claude Code が動いている間は、読んでいるファイルを欄に出す（macOS と同じ）。画面で確かめたのは Codex。Claude Code は SSH 先でサインインが要り、macOS の SSH 先はキーチェーンを SSH から読めないので `CLAUDE_CODE_OAUTH_TOKEN` が要る。 |
+| Claude Code と Codex | ✓ | ✓ | — | — | — | — | ✓ | iOS: リポジトリの SSH 先で、読むだけのツールで動かす（Claude Code には Read・Grep・Glob、Codex は読むだけのサンドボックス）。Claude Code が動いている間は、読んでいるファイルを欄に出す（macOS と同じ）。CLI は SSH 先でサインインしておく。macOS の SSH 先はサインインをキーチェーンに置き、SSH からは読めないので、`claude setup-token` のトークンを `~/.zshenv` で `CLAUDE_CODE_OAUTH_TOKEN` として export する。 |
 | Apple Intelligence（端末の中） | ✓ | n/a | — | n/a | n/a | — | ✓ |  |
 | コミットのメッセージを翻訳 | ✓ | ✓ | — | — | — | — | — |  |
 | 1 回で訳す（件名の行末の「訳す」、ショートカット） | ✓ | ✓ | — | — | — | — | — |  |
