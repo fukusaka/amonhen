@@ -14,7 +14,7 @@ scripts/build-engine.sh          # dist/engine にエンジン、dist/render に
 scripts/build-app.sh snapshot   # dist/ に .app と zip を作る（compile-app.sh・Linux のエンジン・package-app.sh）
 scripts/check-engine.sh dist/engine/amonhen-darwin-aarch64   # 作ったエンジンと dist/render の絵の手伝いを一度動かす（版、このリポジトリを読めるか、描けるか）
 scripts/third-party-notices.sh   # dist/THIRD-PARTY-NOTICES.md（cargo install --locked cargo-about --features cli）
-cargo deny check licenses        # 依存が deny.toml で許したライセンスだけか（cargo install --locked cargo-deny）
+cargo deny check licenses advisories   # 依存が deny.toml で許したライセンスだけか、知られた脆弱性がないか（cargo install --locked cargo-deny）
 cargo build -p amonhen-cli && cargo build -p amonhen-render && (cd apps/vscode && npm ci && npm test)   # VSCode 拡張
 (cd apps/vscode && npm run test:e2e)   # 実際の VSCode での VSCode 拡張（上の行のあとで）
 (cd apps/gtk4 && cargo clippy --all-targets -- -D warnings && cargo run --release -- <repo>)   # GTK4 のアプリ（GTK 4.14 以降と libadwaita が要る。libgtk-4-dev libadwaita-1-dev か brew install gtk4 libadwaita pkgconf）

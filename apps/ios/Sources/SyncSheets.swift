@@ -1247,6 +1247,33 @@ final class RepositoryActions {
         }
     }
 
+    /// Set Upstream…（macOS と同じ）: ローカルブランチ `branch` の上流（Pull の取り込み元・Push の送り先）を、
+    /// リモートのブランチから選んで設定する。同じ名前のリモートのブランチがあれば、それを選んでおく。
+    func setUpstream(of branch: String) {
+        read(L("Couldn’t Set the Upstream"), { [repository] in
+            try repository.loadRefs().items.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }.map(\.name)
+        }) { [self] remotes in
+            guard !remotes.isEmpty else {
+                return inform(L("Can’t Set the Upstream"), "This repository has no remote branches. Fetch, or Publish \(branch).")
+            }
+            let sheet = SyncSheet(title: L("Upstream of %@", branch), ok: L("Set"))
+            sheet.pickers = [.init(title: L("Upstream"), options: remotes,
+                                   selected: remotes.firstIndex { $0.hasSuffix("/" + branch) } ?? 0)]
+            sheet.note = L("The remote branch that Pull brings in from and Push sends to.")
+            sheet.completion = { [self] choice, sheet in
+                guard choice == .ok else { return }
+                let upstream = remotes[sheet.pickers[0].selected]
+                guard let slash = upstream.firstIndex(of: "/") else { return }
+                let remote = String(upstream[..<slash]), remoteBranch = String(upstream[upstream.index(after: slash)...])
+                perform([
+                    ["op": "configSet", "key": "branch.\(branch).remote", "value": remote],
+                    ["op": "configSet", "key": "branch.\(branch).merge", "value": "refs/heads/\(remoteBranch)"],
+                ], failure: L("Couldn’t Set the Upstream"))
+            }
+            if let host { sheet.present(on: host) }
+        }
+    }
+
     /// 上流のないブランチを、選んだリモートに作って上流にする。
     private func publish(branch: String, state: SyncState, then: (() -> Void)? = nil) {
         struct Entries: Decodable { struct Entry: Decodable { let key: String; let value: String }; let entries: [Entry] }
