@@ -210,7 +210,7 @@ final class AppSettingsViewController: UITableViewController {
             "Read with gh on the SSH host, signed in there.",
             "Hosts of the repositories and folders on Repositories, and those added here. Tap one for its connection and git settings.",
             "Writes to .git on the SSH host when a repository opens and after Fetch and Pull, except in repositories git maintenance looks after.",
-            L("Opens History right away next time. Cleared, it is read from git again."),
+            nil,
             aiFooter,
         ][section]
     }
@@ -533,15 +533,22 @@ final class AppSettingsViewController: UITableViewController {
             return cell
         }
         if indexPath.section == 6 {
-            // キャッシュ（macOS の Performance > Caches の History と AI Results）: 大きさと Clear。
+            // キャッシュ（macOS の Performance > Caches の History と AI Results）: 名前と説明、右に大きさと Clear。
             let ai = indexPath.row == 1
             let bytes = ai ? Assistant.cacheSize() : HistoryCache.size()
+            content = UIListContentConfiguration.subtitleCell()
             content.text = ai ? L("AI Results") : L("History")
+            content.secondaryText = ai
+                ? L("Answers the same question again without asking the AI.")
+                : L("Opens History right away next time. Cleared, it is read from git again.")
+            content.secondaryTextProperties.color = .secondaryLabel
             let format = ByteCountFormatter()
             format.countStyle = .file
             format.allowsNonnumericFormatting = false  // 0 も「Zero KB」でなく数で（macOS と同じ）
-            content.secondaryText = format.string(fromByteCount: bytes)
-            content.prefersSideBySideTextAndSecondaryText = true
+            let size = UILabel()
+            size.text = format.string(fromByteCount: bytes)
+            size.textColor = .secondaryLabel
+            size.font = .preferredFont(forTextStyle: .body)
             let clear = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Clear")) { [weak self] _ in
                 do {
                     if ai { Assistant.clearCache() } else { try HistoryCache.clear() }
@@ -553,8 +560,11 @@ final class AppSettingsViewController: UITableViewController {
                 self?.tableView.reloadSections([6], with: .none)
             })
             clear.isEnabled = bytes > 0
-            clear.sizeToFit()
-            cell.accessoryView = clear
+            let accessory = UIStackView(arrangedSubviews: [size, clear])
+            accessory.spacing = 8
+            accessory.alignment = .center
+            accessory.frame.size = accessory.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            cell.accessoryView = accessory
             cell.contentConfiguration = content
             return cell
         }

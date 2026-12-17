@@ -147,7 +147,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | AI のプロンプト: 目的ごとのタブ、その場で編集 | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | Performance: commit-graph・共有の daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | VSCode: VSCode の設定の `amonhen.writeCommitGraph`・`amonhen.daemon.enabled`・`amonhen.daemon.path`。<br>iOS: Settings に Write commit-graph automatically（開いたときと Fetch・Pull の後に SSH 先で書く）。iOS はほかのプロセスを動かさないので共有の daemon はない。窓どうしは SSH 先ごとに 1 本の SSH の接続を使い回す。 |
 | Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | n/a | GTK4: Linux・BSD では、エンジンを git の fsmonitor の hook（`amonhen fsmonitor-watchman`）にして Watchman を使う。Watchman がないか、git が 2.26 より古い（hook の版 2 がない）と押せない。<br>VSCode: VSCode の設定の `amonhen.fsmonitor`（既定はオン）。<br>iOS: リポジトリは SSH 先だけで、端末では git を動かさない。 |
-| Performance: 永続キャッシュの場所・大きさ・消す | ✓ | ✓ | ✓ | — | △ | n/a | △ | History と AI の結果を 1 行ずつ、大きさと「消す」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。<br>iOS: Settings の Caches に History と AI の結果を、それぞれ大きさと Clear つきで。キャッシュはアプリの Caches のフォルダの中で、場所は変えない |
+| Performance: 永続キャッシュの場所・大きさ・消す | ✓ | ✓ | ✓ | — | △ | n/a | ✓ | History と AI の結果を 1 行ずつ、大きさと「消す」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。<br>iOS: Settings の Caches に History と AI の結果を、それぞれ何に使うかと大きさ、Clear つきで。 |
 | 設定の変更の Undo・Redo | △ | △ | △ | n/a | n/a | n/a | △ | macOS: Git のページとリポジトリの設定だけ。<br>GTK4: Git のページとリポジトリの設定だけ。<br>Windows: Git のページとリポジトリの設定だけ（文字の欄の外で Ctrl+Z・Ctrl+Shift+Z）。<br>iOS: リポジトリの設定と SSH 先のすべてのリポジトリの設定だけ。ページの上の Undo（長押しで Redo）、⌘Z・3 本指 |
 
 ## 4. リポジトリの設定
