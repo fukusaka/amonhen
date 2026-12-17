@@ -699,7 +699,8 @@ final class RepositoryActions {
         var sections: [[UIMenuElement]] = [[]]
         for entry in table {
             guard let entry else { sections.append([]); continue }
-            guard let selector = AppDelegate.commandActions[entry.id], let host, host.responds(to: selector) else { continue }
+            guard let selector = AppDelegate.commandActions[entry.id], let host, host.responds(to: selector),
+                  host.canPerformAction(selector, withSender: nil) else { continue }
             sections[sections.count - 1].append(UIAction(title: entry.localized ? L(entry.title) : entry.title) { [weak host] _ in
                 UIApplication.shared.sendAction(selector, to: host, from: nil, for: nil)
             })
