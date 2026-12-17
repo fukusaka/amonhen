@@ -3498,6 +3498,13 @@ async function historySelectionFlow(): Promise<void> {
     await until('まとめたコミット', () => git('log', '-1', '--format=%s').trim() === 's3 and s4' || undefined);
     assert.equal(git('rev-parse', 'HEAD~1').trim(), before);
 
+    // すべてのファイル: 読み直しの途中（History を開き直している間）に求めても、答えが来る
+    const reloading = posted.length;
+    const reset = panel.history.reset();
+    await panel.history.handle({ type: 'treeFile', oid: s4oid, path: 's4.txt' });
+    await waitPosted('treeFile', reloading, (m) => m.oid === s4oid && m.path === 's4.txt');
+    await reset;
+
   } finally {
     (vscode.window as { showWarningMessage: unknown }).showWarningMessage = warning;
     (vscode.window as { showInformationMessage: unknown }).showInformationMessage = information;

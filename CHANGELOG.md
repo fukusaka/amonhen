@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.4.0] - 2026-12-15
+
+A Mac can now pair with Amon Hen on an iPhone or iPad: File > Pair iPhone or iPad… shows a QR code, and the device then
+signs in over SSH with its own post-quantum keys to list and open the Mac's repositories. Push no longer offers to
+publish a branch whose upstream was set after the repository was opened.
 
 #### Added
 
@@ -20,6 +24,55 @@ becomes the GitHub Release notes.
 - An upstream set after the repository was opened (by Publish or by `git config` in a terminal) is seen without
   reopening it, so Push no longer offers to publish the branch again.
 - While a Split or an Edit stops a rebase, the band names the commit it stopped at instead of leaving the subject blank.
+
+### [0.3.9] - 2026-12-13
+
+On the Mac, the app no longer crashes while Working Copy's list of changes or the sidebar updates, which could happen
+in 0.3.8.
+
+#### Fixed
+
+- macOS: the app no longer crashes in 0.3.8 when Working Copy's list of changes or the sidebar updates while some of
+  their rows have not been shown yet.
+
+### [0.3.8] - 2026-12-09
+
+On the Mac, the app no longer crashes while Working Copy's list of changes updates, which could happen in 0.3.7.
+Repositories are watched with notify 9, which fixes missed changes on Linux, and serde_json is updated for three
+security advisories that did not affect Amon Hen.
+
+#### Changed
+
+- Repositories are watched with notify 9. On Linux this fixes changes missed after a folder is renamed and while a large
+  working tree starts being watched.
+
+#### Fixed
+
+- macOS: the app no longer crashes when Working Copy's list of changes updates while its rows are out of step with
+  the changes, which could happen in 0.3.7. The list, the sidebar and All Files are rebuilt in that case instead.
+
+#### Security
+
+- serde_json is updated to 1.0.157 for RUSTSEC-2026-0649, 0650 and 0659. The released builds were not affected: they
+  don't enable the feature the first two need and don't read maps with `bool` keys.
+
+### [0.3.7] - 2026-12-08
+
+On the Mac, History no longer stutters while scrolling on busy repositories, and memory no longer keeps growing on
+macOS 27: the sidebar and Working Copy update only the rows that changed. Commit messages are easier to read, drawn
+larger and with translations wrapped at 72 columns like the original.
+
+#### Changed
+
+- macOS: the commit message in the details is drawn larger, and a translated message is wrapped at 72 columns like the
+  original instead of running across the whole pane.
+- GTK4: a translated commit message is wrapped at 72 columns like the original.
+
+#### Fixed
+
+- macOS: the sidebar and Working Copy's change list and All Files tree update only the rows that changed instead of
+  rebuilding and re-expanding them on every change, which made History scrolling stutter on busy repositories and, on
+  macOS 27, grew memory without bound.
 
 ### [0.3.6] - 2026-12-05
 
@@ -1698,6 +1751,16 @@ First release.
 - Repositories on SSH hosts through a daemon on the host.
 
 ## VSCode extension
+
+### [0.3.1] - 2026-12-15
+
+A file opened in All Files while History reloads now shows instead of staying blank. The bundled engine has the fixes of
+the app and engine 0.4.0.
+
+#### Fixed
+
+- A file or folder opened in All Files while History reloads (after a change in the repository) shows instead of
+  staying blank.
 
 ### [0.3.0] - 2026-12-02
 
