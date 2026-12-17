@@ -2293,6 +2293,10 @@
 "Customize Toolbar" = "ツールバーをカスタマイズ";
 "Restore Defaults" = "既定に戻す";
 "More Items" = "ほかの項目";
+"Drag your favorite items into the toolbar…" = "よく使う項目をツールバーにドラッグしてください…";
+"…or drag the default set into the toolbar." = "…またはデフォルトセットをツールバーにドラッグしてください。";
+"Default Set" = "デフォルトセット";
+"Add to Toolbar" = "ツールバーに追加";
 "Drag to reorder. The toolbar shows them from left to right." = "ドラッグで並べ替えます。ツールバーには左から順に並びます。";
 "Undo the last operation" = "最後の操作を取り消す";
 "Fetch all remotes" = "すべてのリモートを fetch";
