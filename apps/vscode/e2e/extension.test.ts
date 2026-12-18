@@ -82,6 +82,14 @@ function git(...args: string[]): string {
       }
     }
     return childProcess.execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  } catch (e) {
+    // 試験自身の git が鍵とぶつかったときも、拡張のエラーと同じく様子を添え、時刻を残す（e2e の終わりに、
+    // その前後の鍵のファイルの出来事が出る。CI でまれに落ちる件で、鍵を持っていたのが誰かを読むため）
+    const text = `${(e as Error).message} ${String((e as { stderr?: unknown }).stderr ?? '')}`;
+    if (text.includes('index.lock') || text.includes('could not lock config file')) {
+      (e as Error).message += `\n（試験の git ${args[0]} が鍵とぶつかった: ${lockHolders(text)}）`;
+    }
+    throw e;
   } finally {
     // 同期で待つ間は拡張ホストが止まる。遅かったものを残す（CI の Windows で遅れる件の手がかり）
     const ms = Date.now() - start;
