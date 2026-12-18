@@ -354,7 +354,7 @@ The iOS app (iPhone and iPad) aims to do what the macOS app does, for repositori
 | Apple Intelligence (on-device) | ✓ | n/a | — | n/a | n/a | — | ✓ |  |
 | Translate a commit message | ✓ | ✓ | — | — | — | — | ✓ | iOS: With Apple Translation or the AI chosen in Settings > AI (Translate messages with), into the Language for translations and explanations; an AI that sends out asks first, as on macOS |
 | Translate in one click (Translate at the end of the subject, a shortcut) | ✓ | ✓ | — | — | — | — | ✓ | iOS: Translate at the end of the subject (always shown, as there is no hover), Show the Message Translated in View and in the message's long-press menu, ⌃⌘T |
-| Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a | △ | iOS: iOS 18 and later. Not yet seen translating on a device: the Simulator has no translation languages and answers that it can't translate |
+| Apple Translation (on-device) | ✓ | n/a | n/a | n/a | n/a | n/a | ✓ | iOS: iOS 18 and later. Seen translating on an iPad; the Simulator has no translation languages and answers that it can't translate |
 | Translation shown in place of the message, with Show Original | ✓ | ✓ | — | — | — | — | ✓ | iOS: Translating… under the subject, then Translated with Apple Translation or the AI's name, with Show Original at the end of the subject |
 | Explain a commit or a selection | ✓ | ✓ | — | — | — | — | ✓ |  |
 | Suggest a commit message | ✓ | ✓ | — | — | — | — | ✓ |  |
