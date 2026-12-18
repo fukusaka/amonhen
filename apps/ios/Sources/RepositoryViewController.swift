@@ -2641,8 +2641,17 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     /// Files の節の行: フォルダか、ファイル（`changes.items` の番号）。木でなければファイルだけ。
     private enum FileRow { case folder(path: String, name: String, depth: Int, count: Int), file(index: Int, depth: Int) }
     private var fileRows: [FileRow] = []
-    /// メッセージの訳（macOS の Show the Message Translated）。訳している途中・訳・失敗。nil なら原文。
-    private enum Translation { case working, done(String), failed(String) }
+    /// メッセージの訳（macOS の Show the Message Translated）。訳している途中（AI なら流れてきた途中の訳）・
+    /// 訳（訳したものの名前つき）・失敗。nil なら原文。
+    private enum Translation { case working(String?), done(String, engine: String), failed(String) }
+    /// 出している訳（途中の訳も）。
+    private var translatedText: String? {
+        switch translation {
+        case let .done(text, _): text
+        case let .working(text): text
+        default: nil
+        }
+    }
     private var translation: Translation?
     private var translationTask: Task<Void, Never>?
     /// Apple の翻訳の口（iOS 18 から。型は `AppleTranslationHost`）。
@@ -2959,13 +2968,13 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
     }
 
     private var subject: String {
-        if case let .done(text) = translation { return text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
+        if let text = translatedText { return text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" }
         return info.map { $0.message.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "" } ?? ""
     }
 
     /// 本文のうちトレーラーの前まで（訳すのはここと件名。トレーラーはそのまま）。
     private var mainBody: String {
-        if case let .done(text) = translation {
+        if let text = translatedText {
             let parts = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
             return parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
@@ -2996,7 +3005,11 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         }
     }
 
-    var canTranslate: Bool { appleTranslation != nil && info != nil && !stash }
+    /// 訳せるか（Apple の翻訳なら翻訳の口があるとき。macOS と同じく、使えるものがなければ出さない）。
+    var canTranslate: Bool {
+        guard info != nil, !stash, let engine = Translator.engine else { return false }
+        return engine == .ai || appleTranslation != nil
+    }
     /// 訳を出しているか（メニューの題を Show Original にする）。
     var showsTranslation: Bool { translation != nil }
 
@@ -3013,22 +3026,44 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
             tableView.reloadData()
             return
         }
-        guard canTranslate, let info else { return }
+        guard canTranslate, let info, let engine = Translator.engine else { return }
         let original = mainBody
         let message = subject + (original.isEmpty ? "" : "\n\n" + original)
-        guard #available(iOS 18.0, *), let host = appleTranslation as? AppleTranslationHost, !message.isEmpty else { return }
-        let oid = info.oid
-        translation = .working
-        tableView.reloadData()
+        guard !message.isEmpty else { return }
+        let oid = info.oid, repository = repository
+        // 許可を聞いている間に押し直しても、もう一つは始めない。
+        guard translationTask == nil else { return }
+        let name = engine == .apple ? L("Apple Translation") : AssistSettings.assistant.title
         translationTask = Task { [weak self] in
+            // 外に送る AI なら、このリポジトリで初めて使うときに確かめてから訳し始める（macOS と同じ）。
+            if engine == .ai, let repository,
+               !(await Assistant.confirm(repository, summary: L("The message (%ld characters)", message.count))) {
+                self?.translationTask = nil
+                return
+            }
+            guard let self, !Task.isCancelled, self.info?.oid == oid else { return }
+            translation = .working(nil)
+            tableView.reloadData()
             let result: Translation
             do {
-                result = .done(try await host.translate(message))
+                switch engine {
+                case .apple:
+                    guard #available(iOS 18.0, *), let host = appleTranslation as? AppleTranslationHost else { return }
+                    result = .done(try await host.translate(message), engine: name)
+                case .ai:
+                    let text = try await Assistant.run(.translate, variables: ["message": message], repository: repository) { [weak self] partial in
+                        guard let self, self.info?.oid == oid, case .working = self.translation else { return }
+                        self.translation = .working(partial)
+                        self.tableView.reloadData()
+                    }
+                    result = .done(text, engine: name)
+                }
             } catch {
                 guard !(error is CancellationError) else { return }
-                result = .failed((error as? Translator.Failure)?.description ?? error.localizedDescription)
+                result = .failed((error as? Translator.Failure)?.description ?? (error as? Assistant.Failure)?.description
+                    ?? error.localizedDescription)
             }
-            guard let self, !Task.isCancelled, self.info?.oid == oid, self.translation != nil else { return }
+            guard !Task.isCancelled, self.info?.oid == oid, translation != nil else { return }
             translation = result
             tableView.reloadData()
         }
@@ -3171,7 +3206,7 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 // 訳している間と訳した後は、件名の下に状態を出す（macOS の件名の上の一行）。
                 switch translation {
                 case .working: content.secondaryText = L("Translating…")
-                case .done: content.secondaryText = "Translated with Apple Translation"
+                case let .done(_, engine): content.secondaryText = L("Translated with %@", engine)
                 case let .failed(message):
                     content.secondaryText = message
                     content.secondaryTextProperties.color = .systemRed
