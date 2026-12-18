@@ -192,7 +192,10 @@ function waitPosted<T extends HostMessage['type']>(
     undefined,
     () => {
       const kinds = posted.slice(since).map((m) => (m.type === 'rows' ? `rows[${m.start}+${m.rows.length}${m.total === undefined ? '' : `/${m.total}`}]` : m.type));
-      return [kinds.join(', ') || 'なし', ...errors.slice(-3).map((e) => `エラー「${e}」`)].join('、');
+      // 同じ種類が来ていて合わなかったなら、最後のものの中身を添える（どこが合わないか分かるように）
+      const last = posted.slice(since).filter((m) => m.type === type && m.type !== 'rows').at(-1);
+      const content = last ? [`最後の ${type}: ${JSON.stringify(last).slice(0, 2000)}`] : [];
+      return [kinds.join(', ') || 'なし', ...content, ...errors.slice(-3).map((e) => `エラー「${e}」`)].join('、');
     },
   );
 }

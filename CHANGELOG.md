@@ -1752,6 +1752,12 @@ First release.
 
 ## VSCode extension
 
+### Unreleased
+
+#### Fixed
+
+- Start on the Daemon page reconnects this window even when a request made while the daemon was stopping failed.
+
 ### [0.3.1] - 2026-12-15
 
 A file opened in All Files while History reloads now shows instead of staying blank. The bundled engine has the fixes of
