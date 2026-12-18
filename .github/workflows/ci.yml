@@ -71,7 +71,9 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.macos == 'true' && '["macos-latest","ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # main では同じ中身を試してあれば流さないので、main の Rust のキャッシュはないことが多い。main から出した PR は
+    # キャッシュなしでビルドし、macOS（cargo test・build-core.sh・swift test）は 30 分を超えることがある
+    timeout-minutes: 45
     permissions:
       contents: read # コミットを取ってくる
     steps:
