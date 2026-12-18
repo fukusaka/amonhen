@@ -1,16 +1,23 @@
 import UIKit
 
-/// ツールバーに置けるボタン（名前は macOS のツールバーと同じく英語のまま。macOS のツールバーに置ける項目のうち、iOS にあるもの）。並べるものとその順は
-/// Customize Toolbar… で選び、UserDefaults に置く（どの窓・どのリポジトリでも同じ。macOS と同じくアプリで 1 つ）。
+/// ツールバーに置ける項目（名前は macOS のツールバーと同じく英語のまま。macOS のツールバーに置ける項目のうち、iOS にあるもの。
+/// Sidebar は分割の画面がいつも出すもの、Terminal・Editor・Finder は手元のアプリなので More のメニューにだけある）。
+/// 並べるものとその順は Customize Toolbar… で選び、UserDefaults に置く（どの窓・どのリポジトリでも同じ。macOS と同じくアプリで 1 つ）。
 enum ToolbarTool: String, CaseIterable {
-    case undo, fetch, pull, push, merge, rebase, stash, pop, newBranch, assistant
+    case branch, repository, repositories, search, undo, fetch, pull, push, merge, rebase, stash, pop, newBranch, activity, refresh
+    case assistant, more
     /// 間を空ける（macOS のツールバーのスペース。iOS 26 ではボタンのまとまりを分ける）。いくつでも置ける。
     case space
+    /// 伸びる間（macOS のフレキシブルスペース）。バーの左と右を分け、前のものは左に、後のものは右に寄せる。いくつでも置ける。
+    case flexibleSpace
 
     static let changed = Notification.Name("toolbarToolsChanged")
     private static let key = "toolbarTools"
     /// 既定の並び（左から。今までのツールバーと同じ）。
-    static let defaults: [ToolbarTool] = [.undo, .fetch, .pull, .push, .assistant]
+    static let defaults: [ToolbarTool] = [.branch, .flexibleSpace, .undo, .fetch, .pull, .push, .assistant]
+
+    /// いくつでも置けるもの。
+    var repeats: Bool { self == .space || self == .flexibleSpace }
 
     /// ボタンの出し方（macOS のツールバーの Show。iOS のバーはアイコンと文字を並べないので、どちらか）。
     static var textOnly: Bool {
@@ -21,11 +28,14 @@ enum ToolbarTool: String, CaseIterable {
         }
     }
 
-    /// 並べるボタン（左から）。
+    /// 並べるもの（左から）。
     static var chosen: [ToolbarTool] {
         get {
             guard let names = UserDefaults.standard.stringArray(forKey: key) else { return defaults }
-            return names.compactMap(ToolbarTool.init(rawValue:))
+            let tools = names.compactMap(ToolbarTool.init(rawValue:))
+            // ブランチが左に決まっていたころの並び（右のボタンだけ）は、その左にブランチと伸びる間を足す。
+            if !tools.contains(.branch) && !tools.contains(.flexibleSpace) { return [.branch, .flexibleSpace] + tools }
+            return tools
         }
         set {
             if newValue == defaults {
@@ -39,6 +49,10 @@ enum ToolbarTool: String, CaseIterable {
 
     var title: String {
         switch self {
+        case .branch: "Branch"
+        case .repository: "Repository"
+        case .repositories: "Repositories"
+        case .search: L("Search")
         case .undo: L("Undo")
         case .fetch: "Fetch"
         case .pull: "Pull"
@@ -48,13 +62,21 @@ enum ToolbarTool: String, CaseIterable {
         case .stash: "Stash"
         case .pop: "Pop"
         case .newBranch: "Branch"
+        case .activity: "Activity"
+        case .refresh: L("Refresh")
         case .assistant: "AI"
+        case .more: L("More")
         case .space: L("Space")
+        case .flexibleSpace: L("Flexible Space")
         }
     }
 
     var symbol: String {
         switch self {
+        case .branch: "arrow.triangle.branch"
+        case .repository: "chevron.down"
+        case .repositories: "square.grid.2x2"
+        case .search: "magnifyingglass"
         case .undo: "arrow.uturn.backward"
         case .fetch: "arrow.trianglehead.2.clockwise"
         case .pull: "arrow.down"
@@ -64,25 +86,37 @@ enum ToolbarTool: String, CaseIterable {
         case .stash: "archivebox"
         case .pop: "archivebox.circle"
         case .newBranch: "plus.square.on.square"
+        case .activity: "waveform.path.ecg"
+        case .refresh: "arrow.clockwise"
         case .assistant: "sparkles"
+        case .more: "line.3.horizontal"
         case .space: "space"
+        case .flexibleSpace: "arrow.left.and.right"
         }
     }
 
     /// 選ぶ画面の説明（macOS のツールバーの項目のツールチップと同じ中身）。
     var detail: String {
         switch self {
+        case .branch: L("Switch Branch")
+        case .repository: L("Switch Repository")
+        case .repositories: L("Show the Repositories page")
+        case .search: L("Find in History")
         case .undo: L("Undo the last operation")
         case .fetch: L("Fetch all remotes")
         case .pull: L("Review the incoming commits and how to integrate them")
         case .push: L("Review the commits to send")
-        case .merge: L("Merge a branch into the current branch")
-        case .rebase: L("Rebase the current branch onto a branch")
+        case .merge: L("Merge a branch, tag or the selected commit into the current branch")
+        case .rebase: L("Rebase the current branch onto a branch, tag or the selected commit")
         case .stash: L("Stash your uncommitted changes")
         case .pop: L("Apply the latest stash and remove it")
         case .newBranch: L("New branch from HEAD")
+        case .activity: L("Git and commands run, and the operation log")
+        case .refresh: L("Reload History, branches and Working Copy")
         case .assistant: L("Show the AI conversations (when an AI is chosen in Settings)")
+        case .more: L("Worktrees, pull requests, History, settings")
         case .space: L("Separates the buttons on either side")
+        case .flexibleSpace: L("Puts what comes before it on the left of the bar and what comes after on the right")
         }
     }
 }
@@ -92,7 +126,7 @@ enum ToolbarTool: String, CaseIterable {
 final class ToolbarCustomizationController: UITableViewController {
     private var chosen = ToolbarTool.chosen
     /// ほかに置けるもの（スペースはいくつでも置けるので、いつも出す）。
-    private var others: [ToolbarTool] { ToolbarTool.allCases.filter { $0 == .space || !chosen.contains($0) } }
+    private var others: [ToolbarTool] { ToolbarTool.allCases.filter { $0.repeats || !chosen.contains($0) } }
 
     init() {
         super.init(style: .insetGrouped)
@@ -131,7 +165,7 @@ final class ToolbarCustomizationController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 0 ? L("Drag to reorder. The toolbar shows them from left to right.") : nil
+        section == 0 ? L("Drag to reorder. The toolbar shows them from left to right; a flexible space pushes what follows it to the right.") : nil
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
