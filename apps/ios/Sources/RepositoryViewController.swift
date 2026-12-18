@@ -3145,9 +3145,14 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
         var label = UIListContentConfiguration.groupedHeader()
         label.text = L("%ld Changed Files", changes.items.count)
         let header = UIListContentView(configuration: label)
+        // 狭い列では見出しの文が縮む（ボタンと切り替えは縮めない）。どれも縮めてよいと、ボタンが 1 字ずつ折り返したり
+        // 切り替えが潰れたりして、配置が決まらない（iPad で配置のくり返しからスタックがあふれて落ちた）。
+        header.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        header.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let control = UISegmentedControl(items: [UIImage(systemName: "list.bullet")!, UIImage(systemName: "list.bullet.indent")!])
         control.selectedSegmentIndex = asTree ? 1 : 0
         control.setContentHuggingPriority(.required, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
         control.accessibilityLabel = "List or Tree"
         control.addAction(UIAction { [weak self, weak control] _ in
             guard let self, let control else { return }
@@ -3164,7 +3169,9 @@ final class CommitDetailViewController: UITableViewController, UISearchResultsUp
                 let page = CommitTreeViewController(repository: repository, commit: commit, changes: changes)
                 self?.navigationController?.pushViewController(page, animated: true)
             })
+            all.configuration?.titleLineBreakMode = .byTruncatingTail
             all.setContentHuggingPriority(.required, for: .horizontal)
+            all.setContentCompressionResistancePriority(.required, for: .horizontal)
             views.insert(all, at: 1)
         }
         let stack = UIStackView(arrangedSubviews: views)
