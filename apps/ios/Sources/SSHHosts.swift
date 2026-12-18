@@ -67,11 +67,9 @@ final class HostSettingsViewController: UIHostingController<HostSettingsView> {
             page.title = L("Connection")
             return page
         }, environment: {
-            let page = UIHostingController(rootView: HostEnvironmentView(location: location, repository: repository))
-            page.title = L("Environment Variables")
-            return page
+            HostEnvironmentView.controller(location: location, repository: repository)
         }, page: { settingsPage in
-            let page = UIHostingController(rootView: SettingsPageView(model: model, page: settingsPage))
+            let page = SettingsPageController(model: model, rootView: SettingsPageView(model: model, page: settingsPage))
             page.title = settingsPage.title
             return page
         })

@@ -4,7 +4,8 @@ import UIKit
 
 /// リポジトリの一覧（macOS の Repositories のページと Quick Open）と、SSH 先の場所を入れて開く欄。一覧はお気に入り・
 /// ブックマーク・最近開いたもので、上の検索で名前・場所をあいまいに絞る。知らない SSH 先なら指紋を見せ、確かめたら覚える。
-final class ConnectViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
+final class ConnectViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating,
+    UITableViewDragDelegate, UITableViewDropDelegate {
     private let location = UITextField()
     private let open = UIButton(configuration: .filled())
     private let status = UILabel()
@@ -23,6 +24,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private var scanSections: [Int: String] = [:]
     /// グループの節（節の番号からグループの名前）。
     private var groupSections: [Int: String] = [:]
+    /// お気に入りの節の番号（ドラッグしてお気に入りに入れる先）。
+    private var favoritesSection: Int?
     /// ペアリングした Mac の節（節の番号 → `user@host`）。読めなかったときは理由を下に書く。
     private var macSections: [Int: String] = [:]
     /// 探すフォルダの節の木（macOS の Places の下のフォルダの木）: 行の段と、フォルダの行ならその名前。
@@ -82,6 +85,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         table.dataSource = self
         table.delegate = self
         table.keyboardDismissMode = .onDrag
+        // 行をお気に入り・グループの節へドラッグして入れる（macOS の左の木へのドラッグ）。
+        table.dragDelegate = self
+        table.dropDelegate = self
+        table.dragInteractionEnabled = true
         view.addSubview(table)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
@@ -370,6 +377,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         switch scope {
         case .all: return
         case .favorites:
+            favoritesSection = 0
             sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))]
         case .group(let group):
             groupSections[0] = group
@@ -425,6 +433,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         let recent = store.recent.map(\.path).filter { store.bookmark($0) == nil }
         treeRows = [:]
         groupSections = [:]
+        favoritesSection = nil
         macSections = [:]
         if case .group(let group) = scope, !store.groups.contains(group) { scope = .all }
         if query.isEmpty, scope != .all {
@@ -432,7 +441,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             scopedSections()
         } else if query.isEmpty {
             // お気に入り、グループ（空でも出す。macOS のサイドバーと同じ）、グループのないブックマーク、最近。
-            sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty }
+            // お気に入りは空でも出す（ドラッグして入れる先。macOS の左の木と同じ）。ブックマークがなければ出さない。
+            sections = [(L("Favorites"), sorted(store.items.filter(\.favorite).map(\.path)))].filter { !$0.paths.isEmpty || !store.items.isEmpty }
+            if !sections.isEmpty { favoritesSection = 0 }
             for group in store.groups {
                 groupSections[sections.count] = group
                 sections.append((group, sorted(store.items.filter { !$0.favorite && $0.group == group }.map(\.path))))
@@ -549,6 +560,56 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     func updateSearchResults(for searchController: UISearchController) { reloadList() }
 
+    // MARK: - ドラッグ（お気に入り・グループに入れる）
+
+    func tableView(_ tableView: UITableView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        let path = sections[indexPath.section].paths[indexPath.row]
+        guard treeRows[path]?.folder == nil else { return [] }
+        let item = UIDragItem(itemProvider: NSItemProvider(object: path as NSString))
+        item.localObject = DraggedRow(path: path, fromFavorites: indexPath.section == favoritesSection)
+        return [item]
+    }
+
+    func tableView(_ tableView: UITableView, itemsForAddingTo session: UIDragSession, at indexPath: IndexPath, point: CGPoint) -> [UIDragItem] {
+        self.tableView(tableView, itemsForBeginning: session, at: indexPath)
+    }
+
+    /// 落とす先の節（空の節にも落とせるよう、行ではなく節の範囲で決める）。お気に入りかグループの節だけ。
+    private func dropTarget(_ session: UIDropSession) -> Int? {
+        guard session.localDragSession != nil else { return nil }
+        let point = session.location(in: table)
+        guard let section = (0..<sections.count).first(where: { table.rect(forSection: $0).contains(point) }) else { return nil }
+        return section == favoritesSection || groupSections[section] != nil ? section : nil
+    }
+
+    func tableView(_ tableView: UITableView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath destinationIndexPath: IndexPath?) -> UITableViewDropProposal {
+        dropTarget(session) == nil ? UITableViewDropProposal(operation: .forbidden)
+            : UITableViewDropProposal(operation: .move, intent: .unspecified)
+    }
+
+    func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
+        guard let section = dropTarget(coordinator.session) else { return }
+        let rows = coordinator.items.compactMap { $0.dragItem.localObject as? DraggedRow }
+        let store = Bookmarks.shared
+        for row in rows {
+            if section == favoritesSection {
+                store.update(row.path) { $0.favorite = true }
+            } else if let group = groupSections[section] {
+                // お気に入りの節から動かしたら、お気に入りからも出す（この一覧ではお気に入りはグループの節に出ないので、
+                // 入れたのが見えるように）。
+                store.update(row.path) {
+                    $0.group = group
+                    if row.fromFavorites { $0.favorite = false }
+                }
+            }
+        }
+    }
+
+    private struct DraggedRow {
+        let path: String
+        let fromFavorites: Bool
+    }
+
     func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -558,7 +619,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].paths.count }
 
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if groupSections[section] != nil, sections[section].paths.isEmpty { return "Use Group in a repository’s menu to put it here." }
+        if groupSections[section] != nil, sections[section].paths.isEmpty { return "Drag a repository here, or use Group in its menu." }
+        if section == favoritesSection, sections[section].paths.isEmpty { return "Drag a repository here, or use Favorite in its menu." }
         if let host = macSections[section] {
             return PairedMacs.shared.macs.first { $0.host == host }?.failure.map { L("Couldn’t read the repositories: %@", $0) }
         }
@@ -973,9 +1035,13 @@ final class Session: @unchecked Sendable {
             options["push"] = true
         } else if environment["AMONHEN_PUSH"] == "1" {
             options["push"] = true
-        } else if let push = push(for: authority) {
-            // 送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
-            options["push"] = push
+        } else {
+            if let push = push(for: authority) {
+                // 送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
+                options["push"] = push
+            }
+            // 使うエンジン（macOS の Engine to use。`installed`・`sent`・SSH 先の絶対パス）。
+            if let engine = engine(for: authority) { options["engine"] = engine }
         }
         if loginShell(for: authority) { options["loginShell"] = true }
         if let sendEngine { options["sendEngine"] = sendEngine }
@@ -998,6 +1064,21 @@ final class Session: @unchecked Sendable {
         guard let url = URL(string: location), let host = url.host else { return nil }
         let user = url.user ?? ProcessInfo.processInfo.environment["AMONHEN_USER"] ?? "git"
         return "\(user)@\(host)" + (url.port.map { ":\($0)" } ?? "")
+    }
+
+    /// SSH 先で使うエンジン（nil は自動）。
+    static func engine(for authority: String) -> String? {
+        UserDefaults.standard.string(forKey: "engineToUse." + authority)
+    }
+
+    static func setEngine(_ engine: String?, for authority: String) {
+        if let engine { UserDefaults.standard.set(engine, forKey: "engineToUse." + authority) }
+        else { UserDefaults.standard.removeObject(forKey: "engineToUse." + authority) }
+    }
+
+    /// SSH 先の絶対パスか（`/…`、Windows の SSH 先の `C:/…`）。
+    static func isAbsoluteHostPath(_ path: String) -> Bool {
+        path.hasPrefix("/") || path.range(of: #"^[A-Za-z]:[/\\]"#, options: .regularExpression) != nil
     }
 
     /// 合うエンジンがないときに送るか（`true` は聞かずに送る、`false` は送らない、nil は聞く）。

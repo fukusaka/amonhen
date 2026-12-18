@@ -11,47 +11,51 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return configuration
     }
 
+    private typealias R = RepositoryViewController
+
+    /// 表の操作の呼び先（iOS にある操作だけ。ツールバーの More も使う）。
+    static let commandActions: [String: Selector] = [
+        "show-working-copy": #selector(R.keyWorkingCopy), "show-history": #selector(R.keyHistory),
+        "show-stashes": #selector(R.keyStashes), "show-reflog": #selector(R.keyReflog),
+        "refresh": #selector(R.keyRefresh), "rebuild-history": #selector(R.keyRebuildHistory),
+        "verify-signatures-again": #selector(R.keyVerifySignaturesAgain),
+        "show-sidebar": #selector(R.keyShowSidebar), "show-assistant": #selector(R.keyShowAssistant),
+        "wrap-long-lines": #selector(R.keyWrapLongLines), "translate-message": #selector(R.keyTranslateMessage),
+        "switch-branch": #selector(R.keySwitchBranch), "filter-branches": #selector(R.keyFilterBranches),
+        "go-to-head": #selector(R.keyGoToHead), "go-to-parent": #selector(R.keyGoToParent),
+        "go-to-child": #selector(R.keyGoToChild), "find-in-history": #selector(R.keyFindInHistory),
+        "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
+        "force-push": #selector(R.keyForcePush), "set-upstream": #selector(R.keySetUpstream),
+        "new-branch": #selector(R.keyNewBranch), "new-orphan-branch": #selector(R.keyNewOrphanBranch),
+        "rename-branch": #selector(R.keyRenameBranch), "clean-up-branches": #selector(R.keyCleanUpBranches),
+        "new-tag": #selector(R.keyNewTag),
+        "new-worktree": #selector(R.keyNewWorktree), "prune-worktrees": #selector(R.keyPruneWorktrees),
+        "add-remote": #selector(R.keyAddRemote), "add-submodule": #selector(R.keyAddSubmodule),
+        "update-submodules": #selector(R.keyUpdateSubmodules), "add-subtree": #selector(R.keyAddSubtree),
+        "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase),
+        "compare-with-previous": #selector(R.keyCompareWithPrevious), "apply-patch": #selector(R.keyApplyPatch),
+        "save-bundle": #selector(R.keySaveBundle), "fetch-bundle": #selector(R.keyFetchBundle),
+        "continue": #selector(R.keyContinue), "skip": #selector(R.keySkip), "abort": #selector(R.keyAbort),
+        "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop),
+        "delete-ignored-files": #selector(R.keyDeleteIgnoredFiles), "undo": #selector(R.keyUndo),
+        "create-pull-request": #selector(R.keyCreatePullRequest), "open-on-github": #selector(R.keyOpenOnGitHub),
+        "commit": #selector(R.keyCommit), "commit-and-push": #selector(R.keyCommitAndPush),
+        "stage-all": #selector(R.keyStageAll), "save-patch": #selector(R.keySavePatch),
+        "export-archive": #selector(R.keyExportArchive),
+        "repository-settings": #selector(R.keySettings),
+        "quick-open": #selector(ConnectViewController.keyQuickOpen),
+        "repositories": #selector(R.keyRepositories), "activity": #selector(R.keyActivity),
+        "settings": #selector(R.keyAppSettings),
+    ]
+
     /// iPad のメニューバー（macOS のメニューと同じ名前・ショートカット・並び。元は共有の命令の表 `crates/commands`）。
     /// 呼び先は開いているリポジトリの画面（`RepositoryViewController` の `key…`）で、Repositories の画面では押せない。
     override func buildMenu(with builder: any UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
-        typealias R = RepositoryViewController
         // 名前・ショートカット・並びは共有の操作の表（crates/commands から作った `CommandTable`）から取り、
         // iOS にある操作だけを置く（呼び先のない操作は出さない）。
-        let actions: [String: Selector] = [
-            "show-working-copy": #selector(R.keyWorkingCopy), "show-history": #selector(R.keyHistory),
-            "show-stashes": #selector(R.keyStashes), "show-reflog": #selector(R.keyReflog),
-            "refresh": #selector(R.keyRefresh), "rebuild-history": #selector(R.keyRebuildHistory),
-            "verify-signatures-again": #selector(R.keyVerifySignaturesAgain),
-            "show-sidebar": #selector(R.keyShowSidebar), "show-assistant": #selector(R.keyShowAssistant),
-            "wrap-long-lines": #selector(R.keyWrapLongLines), "translate-message": #selector(R.keyTranslateMessage),
-            "switch-branch": #selector(R.keySwitchBranch), "filter-branches": #selector(R.keyFilterBranches),
-            "go-to-head": #selector(R.keyGoToHead), "go-to-parent": #selector(R.keyGoToParent),
-            "go-to-child": #selector(R.keyGoToChild), "find-in-history": #selector(R.keyFindInHistory),
-            "fetch": #selector(R.keyFetch), "pull": #selector(R.keyPull), "push": #selector(R.keyPush),
-            "force-push": #selector(R.keyForcePush), "set-upstream": #selector(R.keySetUpstream),
-            "new-branch": #selector(R.keyNewBranch), "new-orphan-branch": #selector(R.keyNewOrphanBranch),
-            "rename-branch": #selector(R.keyRenameBranch), "clean-up-branches": #selector(R.keyCleanUpBranches),
-            "new-tag": #selector(R.keyNewTag),
-            "new-worktree": #selector(R.keyNewWorktree), "prune-worktrees": #selector(R.keyPruneWorktrees),
-            "add-remote": #selector(R.keyAddRemote), "add-submodule": #selector(R.keyAddSubmodule),
-            "update-submodules": #selector(R.keyUpdateSubmodules), "add-subtree": #selector(R.keyAddSubtree),
-            "merge": #selector(R.keyMerge), "rebase": #selector(R.keyRebase),
-            "compare-with-previous": #selector(R.keyCompareWithPrevious), "apply-patch": #selector(R.keyApplyPatch),
-            "save-bundle": #selector(R.keySaveBundle), "fetch-bundle": #selector(R.keyFetchBundle),
-            "continue": #selector(R.keyContinue), "skip": #selector(R.keySkip), "abort": #selector(R.keyAbort),
-            "stash": #selector(R.keyStash), "pop-stash": #selector(R.keyPop),
-            "delete-ignored-files": #selector(R.keyDeleteIgnoredFiles), "undo": #selector(R.keyUndo),
-            "create-pull-request": #selector(R.keyCreatePullRequest), "open-on-github": #selector(R.keyOpenOnGitHub),
-            "commit": #selector(R.keyCommit), "commit-and-push": #selector(R.keyCommitAndPush),
-            "stage-all": #selector(R.keyStageAll), "save-patch": #selector(R.keySavePatch),
-            "export-archive": #selector(R.keyExportArchive),
-            "repository-settings": #selector(R.keySettings),
-            "quick-open": #selector(ConnectViewController.keyQuickOpen),
-            "repositories": #selector(R.keyRepositories), "activity": #selector(R.keyActivity),
-            "settings": #selector(R.keyAppSettings),
-        ]
+        let actions = Self.commandActions
         // システムの項目のうち、表の操作と重なるものを外す（macOS に合わせる）: サイドバーとツールバーは表の
         // Show Sidebar とアプリのカスタマイズ、設定は iOS の設定アプリではなくアプリの Settings…、
         // 「検索と置換」（⌥⌘F は表の Filter Branches…。macOS の Edit にもない）。

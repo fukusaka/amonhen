@@ -388,6 +388,8 @@ final class RepositoryActions {
     var onGoToHead: (() -> Void)?
     /// History の範囲の選択（今のブランチのボタンの長押しに足す）。
     var historyScopeMenu: (() -> [UIMenuElement])?
+    /// History で選んでいるコミット（Merge・Rebase の相手の候補。History を出していなければ nil）。
+    var selectedCommit: (() -> (hex: String, subject: String)?)?
     /// Display のメニューの、merge をすべてたたむ・開く。
     var historyFoldMenu: (() -> [UIMenuElement])?
     /// Working Copy を出す（失敗の「Open Working Copy」）。
@@ -590,14 +592,14 @@ final class RepositoryActions {
         undo.isEnabled = running == 0
         if undoLabel == nil { undo.tintColor = .tertiaryLabel }
         undo.accessibilityHint = undoLabel.map { L("Undo: %@", $0) } ?? L("Nothing to Undo")
-        var right = [push, pull, fetch, undo]
-        if let onShowAssistant, AssistSettings.assistant != .none {
-            let ai = UIBarButtonItem(title: "AI", image: UIImage(systemName: "sparkles"), primaryAction: UIAction { _ in onShowAssistant() })
-            ai.accessibilityLabel = L("Show AI")
-            right.insert(ai, at: 0)
+        func tool(_ title: String, _ symbol: String, _ label: String, _ action: @escaping () -> Void) -> UIBarButtonItem {
+            let tool = UIBarButtonItem(title: title, image: UIImage(systemName: symbol), primaryAction: UIAction { _ in action() })
+            tool.accessibilityLabel = label
+            return tool
         }
-        if running > 0 {
-            // 実行中の操作の数（macOS の Activity のツールチップと同じ）。2 つ以上なら回るものの横に数も出す。
+        let host = host as? RepositoryViewController
+        // 実行中の印（macOS の Activity の回るもの）。2 つ以上なら回るものの横に数も出す。
+        func spinner(_ button: UIButton?) -> UIBarButtonItem {
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
             let stack = UIStackView(arrangedSubviews: [spinner])
@@ -609,21 +611,44 @@ final class RepositoryActions {
                 count.textColor = .secondaryLabel
                 stack.addArrangedSubview(count)
             }
-            stack.isAccessibilityElement = true
+            if let button { stack.addArrangedSubview(button) }
+            stack.isAccessibilityElement = button == nil
             stack.accessibilityLabel = L("%ld operations running", Int(running))
-            right.append(UIBarButtonItem(customView: stack))
+            return UIBarButtonItem(customView: stack)
         }
-        item.leftBarButtonItems = [branch]
-        // 並べるボタンとその順は Customize Toolbar… で選ぶ（macOS のツールバーのカスタマイズと同じ。どの窓でも同じ）。
-        // 右から並ぶので逆にし、実行中の印はいちばん左に置く。
-        let spinner = running > 0 ? right.last : nil
-        let ai = right.first.flatMap { $0.accessibilityLabel == L("Show AI") ? $0 : nil }
-        func tool(_ title: String, _ symbol: String, _ label: String, _ action: @escaping () -> Void) -> UIBarButtonItem {
-            let tool = UIBarButtonItem(title: title, image: UIImage(systemName: symbol), primaryAction: UIAction { _ in action() })
-            tool.accessibilityLabel = label
-            return tool
+        // Activity（macOS と同じく、実行中は回るものを添え、押すと Activity の画面）。
+        let activity: UIBarButtonItem
+        if running > 0 {
+            var configuration = UIButton.Configuration.plain()
+            if ToolbarTool.textOnly { configuration.title = "Activity" } else { configuration.image = UIImage(systemName: ToolbarTool.activity.symbol) }
+            let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in host?.keyActivity() })
+            button.accessibilityLabel = L("%ld operations running (click for Activity)", Int(running))
+            activity = spinner(button)
+        } else {
+            activity = tool("Activity", ToolbarTool.activity.symbol, "Activity") { host?.keyActivity() }
         }
-        let tools: [ToolbarTool: UIBarButtonItem] = [
+        // Refresh（押せば読み直し、長押しで History を作り直すか、署名を検証し直す。macOS の Refresh の ▾）。
+        let refresh = UIBarButtonItem(
+            title: L("Refresh"), image: UIImage(systemName: ToolbarTool.refresh.symbol),
+            primaryAction: UIAction { [weak self] _ in self?.onRefresh?() },
+            menu: UIMenu(children: [
+                UIAction(title: L("Rebuild History"), image: UIImage(systemName: "arrow.triangle.2.circlepath")) { [weak self] _ in
+                    self?.onRebuildHistory?()
+                },
+                UIAction(title: L("Verify Signatures Again"), image: UIImage(systemName: "checkmark.seal")) { [weak self] _ in
+                    self?.onVerifySignaturesAgain?()
+                },
+            ]))
+        // More（macOS の More と同じ並びの、どこからでも届く操作。iOS にあるものだけ）。
+        let more = UIBarButtonItem(title: L("More"), image: UIImage(systemName: ToolbarTool.more.symbol), menu: Self.moreMenu(host))
+        // 今のリポジトリ（macOS と同じく押すとほかのリポジトリに切り替える。History の題の名前と同じメニュー）。
+        let repository = UIBarButtonItem(
+            title: host?.repositoryName ?? "Repository", menu: host?.repositorySwitcherMenu)
+        repository.accessibilityHint = L("Switch Repository")
+        var tools: [ToolbarTool: UIBarButtonItem] = [
+            .branch: branch, .repository: repository,
+            .repositories: tool("Repositories", ToolbarTool.repositories.symbol, "Repositories") { host?.keyRepositories() },
+            .search: tool(L("Search"), ToolbarTool.search.symbol, L("Find in History")) { host?.keyFindInHistory() },
             .undo: undo, .fetch: fetch, .pull: pull, .push: push,
             .merge: tool(ToolbarTool.merge.title, ToolbarTool.merge.symbol, L("Merge into the Current Branch")) { [weak self] in
                 self?.chooseAndIntegrate(rebase: false)
@@ -636,11 +661,51 @@ final class RepositoryActions {
             .newBranch: tool(ToolbarTool.newBranch.title, ToolbarTool.newBranch.symbol, L("New Branch…")) { [weak self] in
                 self?.newBranch()
             },
-        ].merging(ai.map { [.assistant: $0] } ?? [:]) { a, _ in a }
-        // Text Only なら文字だけ（タイトルはどのボタンにもある）。スペースは置くたびに新しく作る。
+            .activity: activity, .refresh: refresh, .more: more,
+        ]
+        if let onShowAssistant, AssistSettings.assistant != .none {
+            let ai = UIBarButtonItem(title: "AI", image: UIImage(systemName: "sparkles"), primaryAction: UIAction { _ in onShowAssistant() })
+            ai.accessibilityLabel = L("Show AI")
+            tools[.assistant] = ai
+        }
+        // Text Only なら文字だけ（タイトルはどのボタンにもある）。
         if ToolbarTool.textOnly { tools.values.forEach { $0.image = nil } }
-        item.rightBarButtonItems = ToolbarTool.chosen.reversed().compactMap { $0 == .space ? .fixedSpace(12) : tools[$0] }
-            + [spinner].compactMap { $0 }
+        // 並べるものとその順は Customize Toolbar… で選ぶ（macOS のツールバーのカスタマイズと同じ。どの窓でも同じ）。
+        // 最初の伸びる間の前はバーの左、後は右に寄せる（右は右から並ぶので逆にする）。スペースは置くたびに新しく作る。
+        let chosen = ToolbarTool.chosen
+        let split = chosen.firstIndex(of: .flexibleSpace)
+        func items(_ part: ArraySlice<ToolbarTool>) -> [UIBarButtonItem] {
+            part.compactMap { $0 == .space ? .fixedSpace(12) : $0 == .flexibleSpace ? .flexibleSpace() : tools[$0] }
+        }
+        var left = items(chosen[..<(split ?? chosen.endIndex)])
+        var right = Array(items(split.map { chosen[($0 + 1)...] } ?? []).reversed())
+        // Activity を置いていなければ、実行中の印は右のいちばん左（なければ左の終わり）に出す。
+        if running > 0, !chosen.contains(.activity) {
+            if split == nil { left.append(spinner(nil)) } else { right.append(spinner(nil)) }
+        }
+        item.leftBarButtonItems = left
+        item.rightBarButtonItems = right
+    }
+
+    /// More のメニュー（macOS の More と同じ並び。iOS にある操作だけ、ショートカットのメニューと同じ名前で）。
+    private static func moreMenu(_ host: RepositoryViewController?) -> UIMenu {
+        let table: [CommandTable.Entry?] = [
+            CommandTable.newWorktree, CommandTable.pruneWorktrees, nil,
+            CommandTable.createPullRequest, CommandTable.openOnGithub, nil,
+            CommandTable.openInTerminal, CommandTable.openInEditor, CommandTable.revealInFiles, nil,
+            CommandTable.rebuildHistory, CommandTable.verifySignaturesAgain, nil,
+            CommandTable.repositorySettings, CommandTable.activity, CommandTable.settings,
+        ]
+        var sections: [[UIMenuElement]] = [[]]
+        for entry in table {
+            guard let entry else { sections.append([]); continue }
+            guard let selector = AppDelegate.commandActions[entry.id], let host, host.responds(to: selector),
+                  host.canPerformAction(selector, withSender: nil) else { continue }
+            sections[sections.count - 1].append(UIAction(title: entry.localized ? L(entry.title) : entry.title) { [weak host] _ in
+                UIApplication.shared.sendAction(selector, to: host, from: nil, for: nil)
+            })
+        }
+        return UIMenu(title: L("More"), children: sections.filter { !$0.isEmpty }.map { UIMenu(options: .displayInline, children: $0) })
     }
 
     /// Merge・Rebase のボタンとメニュー（⌥⌘M・⌥⌘R）: 取り込むブランチを選んでから、それぞれの確認に進む（macOS のツールバーの
@@ -651,10 +716,11 @@ final class RepositoryActions {
         }
         read("Couldn’t Read Branches", { [repository] in try repository.loadRefs() }) { [self] refs in
             let picker = BranchPicker(
-                refs: refs, recent: recentBranches, title: rebase ? L("Rebase %@ onto", current) : L("Merge into %@", "\(current)"), offersNew: false)
+                refs: refs, recent: recentBranches, title: rebase ? L("Rebase %@ onto", current) : L("Merge into %@", "\(current)"), offersNew: false,
+                selectedCommit: selectedCommit?())
             picker.onPick = { [self] target in
                 switch target {
-                case let .local(name), let .remote(name):
+                case let .local(name), let .remote(name), let .revision(name):
                     rebase ? self.rebase(current, onto: name) : merge(name, into: current)
                 case .new, .create:
                     break
@@ -1295,6 +1361,8 @@ final class RepositoryActions {
                     newBranch()
                 case let .create(name):
                     newBranch(name: name)
+                case .revision:
+                    break
                 }
             }
             let navigation = UINavigationController(rootViewController: picker)
@@ -1349,13 +1417,22 @@ extension RepositoryActions {
 }
 
 /// ブランチの一覧（今のブランチに ✓、手元のブランチ、手元にないリモートのブランチ）。上の欄で名前を絞り込む。
+/// 取り込む相手を選ぶとき（Merge・Rebase）は、macOS と同じくタグと History で選んでいるコミットも選べる。
 final class BranchPicker: UITableViewController, UISearchResultsUpdating {
-    enum Target { case local(String), remote(String), new, create(String) }
+    enum Target { case local(String), remote(String), new, create(String), revision(String) }
+    private enum Section { case commit, locals, remotes, tags, create }
+    private let allSections: [Section]
+    /// 出す区切り（行のないものは間も空けないよう外す）。
+    private var sections: [Section] { allSections.filter { rows($0) > 0 } }
 
     var onPick: ((Target) -> Void)?
     private let head: String?
     private let locals: [RefItem]
     private let remotes: [RefItem]
+    private let tags: [RefItem]
+    private var shownTags: [RefItem] = []
+    /// History で選んでいるコミット（取り込む相手を選ぶときだけ）。
+    private let commit: (hex: String, subject: String)?
     private let recent: [String]
     private var query = ""
     /// 絞り込んだ後の行（手元・リモート）と、作る行の名前（同じ名前の手元のブランチがなければ）。
@@ -1365,8 +1442,12 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
     /// 新しいブランチを作る行とボタンを出すか（取り込む先を選ぶとき（Merge・Rebase）は出さない）。
     private let offersNew: Bool
 
-    init(refs: Refs, recent: [String] = [], title: String = L("Branches"), offersNew: Bool = true) {
+    init(refs: Refs, recent: [String] = [], title: String = L("Branches"), offersNew: Bool = true,
+         selectedCommit: (hex: String, subject: String)? = nil) {
         head = refs.headBranch
+        commit = offersNew ? nil : selectedCommit
+        tags = offersNew ? [] : refs.items.filter { $0.kind == .tag }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedDescending }
+        allSections = offersNew ? [.locals, .remotes, .create] : [.commit, .locals, .remotes, .tags]
         self.recent = recent
         self.offersNew = offersNew
         // 最近切り替えたものを先に、残りは名前の順（macOS と同じ）。
@@ -1417,6 +1498,7 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
         }
         shownLocals = matching(locals)
         shownRemotes = matching(remotes)
+        shownTags = matching(tags)
         // ちょうど同じ名前の手元のブランチがなく、ブランチの名前として使えれば、作る行を足す（macOS と同じ）。
         creating = !query.isEmpty && !locals.contains { $0.name == query } && !query.contains(" ") && !query.hasPrefix("-") ? query : nil
     }
@@ -1436,19 +1518,52 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
         return score * 100 - t.count
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
+    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
 
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 2 ? (creating == nil || !offersNew ? 0 : 1) : (section == 0 ? shownLocals : shownRemotes).count
+    /// 区切りの行（ref の区切りだけ）。
+    private func refs(_ section: Section) -> [RefItem] {
+        switch section {
+        case .locals: shownLocals
+        case .remotes: shownRemotes
+        case .tags: shownTags
+        case .commit, .create: []
+        }
     }
 
+    private func rows(_ section: Section) -> Int {
+        switch section {
+        case .create: creating == nil ? 0 : 1
+        case .commit: commit == nil || !query.isEmpty ? 0 : 1
+        case let kind: refs(kind).count
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows(sections[section]) }
+
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        if section == 2 { return nil }
-        return (section == 0 ? shownLocals : shownRemotes).isEmpty ? nil : section == 0 ? L("Branches") : "Remote Branches"
+        switch sections[section] {
+        case .commit: L("Selected Commit")
+        case .locals: L("Branches")
+        case .remotes: "Remote Branches"
+        case .tags: "Tags"
+        case .create: nil
+        }
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        if indexPath.section == 2 {
+        let kind = sections[indexPath.section]
+        if kind == .commit, let commit {
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var content = UIListContentConfiguration.subtitleCell()
+            content.text = commit.subject
+            content.secondaryText = String(commit.hex.prefix(10))
+            content.secondaryTextProperties.color = .secondaryLabel
+            content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: UIFont.smallSystemFontSize, weight: .regular)
+            content.image = UIImage(systemName: "smallcircle.filled.circle")
+            cell.contentConfiguration = content
+            return cell
+        }
+        if kind == .create {
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             var content = UIListContentConfiguration.cell()
             content.text = "Create Branch “\(creating ?? "")”…"
@@ -1457,27 +1572,30 @@ final class BranchPicker: UITableViewController, UISearchResultsUpdating {
             cell.contentConfiguration = content
             return cell
         }
-        let item = (indexPath.section == 0 ? shownLocals : shownRemotes)[indexPath.row]
+        let item = refs(kind)[indexPath.row]
+        let local = kind == .locals
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var content = UIListContentConfiguration.subtitleCell()
         content.text = item.name
-        content.image = UIImage(systemName: indexPath.section == 0 ? "arrow.triangle.branch" : "network")
+        content.image = UIImage(systemName: local ? "arrow.triangle.branch" : kind == .tags ? "tag" : "network")
         var detail: [String] = []
-        if let upstream = item.detail, indexPath.section == 0 { detail.append(upstream) }
+        if let upstream = item.detail, local { detail.append(upstream) }
         if item.ahead > 0 || item.behind > 0 { detail.append("↑\(item.ahead) ↓\(item.behind)") }
-        if indexPath.section == 0, item.name != head, recent.contains(item.name) { detail.append("recent") }
+        if local, item.name != head, recent.contains(item.name) { detail.append("recent") }
         content.secondaryText = detail.isEmpty ? nil : detail.joined(separator: "  ")
         content.secondaryTextProperties.color = .secondaryLabel
         cell.contentConfiguration = content
-        cell.accessoryType = indexPath.section == 0 && item.name == head ? .checkmark : .none
+        cell.accessoryType = local && item.name == head ? .checkmark : .none
         return cell
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        if indexPath.section == 2, let creating { return pick(.create(creating)) }
-        let item = (indexPath.section == 0 ? shownLocals : shownRemotes)[indexPath.row]
-        if indexPath.section == 0 && item.name == head { return dismiss(animated: true) }
-        pick(indexPath.section == 0 ? .local(item.name) : .remote(item.name))
+        let kind = sections[indexPath.section]
+        if kind == .create, let creating { return pick(.create(creating)) }
+        if kind == .commit, let commit { return pick(.revision(String(commit.hex.prefix(10)))) }
+        let item = refs(kind)[indexPath.row]
+        if kind == .locals && item.name == head { return dismiss(animated: true) }
+        pick(kind == .locals ? .local(item.name) : kind == .remotes ? .remote(item.name) : .revision(item.name))
     }
 
     private func pick(_ target: Target) {

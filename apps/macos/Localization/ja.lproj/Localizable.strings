@@ -2483,3 +2483,17 @@
 " (showing the first %ld)" = "（最初の %ld 個を表示）";
 "Open the Worktree “%@”?" = "worktree「%@」を開きますか？";
 "Amon Hen didn’t send its engine to %@, so the folder can’t be scanned. Scan again to be asked again, or install amonhen on the host’s PATH." = "%@ にエンジンを送らなかったので、フォルダを探せません。もう一度探すとまた尋ねます。SSH 先の PATH に amonhen を入れても探せます。";
+"It takes effect the next time a repository on the host is opened." = "この SSH 先のリポジトリを次に開いたときから効きます。";
+"Couldn’t read this folder." = "このフォルダを読めませんでした。";
+"Flexible Space" = "フレキシブルスペース";
+"Switch Branch" = "ブランチを切り替える";
+"Show the Repositories page" = "リポジトリのページに切り替える";
+"Find in History" = "History を検索";
+"Merge a branch, tag or the selected commit into the current branch" = "ブランチ・タグ・選んだコミットを今のブランチへ merge";
+"Rebase the current branch onto a branch, tag or the selected commit" = "今のブランチを、ブランチ・タグ・選んだコミットの上へ rebase";
+"Git and commands run, and the operation log" = "実行した git とコマンド、操作ログ";
+"Reload History, branches and Working Copy" = "History・ブランチ・Working Copy を読み直す";
+"Worktrees, pull requests, History, settings" = "worktree・プルリクエスト・History・設定";
+"Puts what comes before it on the left of the bar and what comes after on the right" = "前の項目をバーの左に、後の項目を右に寄せます";
+"Drag to reorder. The toolbar shows them from left to right; a flexible space pushes what follows it to the right." = "ドラッグで並べ替えます。ツールバーには左から順に並び、フレキシブルスペースの後の項目は右に寄ります。";
+"Selected Commit" = "選んでいるコミット";
