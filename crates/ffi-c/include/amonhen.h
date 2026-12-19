@@ -2155,6 +2155,24 @@ char *amonhen_find_remote_repositories_native_ssh(const AmonhenNativeSsh *ssh,
 
 #if defined(AMONHEN_NATIVE_SSH)
 /**
+ * `location`（`ssh://[user@]host[:port]/…`。パスは使わない）の SSH 先の探すフォルダ `folder`（その機械から見た場所。
+ * `amonhen places` の `scanRoots` の `path`）の深さを `depth` に変える。ペアリングした Mac のフォルダの深さを変える
+ * のに使う。できたら 0、失敗したら -1（`amonhen_last_error`）。
+ *
+ * # Safety
+ * `ssh` は有効なもの、`location`・`folder`・`daemons_dir` は NUL 終端の UTF-8、`host_options` は NULL か NUL 終端の
+ * UTF-8 であること。
+ */
+int32_t amonhen_host_set_scan_depth_native_ssh(const AmonhenNativeSsh *ssh,
+                                               const char *location,
+                                               const char *folder,
+                                               uint32_t depth,
+                                               const char *daemons_dir,
+                                               const char *host_options);
+#endif
+
+#if defined(AMONHEN_NATIVE_SSH)
+/**
  * `location`（`ssh://[user@]host[:port]/…`。パスは使わない）の SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・
  * 最近開いたもの（`amonhen places` の JSON）を返す（`amonhen_string_free` で解放）。ペアリングした Mac を開くときの
  * 候補。失敗したら NULL（`amonhen_last_error`）。

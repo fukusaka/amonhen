@@ -2677,3 +2677,5 @@
 "Can’t connect to the SSH host ({host}): {e}" = "SSH 先（{host}）につなげません: {e}";
 "The SSH host ({host}) closed the session without an exit status" = "SSH 先（{host}）が終了コードなしでセッションを閉じました";
 "Unknown AI command: {program}" = "知らない AI のコマンドです: {program}";
+"The depth is a number from 1 to 6: {depth}" = "深さは 1〜6 の数です: {depth}";
+"Not a folder to scan: {folder}" = "探すフォルダではありません: {folder}";

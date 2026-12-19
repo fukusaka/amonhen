@@ -232,6 +232,45 @@ pub unsafe extern "C" fn amonhen_find_remote_repositories_native_ssh(
     }
 }
 
+/// `location`（`ssh://[user@]host[:port]/…`。パスは使わない）の SSH 先の探すフォルダ `folder`（その機械から見た場所。
+/// `amonhen places` の `scanRoots` の `path`）の深さを `depth` に変える。ペアリングした Mac のフォルダの深さを変える
+/// のに使う。できたら 0、失敗したら -1（`amonhen_last_error`）。
+///
+/// # Safety
+/// `ssh` は有効なもの、`location`・`folder`・`daemons_dir` は NUL 終端の UTF-8、`host_options` は NULL か NUL 終端の
+/// UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_host_set_scan_depth_native_ssh(
+    ssh: *const AmonhenNativeSsh,
+    location: *const c_char,
+    folder: *const c_char,
+    depth: u32,
+    daemons_dir: *const c_char,
+    host_options: *const c_char,
+) -> i32 {
+    let result = (|| -> amonhen_model::Result<()> {
+        let native = native(ssh).ok_or_else(|| amonhen_model::tr!("No SSH"))?;
+        let options = unsafe { host_options_arg(host_options) }?;
+        let target = ssh::Target::parse(str_arg(location)?)?;
+        let daemons = ssh::Daemons::new(str_arg(daemons_dir)?.into(), None);
+        ssh::set_scan_depth_with(
+            native.as_ref(),
+            &target,
+            &daemons,
+            &options,
+            str_arg(folder)?,
+            depth,
+        )
+    })();
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            set_error(e);
+            -1
+        }
+    }
+}
+
 /// `location`（`ssh://[user@]host[:port]/…`。パスは使わない）の SSH 先の、アプリ・TUI のブックマーク・探すフォルダ・
 /// 最近開いたもの（`amonhen places` の JSON）を返す（`amonhen_string_free` で解放）。ペアリングした Mac を開くときの
 /// 候補。失敗したら NULL（`amonhen_last_error`）。

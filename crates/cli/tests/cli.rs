@@ -1369,6 +1369,10 @@ fn places_keeps_ssh_locations_and_drops_missing_folders() {
         { "path": "ssh://build/srv/r" },
         { "path": "daemon:ssh://build/srv/s" },
         { "path": format!("daemon:{}", home.path().join("gone2").display()) },
+    ], "scanRoots": [
+        { "path": kept.display().to_string(), "depth": 2 },
+        { "path": home.path().join("gone3").display().to_string() },
+        { "path": "ssh://build/srv", "depth": 1, "excludes": ["out"] },
     ] });
     std::fs::write(config.join("bookmarks.json"), items.to_string()).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_amonhen"))
@@ -1399,4 +1403,48 @@ fn places_keeps_ssh_locations_and_drops_missing_folders() {
             "daemon:ssh://build/srv/s"
         ]
     );
+    // 探すフォルダも同じ規則。深さと除外の名前も渡す（端末が Mac と同じ規則で探す）。
+    let roots = json["scanRoots"].as_array().unwrap();
+    assert_eq!(roots.len(), 2, "{roots:?}");
+    assert_eq!(roots[0]["path"], kept.to_str().unwrap());
+    assert_eq!(roots[0]["depth"], 2);
+    assert!(
+        roots[0]["excludes"]
+            .as_array()
+            .is_some_and(|e| !e.is_empty())
+    );
+    assert_eq!(roots[1]["path"], "ssh://build/srv");
+    assert_eq!(roots[1]["depth"], 1);
+    assert_eq!(roots[1]["excludes"], serde_json::json!(["out"]));
+
+    // 端末が深さを変える（探すフォルダのときだけ、1〜6）。
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_amonhen"))
+            .env("AMONHEN_LANG", "en")
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", &base)
+            .env("APPDATA", &base)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&["places", "set-depth", "ssh://build/srv", "4"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !run(&["places", "set-depth", "ssh://build/srv", "9"])
+            .status
+            .success()
+    );
+    assert!(
+        !run(&["places", "set-depth", "ssh://build/other", "2"])
+            .status
+            .success()
+    );
+    let json: serde_json::Value = serde_json::from_slice(&run(&["places"]).stdout).unwrap();
+    assert_eq!(json["scanRoots"][1]["depth"], 4);
+    assert_eq!(json["scanRoots"][1]["excludes"], serde_json::json!(["out"]));
 }

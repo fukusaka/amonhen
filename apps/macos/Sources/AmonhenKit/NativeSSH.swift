@@ -52,6 +52,13 @@ public final class NativeSSH: @unchecked Sendable {
         return Data(String(cString: out).utf8)
     }
 
+    /// `location`（`ssh://host`）の機械の探すフォルダ `folder`（その機械から見た場所）の深さを変える（`amonhen places
+    /// set-depth`）。SSH 先のエンジンを用意するので時間がかかる。裏のスレッドで呼ぶ。
+    public func setScanDepth(location: String, folder: String, depth: Int, daemons: String, hostOptions: String? = nil) throws {
+        guard amonhen_host_set_scan_depth_native_ssh(raw, location, folder, UInt32(max(1, depth)), daemons, hostOptions) == 0
+        else { throw AmonhenError.last() }
+    }
+
     /// `location`（`ssh://host/path`）の下を `depth` 段まで探し、見つけたリポジトリの場所を返す
     /// （`RemoteScan.findRepositories` の、この SSH を使う形）。SSH 先のエンジンを用意するので時間がかかる。裏のスレッドで呼ぶ。
     public func findRepositories(location: String, depth: Int, excludes: [String], daemons: String, hostOptions: String? = nil) throws -> [String] {

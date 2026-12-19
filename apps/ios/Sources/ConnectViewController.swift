@@ -28,6 +28,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     private var favoritesSection: Int?
     /// ペアリングした Mac の節（節の番号 → `user@host`）。読めなかったときは理由を下に書く。
     private var macSections: [Int: String] = [:]
+    /// ペアリングした Mac の探すフォルダの節（節の番号 → Mac と、この端末から開くフォルダの場所）。
+    private var macScanSections: [Int: (host: String, root: String)] = [:]
     /// 探すフォルダの節の木（macOS の Places の下のフォルダの木）: 行の段と、フォルダの行ならその名前。
     private var treeRows: [String: (depth: Int, folder: String?)] = [:]
     /// たたんだフォルダの行（起動の間だけ覚える）。
@@ -363,6 +365,20 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 
     private static func host(_ path: String) -> String? { URL(string: path)?.host }
 
+    /// `path` が探すフォルダ `root` そのものかその下か（Mac を中継する場所は、同じ中継のときだけ）。
+    private static func isUnder(_ path: String, _ root: String) -> Bool {
+        let (p, pv) = SSHHosts.splitVia(path), (r, rv) = SSHHosts.splitVia(root)
+        return pv == rv && (p == r || p.hasPrefix(r + "/"))
+    }
+
+    /// ペアリングした Mac の探すフォルダごとの節（見つからなくても出す。探している・探せなかったことを下に書く）。
+    private func addMacScanSections(_ mac: PairedMacs.Mac) {
+        for root in mac.scanRoots ?? [] {
+            macScanSections[sections.count] = (mac.host, root.path)
+            sections.append((Bookmarks.detail(root.path), tree(mac.found?[root.path] ?? [], under: root.path)))
+        }
+    }
+
     /// 場所の候補: ブックマーク・最近・探すフォルダのホストと、ペアリングした Mac。
     private func knownHosts() -> [String] {
         let store = Bookmarks.shared
@@ -389,15 +405,18 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 scanSections[sections.count] = root.path
                 sections.append((Bookmarks.detail(root.path), tree(store.found[root.path] ?? [], under: root.path)))
             }
-            let mac = PairedMacs.shared.macs.first { $0.host == host }?.repositories ?? []
+            let paired = PairedMacs.shared.macs.first { $0.host == host }
+            let mac = paired?.repositories ?? []
+            let macRoots = paired?.scanRoots ?? []
+            if let paired { addMacScanSections(paired) }
             var seen = Set<String>()
             let others = (store.items.map(\.path) + store.recent.map(\.path) + mac).filter { path in
                 (Self.host(path) == host || mac.contains(path)) && seen.insert(path).inserted
-                    && !roots.contains { path == $0.path || path.hasPrefix($0.path + "/") }
+                    && !(roots + macRoots).contains { Self.isUnder(path, $0.path) }
             }
             let folders = Dictionary(grouping: others) { ((URL(string: $0)?.path ?? $0) as NSString).deletingLastPathComponent }
             for folder in folders.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-                sections.append((host + ":" + folder, sorted(folders[folder]!)))
+                sections.append((host + ":" + Bookmarks.shownPath(folder), sorted(folders[folder]!)))
             }
         }
     }
@@ -435,6 +454,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         groupSections = [:]
         favoritesSection = nil
         macSections = [:]
+        macScanSections = [:]
         if case .group(let group) = scope, !store.groups.contains(group) { scope = .all }
         if query.isEmpty, scope != .all {
             scanSections = [:]
@@ -459,6 +479,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                     : mac.failure != nil ? L("%@ (unreachable)", mac.host) : mac.host
                 macSections[sections.count] = mac.host
                 sections.append((title, mac.repositories.filter { store.bookmark($0) == nil }))
+                addMacScanSections(mac)
             }
             // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
             scanSections = [:]
@@ -468,7 +489,9 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             }
         } else {
             scanSections = [:]
-            let scanned = (store.scanRoots.flatMap { store.found[$0.path] ?? [] } + PairedMacs.shared.macs.flatMap(\.repositories))
+            let macs = PairedMacs.shared.macs
+            let scanned = (store.scanRoots.flatMap { store.found[$0.path] ?? [] } + macs.flatMap(\.repositories)
+                + macs.flatMap { $0.found?.values.flatMap { $0 } ?? [] })
                 .filter { store.bookmark($0) == nil && !recent.contains($0) }
             let found = (bookmarks + recent + Array(Set(scanned))).compactMap { path -> (String, Int)? in
                 if let s = Bookmarks.score(query, in: store.displayName(path).lowercased()) { return (path, s + 1000) }
@@ -477,23 +500,26 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             sections = [("Results", found.sorted { $0.1 > $1.1 }.map(\.0))]
         }
         table.reloadData()
-        let empty = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty))
+        let empty = sections.isEmpty || (scanSections.isEmpty && macScanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty))
         table.backgroundView = !empty ? nil : query.isEmpty && PairedMacs.shared.macs.isEmpty ? pairingInvite()
             : emptyLabel(query.isEmpty ? "Repositories you open and bookmark are listed here." : L("No Matches"))
     }
 
     /// 見つけたリポジトリを、探すフォルダの下の木の並びにする。リポジトリのない 1 本道のフォルダは 1 行にまとめ
     /// （macOS と同じ）、たたんだフォルダの下は出さない。直下だけなら今までどおりの平らな並び。
-    private func tree(_ found: [String], under root: String) -> [String] {
+    private func tree(_ found: [String], under location: String) -> [String] {
         final class Node {
             var children: [String: Node] = [:]
             var repository: String?
         }
+        // Mac を中継する場所（`?via=`）は、中継を除いたパスで木にする（フォルダの行には中継を付け直す）。
+        let (root, via) = SSHHosts.splitVia(location)
         let top = Node()
         for path in found {
-            guard path.hasPrefix(root + "/") else { continue }
+            let (base, pathVia) = SSHHosts.splitVia(path)
+            guard pathVia == via, base.hasPrefix(root + "/") else { continue }
             var node = top
-            for part in path.dropFirst(root.count + 1).split(separator: "/") {
+            for part in base.dropFirst(root.count + 1).split(separator: "/") {
                 let next = node.children[String(part)] ?? Node()
                 node.children[String(part)] = next
                 node = next
@@ -501,7 +527,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             node.repository = path
         }
         // 探すフォルダそのものがリポジトリなら先頭に。
-        var rows: [String] = found.contains(root) ? [root] : []
+        var rows: [String] = found.contains(location) ? [location] : []
         func walk(_ node: Node, prefix: String, depth: Int) {
             for name in node.children.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
                 var child = node.children[name]!
@@ -515,10 +541,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                     rows.append(repository)
                     treeRows[repository] = (depth, nil)
                 } else {
-                    rows.append(path)
-                    treeRows[path] = (depth, label)
+                    rows.append(path + via)
+                    treeRows[path + via] = (depth, label)
                 }
-                if !collapsed.contains(path) { walk(child, prefix: path, depth: depth + 1) }
+                if !collapsed.contains(path + via) { walk(child, prefix: path, depth: depth + 1) }
             }
         }
         walk(top, prefix: root, depth: 0)
@@ -624,6 +650,16 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         if let host = macSections[section] {
             return PairedMacs.shared.macs.first { $0.host == host }?.failure.map { L("Couldn’t read the repositories: %@", $0) }
         }
+        if let (host, root) = macScanSections[section] {
+            let macs = PairedMacs.shared
+            guard let mac = macs.macs.first(where: { $0.host == host }) else { return nil }
+            let scanning = macs.isScanning(host) || macs.isReading(host)
+            if let error = mac.scanErrors?[root] { return error }
+            guard let found = mac.found?[root] else { return scanning ? L("Searching…") : nil }
+            let depth = mac.scanRoots?.first { $0.path == root }?.depth ?? 3
+            return (found.isEmpty ? L("No repositories") : L("%ld repositories", found.count))
+                + (depth == 1 ? L(" directly in the folder") : L(" up to %ld levels below the folder", depth)) + (scanning ? L(" · Searching…") : "")
+        }
         guard let root = scanSections[section] else { return nil }
         let store = Bookmarks.shared
         if let error = store.scanErrors[root] { return error }
@@ -641,6 +677,19 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 UIAction(title: L("Delete Group"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                     Bookmarks.shared.removeGroup(group)
                 },
+            ]))
+        }
+        if let (host, root) = macScanSections[section] {
+            // Mac の探すフォルダ。深さは Mac の設定を変える（外すのは Mac で）。
+            let depth = PairedMacs.shared.macs.first { $0.host == host }?.scanRoots?.first { $0.path == root }?.depth ?? 3
+            return header(Bookmarks.detail(root), menu: UIMenu(children: [
+                UIAction(title: L("Scan Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in PairedMacs.shared.refresh(host) },
+                UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
+                    UIAction(title: n == 1 ? "1 level" : L("%ld levels", Int(n)), state: n == depth ? .on : .off) { _ in
+                        PairedMacs.shared.setDepth(n, of: root, on: host)
+                    }
+                }),
+                UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = root },
             ]))
         }
         guard let root = scanSections[section] else { return nil }

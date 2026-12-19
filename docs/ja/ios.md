@@ -22,6 +22,10 @@ iOS のアプリ（`apps/ios`）は試作。組み込みの SSH クライアン�
   端末はホストの鍵を known hosts に足す。
 - 端末はそのまま SSH でログインして `amonhen places` を動かす（先にいつもの承認でエンジンを送る）。ブックマーク
   （お気に入りが先）と最近開いたもののうち今もあるものを、Repositories の `user@host` の下に並べ、検索にも含める。
+- Mac の探すフォルダは、Mac の深さと除外の名前で端末から探し、Mac の節の下にフォルダごとの節で並べる（Mac の
+  フォルダは Mac で、Mac から見た SSH 先のフォルダは下のとおり Mac を中継して探す）。節のメニューの Scan Again で
+  Mac を読み直す。メニューの Depth は Mac の設定の深さを変える（`amonhen places set-depth`。Mac もその深さで探す）。
+  フォルダを足す・外すのは Mac で行う。
 - Mac から見た SSH 先のブックマーク（`ssh://…`、`daemon:ssh://…` も）も並べ、Mac を中継して開く。場所の終わりに
   `?via=user@mac` を付ける（`ssh://build/srv/repo?via=me@mac.local`。OpenSSH の `-J` にあたる）。端末は自分の鍵で
   Mac にログインし、Mac のエンジンを `amonhen relay ssh://build <コマンド>` で動かす。これが Mac の `~/.ssh` の設定・
