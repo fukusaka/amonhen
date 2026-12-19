@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.4.1] - 2026-12-19
+
+An SSH location can now go through another host that has Amon Hen's engine, which lets an iPhone or iPad paired with
+a Mac open the Mac's SSH hosts. Working Copy's All Files shows a file removed with `git rm` or `git rm --cached` as a
+staged deletion.
 
 #### Added
 
