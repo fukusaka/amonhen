@@ -1352,3 +1352,48 @@ fn diff_and_show_ignore_whitespace_like_git() {
     let (out, code) = amonhen(home.path(), &["diff", "-C", path, "-w", "--combined"]);
     assert_ne!(code, 0, "{out}");
 }
+
+/// `places` は消したフォルダを出さないが、SSH 先の場所（確かめられない）は出す（ペアリングした端末が中継して開く）。
+#[test]
+fn places_keeps_ssh_locations_and_drops_missing_folders() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("kept");
+    std::fs::create_dir(&kept).unwrap();
+    let config = home.path().join(".config/amonhen");
+    std::fs::create_dir_all(&config).unwrap();
+    let items = serde_json::json!({ "items": [
+        { "path": kept.display().to_string() },
+        { "path": home.path().join("gone").display().to_string() },
+        { "path": "ssh://build/srv/r" },
+        { "path": "daemon:ssh://build/srv/s" },
+        { "path": format!("daemon:{}", home.path().join("gone2").display()) },
+    ] });
+    std::fs::write(config.join("bookmarks.json"), items.to_string()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_amonhen"))
+        .env("AMONHEN_LANG", "en")
+        .env("HOME", home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .arg("places")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let paths: Vec<&str> = json["bookmarks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            kept.to_str().unwrap(),
+            "ssh://build/srv/r",
+            "daemon:ssh://build/srv/s"
+        ]
+    );
+}

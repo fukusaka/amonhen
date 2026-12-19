@@ -1007,8 +1007,12 @@ fn places(args: &[String]) -> Result<ExitCode> {
         )
         .into());
     }
-    // 消したフォルダは出さない（ペアリングした端末で開いても失敗するだけ）。
-    let exists = |path: &str| amonhen_backend_cli::expand_home(path).exists();
+    // 消したフォルダは出さない（ペアリングした端末で開いても失敗するだけ）。SSH 先の場所は、ここでは確かめられない
+    // ので出す（端末はこの機械を中継して開く）。
+    let exists = |path: &str| {
+        let path = path.strip_prefix("daemon:").unwrap_or(path);
+        path.starts_with("ssh://") || amonhen_backend_cli::expand_home(path).exists()
+    };
     let bookmarks = amonhen_model::bookmarks::read().unwrap_or_default();
     let roots = amonhen_model::bookmarks::scan_roots().unwrap_or_default();
     let recent = amonhen_model::recent::read().unwrap_or_default();
