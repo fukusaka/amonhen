@@ -78,6 +78,7 @@ usage: amonhen [<path>]
        amonhen engine   (the engine to start as the shared daemon)
        amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)
        amonhen places   (this machine's bookmarks, folders to scan and recent repositories as JSON; used by paired devices)
+       amonhen places set-depth <folder> <depth>   (how deep a folder to scan is scanned, 1 to 6; used by paired devices)
        amonhen --version
        amonhen --serve [<socket>] | --stdio <repo> | --socket   (runs as a daemon; used by FEs and SSH hosts)
 
@@ -999,6 +1000,9 @@ fn worktree(args: &[String]) -> Result<ExitCode> {
 /// `recent.json`）を JSON で出す。ペアリングした iPhone・iPad が、この機械を SSH 先として開くときの候補に使う
 /// （docs/ios.md の「Pairing with a Mac」）。ないフォルダは除く。ファイルがなければ空の一覧。
 fn places(args: &[String]) -> Result<ExitCode> {
+    if args.first().map(String::as_str) == Some("set-depth") {
+        return places_set_depth(&args[1..]);
+    }
     if let Some(other) = args.first() {
         return Err(format!(
             "{}\n\n{}",
@@ -1038,6 +1042,25 @@ fn places(args: &[String]) -> Result<ExitCode> {
         })).collect::<Vec<_>>(),
     });
     println!("{json}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `amonhen places set-depth <folder> <depth>`: 探すフォルダ `folder`（`places` の `scanRoots` の `path` のまま）の
+/// 深さを変える（1〜6。アプリの Depth のメニューと同じ）。ペアリングした端末が、この機械のフォルダの深さを変える。
+fn places_set_depth(args: &[String]) -> Result<ExitCode> {
+    let [folder, depth] = args else {
+        return Err(usage().into());
+    };
+    let depth: u32 = depth
+        .parse()
+        .ok()
+        .filter(|d| (1..=6).contains(d))
+        .ok_or_else(|| tr!("The depth is a number from 1 to 6: {depth}", depth = depth))?;
+    let roots = amonhen_model::bookmarks::scan_roots()?;
+    if !roots.iter().any(|r| &r.path == folder) {
+        return Err(tr!("Not a folder to scan: {folder}", folder = folder).into());
+    }
+    amonhen_model::bookmarks::set_scan_depth(folder, depth)?;
     Ok(ExitCode::SUCCESS)
 }
 

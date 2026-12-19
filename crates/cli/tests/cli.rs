@@ -1416,4 +1416,35 @@ fn places_keeps_ssh_locations_and_drops_missing_folders() {
     assert_eq!(roots[1]["path"], "ssh://build/srv");
     assert_eq!(roots[1]["depth"], 1);
     assert_eq!(roots[1]["excludes"], serde_json::json!(["out"]));
+
+    // 端末が深さを変える（探すフォルダのときだけ、1〜6）。
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_amonhen"))
+            .env("AMONHEN_LANG", "en")
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", &base)
+            .env("APPDATA", &base)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&["places", "set-depth", "ssh://build/srv", "4"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !run(&["places", "set-depth", "ssh://build/srv", "9"])
+            .status
+            .success()
+    );
+    assert!(
+        !run(&["places", "set-depth", "ssh://build/other", "2"])
+            .status
+            .success()
+    );
+    let json: serde_json::Value = serde_json::from_slice(&run(&["places"]).stdout).unwrap();
+    assert_eq!(json["scanRoots"][1]["depth"], 4);
+    assert_eq!(json["scanRoots"][1]["excludes"], serde_json::json!(["out"]));
 }

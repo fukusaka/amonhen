@@ -993,19 +993,48 @@ pub fn places_with(
     daemons: &Daemons,
     options: &HostOptions,
 ) -> Result<String> {
+    places_command_with(ssh, target, daemons, options, &[])
+}
+
+/// SSH 先の探すフォルダ `folder`（その機械から見た場所。`places` の `scanRoots` の `path`）の深さを変える
+/// （`amonhen places set-depth`）。ペアリングした端末が、その機械のフォルダの深さを変えるのに使う。
+pub fn set_scan_depth_with(
+    ssh: &dyn Transport,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+    folder: &str,
+    depth: u32,
+) -> Result<()> {
+    let depth = depth.to_string();
+    places_command_with(
+        ssh,
+        target,
+        daemons,
+        options,
+        &["set-depth", folder, &depth],
+    )?;
+    Ok(())
+}
+
+/// SSH 先のエンジンで `amonhen places <args>…` を動かし、標準出力を返す。
+fn places_command_with(
+    ssh: &dyn Transport,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+    args: &[&str],
+) -> Result<String> {
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
+    let mut all = vec!["places"];
+    all.extend_from_slice(args);
     match engine.windows {
-        Some(shell) => run_command(
-            ssh,
-            target,
-            &shell.command(&engine.path, &["places"])?,
-            None,
-            None,
-        ),
+        Some(shell) => run_command(ssh, target, &shell.command(&engine.path, &all)?, None, None),
         None => {
-            let start = format!("exec {} places", shell_quote(&engine.path));
+            let quoted: Vec<String> = all.iter().map(|a| shell_quote(a)).collect();
+            let start = format!("exec {} {}", shell_quote(&engine.path), quoted.join(" "));
             run(
                 ssh,
                 target,
