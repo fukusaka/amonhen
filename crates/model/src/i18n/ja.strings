@@ -147,6 +147,12 @@
 "Connect to ssh:// locations with ssh::connect (to send the daemon there)" = "ssh:// の場所は ssh::connect でつなぐ（daemon を送り込むため）";
 "Not an ssh:// location" = "ssh:// で始まる場所ではありません";
 "No SSH destination" = "SSH の接続先がありません";
+"No SSH host to relay through" = "中継する SSH 先がありません";
+"Only one SSH host can relay a connection" = "中継できる SSH 先は 1 つだけです";
+"Give amonhen relay an SSH host without a path: {location}" = "amonhen relay にはパスなしの SSH 先を渡してください: {location}";
+"{host} is a Windows host, which can’t relay connections to other SSH hosts" = "{host} は Windows なので、ほかの SSH 先への中継はできません";
+"Amon Hen can’t send its engine to {host} through {via}. Install amonhen on {host}’s PATH." = "Amon Hen は {via} を通して {host} にエンジンを送れません。{host} の PATH に amonhen を入れてください。";
+"Usage: amonhen relay [--share] ssh://[user@]host[:port] <command>" = "使い方: amonhen relay [--share] ssh://[user@]host[:port] <command>";
 "Can’t send {name} to the SSH host ({host}): {e}" = "{name} を SSH 先（{host}）に送れません: {e}";
 "No SSH" = "SSH を用意していません";
 "No SSH key" = "SSH の鍵がありません";

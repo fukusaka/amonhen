@@ -27,7 +27,9 @@ use crate::windows_host::{self, Shell};
 
 use crate::Connection;
 
-/// `ssh://[user@]host[:port]/path` を分けたもの。
+/// `ssh://[user@]host[:port]/path` を分けたもの。終わりに `?via=[user@]relay[:port]` があれば、`relay`（ペアリング
+/// した Mac など）を中継して `host` につなぐ（OpenSSH の `-J` にあたる。中継の先へは、中継の機械の鍵・agent・
+/// known_hosts でつなぐ）。URL として読んでも、host とパスは先の機械のものになる。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     /// `user@host` か `host`。
@@ -36,6 +38,8 @@ pub struct Target {
     /// SSH 先のリポジトリのパス。`/~/` で始まればホームからの相対。空なら（`ssh://host` だけ）リポジトリではなく、
     /// その機械の設定（`git config --global` など）を扱うエンジン（`amonhen --stdio` にパスを渡さない）。
     pub path: String,
+    /// 中継する機械（`?via=`。パスは空）。中継は 1 段だけ。
+    pub via: Option<Box<Target>>,
 }
 
 impl Target {
@@ -43,6 +47,19 @@ impl Target {
         let rest = location
             .strip_prefix("ssh://")
             .ok_or_else(|| tr!("Not an ssh:// location"))?;
+        let (rest, via) = match rest.split_once("?via=") {
+            Some((_, "")) => {
+                return Err(tr!("No SSH host to relay through").into());
+            }
+            Some((rest, via)) => {
+                let via = Self::parse(&format!("ssh://{via}"))?;
+                if via.via.is_some() || !via.path.is_empty() {
+                    return Err(tr!("Only one SSH host can relay a connection").into());
+                }
+                (rest, Some(Box::new(via)))
+            }
+            None => (rest, None),
+        };
         // `/` がなければ、ホストだけ（その機械の設定を扱う）。
         let (authority, path) = match rest.find('/') {
             Some(slash) => (&rest[..slash], &rest[slash..]),
@@ -61,7 +78,13 @@ impl Target {
             destination: destination.to_owned(),
             port,
             path: path.to_owned(),
+            via,
         })
+    }
+
+    /// パスなしの `ssh://user@host:port`（中継は含まない。中継の機械で `amonhen relay` に渡す）。
+    pub fn host_location(&self) -> String {
+        format!("ssh://{}", self.authority())
     }
 
     /// `user@host:port`（場所の `ssh://` と `/` の間。利用者に SSH 先の名前として見せる）。
@@ -86,11 +109,16 @@ impl Target {
 
 /// `user@host:port`（Windows だったかを覚えるときの名前）。
 fn destination_key(target: &Target) -> String {
-    format!(
+    let key = format!(
         "{}:{}",
         target.destination,
         target.port.as_deref().unwrap_or("")
-    )
+    );
+    // 中継の先の名前は、中継の機械が引く（同じ名前でも、直接つなぐ機械とは別のことがある）。
+    match &target.via {
+        Some(via) => format!("{}>{key}", destination_key(via)),
+        None => key,
+    }
 }
 
 /// Windows だった接続先（このプロセスの間、覚えておく。次からは PowerShell で先に調べる）。
@@ -159,6 +187,9 @@ pub struct HostOptions {
     /// エンジンを SSH 先のログインシェル経由で起動するか（`~/.profile` などで足した PATH・`GIT_*` を、エンジンと
     /// git が受け取る）。なければ起動しない（ssh がそのまま動かす、ログインでないシェルの環境）。
     pub login_shell: Option<bool>,
+    /// 中継する機械（`Target::via`）の選択。なければ、送ってよいか（`push`・`send_engine`）だけこちらと同じ。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<Box<HostOptions>>,
 }
 
 impl HostOptions {
@@ -681,6 +712,115 @@ impl std::fmt::Display for EngineConsent {
 
 impl std::error::Error for EngineConsent {}
 
+/// 中継の機械の `amonhen relay` が、先の機械への ssh そのものが失敗した（終了の値が 255）ときに標準エラーの終わりに
+/// 書く印。`Relay` が見て、つながらなかった失敗（`RunError::Other`）に分ける。
+pub const RELAY_SSH_FAILED: &str = "[amonhen:relay-ssh-failed]";
+
+/// 中継の機械で `amonhen relay` が起動する ssh の引数（`location` は `ssh://user@host:port`、パスなし）。`share` なら
+/// 中継の機械で接続を使い回す（ControlMaster）。
+pub fn relay_args(location: &str, share: bool, command: &str) -> Result<Vec<String>> {
+    let target = Target::parse(location)?;
+    if target.via.is_some() || !target.path.is_empty() {
+        return Err(tr!(
+            "Give amonhen relay an SSH host without a path: {location}",
+            location = location
+        )
+        .into());
+    }
+    let mut args = base_args(&target, share);
+    args.push(command.to_owned());
+    Ok(args)
+}
+
+/// 中継の機械（`Target::via`）を通る SSH。中継の機械に用意したエンジンの `amonhen relay` が、その機械の ssh・鍵・
+/// agent・known_hosts で先の機械につなぎ、標準入出力をそのまま渡す。
+pub struct Relay<'a> {
+    inner: &'a dyn Transport,
+    via: Target,
+    engine: String,
+}
+
+impl<'a> Relay<'a> {
+    /// `inner` で `via` にエンジンを用意する（`amonhen relay` を動かすため。Windows の機械は中継できない）。
+    pub fn through(
+        inner: &'a dyn Transport,
+        via: &Target,
+        daemons: &Daemons,
+        options: &HostOptions,
+    ) -> Result<Self> {
+        let engine = prepare(inner, via, daemons, options)?;
+        if engine.windows.is_some() {
+            return Err(tr!(
+                "{host} is a Windows host, which can’t relay connections to other SSH hosts",
+                host = via.authority()
+            )
+            .into());
+        }
+        Ok(Self {
+            inner,
+            via: via.clone(),
+            engine: engine.path,
+        })
+    }
+
+    /// 中継の機械で、先の機械の `command` を実行する文。
+    fn command(&self, target: &Target, command: &str, share: bool) -> String {
+        in_sh(&format!(
+            "exec {} relay{} {} {}",
+            shell_quote(&self.engine),
+            if share { " --share" } else { "" },
+            shell_quote(&target.host_location()),
+            shell_quote(command)
+        ))
+    }
+}
+
+impl Transport for Relay<'_> {
+    fn exec(
+        &self,
+        target: &Target,
+        command: &str,
+        input: Option<&[u8]>,
+        share: bool,
+        limit: Option<Duration>,
+    ) -> std::result::Result<String, RunError> {
+        let relayed = self.command(target, command, share);
+        match self.inner.exec(&self.via, &relayed, input, share, limit) {
+            Err(RunError::Command(e)) => {
+                let message = e.to_string();
+                if share && session_refused(&message) {
+                    Err(RunError::Refused)
+                } else if message.contains(RELAY_SSH_FAILED) {
+                    Err(RunError::Other(
+                        message
+                            .replace(RELAY_SSH_FAILED, "")
+                            .trim_end()
+                            .to_owned()
+                            .into(),
+                    ))
+                } else {
+                    Err(RunError::Command(e))
+                }
+            }
+            result => result,
+        }
+    }
+
+    fn open(&self, target: &Target, command: &str, share: bool) -> Result<Arc<Connection>> {
+        self.inner
+            .open(&self.via, &self.command(target, command, share), share)
+    }
+
+    fn upload(&self, target: &Target, _local: &std::path::Path, _remote: &str) -> Result<()> {
+        Err(tr!(
+            "Amon Hen can’t send its engine to {host} through {via}. Install amonhen on {host}’s PATH.",
+            host = target.authority(),
+            via = self.via.authority()
+        )
+        .into())
+    }
+}
+
 /// SSH 先にエンジンを用意して起動し、つなぐ。`ssh` は ssh のコマンド（テストでは偽物を渡す）。
 pub fn connect(
     ssh: &str,
@@ -691,6 +831,31 @@ pub fn connect(
     connect_with(&OpenSsh(ssh.to_owned()), target, daemons, options)
 }
 
+/// `target` に中継の機械があれば、それを通る SSH を用意する（`relay` に置く）。なければ `ssh` のまま。
+fn relayed<'a>(
+    ssh: &'a dyn Transport,
+    relay: &'a mut Option<Relay<'a>>,
+    target: &Target,
+    daemons: &Daemons,
+    options: &HostOptions,
+) -> Result<&'a dyn Transport> {
+    let Some(via) = &target.via else {
+        return Ok(ssh);
+    };
+    // 中継の機械の選択がなければ、送ってよいか（`--send-engine`・承認）だけ先の機械のものを使う（承認は送るエンジンの
+    // hash なので、違うエンジンには効かない）。
+    let via_options = options
+        .via
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| HostOptions {
+            push: options.push,
+            send_engine: options.send_engine.clone(),
+            ..Default::default()
+        });
+    Ok(relay.insert(Relay::through(ssh, via, daemons, &via_options)?))
+}
+
 /// `connect` の、SSH の手段（`Transport`）を選べる形。
 pub fn connect_with(
     ssh: &dyn Transport,
@@ -698,6 +863,8 @@ pub fn connect_with(
     daemons: &Daemons,
     options: &HostOptions,
 ) -> Result<Arc<Connection>> {
+    let mut relay = None;
+    let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
     // 使い回しの接続に載せられるのは、接続先ごとに `SHARED_ENGINES` 個まで。
     let slot = SharedSlot::take(&destination_key(target));
@@ -762,6 +929,8 @@ pub fn find_repositories_with(
     depth: u32,
     excludes: &[String],
 ) -> Result<Vec<String>> {
+    let mut relay = None;
+    let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
     let out = match engine.windows {
         Some(shell) => {
@@ -824,6 +993,8 @@ pub fn places_with(
     daemons: &Daemons,
     options: &HostOptions,
 ) -> Result<String> {
+    let mut relay = None;
+    let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
     match engine.windows {
         Some(shell) => run_command(
@@ -1188,8 +1359,13 @@ mod host_options_tests {
             push: Some(false),
             login_shell: Some(true),
             send_engine: None,
+            via: None,
         };
         assert!(options.to_json().contains("\"loginShell\":true"));
+        // 中継の機械の選択は、あるときだけ載せる。
+        assert!(!options.to_json().contains("via"));
+        let relayed = HostOptions::from_json(r#"{"push":true,"via":{"push":false}}"#);
+        assert_eq!(relayed.via.as_deref().and_then(|v| v.push), Some(false));
         // 1 回だけの承認は、なければ JSON に載せない。
         assert!(!options.to_json().contains("sendEngine"));
         let login = super::through_login_shell(&options, "exec x");
@@ -1295,6 +1471,148 @@ mod tests {
             .replace("%C", &"0".repeat(40))
             .replace("%i", "4294967295");
         assert!(path.len() + 17 <= 104, "{path}");
+    }
+
+    #[test]
+    fn parses_relayed_locations() {
+        let t = Target::parse("ssh://dev@build:2222/srv/r?via=me@mac:2200").unwrap();
+        assert_eq!(
+            (t.destination.as_str(), t.port.as_deref(), t.path.as_str()),
+            ("dev@build", Some("2222"), "/srv/r")
+        );
+        let via = t.via.as_deref().unwrap();
+        assert_eq!(
+            (
+                via.destination.as_str(),
+                via.port.as_deref(),
+                via.path.as_str()
+            ),
+            ("me@mac", Some("2200"), "")
+        );
+        assert_eq!(t.host_location(), "ssh://dev@build:2222");
+        assert_eq!(destination_key(&t), "me@mac:2200>dev@build:2222");
+        // 中継は 1 段だけ、空の中継は不可。
+        assert!(Target::parse("ssh://c/r?via=b?via=a").is_err());
+        assert!(Target::parse("ssh://b/r?via=").is_err());
+        assert!(Target::parse("ssh://b/r?via=a/x").is_err());
+        assert!(Target::parse("ssh://dev/r").unwrap().via.is_none());
+        // パスなし（その機械の設定）も中継できる。
+        let host = Target::parse("ssh://build?via=mac").unwrap();
+        assert_eq!(
+            (host.destination.as_str(), host.path.as_str()),
+            ("build", "")
+        );
+    }
+
+    #[test]
+    fn relay_args_reach_the_host_without_a_path() {
+        let args = relay_args("ssh://dev@build:2222", false, "echo hi").unwrap();
+        assert_eq!(
+            &args[args.len() - 4..],
+            ["-p", "2222", "dev@build", "echo hi"]
+        );
+        assert!(args.contains(&"BatchMode=yes".to_owned()));
+        assert!(relay_args("ssh://build/srv/r", false, "x").is_err());
+        assert!(relay_args("ssh://build?via=mac", false, "x").is_err());
+    }
+
+    /// 中継の機械で動かした文と、返す結果を決めておく SSH。
+    struct Recorded {
+        commands: std::sync::Mutex<Vec<(String, String, bool)>>,
+        result: fn() -> std::result::Result<String, RunError>,
+    }
+
+    impl Transport for Recorded {
+        fn exec(
+            &self,
+            target: &Target,
+            command: &str,
+            _input: Option<&[u8]>,
+            share: bool,
+            _limit: Option<Duration>,
+        ) -> std::result::Result<String, RunError> {
+            self.commands
+                .lock()
+                .unwrap()
+                .push((target.authority(), command.to_owned(), share));
+            (self.result)()
+        }
+
+        fn open(&self, _target: &Target, _command: &str, _share: bool) -> Result<Arc<Connection>> {
+            Err("not used".into())
+        }
+
+        fn upload(&self, _target: &Target, _local: &std::path::Path, _remote: &str) -> Result<()> {
+            Err("not used".into())
+        }
+    }
+
+    #[test]
+    fn relays_commands_through_the_engine_on_the_relay() {
+        let target = Target::parse("ssh://dev@build/srv/r?via=mac").unwrap();
+        let inner = Recorded {
+            commands: Default::default(),
+            result: || Ok("out".into()),
+        };
+        let relay = Relay {
+            inner: &inner,
+            via: (**target.via.as_ref().unwrap()).clone(),
+            engine: "/u/.local/share/amonhen/engine/x/amonhen".into(),
+        };
+        assert_eq!(
+            relay
+                .exec(&target, "echo 'hi'", None, true, None)
+                .ok()
+                .as_deref(),
+            Some("out")
+        );
+        let (host, command, share) = inner.commands.lock().unwrap()[0].clone();
+        assert_eq!((host.as_str(), share), ("mac", true));
+        assert_eq!(
+            command,
+            in_sh(&format!(
+                "exec '/u/.local/share/amonhen/engine/x/amonhen' relay --share 'ssh://dev@build' {}",
+                shell_quote("echo 'hi'")
+            ))
+        );
+        assert!(
+            relay
+                .upload(&target, std::path::Path::new("/e"), "C:/e")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn tells_relay_failures_apart() {
+        let target = Target::parse("ssh://build/srv/r?via=mac").unwrap();
+        let relay_with = |result: fn() -> std::result::Result<String, RunError>| Recorded {
+            commands: Default::default(),
+            result,
+        };
+        let check = |inner: &Recorded| {
+            let relay = Relay {
+                inner,
+                via: (**target.via.as_ref().unwrap()).clone(),
+                engine: "amonhen".into(),
+            };
+            relay.exec(&target, "true", None, true, None)
+        };
+        // 先の機械への ssh がつながらなければ、つながらなかった失敗（印は消す）。
+        let failed = relay_with(|| {
+            Err(RunError::Command(
+                format!("Host key verification failed.\n{RELAY_SSH_FAILED}").into(),
+            ))
+        });
+        match check(&failed) {
+            Err(RunError::Other(e)) => assert_eq!(e.to_string(), "Host key verification failed."),
+            _ => panic!("expected an SSH failure"),
+        }
+        // 中継の機械の使い回しの接続が断ったら、やり直せるように。
+        let refused = relay_with(|| Err(RunError::Command("mux_client_request_session: x".into())));
+        assert!(matches!(check(&refused), Err(RunError::Refused)));
+        // 先の機械のコマンドの失敗は、そのまま。
+        let command = relay_with(|| Err(RunError::Command("no such file".into())));
+        assert!(matches!(check(&command), Err(RunError::Command(_))));
     }
 
     #[test]
