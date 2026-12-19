@@ -598,9 +598,10 @@ final class RepositoryViewController: UISplitViewController, UISplitViewControll
 
     /// 同じ SSH 先の `path` のリポジトリの場所。
     private func location(of path: String) -> String? {
+        let (location, via) = SSHHosts.splitVia(location)
         let rest = location.dropFirst("ssh://".count)
         guard location.hasPrefix("ssh://"), let slash = rest.firstIndex(of: "/") else { return nil }
-        return "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path)
+        return "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path) + via
     }
 
     /// 別の worktree をリポジトリとして開き、この画面と替える（閉じると同じく接続の画面に戻る）。macOS は同じ窓の中で

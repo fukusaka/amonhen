@@ -25,6 +25,12 @@ enum SSHHosts {
     /// SSH 先のリポジトリなしの場所（エンジンだけを動かす）。
     static func location(_ host: String) -> String { "ssh://" + host }
 
+    /// 場所の終わりの中継（`?via=user@host:port`）と、それを除いた場所。中継しない場所なら `via` は空。
+    static func splitVia(_ location: String) -> (location: String, via: String) {
+        guard let range = location.range(of: "?via=") else { return (location, "") }
+        return (String(location[..<range.lowerBound]), String(location[range.lowerBound...]))
+    }
+
     /// 書いた名前を `user@host:port` にそろえる（ユーザーがなければ既定のユーザー）。だめな名前は nil。
     static func normalize(_ text: String) -> String? {
         let name = text.trimmingCharacters(in: .whitespaces)

@@ -1012,7 +1012,7 @@ final class Session: @unchecked Sendable {
                     UserDefaults.standard.set(true, forKey: Self.pushKey(consent.host))
                     return try attempt(Self.hostOptions(for: location))
                 case .once:
-                    return try attempt(Self.hostOptions(for: location, sendEngine: consent.hash))
+                    return try attempt(Self.hostOptions(for: location, sendEngine: consent))
                 }
             }
         }
@@ -1024,8 +1024,22 @@ final class Session: @unchecked Sendable {
     static func pushKey(_ host: String) -> String { "sendEngineWithoutAsking." + host }
 
     /// `location` の SSH 先の選択（JSON。コアの `HostOptions`）。合うエンジンがないときに送るか（決めていなければ聞く）、
-    /// ログインシェルの環境で動かすか、送ってよいと答えたエンジン。何もなければ nil。
-    static func hostOptions(for location: String, sendEngine: String? = nil) -> String? {
+    /// ログインシェルの環境で動かすか、送ってよいと答えたエンジン（`sendEngine` の SSH 先の分だけ）。中継する場所
+    /// （`?via=`）なら、中継の Mac の選択を `via` に入れる。何もなければ nil。
+    static func hostOptions(for location: String, sendEngine: EngineConsent? = nil) -> String? {
+        let parts = location.components(separatedBy: "?via=")
+        let relayed = parts.count == 2
+        guard var options = options(for: parts[0], sendEngine: sendEngine, onlyFor: relayed) else { return nil }
+        if relayed, let via = Self.options(for: SSHHosts.location(parts[1]), sendEngine: sendEngine, onlyFor: true), !via.isEmpty {
+            options["via"] = via
+        }
+        guard !options.isEmpty, let data = try? JSONSerialization.data(withJSONObject: options) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// 1 つの SSH 先（中継なしの `location`）の選択。`onlyFor` なら、`sendEngine` はその SSH 先への承認のときだけ
+    /// 使う（中継では、承認が中継の Mac と先の機械のどちらへのものか分ける）。
+    private static func options(for location: String, sendEngine: EngineConsent?, onlyFor: Bool) -> [String: Any]? {
         guard let authority = authority(of: location) else { return nil }
         var options: [String: Any] = [:]
         // 試験用: 聞かずに送る（AMONHEN_PUSH）・SSH 先のこのエンジンを使う（AMONHEN_ENGINE。偽の gh を渡す包みなど）。
@@ -1036,7 +1050,8 @@ final class Session: @unchecked Sendable {
         } else if environment["AMONHEN_PUSH"] == "1" {
             options["push"] = true
         } else {
-            if let push = push(for: authority) {
+            // 「いつも送る」はコアの名前（承認の `host`）で覚える。利用者名を書いていない SSH 先は、その名前でも引く。
+            if let push = push(for: authority) ?? coreAuthority(of: location).flatMap(push(for:)) {
                 // 送らないと決めた SSH 先には送らない（macOS の When none fits と同じ）。
                 options["push"] = push
             }
@@ -1044,9 +1059,11 @@ final class Session: @unchecked Sendable {
             if let engine = engine(for: authority) { options["engine"] = engine }
         }
         if loginShell(for: authority) { options["loginShell"] = true }
-        if let sendEngine { options["sendEngine"] = sendEngine }
-        guard !options.isEmpty, let data = try? JSONSerialization.data(withJSONObject: options) else { return nil }
-        return String(decoding: data, as: UTF8.self)
+        // コアの SSH 先の名前（`user@host:port`。利用者名・ポートは書いたものだけ）が、承認した SSH 先なら。
+        if let sendEngine, !onlyFor || sendEngine.host == coreAuthority(of: location) {
+            options["sendEngine"] = sendEngine.hash
+        }
+        return options
     }
 
     /// SSH 先のエンジンをログインシェル経由で起動するか（`~/.profile` などの PATH・`GIT_*` を受け取る）。
@@ -1057,6 +1074,13 @@ final class Session: @unchecked Sendable {
     static func setLoginShell(_ on: Bool, for authority: String) {
         if on { UserDefaults.standard.set(true, forKey: "loginShell." + authority) }
         else { UserDefaults.standard.removeObject(forKey: "loginShell." + authority) }
+    }
+
+    /// コアが SSH 先を呼ぶ名前（`user@host:port`。利用者名・ポートは場所に書いたものだけ。承認の `host`）。
+    static func coreAuthority(of location: String) -> String? {
+        guard let rest = location.components(separatedBy: "?via=")[0].dropFirst("ssh://".count).split(separator: "/", maxSplits: 1).first
+        else { return nil }
+        return String(rest)
     }
 
     /// `location` の SSH 先（`user@host:port`）。
