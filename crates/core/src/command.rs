@@ -11868,6 +11868,50 @@ mod tests {
 
     /// 改行を変換するリポジトリ。`committed` を変換なしで commit し、`config` を設定してから開く
     /// （gix は開いたときの設定を使う）。
+
+    #[test]
+    fn a_whole_file_working_diff_shows_a_file_removed_from_the_index() {
+        // `git rm` は作業ツリーにもなく、`git rm --cached` は作業ツリーに未追跡で残る。どちらも index で消した
+        // 行が stage 済みの削除として 1 本の差分に出る（作業ツリーを読みに行って失敗しない）。
+        for cached in [false, true] {
+            let (tmp, repo) = setup();
+            let dir = tmp.path();
+            if cached {
+                git(dir, &["rm", "-q", "--cached", "a.txt"]);
+            } else {
+                git(dir, &["rm", "-q", "a.txt"]);
+            }
+            let status = repo.load_status().unwrap();
+            let entry = status
+                .status
+                .entries
+                .iter()
+                .find(|e| e.index == b'D')
+                .unwrap();
+            let diff = repo
+                .working_diff_combined_context(entry, u32::MAX, None, &FrontendProfile::MACOS)
+                .unwrap()
+                .expect("1 本の差分で出せる");
+            let removed: Vec<_> = diff
+                .view
+                .rows
+                .iter()
+                .filter(|r| r.kind == amonhen_layout::DiffRow::REMOVED)
+                .collect();
+            assert_eq!(removed.len(), 3, "cached={cached}");
+            assert!(
+                removed
+                    .iter()
+                    .all(|r| r.flags & amonhen_layout::DiffRow::STAGED != 0),
+                "cached={cached}"
+            );
+            // すべて外すと git reset と同じく index に戻る。
+            let rows: Vec<usize> = (0..diff.view.rows.len()).collect();
+            repo.set_rows_staged(&diff, &rows, false).unwrap();
+            assert_eq!(index_blob(dir), b"1\n2\n3\n", "cached={cached}");
+        }
+    }
+
     fn setup_converting(
         config: &[(&str, &str)],
         committed: &[u8],
