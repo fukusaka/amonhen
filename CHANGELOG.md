@@ -1769,10 +1769,15 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.3.2] - 2026-12-19
+
+Start on the Daemon page reconnects the window even after a request failed while the daemon was stopping. The bundled
+engine has the fixes of the app and engine 0.4.1.
 
 #### Fixed
 
+- With the engine, All Files in Working Copy shows a file removed with `git rm` or `git rm --cached` as a staged
+  deletion, instead of a note that it can't be shown in one diff.
 - Start on the Daemon page reconnects this window even when a request made while the daemon was stopping failed.
 
 ### [0.3.1] - 2026-12-15
