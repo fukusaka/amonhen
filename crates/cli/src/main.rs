@@ -1030,6 +1030,7 @@ fn places(args: &[String]) -> Result<ExitCode> {
         "scanRoots": roots.iter().map(|r| serde_json::json!({
             "path": r.path,
             "depth": r.depth,
+            "excludes": r.excludes,
         })).collect::<Vec<_>>(),
         "recent": recent.iter().map(|r| serde_json::json!({
             "path": r.path,
