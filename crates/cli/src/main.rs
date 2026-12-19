@@ -159,6 +159,13 @@ fn main() -> ExitCode {
     if amonhen_daemon::is_daemon(&argv0, &args) {
         return ExitCode::from(amonhen_daemon::run(&args) as u8);
     }
+    // ペアリングした端末が、この機械を中継してほかの SSH 先につなぐ（`ssh://host/path?via=this`）。隠した命令。
+    if args.first().map(String::as_str) == Some("relay") {
+        return relay(&args[1..]).unwrap_or_else(|e| {
+            eprintln!("amonhen: {e}");
+            ExitCode::from(2)
+        });
+    }
     // SSH 先にエンジンを送ってよい（聞かずに）。どの命令にも付けられる。
     if let Some(i) = args
         .iter()
@@ -224,18 +231,71 @@ fn main() -> ExitCode {
     }
 }
 
+/// `amonhen relay [--share] ssh://[user@]host[:port] <command>`: この機械の ssh で `host` の `command` を動かし、
+/// 標準入出力をそのまま渡す。この機械の ~/.ssh の設定・鍵・known_hosts を使う。ペアリングした端末の SSH の
+/// セッションには agent がないので、macOS ならこのログインの agent を渡す。ssh そのものが失敗したら
+/// （終了の値が 255）、標準エラーに印を書く（端末が、つながらなかった失敗に分ける）。
+fn relay(args: &[String]) -> Result<ExitCode> {
+    use amonhen_remote::ssh;
+    let (share, rest) = match args {
+        [flag, rest @ ..] if flag == "--share" => (true, rest),
+        _ => (false, args),
+    };
+    let [location, command] = rest else {
+        return Err(
+            tr!("Usage: amonhen relay [--share] ssh://[user@]host[:port] <command>").into(),
+        );
+    };
+    let program = std::env::var("AMONHEN_SSH").unwrap_or_else(|_| "ssh".into());
+    let mut cmd = amonhen_model::process::command(&program);
+    cmd.args(ssh::relay_args(location, share, command)?);
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("SSH_AUTH_SOCK").is_none()
+        && let Some(agent) = session_agent()
+    {
+        cmd.env("SSH_AUTH_SOCK", agent);
+    }
+    let status = cmd
+        .status()
+        .map_err(|e| tr!("Can’t start {program}: {e}", program = program, e = e))?;
+    if status.code() == Some(255) {
+        eprintln!("{}", ssh::RELAY_SSH_FAILED);
+    }
+    Ok(ExitCode::from(
+        status.code().unwrap_or(1).clamp(0, 255) as u8
+    ))
+}
+
 /// このログインの SSH の agent（launchd が用意するもの）。環境の `SSH_AUTH_SOCK` が死んでいたときに使う（共有の
-/// daemon は、起動した FE の環境を終わるまで持ち続ける）。
+/// daemon は、起動した FE の環境を終わるまで持ち続ける）。SSH のセッションの中（`amonhen relay`）では
+/// `launchctl getenv` が空なので、画面のログイン（`gui/<uid>`）の環境から読む。
 #[cfg(target_os = "macos")]
 fn session_agent() -> Option<std::ffi::OsString> {
-    let out = amonhen_model::process::command("launchctl")
-        .args(["getenv", "SSH_AUTH_SOCK"])
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    let path = String::from_utf8(out.stdout).ok()?;
-    let path = path.trim();
-    (out.status.success() && !path.is_empty()).then(|| path.into())
+    let launchctl = |args: &[&str]| {
+        let out = amonhen_model::process::command("launchctl")
+            .args(args)
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).ok())?
+    };
+    if let Some(path) = launchctl(&["getenv", "SSH_AUTH_SOCK"]).filter(|p| !p.trim().is_empty()) {
+        return Some(path.trim().into());
+    }
+    // SAFETY: getuid は引数を取らず、失敗しない。
+    let uid = unsafe { libc::getuid() };
+    gui_agent(&launchctl(&["print", &format!("gui/{uid}")])?).map(Into::into)
+}
+
+/// `launchctl print gui/<uid>` の環境にある `SSH_AUTH_SOCK => <path>` のパス。
+#[cfg(target_os = "macos")]
+fn gui_agent(printed: &str) -> Option<String> {
+    printed.lines().find_map(|line| {
+        let path = line.trim().strip_prefix("SSH_AUTH_SOCK => ")?.trim();
+        (!path.is_empty()).then(|| path.to_owned())
+    })
 }
 
 pub(crate) type Result<T> = amonhen_model::Result<T>;
@@ -947,8 +1007,12 @@ fn places(args: &[String]) -> Result<ExitCode> {
         )
         .into());
     }
-    // 消したフォルダは出さない（ペアリングした端末で開いても失敗するだけ）。
-    let exists = |path: &str| amonhen_backend_cli::expand_home(path).exists();
+    // 消したフォルダは出さない（ペアリングした端末で開いても失敗するだけ）。SSH 先の場所は、ここでは確かめられない
+    // ので出す（端末はこの機械を中継して開く）。
+    let exists = |path: &str| {
+        let path = path.strip_prefix("daemon:").unwrap_or(path);
+        path.starts_with("ssh://") || amonhen_backend_cli::expand_home(path).exists()
+    };
     let bookmarks = amonhen_model::bookmarks::read().unwrap_or_default();
     let roots = amonhen_model::bookmarks::scan_roots().unwrap_or_default();
     let recent = amonhen_model::recent::read().unwrap_or_default();
@@ -1093,4 +1157,17 @@ fn merge_file(args: &[String]) -> Result<ExitCode> {
     } else {
         ExitCode::from(1)
     })
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn reads_the_agent_from_the_gui_login() {
+        let printed = "gui/501 = {\n\tenvironment = {\n\t\tSSH_AUTH_SOCK => /var/run/com.apple.launchd.x/Listeners\n\t}\n}\n";
+        assert_eq!(
+            super::gui_agent(printed).as_deref(),
+            Some("/var/run/com.apple.launchd.x/Listeners")
+        );
+        assert_eq!(super::gui_agent("environment = {\n}\n"), None);
+    }
 }

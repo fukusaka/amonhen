@@ -211,11 +211,15 @@ pub unsafe extern "C" fn amonhen_find_remote_repositories_native_ssh(
             depth,
             &excludes,
         )?;
-        // 場所の形に戻す（`ssh://` と接続先はそのまま、パスだけ見つけたものに）。
-        let prefix = &location[..location.len() - target.path.len()];
+        // 場所の形に戻す（`ssh://` と接続先、中継の `?via=` はそのまま、パスだけ見つけたものに）。
+        let (base, via) = match location.split_once("?via=") {
+            Some((base, via)) => (base, format!("?via={via}")),
+            None => (location, String::new()),
+        };
+        let prefix = &base[..base.len() - target.path.len()];
         Ok(found
             .iter()
-            .map(|path| format!("{prefix}{path}"))
+            .map(|path| format!("{prefix}{path}{via}"))
             .collect::<Vec<_>>()
             .join("\n"))
     })();

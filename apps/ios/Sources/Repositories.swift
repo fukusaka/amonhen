@@ -159,7 +159,10 @@ final class Bookmarks {
     /// 一覧の 2 行目: SSH 先とパス（`user@` は省く）。
     static func detail(_ path: String) -> String {
         guard let url = URL(string: path), let host = url.host else { return path }
-        return host + (url.port.map { ":\($0)" } ?? "") + ":" + url.path
+        let place = host + (url.port.map { ":\($0)" } ?? "") + ":" + url.path
+        // ペアリングした Mac を中継する場所（`?via=`）は、どの Mac を通るかも添える。
+        let via = path.components(separatedBy: "?via=")
+        return via.count == 2 ? L("%@ (via %@)", place, via[1]) : place
     }
 
     func add(_ path: String) {

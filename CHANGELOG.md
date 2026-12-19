@@ -7,6 +7,14 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- An SSH location can go through another host that has Amon Hen's engine: `ssh://host/path?via=user@relay` connects
+  to `host` with the relay's SSH config, keys and agent. An iPhone or iPad paired with a Mac lists the Mac's SSH hosts
+  and opens them this way.
+
 ### [0.4.0] - 2026-12-15
 
 A Mac can now pair with Amon Hen on an iPhone or iPad: File > Pair iPhone or iPad… shows a QR code, and the device then

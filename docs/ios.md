@@ -24,6 +24,13 @@ its repositories are read again over SSH each time the list is refreshed.
 - The device then signs in over SSH and runs `amonhen places` (the engine is sent first, with the usual consent). Its
   bookmarks (favorites first) and recent repositories that still exist are listed in Repositories under
   `user@host`, and searched with the rest.
+- Bookmarks on the Mac's own SSH hosts (`ssh://…`, also `daemon:ssh://…`) are listed too and open through the Mac:
+  the location ends with `?via=user@mac` (`ssh://build/srv/repo?via=me@mac.local`, like OpenSSH's `-J`). The device
+  signs in to the Mac with its own key and runs the Mac's engine as `amonhen relay ssh://build <command>`, which starts
+  the Mac's `ssh` with the Mac's `~/.ssh` config, keys and known hosts, and passes stdin and stdout through. An SSH
+  session has no agent, so on macOS the relay passes the agent of the Mac's desktop login (`launchctl print gui/<uid>`).
+  The device's engine is sent to the host through the Mac with the usual consent (not to Windows hosts, which need
+  amonhen on their PATH). Only one Mac can relay, and a Windows host can't relay.
 - `authorized_keys` is the only record on the Mac: Settings > Git > Local > iPhone & iPad lists the devices and
   removes one (its lines), and deleting the lines by hand does the same. Pairing several devices with several Macs works
   the same way, one pair at a time. Forgetting the host on the device drops it from the list.

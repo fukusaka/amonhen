@@ -185,6 +185,7 @@ struct HostConnectionView: View {
         state = .checking
         guard let url = URL(string: location), let host = url.host else { return }
         let target = "ssh://" + (url.user.map { "\($0)@" } ?? "") + host + (url.port.map { ":\($0)" } ?? "")
+            + SSHHosts.splitVia(location).via
         Task.detached {
             let start = Date()
             let result: Result<String?, Error> = Result { try Session.shared.check(target).remoteEngine }
@@ -304,6 +305,7 @@ struct HostEnvironmentView: View {
     private func reload() {
         guard let url = URL(string: location), let host = url.host else { return }
         let target = "ssh://" + (url.user.map { "\($0)@" } ?? "") + host + (url.port.map { ":\($0)" } ?? "")
+            + SSHHosts.splitVia(location).via
         loaded = false
         Task.detached {
             struct Vars: Decodable { let vars: [Variable] }

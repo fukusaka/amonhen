@@ -22,6 +22,13 @@ iOS のアプリ（`apps/ios`）は試作。組み込みの SSH クライアン�
   端末はホストの鍵を known hosts に足す。
 - 端末はそのまま SSH でログインして `amonhen places` を動かす（先にいつもの承認でエンジンを送る）。ブックマーク
   （お気に入りが先）と最近開いたもののうち今もあるものを、Repositories の `user@host` の下に並べ、検索にも含める。
+- Mac から見た SSH 先のブックマーク（`ssh://…`、`daemon:ssh://…` も）も並べ、Mac を中継して開く。場所の終わりに
+  `?via=user@mac` を付ける（`ssh://build/srv/repo?via=me@mac.local`。OpenSSH の `-J` にあたる）。端末は自分の鍵で
+  Mac にログインし、Mac のエンジンを `amonhen relay ssh://build <コマンド>` で動かす。これが Mac の `~/.ssh` の設定・
+  鍵・known hosts で Mac の `ssh` を起動し、標準入出力をそのまま渡す。SSH のセッションには agent がないので、macOS
+  では Mac の画面のログインの agent（`launchctl print gui/<uid>`）を渡す。端末のエンジンは、いつもの承認で Mac を
+  通して SSH 先に送る（Windows の SSH 先には送れないので、PATH に amonhen が要る）。中継できる Mac は 1 台だけで、
+  Windows の機械は中継にならない。
 - Mac 側の記録は `authorized_keys` だけ。Settings > Git > ローカル > iPhone・iPad で端末を並べて外せる（その行を消す）。
   手で行を消しても同じ。複数の端末と複数の Mac も、1 組ずつ同じようにペアリングできる。端末で SSH 先を忘れると一覧から
   消える。

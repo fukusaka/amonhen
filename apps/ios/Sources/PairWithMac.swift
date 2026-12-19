@@ -90,7 +90,7 @@ final class PairedMacs {
     }
 
     /// `amonhen places` の JSON から、この Mac を SSH 先にした場所（お気に入り、ブックマーク、最近の順。重ならない）。
-    /// Mac から見た別の SSH 先（`ssh://`・`daemon:`）は、まだ開けないので出さない。
+    /// Mac から見た別の SSH 先（`ssh://`・`daemon:ssh://`）は、この Mac を中継する場所（`?via=`）にする。
     static func candidates(from data: Data, host: String) -> ([String], [String: String]) {
         struct Places: Decodable {
             struct Bookmark: Decodable { var path: String; var name: String?; var favorite: Bool? }
@@ -103,8 +103,7 @@ final class PairedMacs {
         var out: [String] = []
         var names: [String: String] = [:]
         func add(_ path: String, name: String?) {
-            guard path.hasPrefix("/") else { return }
-            let location = SSHHosts.location(host) + path
+            guard let location = location(of: path, on: host) else { return }
             guard seen.insert(location).inserted else { return }
             out.append(location)
             if let name, !name.isEmpty { names[location] = name }
@@ -113,6 +112,15 @@ final class PairedMacs {
         for b in places.bookmarks where b.favorite != true { add(b.path, name: b.name) }
         for r in places.recent { add(r.path, name: nil) }
         return (out, names)
+    }
+
+    /// Mac から見た場所 `path` を、この端末から開く場所に。Mac の中のパス（`daemon:` 越しも）は Mac を SSH 先に、
+    /// Mac から見た SSH 先は Mac を中継にする（中継は 1 段だけなので、中継を含むものは出さない）。開けないものは nil。
+    static func location(of path: String, on host: String) -> String? {
+        let path = path.hasPrefix("daemon:") ? String(path.dropFirst("daemon:".count)) : path
+        if path.hasPrefix("/") { return SSHHosts.location(host) + path }
+        guard path.hasPrefix("ssh://"), !path.contains("?via="), URL(string: path)?.host != nil else { return nil }
+        return path + "?via=" + host
     }
 }
 
