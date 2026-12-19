@@ -2374,6 +2374,7 @@
 "Fetched %ld of %ld Repositories" = "%2$ld 個のうち %1$ld 個のリポジトリを Fetch しました";
 "%@ (reading…)" = "%@（読んでいます…）";
 "%@ (unreachable)" = "%@（つながらない）";
+"%@ (via %@)" = "%@（%@ 経由）";
 "Couldn’t read the repositories: %@" = "リポジトリを読めませんでした: %@";
 "No repositories" = "リポジトリなし";
 " directly in the folder" = "（フォルダの直下）";

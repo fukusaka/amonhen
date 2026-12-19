@@ -407,9 +407,10 @@ extension RepositoryActions {
 
     /// 同じ SSH 先の `path` の場所（`ssh://user@host/path`）。
     nonisolated static func location(of path: String, in location: String) -> String? {
+        let (location, via) = SSHHosts.splitVia(location)
         let rest = location.dropFirst("ssh://".count)
         guard location.hasPrefix("ssh://"), let slash = rest.firstIndex(of: "/") else { return nil }
-        return "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path)
+        return "ssh://" + rest[..<slash] + (path.hasPrefix("/") ? path : "/" + path) + via
     }
 
     /// clone したものを開く: 窓をいくつも開ける iPad は新しい窓（macOS の新しいタブ）、ほかはこの画面と替える。

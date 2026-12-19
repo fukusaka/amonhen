@@ -9,6 +9,12 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- An SSH location can go through another host that has Amon Hen's engine: `ssh://host/path?via=user@relay` connects
+  to `host` with the relay's SSH config, keys and agent. An iPhone or iPad paired with a Mac lists the Mac's SSH hosts
+  and opens them this way.
+
 #### Fixed
 
 - Working Copy shows a file removed with `git rm` or `git rm --cached` as a staged deletion in All Files, instead of
