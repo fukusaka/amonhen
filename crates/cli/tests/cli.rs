@@ -1359,7 +1359,9 @@ fn places_keeps_ssh_locations_and_drops_missing_folders() {
     let home = tempfile::tempdir().unwrap();
     let kept = home.path().join("kept");
     std::fs::create_dir(&kept).unwrap();
-    let config = home.path().join(".config/amonhen");
+    // 設定のフォルダは Windows では APPDATA、ほかでは XDG_CONFIG_HOME（どちらも同じ所に向ける）。
+    let base = home.path().join("config");
+    let config = base.join("amonhen");
     std::fs::create_dir_all(&config).unwrap();
     let items = serde_json::json!({ "items": [
         { "path": kept.display().to_string() },
@@ -1372,7 +1374,8 @@ fn places_keeps_ssh_locations_and_drops_missing_folders() {
     let out = Command::new(env!("CARGO_BIN_EXE_amonhen"))
         .env("AMONHEN_LANG", "en")
         .env("HOME", home.path())
-        .env_remove("XDG_CONFIG_HOME")
+        .env("XDG_CONFIG_HOME", &base)
+        .env("APPDATA", &base)
         .arg("places")
         .output()
         .unwrap();
