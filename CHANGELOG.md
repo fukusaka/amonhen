@@ -15,6 +15,11 @@ becomes the GitHub Release notes.
   to `host` with the relay's SSH config, keys and agent. An iPhone or iPad paired with a Mac lists the Mac's SSH hosts
   and opens them this way.
 
+#### Fixed
+
+- Working Copy shows a file removed with `git rm` or `git rm --cached` as a staged deletion in All Files, instead of
+  an error or a note that it can’t be shown in one diff.
+
 ### [0.4.0] - 2026-12-15
 
 A Mac can now pair with Amon Hen on an iPhone or iPad: File > Pair iPhone or iPad… shows a QR code, and the device then

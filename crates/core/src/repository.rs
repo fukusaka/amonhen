@@ -2020,9 +2020,12 @@ impl Repository {
         };
         let head = blob(&entry.head_id)?;
         let index = blob(&entry.index_id)?;
-        let worktree = match entry.worktree {
-            b'D' => Arc::default(),
-            _ => self.backend.worktree_file(&entry.path)?,
+        // index で消したファイル（`git rm`、`git rm --cached`）は、追跡の上では作業ツリーにもない（残っていれば
+        // 別の未追跡のファイルとして出る）。
+        let worktree = if entry.worktree == b'D' || entry.index == b'D' {
+            Arc::default()
+        } else {
+            self.backend.worktree_file(&entry.path)?
         };
         let file = self.path_diff(
             &entry.path,
