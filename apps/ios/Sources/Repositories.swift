@@ -156,10 +156,15 @@ final class Bookmarks {
         return trimmed.split(separator: "/").last.map(String.init) ?? path
     }
 
+    /// 場所の URL のパスを、見せる形に（ホームからのパス `/~/src` は `~/src`）。
+    static func shownPath(_ path: String) -> String {
+        path == "/~" || path.hasPrefix("/~/") ? String(path.dropFirst()) : path
+    }
+
     /// 一覧の 2 行目: SSH 先とパス（`user@` は省く）。
     static func detail(_ path: String) -> String {
         guard let url = URL(string: path), let host = url.host else { return path }
-        let place = host + (url.port.map { ":\($0)" } ?? "") + ":" + url.path
+        let place = host + (url.port.map { ":\($0)" } ?? "") + ":" + shownPath(url.path)
         // ペアリングした Mac を中継する場所（`?via=`）は、どの Mac を通るかも添える。
         let via = path.components(separatedBy: "?via=")
         return via.count == 2 ? L("%@ (via %@)", place, via[1]) : place

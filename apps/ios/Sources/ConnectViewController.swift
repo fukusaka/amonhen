@@ -416,7 +416,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             }
             let folders = Dictionary(grouping: others) { ((URL(string: $0)?.path ?? $0) as NSString).deletingLastPathComponent }
             for folder in folders.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-                sections.append((host + ":" + folder, sorted(folders[folder]!)))
+                sections.append((host + ":" + Bookmarks.shownPath(folder), sorted(folders[folder]!)))
             }
         }
     }
