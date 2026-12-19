@@ -26,7 +26,8 @@ its repositories are read again over SSH each time the list is refreshed.
   `user@host`, and searched with the rest.
 - The Mac's folders to scan are scanned from the device with the Mac's depth and excluded names, each folder in its own
   section under the Mac's (a folder on the Mac on the Mac, a folder on the Mac's SSH hosts through the Mac, as below).
-  Scan Again in the section's menu reads the Mac again; the depth and the folders are changed on the Mac.
+  Scan Again in the section's menu reads the Mac again. Depth in the menu changes the depth in the Mac's settings
+  (`amonhen places set-depth`), so the Mac scans that deep too; the folders are added and removed on the Mac.
 - Bookmarks on the Mac's own SSH hosts (`ssh://…`, also `daemon:ssh://…`) are listed too and open through the Mac:
   the location ends with `?via=user@mac` (`ssh://build/srv/repo?via=me@mac.local`, like OpenSSH's `-J`). The device
   signs in to the Mac with its own key and runs the Mac's engine as `amonhen relay ssh://build <command>`, which starts

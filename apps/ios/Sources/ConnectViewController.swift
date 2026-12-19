@@ -680,9 +680,15 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             ]))
         }
         if let (host, root) = macScanSections[section] {
-            // Mac の探すフォルダ（深さ・外すは Mac の Settings で変える）。
+            // Mac の探すフォルダ。深さは Mac の設定を変える（外すのは Mac で）。
+            let depth = PairedMacs.shared.macs.first { $0.host == host }?.scanRoots?.first { $0.path == root }?.depth ?? 3
             return header(Bookmarks.detail(root), menu: UIMenu(children: [
                 UIAction(title: L("Scan Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in PairedMacs.shared.refresh(host) },
+                UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
+                    UIAction(title: n == 1 ? "1 level" : L("%ld levels", Int(n)), state: n == depth ? .on : .off) { _ in
+                        PairedMacs.shared.setDepth(n, of: root, on: host)
+                    }
+                }),
                 UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = root },
             ]))
         }

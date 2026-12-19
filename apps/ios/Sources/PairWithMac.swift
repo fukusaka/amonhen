@@ -26,6 +26,8 @@ final class PairedMacs {
         var found: [String: [String]]?
         /// 探すフォルダごとの、探せなかった理由。
         var scanErrors: [String: String]?
+        /// 探すフォルダの、Mac から見た場所（深さを Mac で変えるのに使う）。この端末から開く場所ごと。
+        var macPaths: [String: String]?
     }
 
     private(set) var macs: [Mac] = []
@@ -90,8 +92,10 @@ final class PairedMacs {
                     macs[i].names = names
                     macs[i].updated = Date().timeIntervalSince1970
                     macs[i].failure = nil
-                    let roots = Self.scanRoots(from: data, host: host)
+                    let read = Self.scanRoots(from: data, host: host)
+                    let roots = read.map(\.root)
                     macs[i].scanRoots = roots
+                    macs[i].macPaths = Dictionary(read.map { ($0.root.path, $0.macPath) }, uniquingKeysWith: { a, _ in a })
                     // 外したフォルダの結果は捨てる。
                     let kept = Set(roots.map(\.path))
                     macs[i].found = macs[i].found?.filter { kept.contains($0.key) }
@@ -150,8 +154,40 @@ final class PairedMacs {
         }
     }
 
-    /// `amonhen places` の JSON から、Mac の探すフォルダ（この端末から開く場所に直す。開けないものは除く）。
-    static func scanRoots(from data: Data, host: String) -> [ScanRoot] {
+    /// Mac の探すフォルダ `root`（この端末から開く場所）の深さを、Mac の設定で変えて読み直す（Mac の一覧も同じ深さに
+    /// なる）。変えられなければ、その理由をフォルダの節に書く。
+    func setDepth(_ depth: Int, of root: String, on host: String) {
+        guard let i = macs.firstIndex(where: { $0.host == host }), let folder = macs[i].macPaths?[root] else { return }
+        scanning.insert(host)
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+        let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
+        let mac = SSHHosts.location(host)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result {
+                try Session.shared.withEngineConsent(mac) { options in
+                    try Session.shared.ssh().setScanDepth(location: mac, folder: folder, depth: depth, daemons: engines, hostOptions: options)
+                }
+            }
+            DispatchQueue.main.async { [self] in
+                scanning.remove(host)
+                switch result {
+                case .success:
+                    refresh(host)
+                case let .failure(error):
+                    if let i = macs.firstIndex(where: { $0.host == host }) {
+                        var errors = macs[i].scanErrors ?? [:]
+                        errors[root] = "\(error)"
+                        macs[i].scanErrors = errors
+                    }
+                    save()
+                }
+            }
+        }
+    }
+
+    /// `amonhen places` の JSON から、Mac の探すフォルダ（この端末から開く場所に直す。開けないものは除く）と、その
+    /// Mac から見た場所。
+    static func scanRoots(from data: Data, host: String) -> [(root: ScanRoot, macPath: String)] {
         struct Places: Decodable {
             struct Root: Decodable { var path: String; var depth: Int?; var excludes: [String]? }
             var scanRoots: [Root]?
@@ -163,7 +199,7 @@ final class PairedMacs {
             var out = ScanRoot(path: location)
             if let depth = root.depth { out.depth = depth }
             if let excludes = root.excludes { out.excludes = excludes }
-            return out
+            return (out, root.path)
         }
     }
 
