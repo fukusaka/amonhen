@@ -7,7 +7,10 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.4.2] - 2026-12-20
+
+A fix for GTK4: All Files in Working Copy no longer lists a file twice when it was removed with `git rm --cached` and
+is still in the working tree.
 
 #### Fixed
 
