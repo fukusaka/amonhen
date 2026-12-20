@@ -331,7 +331,13 @@ impl Tree {
                 })
             })
             .collect();
+        let mut names: HashSet<String> = children.iter().map(|c| c.name.clone()).collect();
+        // 木にもあるパスは足さない（Working Copy で、HEAD にあるファイルを `git rm --cached` して untracked で
+        // 残したとき）。
         for path in self.deleted_files.get(&node.path).into_iter().flatten() {
+            if !names.insert(name_of(path).to_owned()) {
+                continue;
+            }
             children.push(Rc::new(Node {
                 name: name_of(path).to_owned(),
                 path: path.clone(),
@@ -347,7 +353,6 @@ impl Tree {
             }));
         }
         // 消したフォルダ（このコミットで中のファイルをすべて消した）も、変更を含むフォルダとして足す。
-        let mut names: HashSet<String> = children.iter().map(|c| c.name.clone()).collect();
         // 木を読み終える前の Working Copy では、足したファイルと HEAD のファイルを区別できないので、変えたファイルも
         // ここで足す（読み終えたら作り直す）。
         if whole.is_none() && self.working {

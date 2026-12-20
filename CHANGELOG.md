@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- GTK4: All Files in Working Copy lists a file once when it was removed with `git rm --cached` and is still in the
+  working tree, instead of twice.
+
 ### [0.4.1] - 2026-12-19
 
 An SSH location can now go through another host that has Amon Hen's engine, which lets an iPhone or iPad paired with
