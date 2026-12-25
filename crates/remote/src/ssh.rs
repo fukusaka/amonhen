@@ -27,6 +27,8 @@ use crate::windows_host::{self, Shell};
 
 use crate::Connection;
 
+pub mod paired_host;
+
 /// ペアリングした端末の鍵でつないだときの、SSH のコマンドの先頭（`amonhen-paired open "…"`）。その鍵の行の
 /// `command=` が起動する門番（`amonhen paired`）が読む。この名前のプログラムはないので、`command=` のない行で
 /// つながっても何も動かない。

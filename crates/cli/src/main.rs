@@ -80,6 +80,8 @@ usage: amonhen [<path>]
        amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)
        amonhen places   (this machine's bookmarks, folders to scan and recent repositories as JSON; used by paired devices)
        amonhen devices [list [--json] | name <key fingerprint> <name> | allow [--scripts] <key fingerprint> <path> | revoke <key fingerprint> [<path>]]   (repositories paired devices can open on this machine)
+       amonhen devices host [add <key fingerprint> <ssh://host> | remove <key fingerprint> <ssh://host>]   (SSH hosts a paired device connects to directly)
+       amonhen devices --host <ssh://host> status | install [--send-engine] | list | name | allow | revoke …   (the same on an SSH host; install puts the engine paired devices use there)
        amonhen places set-depth <folder> <depth>   (how deep a folder to scan is scanned, 1 to 6; used by paired devices)
        amonhen --version
        amonhen --serve [<socket>] | --stdio <repo> | --socket   (runs as a daemon; used by FEs and SSH hosts)

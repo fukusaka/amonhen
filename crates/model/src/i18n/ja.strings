@@ -2696,3 +2696,6 @@
 "from the paired machine" = "ペアリングした機械のもの";
 "A paired machine doesn’t connect to other SSH hosts. Connect to {host} directly" = "ペアリングした機械は、ほかの SSH 先にはつなぎません。{host} に直接つないでください";
 " (scripts allowed)" = "（スクリプトを許可）";
+"Give an SSH host without a path: {host}" = "パスのない SSH 先を指定してください: {host}";
+"{host} is a Windows host. Paired devices can’t open repositories on Windows hosts yet" = "{host} は Windows の SSH 先です。ペアリングした端末では、Windows の SSH 先のリポジトリをまだ開けません";
+"This machine reaches {host} through another host or command, and a device can’t do that. Paired devices can open only SSH hosts they reach directly" = "この機械は、踏み台かコマンドを通して {host} につないでいて、端末からは同じようにつなげません。ペアリングした端末で開けるのは、直接つなげる SSH 先だけです";

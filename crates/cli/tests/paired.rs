@@ -508,3 +508,108 @@ fn revoking_cuts_the_open_connection() {
     }
     assert!(m.open(a.to_str().unwrap()).is_err());
 }
+
+/// ペアリングした機械（`m`）が、利用者の SSH で SSH 先（`host`）に門番と許可を置く。
+#[test]
+fn an_ssh_host_gets_its_own_gate_and_list() {
+    let (m, host) = (Machine::new(), Machine::new());
+    let repo = host.repository("on-host");
+    host.repository("other");
+    // 利用者の SSH: 頼まれたコマンドをシェルで動かす。`-G` には接続の設定を答える。
+    let login = m.home.join("login");
+    script(
+        &login,
+        &format!(
+            "if [ \"$1\" = -G ]; then printf 'user a\\nhostname box.example.com\\nport 2222\\n'; [ ! -e '{jump}' ] || echo 'proxyjump gate'; exit; fi\n\
+             for last; do :; done\nexec env -i HOME='{home}' PATH=\"$PATH\" GIT_CONFIG_NOSYSTEM=1 /bin/sh -c \"$last\"",
+            home = host.home.display(),
+            jump = m.home.join("jump").display()
+        ),
+    );
+    let run = |args: &[&str]| {
+        let out = Command::new(AMONHEN)
+            .arg("devices")
+            .args(args)
+            .env("HOME", &m.home)
+            .env("AMONHEN_LANG", "en")
+            .env("AMONHEN_SSH", &login)
+            .env_remove("AMONHEN_PUSH")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .output()
+            .unwrap();
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+            out.status.success(),
+        )
+    };
+    let on_host = |args: &[&str]| run(&[&["--host", "ssh://box"], args].concat());
+    let status = || -> serde_json::Value {
+        let (out, err, ok) = on_host(&["status"]);
+        assert!(ok, "{err}");
+        serde_json::from_str(&out).unwrap()
+    };
+
+    let before = status();
+    assert_eq!(before["installed"], false);
+    assert_eq!(before["lines"][0], "untouched");
+    // 送ってよいと言われるまで送らない。
+    let (_, err, ok) = on_host(&["install"]);
+    assert!(!ok && err.contains("[amonhen:send-engine "), "{err}");
+    assert_eq!(status()["installed"], false);
+    let (_, err, ok) = on_host(&["install", "--send-engine"]);
+    assert!(ok, "{err}");
+    let after = status();
+    assert_eq!(after["current"], true);
+    let engine = after["engine"].as_str().unwrap().to_owned();
+    assert!(engine.starts_with(host.home.to_str().unwrap()), "{engine}");
+    assert_eq!(before["engine"], after["engine"]);
+
+    // 許可は SSH 先にだけ置かれる。
+    let (out, err, ok) = on_host(&["allow", ID, repo.to_str().unwrap()]);
+    assert!(ok, "{err}");
+    assert_eq!(out.trim(), repo.to_str().unwrap());
+    assert!(!m.home.join(".config/amonhen/paired.json").exists());
+    let (_, err, ok) = on_host(&["allow", ID, "/a'; touch pwned; '"]);
+    assert!(!ok, "{err}");
+    assert!(!host.home.join("pwned").exists());
+
+    // 端末の鍵の行（置いた門番）で、許したものだけが開く。
+    script(
+        &host.ssh,
+        &format!(
+            "for last; do :; done\nexec env -i HOME='{home}' PATH=\"$PATH\" GIT_CONFIG_NOSYSTEM=1 \
+             SSH_ORIGINAL_COMMAND=\"$last\" '{engine}' paired '{ID}'",
+            home = host.home.display()
+        ),
+    );
+    assert!(host.open(repo.to_str().unwrap()).is_ok());
+    assert!(error(host.open("/~/other")).contains("isn’t allowed"));
+    // 門番と許可の一覧を書き換えられるリポジトリは許せない。
+    host.git(&host.home, &["init", "-q"]);
+    assert!(!on_host(&["allow", ID, host.home.to_str().unwrap()]).2);
+
+    // つなぐ相手を、ペアリングした機械の一覧で端末に伝える。
+    let (_, err, ok) = run(&["host", "add", ID, "ssh://box"]);
+    assert!(ok, "{err}");
+    let places: serde_json::Value = serde_json::from_str(&m.places()).unwrap();
+    assert_eq!(places["hosts"][0]["host"], "box.example.com");
+    assert_eq!(places["hosts"][0]["port"], 2222);
+    assert_eq!(places["bookmarks"].as_array().unwrap().len(), 0);
+    // 踏み台を通す SSH 先には、端末から直接つなげない。
+    std::fs::write(m.home.join("jump"), "").unwrap();
+    let (_, err, ok) = run(&["host", "add", ID, "ssh://box"]);
+    assert!(!ok && err.contains("through another host"), "{err}");
+
+    let (_, err, ok) = on_host(&["revoke", ID]);
+    assert!(ok, "{err}");
+    assert!(error(host.open(repo.to_str().unwrap())).contains("isn’t allowed"));
+    assert!(run(&["host", "remove", ID, "ssh://box"]).2);
+    assert!(!m.places().contains("box.example.com"));
+    // `authorized_keys` はどちらでも書き換えない。
+    for home in [&m.home, &host.home] {
+        let keys = std::fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap();
+        assert_eq!(keys, "untouched\n");
+    }
+}
