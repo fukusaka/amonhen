@@ -338,7 +338,9 @@ final class Bookmarks {
             var errors: [String: String] = [:]
             for (path, result) in results {
                 switch result {
-                case let .success(list): found[path] = list
+                case let .success(list):
+                    found[path] = list
+                    PairedGates.connected(path)
                 case let .failure(error):
                     // 探せなかったら、前に見つけたものを残す（つながらないだけで消えたわけではない）。
                     found[path] = scanned[path] ?? []

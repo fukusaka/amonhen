@@ -75,6 +75,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         }
         // 署名をどこで検証するかは、何かを読む前に渡す（後で渡すと、開いてすぐ読んだ詳細だけ SSH 先の鍵で検証される）。
         repository.setLocalSignatureCheck(Settings.checksSignaturesLocally(at: location))
+        Task { @MainActor in PairedGates.connected(location) }
         return repository
     }
 

@@ -138,4 +138,21 @@ struct PairedDevicesTests {
         #expect(try onHost(PairedDevices.addCommand(addition.lines + ["ssh-ed25519 BBBB it's me"])) == addition.lines + ["ssh-ed25519 BBBB it's me"])
         #expect(try onHost(PairedDevices.removeLinesCommand(addition.lines)) == ["ssh-ed25519 BBBB it's me"])
     }
+
+    /// 自動で新しくする門番は、このアプリとペアリングした端末の SSH 先だけ。
+    @Test func updatesOnlyGatesOfThisApp() throws {
+        func paired(_ name: String, _ key: String, _ engine: String) throws -> (line: String, device: PairedAccess.Device) {
+            let addition = try PairedDevices.addition(device: name, keys: [key], existing: [], supported: [], engine: engine)
+            return (addition.lines[0], .init(id: addition.gate.id, name: name, repositories: [],
+                                             hosts: [.init(name: "box"), .init(name: name)]))
+        }
+        let mine = try paired("pad", "ssh-ed25519 AAAA", Self.engine)
+        let phone = try paired("phone", "ssh-ed25519 CCCC", Self.engine)
+        let other = try paired("other", "ssh-ed25519 BBBB", "/Applications/Other.app/Contents/Helpers/amonhen")
+        let devices = [mine.device, phone.device, other.device]
+        let all = [mine.line, phone.line, other.line]
+        #expect(PairedGates.hosts(of: devices, lines: all, engine: Self.engine) == ["box", "pad", "phone"])
+        // 行を消した端末は、もうペアリングしていない。
+        #expect(PairedGates.hosts(of: devices, lines: [other.line], engine: Self.engine) == [])
+    }
 }

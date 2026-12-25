@@ -240,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isRestoring = false
             saveOpenWindows()
             showHomeIfNothingOpen()
+            PairedGates.start()
         }
         // 起動の途中で受け取った「開く」（`amonhen` コマンド・Finder から）を、ここで開く。
         isLaunched = true

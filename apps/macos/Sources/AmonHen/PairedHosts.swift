@@ -56,6 +56,66 @@ enum HostAccess {
     }
 }
 
+/// 端末に許可した SSH 先の門番を、アプリの版に合わせて新しくする（起動したときと、その SSH 先につないだとき）。
+/// 同じエンジンが SSH 先にあれば聞かずに複製し、送るなら `EngineConsent` で先に聞く。できなければ何も出さない
+/// （設定のページが、版が違うことと「更新」を出す）。
+enum PairedGates {
+    static let updated = Notification.Name("PairedGates.updated")
+
+    /// ふつうに起動したとき（`--snapshot` などでないとき）だけ動かす。
+    private static var enabled = false
+    /// この版になっていると確かめた SSH 先（アプリの版は起動している間は変わらない）。
+    private static var settled: Set<String> = []
+    private static var working: Set<String> = []
+
+    static func start() {
+        enabled = true
+        refresh()
+    }
+
+    /// `location` の SSH 先につながった（ほかの SSH 先は見ない）。
+    static func connected(_ location: String) {
+        guard let host = Settings.sshHost(of: location) else { return }
+        refresh(host)
+    }
+
+    /// `engine` を起動する行のある端末の SSH 先。ほかの Amon Hen（正式版と Snapshot など）とペアリングした端末の門番は、
+    /// 互いに上書きしないよう、そのアプリに任せる。
+    static func hosts(of devices: [PairedAccess.Device], lines: [String], engine: String) -> [String] {
+        let ids = Set(PairedDevices.devices(in: lines).compactMap(\.gate).filter { $0.engine == engine }.map(\.id))
+        var hosts: [String] = []
+        for host in devices.filter({ ids.contains($0.id) }).flatMap(\.hosts) where !hosts.contains(host.name) {
+            hosts.append(host.name)
+        }
+        return hosts
+    }
+
+    private static func refresh(_ only: String? = nil) {
+        guard enabled, only.map({ !settled.contains($0) }) ?? true,
+              let engine = try? PairedAccess.engine(), let lines = try? PairedDevices.read(),
+              PairedDevices.devices(in: lines).contains(where: { $0.gate?.engine == engine }) else { return }
+        Task {
+            guard let devices = try? await PairedAccess.devices() else { return }
+            for host in hosts(of: devices, lines: lines, engine: engine)
+            where only == nil || host == only {
+                Task { await refresh(host: host) }
+            }
+        }
+    }
+
+    private static func refresh(host: String) async {
+        guard !settled.contains(host), working.insert(host).inserted else { return }
+        defer { working.remove(host) }
+        guard let status = try? await HostAccess.status(host) else { return }
+        // 門番がないのは、利用者が消したとき。置き直さない。
+        if status.installed, !status.current {
+            guard (try? await HostAccess.install(host)) != nil else { return }
+            NotificationCenter.default.post(name: updated, object: nil)
+        }
+        settled.insert(host)
+    }
+}
+
 /// 端末が直接つなぐ SSH 先 1 つ: 様子と、開いてよいリポジトリ。
 struct PairedHostSection: View {
     let id: String
@@ -104,6 +164,7 @@ struct PairedHostSection: View {
             Text(L("SSH Host"))
         }
         .task(id: host) { load() }
+        .onReceive(NotificationCenter.default.publisher(for: PairedGates.updated)) { _ in if !working { load() } }
         .sheet(isPresented: $removing) {
             RemovePairedHostSheet(id: id, host: host) { removing = false; changed() }
         }
