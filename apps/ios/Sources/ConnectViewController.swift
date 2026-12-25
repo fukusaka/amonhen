@@ -29,7 +29,6 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
     /// ペアリングした Mac の節（節の番号 → `user@host`）。読めなかったときは理由を下に書く。
     private var macSections: [Int: String] = [:]
     /// ペアリングした Mac の探すフォルダの節（節の番号 → Mac と、この端末から開くフォルダの場所）。
-    private var macScanSections: [Int: (host: String, root: String)] = [:]
     /// 探すフォルダの節の木（macOS の Places の下のフォルダの木）: 行の段と、フォルダの行ならその名前。
     private var treeRows: [String: (depth: Int, folder: String?)] = [:]
     /// たたんだフォルダの行（起動の間だけ覚える）。
@@ -371,14 +370,6 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         return pv == rv && (p == r || p.hasPrefix(r + "/"))
     }
 
-    /// ペアリングした Mac の探すフォルダごとの節（見つからなくても出す。探している・探せなかったことを下に書く）。
-    private func addMacScanSections(_ mac: PairedMacs.Mac) {
-        for root in mac.scanRoots ?? [] {
-            macScanSections[sections.count] = (mac.host, root.path)
-            sections.append((Bookmarks.detail(root.path), tree(mac.found?[root.path] ?? [], under: root.path)))
-        }
-    }
-
     /// 場所の候補: ブックマーク・最近・探すフォルダのホストと、ペアリングした Mac。
     private func knownHosts() -> [String] {
         let store = Bookmarks.shared
@@ -407,12 +398,10 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             }
             let paired = PairedMacs.shared.macs.first { $0.host == host }
             let mac = paired?.repositories ?? []
-            let macRoots = paired?.scanRoots ?? []
-            if let paired { addMacScanSections(paired) }
             var seen = Set<String>()
             let others = (store.items.map(\.path) + store.recent.map(\.path) + mac).filter { path in
                 (Self.host(path) == host || mac.contains(path)) && seen.insert(path).inserted
-                    && !(roots + macRoots).contains { Self.isUnder(path, $0.path) }
+                    && !roots.contains { Self.isUnder(path, $0.path) }
             }
             let folders = Dictionary(grouping: others) { ((URL(string: $0)?.path ?? $0) as NSString).deletingLastPathComponent }
             for folder in folders.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
@@ -454,7 +443,6 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         groupSections = [:]
         favoritesSection = nil
         macSections = [:]
-        macScanSections = [:]
         if case .group(let group) = scope, !store.groups.contains(group) { scope = .all }
         if query.isEmpty, scope != .all {
             scanSections = [:]
@@ -479,7 +467,6 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                     : mac.failure != nil ? L("%@ (unreachable)", mac.host) : mac.host
                 macSections[sections.count] = mac.host
                 sections.append((title, mac.repositories.filter { store.bookmark($0) == nil }))
-                addMacScanSections(mac)
             }
             // 探すフォルダは、見つからなくても節を出す（探している・探せなかったことを下に書く）。
             scanSections = [:]
@@ -490,8 +477,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         } else {
             scanSections = [:]
             let macs = PairedMacs.shared.macs
-            let scanned = (store.scanRoots.flatMap { store.found[$0.path] ?? [] } + macs.flatMap(\.repositories)
-                + macs.flatMap { $0.found?.values.flatMap { $0 } ?? [] })
+            let scanned = (store.scanRoots.flatMap { store.found[$0.path] ?? [] } + macs.flatMap(\.repositories))
                 .filter { store.bookmark($0) == nil && !recent.contains($0) }
             let found = (bookmarks + recent + Array(Set(scanned))).compactMap { path -> (String, Int)? in
                 if let s = Bookmarks.score(query, in: store.displayName(path).lowercased()) { return (path, s + 1000) }
@@ -500,7 +486,7 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
             sections = [("Results", found.sorted { $0.1 > $1.1 }.map(\.0))]
         }
         table.reloadData()
-        let empty = sections.isEmpty || (scanSections.isEmpty && macScanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty))
+        let empty = sections.isEmpty || (scanSections.isEmpty && sections.allSatisfy(\.paths.isEmpty))
         table.backgroundView = !empty ? nil : query.isEmpty && PairedMacs.shared.macs.isEmpty ? pairingInvite()
             : emptyLabel(query.isEmpty ? "Repositories you open and bookmark are listed here." : L("No Matches"))
     }
@@ -650,16 +636,6 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
         if let host = macSections[section] {
             return PairedMacs.shared.macs.first { $0.host == host }?.failure.map { L("Couldn’t read the repositories: %@", $0) }
         }
-        if let (host, root) = macScanSections[section] {
-            let macs = PairedMacs.shared
-            guard let mac = macs.macs.first(where: { $0.host == host }) else { return nil }
-            let scanning = macs.isScanning(host) || macs.isReading(host)
-            if let error = mac.scanErrors?[root] { return error }
-            guard let found = mac.found?[root] else { return scanning ? L("Searching…") : nil }
-            let depth = mac.scanRoots?.first { $0.path == root }?.depth ?? 3
-            return (found.isEmpty ? L("No repositories") : L("%ld repositories", found.count))
-                + (depth == 1 ? L(" directly in the folder") : L(" up to %ld levels below the folder", depth)) + (scanning ? L(" · Searching…") : "")
-        }
         guard let root = scanSections[section] else { return nil }
         let store = Bookmarks.shared
         if let error = store.scanErrors[root] { return error }
@@ -677,19 +653,6 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
                 UIAction(title: L("Delete Group"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                     Bookmarks.shared.removeGroup(group)
                 },
-            ]))
-        }
-        if let (host, root) = macScanSections[section] {
-            // Mac の探すフォルダ。深さは Mac の設定を変える（外すのは Mac で）。
-            let depth = PairedMacs.shared.macs.first { $0.host == host }?.scanRoots?.first { $0.path == root }?.depth ?? 3
-            return header(Bookmarks.detail(root), menu: UIMenu(children: [
-                UIAction(title: L("Scan Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in PairedMacs.shared.refresh(host) },
-                UIMenu(title: "Depth", image: UIImage(systemName: "arrow.down.to.line"), children: (1...6).map { n in
-                    UIAction(title: n == 1 ? "1 level" : L("%ld levels", Int(n)), state: n == depth ? .on : .off) { _ in
-                        PairedMacs.shared.setDepth(n, of: root, on: host)
-                    }
-                }),
-                UIAction(title: "Copy Location", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = root },
             ]))
         }
         guard let root = scanSections[section] else { return nil }
@@ -978,6 +941,8 @@ final class ConnectViewController: UIViewController, UITableViewDataSource, UITa
 final class Session: @unchecked Sendable {
     static let shared = Session()
     private var native: NativeSSH?
+    /// ペアリングした Mac ごとの SSH（鍵が違う）。
+    private var paired: [String: NativeSSH] = [:]
     private let lock = NSLock()
 
     private var support: URL {
@@ -1006,11 +971,36 @@ final class Session: @unchecked Sendable {
         return made
     }
 
+    /// `location` につなぐ SSH。ペアリングした Mac には、その Mac だけの鍵を使う。
+    func ssh(for location: String) throws -> NativeSSH {
+        // 前の版は、Mac から見た SSH 先を Mac を中継して開いた。門番は中継しない。
+        guard SSHHosts.splitVia(location).via.isEmpty else {
+            throw AmonhenError(description: L("A paired Mac no longer connects to its SSH hosts for this device. On the Mac, allow the host for this device (Settings > Git > iPhone & iPad), then open the repository from the host’s list."))
+        }
+        guard let (host, on) = PairedMacs.gate(for: location) else { return try ssh() }
+        guard on else {
+            throw AmonhenError(description: L("This Mac was paired with an earlier version of Amon Hen. Pair with it again (+ > Pair with a Mac…)."))
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if let made = paired[host] { return made }
+        let made = try NativeSSH(key: DeviceKeys.privateKeys(pairedWith: host), knownHosts: support.appendingPathComponent("known_hosts"), user: "git")
+        paired[host] = made
+        return made
+    }
+
+    /// ペアリングし直した・外した Mac の SSH を捨てる（開いているリポジトリは、閉じるまで前のものを持つ）。
+    func forgetConnection(pairedWith host: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        paired[host] = nil
+    }
+
     /// SSH 先につなげるかを試す（リポジトリなしでエンジンを動かす。最近の一覧には加えず、エンジンを送る確認もしない）。
     func check(_ location: String) throws -> Repository {
         let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
         do {
-            return try Repository(location: location, ssh: ssh(), daemons: engines, hostOptions: Self.hostOptions(for: location))
+            return try Repository(location: location, ssh: ssh(for: location), daemons: engines, hostOptions: Self.hostOptions(for: location))
         } catch {
             let message = "\(error)"
             guard let marker = message.range(of: "[amonhen:send-engine ") else { throw error }
@@ -1023,7 +1013,7 @@ final class Session: @unchecked Sendable {
         let cache = HistoryCache.directory
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let attempt = { (options: String?) in
-            let repository = try Repository(location: location, ssh: self.ssh(), daemons: engines, cacheDirectory: cache, hostOptions: options)
+            let repository = try Repository(location: location, ssh: self.ssh(for: location), daemons: engines, cacheDirectory: cache, hostOptions: options)
             // 開けたものを最近の一覧の先頭に（worktree を開いたとき・Reconnect も）。
             DispatchQueue.main.async { Bookmarks.shared.opened(location) }
             return repository
@@ -1031,11 +1021,11 @@ final class Session: @unchecked Sendable {
         return try withEngineConsent(location, attempt)
     }
 
-    /// ペアリングした Mac の、ブックマーク・探すフォルダ・最近開いたもの（`amonhen places` の JSON）。
+    /// ペアリングした Mac で、この端末に許されたリポジトリ（`amonhen places` と同じ形の JSON）。
     func places(_ location: String) throws -> Data {
         let engines = Bundle.main.bundleURL.appendingPathComponent("Engines").path
         return try withEngineConsent(location) { options in
-            try self.ssh().places(location: location, daemons: engines, hostOptions: options)
+            try self.ssh(for: location).places(location: location, daemons: engines, hostOptions: options)
         }
     }
 
@@ -1076,6 +1066,8 @@ final class Session: @unchecked Sendable {
     /// ログインシェルの環境で動かすか、送ってよいと答えたエンジン（`sendEngine` の SSH 先の分だけ）。中継する場所
     /// （`?via=`）なら、中継の Mac の選択を `via` に入れる。何もなければ nil。
     static func hostOptions(for location: String, sendEngine: EngineConsent? = nil) -> String? {
+        // ペアリングした Mac では、Mac の門番（Mac にあるエンジン）しか動かない。
+        if PairedMacs.gate(for: location) != nil { return #"{"paired":true}"# }
         let parts = location.components(separatedBy: "?via=")
         let relayed = parts.count == 2
         guard var options = options(for: parts[0], sendEngine: sendEngine, onlyFor: relayed) else { return nil }
