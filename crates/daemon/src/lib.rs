@@ -8,6 +8,7 @@
 //! `amonhend --serve [<socket>]`: 手元に常駐し、アプリ・CLI・VSCode 拡張がソケットでつなぐ共有の daemon（`serve`）。
 //! `amonhend --socket`: そのソケットの場所を出す。
 
+pub mod paired;
 mod serve;
 
 use amonhen_model::tr;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 use amonhen_backend_gix::GixBackend;
 use amonhen_model::GitBackend;
-use amonhen_remote::{Notification, Server};
+use amonhen_remote::{Guard, Notification, Server};
 
 /// daemon としての起動か（`--stdio`・`--serve`・`--socket` で始まる引数、または `amonhend` という名前）。
 pub fn is_daemon(argv0: &str, args: &[String]) -> bool {
@@ -117,8 +118,16 @@ fn stdio(repo: Option<&str>) -> amonhen_model::Result<()> {
     // `~/…` は、このエンジンがホームから読む（Windows のシェルは展開しない）。
     let backend: Arc<dyn GitBackend> =
         Arc::new(GixBackend::open(amonhen_backend_cli::expand_home(repo))?);
+    serve_stdio(backend, None)
+}
+
+/// 標準入出力の要求に、相手が閉じるまで答える。`guard` があれば、通すものを決める（ペアリングした端末）。
+fn serve_stdio(backend: Arc<dyn GitBackend>, guard: Option<Guard>) -> amonhen_model::Result<()> {
     // 標準出力は応答だけに使う（ログは標準エラーへ）。
-    let server = Server::new(backend.clone(), std::io::stdout());
+    let mut server = Server::new(backend.clone(), std::io::stdout());
+    if let Some(guard) = guard {
+        server = server.with_guard(guard);
+    }
     let notify = server.notifier();
     // リポジトリの変化を手元に知らせる（監視できなくても、要求には答える）。
     let _watcher = match amonhen_watch::Watcher::new(backend.paths(), move |changes| {

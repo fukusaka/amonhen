@@ -3,11 +3,12 @@
 //! `cargo run -p amonhen-ssh --example open -- ssh://user@host/path/to/repo <engine>`
 //!
 //! 鍵は環境変数 `AMONHEN_KEY` の秘密鍵のファイル（なければ ssh-agent）、SSH 先の鍵は `~/.ssh/known_hosts` で確かめる。`<engine>` は SSH 先と同じ OS と CPU の
-//! エンジン（手元と同じなら `target/debug/amonhen`）。送る前に聞かず、送る。
+//! エンジン（手元と同じなら `target/debug/amonhen`）。送る前に聞かず、送る。`AMONHEN_PAIRED=1` なら、ペアリングした端末として
+//! 門番（鍵の行の `command=`）につなぐ。
 
 use std::time::Instant;
 
-use amonhen_remote::ssh::{self, Daemons, Target};
+use amonhen_remote::ssh::{self, Daemons, HostOptions, Target};
 use amonhen_ssh::{Auth, NativeSsh};
 
 fn main() -> amonhen_model::Result<()> {
@@ -40,8 +41,12 @@ fn main() -> amonhen_model::Result<()> {
         remote_engine: None,
         push: Some(true),
     };
+    let options = HostOptions {
+        paired: std::env::var_os("AMONHEN_PAIRED").is_some(),
+        ..Default::default()
+    };
     let started = Instant::now();
-    let conn = ssh::connect_with(&native, &target, &daemons, &Default::default())?;
+    let conn = ssh::connect_with(&native, &target, &daemons, &options)?;
     println!(
         "connected in {:?}: {}",
         started.elapsed(),

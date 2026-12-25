@@ -125,7 +125,7 @@ final class Bookmarks {
                         root.path,
                         refused: "Amon Hen didn’t send its engine to %@, so the folder can’t be scanned. Scan again to be asked again, or install amonhen on the host’s PATH."
                     ) { options in
-                        try Session.shared.ssh().findRepositories(
+                        try Session.shared.ssh(for: root.path).findRepositories(
                             location: root.path, depth: root.depth, excludes: root.excludes, daemons: engines, hostOptions: options)
                     }
                 }

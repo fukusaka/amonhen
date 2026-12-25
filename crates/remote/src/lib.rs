@@ -6,6 +6,7 @@ mod client;
 pub mod endpoint;
 pub mod engines;
 pub mod frame;
+mod guard;
 pub mod local;
 pub mod location;
 mod server;
@@ -17,5 +18,6 @@ mod windows_host;
 pub mod wire;
 
 pub use client::{Connection, RemoteBackend};
-pub use server::{Host, SearchCache, Server};
+pub use guard::Guard;
+pub use server::{Host, SearchCache, Server, refuse};
 pub use wire::{BUILD_ID, BUILD_MARK, Notification};

@@ -1447,12 +1447,24 @@ impl Operations for Git {
                 .collect());
         }
         // `--show-scope` は git 2.26 から。それより前は場所ごとに読む（ファイルがなければ読めないので、空とみなす）。
-        let mut entries = Vec::new();
-        for scope in ["system", "global", "local"] {
+        // 場所を決めて読むと、`--includes` がなければ `include` をたどらない。
+        let mut entries: Vec<ConfigEntry> = Vec::new();
+        for scope in ["system", "global", "local", "worktree"] {
+            // 作業ツリーごとの設定を使わないリポジトリの `--worktree` は、`--local` と同じものを答える。
+            if scope == "worktree"
+                && !entries.iter().any(|e| {
+                    e.key == "extensions.worktreeconfig"
+                        && !["false", "no", "off", "0"]
+                            .contains(&e.value.to_ascii_lowercase().as_str())
+                })
+            {
+                continue;
+            }
             let Ok(out) = self.read(&[
                 "config",
                 "--list",
                 "--show-origin",
+                "--includes",
                 "-z",
                 &format!("--{scope}"),
             ]) else {

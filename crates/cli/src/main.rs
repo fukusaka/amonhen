@@ -22,6 +22,7 @@
 
 mod archive;
 mod bundle;
+mod devices;
 mod graph;
 mod install;
 mod open;
@@ -78,6 +79,9 @@ usage: amonhen [<path>]
        amonhen engine   (the engine to start as the shared daemon)
        amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)
        amonhen places   (this machine's bookmarks, folders to scan and recent repositories as JSON; used by paired devices)
+       amonhen devices [list [--json] | name <key fingerprint> <name> | allow [--scripts] <key fingerprint> <path> | revoke <key fingerprint> [<path>]]   (repositories paired devices can open on this machine)
+       amonhen devices host [add <key fingerprint> <ssh://host> | remove <key fingerprint> <ssh://host>]   (SSH hosts a paired device connects to directly)
+       amonhen devices --host <ssh://host> status | install [--send-engine] | list | name | allow | revoke …   (the same on an SSH host; install puts the engine paired devices use there)
        amonhen places set-depth <folder> <depth>   (how deep a folder to scan is scanned, 1 to 6; used by paired devices)
        amonhen --version
        amonhen --serve [<socket>] | --stdio <repo> | --socket   (runs as a daemon; used by FEs and SSH hosts)
@@ -167,6 +171,10 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         });
     }
+    // ペアリングした端末の鍵の行（`authorized_keys` の `command=`）から、sshd が起動する。隠した命令。
+    if args.first().map(String::as_str) == Some("paired") {
+        return ExitCode::from(amonhen_daemon::paired::run(&args[1..]) as u8);
+    }
     // SSH 先にエンジンを送ってよい（聞かずに）。どの命令にも付けられる。
     if let Some(i) = args
         .iter()
@@ -203,6 +211,7 @@ fn main() -> ExitCode {
         Some("apply") => patch::apply(&args[1..]),
         Some("find-repositories") => find_repositories(&args[1..]),
         Some("places") => places(&args[1..]),
+        Some("devices") => devices::devices(&args[1..]),
         Some("daemon") => daemon(&args[1..]),
         Some("install") => install::install(&args[1..]),
         Some("engine") => install::engine(&args[1..]),

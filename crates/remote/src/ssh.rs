@@ -27,6 +27,13 @@ use crate::windows_host::{self, Shell};
 
 use crate::Connection;
 
+pub mod paired_host;
+
+/// ペアリングした端末の鍵でつないだときの、SSH のコマンドの先頭（`amonhen-paired open "…"`）。その鍵の行の
+/// `command=` が起動する門番（`amonhen paired`）が読む。この名前のプログラムはないので、`command=` のない行で
+/// つながっても何も動かない。
+pub const PAIRED: &str = "amonhen-paired";
+
 /// `ssh://[user@]host[:port]/path` を分けたもの。終わりに `?via=[user@]relay[:port]` があれば、`relay`（ペアリング
 /// した Mac など）を中継して `host` につなぐ（OpenSSH の `-J` にあたる。中継の先へは、中継の機械の鍵・agent・
 /// known_hosts でつなぐ）。URL として読んでも、host とパスは先の機械のものになる。
@@ -71,7 +78,8 @@ impl Target {
             }
             _ => (authority, None),
         };
-        if destination.is_empty() {
+        // `-` で始まる名前は、ssh がオプションと読む。
+        if destination.is_empty() || destination.starts_with('-') {
             return Err(tr!("No SSH destination").into());
         }
         Ok(Self {
@@ -190,6 +198,10 @@ pub struct HostOptions {
     /// 中継する機械（`Target::via`）の選択。なければ、送ってよいか（`push`・`send_engine`）だけこちらと同じ。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<Box<HostOptions>>,
+    /// ペアリングした機械か。端末の鍵では、その機械の Amon Hen の門番（`amonhen paired`）しか動かないので、
+    /// エンジンを調べも送りもせず、`PAIRED` の頼みだけを送る。
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paired: bool,
 }
 
 impl HostOptions {
@@ -639,6 +651,7 @@ impl RemoteEngine {
             "configured" => tr!("specified"),
             "installed" => tr!("installed on the SSH host"),
             "present" => tr!("sent earlier"),
+            "paired" => tr!("from the paired machine"),
             _ => tr!("sent now"),
         };
         match self.pushed_bytes {
@@ -856,6 +869,18 @@ fn relayed<'a>(
     Ok(relay.insert(Relay::through(ssh, via, daemons, &via_options)?))
 }
 
+/// ペアリングした機械の門番への頼み（`amonhen-paired <words>`）。ほかの SSH 先への中継はできない。
+fn paired_command(target: &Target, words: &str) -> Result<String> {
+    if target.via.is_some() {
+        return Err(tr!(
+            "A paired machine doesn’t connect to other SSH hosts. Connect to {host} directly",
+            host = target.authority()
+        )
+        .into());
+    }
+    Ok(format!("{PAIRED} {words}"))
+}
+
 /// `connect` の、SSH の手段（`Transport`）を選べる形。
 pub fn connect_with(
     ssh: &dyn Transport,
@@ -863,6 +888,29 @@ pub fn connect_with(
     daemons: &Daemons,
     options: &HostOptions,
 ) -> Result<Arc<Connection>> {
+    if options.paired || options.via.as_ref().is_some_and(|v| v.paired) {
+        // `/~/x` はホームから。
+        let path = match target.path.strip_prefix("/~") {
+            Some(rest) => format!("~{rest}"),
+            None => target.path.clone(),
+        };
+        let command = paired_command(target, &format!("open {}", serde_json::to_string(&path)?))?;
+        let slot = SharedSlot::take(&destination_key(target));
+        let conn = ssh.open(target, &command, slot.is_some())?;
+        if let Some(slot) = slot {
+            conn.hold(Box::new(slot));
+        }
+        conn.set_ssh_engine(
+            target.authority(),
+            RemoteEngine {
+                path: "amonhen".into(),
+                source: "paired",
+                pushed_bytes: None,
+                windows: None,
+            },
+        );
+        return Ok(conn);
+    }
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
@@ -929,6 +977,13 @@ pub fn find_repositories_with(
     depth: u32,
     excludes: &[String],
 ) -> Result<Vec<String>> {
+    // 開いてよいリポジトリは `places` にある。フォルダは探せない。
+    if options.paired || options.via.as_ref().is_some_and(|v| v.paired) {
+        return Err(tr!(
+            "This isn’t available from a paired device. Do it on the machine with the repository"
+        )
+        .into());
+    }
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
@@ -1025,6 +1080,16 @@ fn places_command_with(
     options: &HostOptions,
     args: &[&str],
 ) -> Result<String> {
+    if options.paired || options.via.as_ref().is_some_and(|v| v.paired) {
+        if !args.is_empty() {
+            return Err(tr!(
+                "This isn’t available from a paired device. Do it on the machine with the repository"
+            )
+            .into());
+        }
+        let command = paired_command(target, "places")?;
+        return run_command(ssh, target, &command, None, Some(SHORT_COMMAND_LIMIT));
+    }
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
     let engine = prepare(ssh, target, daemons, options)?;
@@ -1384,6 +1449,7 @@ mod host_options_tests {
     #[test]
     fn host_options_round_trip_through_json() {
         let options = HostOptions {
+            paired: false,
             engine: Some("sent".into()),
             push: Some(false),
             login_shell: Some(true),
