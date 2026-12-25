@@ -2679,3 +2679,20 @@
 "Unknown AI command: {program}" = "知らない AI のコマンドです: {program}";
 "The depth is a number from 1 to 6: {depth}" = "深さは 1〜6 の数です: {depth}";
 "Not a folder to scan: {folder}" = "探すフォルダではありません: {folder}";
+
+/* ペアリングした端末 */
+"The list of paired devices ({path}) is broken" = "ペアリングした端末の一覧（{path}）が壊れています";
+"Not the fingerprint of a key: {id}" = "鍵の指紋ではありません: {id}";
+"This key can only open repositories in Amon Hen" = "この鍵でできるのは、Amon Hen でリポジトリを開くことだけです";
+"This device isn’t allowed to open {path}. Allow it in Amon Hen on the machine with the repository" = "この端末は {path} を開くことを許可されていません。リポジトリのある機械の Amon Hen で許可してください";
+"Access to this repository was changed on the machine with it" = "リポジトリのある機械で、このリポジトリの許可が変わりました";
+"{path} contains {place}, so a paired device can’t open it: it could change what it’s allowed to do" = "{path} の中に {place} があるので、ペアリングした端末には許可できません。端末が自分の許可を書き換えられてしまいます";
+"The path isn’t UTF-8: {path}" = "パスが UTF-8 ではありません: {path}";
+"Rewriting across a merge isn’t available from a paired device. Do it on the machine with the repository" = "ペアリングした端末からは、マージをまたぐ書き換えはできません。リポジトリのある機械で行ってください";
+"This repository has a {hook} hook, and running scripts isn’t allowed for this device. Allow it for the repository in Amon Hen on the machine with the repository, or do this there" = "このリポジトリには {hook} フックがあり、この端末にはスクリプトの実行が許可されていません。リポジトリのある機械の Amon Hen で許可するか、その機械で行ってください";
+"This isn’t available from a paired device. Do it on the machine with the repository" = "ペアリングした端末からはできません。リポジトリのある機械で行ってください";
+"This repository’s git settings can run a script in it ({what}), and running scripts isn’t allowed for this device. Allow it for the repository in Amon Hen on the machine with the repository" = "このリポジトリの git の設定は、中のスクリプトを動かすことがあり（{what}）、この端末にはスクリプトの実行が許可されていません。リポジトリのある機械の Amon Hen で許可してください";
+"No such remote: {name}" = "リモートがありません: {name}";
+"from the paired machine" = "ペアリングした機械のもの";
+"A paired machine doesn’t connect to other SSH hosts. Connect to {host} directly" = "ペアリングした機械は、ほかの SSH 先にはつなぎません。{host} に直接つないでください";
+" (scripts allowed)" = "（スクリプトを許可）";

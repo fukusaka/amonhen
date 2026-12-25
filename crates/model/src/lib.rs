@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod mailmap;
 mod oid;
 mod ops;
+pub mod paired;
 pub mod process;
 mod range_diff;
 pub mod recent;

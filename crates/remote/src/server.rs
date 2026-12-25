@@ -12,6 +12,7 @@ use amonhen_model::{GitBackend, Oid, Result};
 use serde::Serialize;
 
 use crate::frame::{self, Kind};
+use crate::guard::{Admission, Guard};
 use crate::wire::{
     BUILD_ID, Bytes, CommitTextWire, GraphWire, HELLO_VERSION, Hello, Notification, Op, Request,
 };
@@ -72,6 +73,8 @@ pub struct Server {
     language: Arc<AtomicU8>,
     /// 相手（共有の daemon につないだ FE）の環境。要求で動かす git・ssh に渡す。
     client_env: Arc<std::sync::RwLock<Arc<amonhen_model::process::ClientEnv>>>,
+    /// ペアリングした端末からの要求なら、通すものを決める門番。
+    guard: Option<Arc<Guard>>,
 }
 
 impl Server {
@@ -85,6 +88,7 @@ impl Server {
             host: None,
             language: Arc::new(AtomicU8::new(i18n::current() as u8)),
             client_env: Arc::default(),
+            guard: None,
         }
     }
 
@@ -109,6 +113,12 @@ impl Server {
     /// 要求で動かす git・ssh に、つないだ FE の環境を渡す（`amonhen_model::process::with_client_env`）。
     pub fn with_client_env(mut self, env: amonhen_model::process::ClientEnv) -> Self {
         self.client_env = Arc::new(std::sync::RwLock::new(Arc::new(env)));
+        self
+    }
+
+    /// 要求を門番に通す（ペアリングした端末からのつながり）。
+    pub fn with_guard(mut self, guard: Guard) -> Self {
+        self.guard = Some(Arc::new(guard));
         self
     }
 
@@ -165,7 +175,10 @@ impl Server {
                     let compress = self.compress;
                     let host = self.host.clone();
                     // 環境の差し替えは、この先の要求から（走っている要求は、始めたときの環境のまま）。
-                    if let Request::Environment(text) = &request {
+                    let guard = self.guard.clone();
+                    if let Request::Environment(text) = &request
+                        && guard.is_none()
+                    {
                         *self.client_env.write().unwrap() =
                             Arc::new(amonhen_model::process::ClientEnv::decode(text));
                         self.reply(f.id, encode(&()));
@@ -174,36 +187,45 @@ impl Server {
                     let client_env = self.client_env.read().unwrap().clone();
                     std::thread::spawn(move || {
                         let result = amonhen_model::process::with_client_env(&client_env, || {
-                            i18n::with(lang, || match (request, &host) {
-                                (Request::PreparedHistory, Some(h)) => h
-                                    .prepared_history()
-                                    .and_then(|p| encode(&Some(share_prepared(p)))),
-                                (Request::Delegate(bytes), Some(h)) => {
-                                    h.delegate(&bytes.0).and_then(|d| encode(&share(d)))
+                            i18n::with(lang, || {
+                                // 通したら、終わるまで `_permit` を持つ。
+                                let _permit = match guard.as_ref().map(|g| g.admit(&request)) {
+                                    None => None,
+                                    Some(Err(e)) => return Err(e),
+                                    Some(Ok(Admission::Reply(reply))) => return Ok(reply),
+                                    Some(Ok(Admission::Run(permit))) => Some(permit),
+                                };
+                                match (request, &host) {
+                                    (Request::PreparedHistory, Some(h)) => h
+                                        .prepared_history()
+                                        .and_then(|p| encode(&Some(share_prepared(p)))),
+                                    (Request::Delegate(bytes), Some(h)) => {
+                                        h.delegate(&bytes.0).and_then(|d| encode(&share(d)))
+                                    }
+                                    (Request::DelegateStream(bytes), Some(h)) => h
+                                        .delegate_stream(
+                                            &bytes.0,
+                                            &|d| {
+                                                if let Ok(payload) = encode(&share(d)) {
+                                                    let mut out = writer.lock().unwrap();
+                                                    let _ = frame::write_with(
+                                                        &mut *out,
+                                                        Kind::Part,
+                                                        f.id,
+                                                        &payload,
+                                                        compress,
+                                                    );
+                                                }
+                                            },
+                                            &|| cancel.load(Ordering::Relaxed),
+                                        )
+                                        .and_then(|d| encode(&share(d))),
+                                    (Request::Delegate(_) | Request::DelegateStream(_), None) => {
+                                        Err(tr!("This daemon doesn’t take delegated work").into())
+                                    }
+                                    (Request::RemoteEngine, Some(h)) => encode(&h.remote_engine()),
+                                    (request, _) => handle(&*backend, &search, request, &cancel),
                                 }
-                                (Request::DelegateStream(bytes), Some(h)) => h
-                                    .delegate_stream(
-                                        &bytes.0,
-                                        &|d| {
-                                            if let Ok(payload) = encode(&share(d)) {
-                                                let mut out = writer.lock().unwrap();
-                                                let _ = frame::write_with(
-                                                    &mut *out,
-                                                    Kind::Part,
-                                                    f.id,
-                                                    &payload,
-                                                    compress,
-                                                );
-                                            }
-                                        },
-                                        &|| cancel.load(Ordering::Relaxed),
-                                    )
-                                    .and_then(|d| encode(&share(d))),
-                                (Request::Delegate(_) | Request::DelegateStream(_), None) => {
-                                    Err(tr!("This daemon doesn’t take delegated work").into())
-                                }
-                                (Request::RemoteEngine, Some(h)) => encode(&h.remote_engine()),
-                                (request, _) => handle(&*backend, &search, request, &cancel),
                             })
                         });
                         cancels.lock().unwrap().remove(&f.id);
@@ -224,6 +246,34 @@ impl Server {
     fn reply(&self, id: u64, result: Result<Vec<u8>>) {
         write_reply(&self.writer, id, result, self.compress);
     }
+}
+
+/// 要求に答えられないことを、相手の挨拶への答えとして伝える（標準エラーは、つなぐ側が読めるとは限らない）。
+/// `reason` は相手の言語で呼ぶ。
+pub fn refuse(
+    mut input: impl Read,
+    mut output: impl Write,
+    reason: impl FnOnce() -> amonhen_model::Error,
+) -> io::Result<()> {
+    while let Some(f) = frame::read(&mut input)? {
+        if !matches!(f.kind, Kind::Request | Kind::LangRequest) {
+            continue;
+        }
+        let body = &f.payload[usize::from(f.kind == Kind::LangRequest).min(f.payload.len())..];
+        let (lang, other) = match postcard::from_bytes(body) {
+            Ok(Request::Hello {
+                language, build, ..
+            }) => (Lang::parse(&language), (build != BUILD_ID).then_some(build)),
+            _ => (i18n::current(), None),
+        };
+        let message = i18n::with(lang, || match other {
+            Some(build) => other_build(&build, BUILD_ID),
+            None => reason().to_string(),
+        });
+        frame::write_with(&mut output, Kind::Err, f.id, message.as_bytes(), true)?;
+        return output.flush();
+    }
+    Ok(())
 }
 
 fn write_reply(writer: &Writer, id: u64, result: Result<Vec<u8>>, compress: bool) {
