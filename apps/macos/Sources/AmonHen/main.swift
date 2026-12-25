@@ -21,6 +21,11 @@ enum Daemon {
         return FileManager.default.isExecutableFile(atPath: helper) ? helper : nil
     }
 
+    /// このアプリと同じビルドのエンジン（ペアリングした端末の鍵の行に書く）。
+    static var bundled: String? {
+        ProcessInfo.processInfo.environment["AMONHEN_DAEMON"] ?? helper ?? Engines.development
+    }
+
     /// `amonhen engine` が選んだもの。
     private static let resolved = OSAllocatedUnfairLock<String?>(initialState: nil)
 

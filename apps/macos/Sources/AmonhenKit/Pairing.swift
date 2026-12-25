@@ -10,17 +10,19 @@ import Security
 /// 読み、QR の使い捨ての秘密を鍵にした TLS（PSK）でつなぐ。QR を見た端末しかつなげない（秘密は 32 バイトの乱数）
 /// ので、番号の照合も SSH 先の鍵の指紋の確認も要らない。
 ///
-/// やりとりは 1 往復: 端末が名前と公開鍵（`Hello`）を送り、Mac は利用者に聞いてから `authorized_keys` に足し、
-/// SSH でつなぐための情報（ユーザー名・ホスト名・ホストの鍵）を返す（`Reply`）。候補のリポジトリは、その後 SSH で
-/// Mac のブックマークを読む（ペアリングの経路では送らない）。
+/// やりとりは 1 往復: 端末が名前と公開鍵（`Hello`）を送り、Mac は利用者が `authorized_keys` に
+/// 鍵の行を足すのを待ち（アプリは書かない）、SSH でつなぐための情報（ユーザー名・ホスト名・ホストの鍵）を返す
+/// （`Reply`）。候補のリポジトリは、その後 SSH で Mac のブックマークを読む（ペアリングの経路では送らない）。
 public enum Pairing {
     public static let serviceType = "_amonhen-pair._tcp"
+    /// QR の版。鍵の行の形（2 から、Mac ごとの鍵と `command=`）が違う版どうしは、ペアリングさせない。
+    static let version = "2"
     /// QR の期限。
     public static let lifetime: TimeInterval = 5 * 60
     /// 端末が Mac を見つけてつなぐまでの時間。
     static let findTimeout: TimeInterval = 20
-    /// 1 回のやりとりの上限（Mac で利用者が答えるのを待つ分を含む）。
-    public static let replyTimeout: TimeInterval = 3 * 60
+    /// 1 回のやりとりの上限（Mac で利用者が鍵の行を足すのを待つ分を含む）。
+    public static let replyTimeout: TimeInterval = 10 * 60
 
     /// QR の中身（`amonhen-pair:` の URL）。
     public struct Invitation: Equatable, Sendable {
@@ -55,7 +57,7 @@ public enum Pairing {
         public var url: String {
             var c = URLComponents()
             c.scheme = "amonhen-pair"
-            c.path = "1"
+            c.path = version
             c.queryItems = [
                 URLQueryItem(name: "n", value: service),
                 URLQueryItem(name: "h", value: host),
@@ -69,7 +71,7 @@ public enum Pairing {
 
         /// QR から読んだ URL。形が違えば nil。
         public init?(url: String) {
-            guard let c = URLComponents(string: url), c.scheme == "amonhen-pair", c.path == "1" else { return nil }
+            guard let c = URLComponents(string: url), c.scheme == "amonhen-pair", c.path == version else { return nil }
             func value(_ name: String) -> String? { c.queryItems?.first { $0.name == name }?.value }
             guard let service = value("n"), !service.isEmpty,
                   let host = value("h"), !host.isEmpty,
@@ -258,7 +260,7 @@ public enum Pairing {
 
     // MARK: - Mac の側
 
-    /// QR を出している間だけ待つ。端末が来たら `answer` で答えを決める（利用者に聞く・鍵を足す）。1 回答えたら終わる。
+    /// QR を出している間だけ待つ。端末が来たら `answer` で答えを決める（利用者が鍵を足すのを待つ）。1 回答えたら終わる。
     public final class Listener: @unchecked Sendable {
         public let invitation: Invitation
         private let listener: NWListener
@@ -267,10 +269,11 @@ public enum Pairing {
         private var finished = false
 
         /// `answer` は端末ごとに呼ぶ（その間ほかの端末は断る）。`done` は答えを送り終えたとき（受け入れたら
-        /// 待つのをやめる）。
+        /// 待つのをやめる）。`gone` は、端末の名前と鍵を受け取った後、答えが届く前に端末が切ったとき。
         public init(invitation: Invitation,
                     answer: @escaping @Sendable (Hello) async -> Reply,
                     done: @escaping @Sendable (Hello, Reply) -> Void,
+                    gone: @escaping @Sendable () -> Void = {},
                     failed: @escaping @Sendable (String) -> Void) throws {
             self.invitation = invitation
             listener = try NWListener(using: Pairing.parameters(secret: invitation.secret))
@@ -284,10 +287,20 @@ public enum Pairing {
                 self.busy = true
                 Task {
                     defer { self.queue.async { self.busy = false } }
+                    // 端末が切ったのを見るのは、答えを送り始めるまで。その後は、送れなかったときだけ知らせる。
+                    let settled = Once()
+                    var asked = false
                     do {
                         try await Pairing.ready(connection, queue: self.queue)
                         let hello = try await Pairing.receive(Hello.self, on: connection)
+                        asked = true
+                        // 端末はもう何も送らないので、次に届くのは切れた知らせだけ。
+                        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, complete, error in
+                            if complete || error != nil { settled.run(gone) }
+                        }
                         let reply = await answer(hello)
+                        // 送る前に区切る（端末は答えを読むとすぐ切る。それを、待つのをやめたと取らない）。
+                        settled.run {}
                         try await Pairing.send(reply, on: connection)
                         if reply.accepted { self.queue.async { self.finished = true } }
                         // 端末が読み終えるまで少し待ってから閉じる。
@@ -296,6 +309,7 @@ public enum Pairing {
                         done(hello, reply)
                     } catch {
                         connection.cancel()
+                        if asked { gone() }
                     }
                 }
             }
