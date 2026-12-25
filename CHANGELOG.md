@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.4.3] - 2026-12-25
+
+A paired iPhone or iPad can now open only the repositories you allow for it, on the Mac and on the Mac's SSH hosts,
+which it connects to directly. Pairing no longer changes `~/.ssh/authorized_keys`: it shows you the lines to add.
+Devices paired before must be paired again.
 
 #### Changed
 
