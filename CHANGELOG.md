@@ -7,6 +7,28 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Changed
+
+- iOS, macOS: A paired iPhone or iPad can open only the repositories you allow for it on the Mac, in Settings > Git >
+  iPhone & iPad or with `amonhen devices`. It can't run other commands, and hooks and other scripts stay off until you
+  allow them for a repository. Devices paired before must be paired again.
+- iOS, macOS: Removing a device on the Mac closes its open connections.
+- iOS: A device uses separate keys for each paired Mac, and runs the Mac's own engine instead of sending one.
+- iOS, macOS: A paired device can open repositories on the Mac's SSH hosts too, connecting to them directly. Allow a host
+  and its repositories in Settings > Git > iPhone & iPad; the same limits apply there.
+- macOS: Pairing no longer changes `~/.ssh/authorized_keys`. The window shows the lines and a command to add them
+  yourself, and removing a device shows the lines to delete.
+
+#### Removed
+
+- iOS: Opening the Mac's SSH hosts through a paired Mac. The device now connects to them directly.
+
+#### Fixed
+
+- macOS: Pairing a second device with the same name no longer replaces the first one's keys.
+
 ### [0.4.2] - 2026-12-20
 
 A fix for GTK4: All Files in Working Copy no longer lists a file twice when it was removed with `git rm --cached` and
