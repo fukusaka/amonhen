@@ -450,6 +450,21 @@ fn settings_that_run_a_script_in_the_repository_are_refused() {
     }
 }
 
+/// 作業ツリーごとの設定（`config.worktree`）も見る。
+#[test]
+fn settings_of_a_worktree_are_checked() {
+    let m = Machine::new();
+    let repo = m.repository("r");
+    m.git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+    m.git(
+        &repo,
+        &["config", "--worktree", "core.fsmonitor", ".git-watch/hook"],
+    );
+    m.allow(&repo);
+    let opened = m.open(repo.to_str().unwrap()).and_then(|r| r.status());
+    assert!(error(opened).contains("core.fsmonitor"));
+}
+
 #[test]
 fn places_holding_the_keys_cannot_be_allowed() {
     let m = Machine::new();

@@ -28,6 +28,7 @@ becomes the GitHub Release notes.
 #### Fixed
 
 - macOS: Pairing a second device with the same name no longer replaces the first one's keys.
+- Git settings from included files and from `config.worktree` are no longer missing with git older than 2.26.
 
 ### [0.4.2] - 2026-12-20
 
