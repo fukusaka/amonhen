@@ -267,7 +267,7 @@ impl State {
         let data = text.as_bytes();
         let lines = conflict::line_ranges(data).len();
         let start = conflict::parse(data).get(self.selected)?.lines.start;
-        (lines > 0).then(|| start as f64 / lines as f64)
+        (lines > 0).then_some(start as f64 / lines as f64)
     }
 
     pub fn step(&mut self, forward: bool) {
