@@ -201,6 +201,7 @@ struct GitSettings: View {
                 if selected == Self.local { Text(L("iPhone & iPad")).tag(HostPage.devices) }
             }
             .listStyle(.sidebar)
+            .settingsList()
             .disabled(selected == nil)
             if selected == Self.local {
                 Text("git \(local?.gitVersion ?? "?") · \(L("Local"))")
