@@ -1134,11 +1134,18 @@ enum SettingsFits {
     /// タブごとの、最後に届いた中身の高さと見えている高さ。見えている高さは、そのあと窓の高さを変えるまで正しい
     /// （窓の高さを変えると、Form がまた知らせる）。
     static var fits: [String: SettingsFit] = [:]
+    /// Form の横に並べた一覧の高さ（Settings > Git のページの一覧）。Form が短くても、一覧の行が隠れないようにする。
+    static var lists: [String: SettingsFit] = [:]
     /// 届いたら呼ぶ（窓ができてから入れる）。
     static var onChange: ((String) -> Void)?
 
     static func report(tab: String, _ fit: SettingsFit) {
         fits[tab] = fit
+        onChange?(tab)
+    }
+
+    static func report(tab: String, list: SettingsFit) {
+        lists[tab] = list
         onChange?(tab)
     }
 }
@@ -1155,6 +1162,25 @@ private struct SettingsFormHeight: ViewModifier {
                     visible: geometry.containerSize.height)
             } action: { _, fit in
                 SettingsFits.report(tab: tab, fit)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Form の横の一覧: 行がすべて見える高さを窓に知らせる。
+private struct SettingsListHeight: ViewModifier {
+    @Environment(\.settingsTab) private var tab
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *), let tab {
+            content.onScrollGeometryChange(for: SettingsFit.self) { geometry in
+                SettingsFit(
+                    needed: geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                    visible: geometry.containerSize.height)
+            } action: { _, fit in
+                SettingsFits.report(tab: tab, list: fit)
             }
         } else {
             content
@@ -1182,6 +1208,11 @@ extension View {
     /// 設定の窓で、このページの高さを `height` にする（中身の高さが決まらない表のページ）。
     func settingsFixedHeight(_ height: CGFloat) -> some View {
         modifier(SettingsFixedHeight(height: height))
+    }
+
+    /// Form の横の一覧の行がすべて見えるように、窓の高さを合わせる。
+    func settingsList() -> some View {
+        modifier(SettingsListHeight())
     }
 
     /// 設定の画面の Form の見た目（grouped）と、窓の高さを中身に合わせる知らせ。
@@ -1279,18 +1310,22 @@ final class SettingsWindowController: NSWindowController {
     private func applyFit(animate: Bool) {
         guard let window, let tab = selectedTab, let fit = SettingsFits.fits[tab] else { return }
         let current = window.contentLayoutRect.height
-        // Form の外の高さ（タブの中の帯や説明）は、窓の中身の高さ − Form の見えている高さ。
-        let chrome = current - fit.visible
+        // Form の外の高さ（タブの中の帯や説明）は、窓の中身の高さ − Form の見えている高さ。横の一覧も同じように数え、
+        // 高いほうに合わせる。
+        let list = SettingsFits.lists[tab]
+        let wanted = max(fit.needed + current - fit.visible, list.map { $0.needed + current - $0.visible } ?? 0)
+        // 合わせ直しを数えるときの、中身の高さ。
+        let needed = fit.needed + (list?.needed ?? 0)
         // 窓の枠とツールバーの分。
         let frameExtra = window.frame.height - current
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
-        var height = max(200, min((fit.needed + chrome).rounded(.up), screen - frameExtra))
+        var height = max(200, min(wanted.rounded(.up), screen - frameExtra))
         if abs(height - current) >= 1 {
-            if let fitted, fitted.tab == tab, fitted.needed == fit.needed {
+            if let fitted, fitted.tab == tab, fitted.needed == needed {
                 // 同じ中身の高さで 2 回合わせたら、今の高さのままにする（足りなければ中でスクロールする）。
-                if fitted.count < 2 { self.fitted = (tab, fit.needed, fitted.count + 1) } else { height = current }
+                if fitted.count < 2 { self.fitted = (tab, needed, fitted.count + 1) } else { height = current }
             } else {
-                fitted = (tab, fit.needed, 1)
+                fitted = (tab, needed, 1)
             }
         }
         window.contentMinSize = NSSize(width: Self.minimumWidth, height: height)

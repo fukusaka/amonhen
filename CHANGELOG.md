@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- macOS: Settings > Git > Programs is no longer cut off at the left and right of the window.
+- macOS: Settings > Git is always tall enough to show its whole list of pages, down to iPhone & iPad.
+
 ### [0.4.3] - 2026-12-25
 
 A paired iPhone or iPad can now open only the repositories you allow for it, on the Mac and on the Mac's SSH hosts,

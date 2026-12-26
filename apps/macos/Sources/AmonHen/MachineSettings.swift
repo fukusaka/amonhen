@@ -238,6 +238,18 @@ struct ProgramPicker: View {
     private static let other = "\u{1}other"
 
     var body: some View {
+        // 中身の幅で、右端を揃える（行ごとに矢印の位置が変わらないように）。入らない長いパスは縮めて省略する。
+        ViewThatFits(in: .horizontal) {
+            picker.fixedSize()
+            picker
+        }
+        // 狭い窓では欄を縮める（幅を決め打ちにすると、設定の窓の最小の幅に入らず左右が切れる）。
+        .frame(minWidth: 160, maxWidth: 340, alignment: .trailing)
+        .help(value.isEmpty ? (candidates.first?.path ?? "") : value)
+        .layoutPriority(1)
+    }
+
+    private var picker: some View {
         Picker("", selection: Binding(get: { value }, set: { picked($0) })) {
             Text(candidates.first.map { L("Automatic (%@)", $0.label) } ?? L("Automatic")).tag("")
             Divider()
@@ -249,10 +261,6 @@ struct ProgramPicker: View {
             Text(L("Other…")).tag(Self.other)
         }
         .labelsHidden()
-        // 中身の幅で、右端を揃える（行ごとに矢印の位置が変わらないように）。
-        .fixedSize()
-        .frame(width: 340, alignment: .trailing)
-        .help(value.isEmpty ? (candidates.first?.path ?? "") : value)
     }
 
     private func picked(_ new: String) {
