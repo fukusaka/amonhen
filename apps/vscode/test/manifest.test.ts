@@ -265,6 +265,11 @@ test('the other rows follow the app’s menus', () => {
   assert.equal(titles.get('amonhen.worktree.edit'), 'Switch to This Worktree');
   assert.equal(titles.get('amonhen.remote.fetch'), 'Fetch');
   assert.equal(titles.get('amonhen.remotes.fetchAll'), 'Fetch All');
+  // すぐ動くものと、選んでから動くものを「…」だけで分けない
+  assert.equal(titles.get('amonhen.submodule.update'), 'Update');
+  assert.equal(titles.get('amonhen.submodule.updateWith'), 'Update with Options…');
+  assert.equal(titles.get('amonhen.submodules.updateAll'), 'Update All Submodules');
+  assert.equal(titles.get('amonhen.submodules.update'), 'Update Submodules with Options…');
 });
 
 // サイドバーだけのコマンドはコマンドパレットに出さない（行を渡さないと何もしない）

@@ -1829,6 +1829,13 @@ First release.
 
 ## VSCode extension
 
+### Unreleased
+
+#### Fixed
+
+- A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with
+  Options….
+
 ### [0.3.2] - 2026-12-19
 
 Start on the Daemon page reconnects the window even after a request failed while the daemon was stopping. The bundled
