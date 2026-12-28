@@ -314,7 +314,7 @@
 "Open" = "開く";
 "Switch to This Repository" = "このリポジトリに切り替える";
 "Open in New Tab" = "新しいタブで開く";
-"Open in New Window" = "新しいウィンドウで開く";
+"Open in New Window" = "新しいウインドウで開く";
 "Open Through the Shared daemon" = "共有の daemon 越しに開く";
 "Share History, the search index and the operation log with the CLI and others" = "History・検索の索引・操作の記録を CLI などと共有する";
 "Fetch (%ld)" = "Fetch（%ld）";
@@ -355,7 +355,7 @@
 
 /* QuickOpen.swift */
 "Open a repository (fuzzy search by name or path)" = "リポジトリを開く（名前・パスであいまいに探す）";
-"⏎ Open in Tab   ⌘⏎ Open in New Window   esc Close" = "⏎ タブで開く　⌘⏎ 新しいウィンドウで開く　esc 閉じる";
+"⏎ Open in Tab   ⌘⏎ Open in New Window   esc Close" = "⏎ タブで開く　⌘⏎ 新しいウインドウで開く　esc 閉じる";
 
 /* Connecting.swift */
 "Couldn’t open %@" = "%@ を開けませんでした";
@@ -444,7 +444,7 @@
 "Fetch automatically" = "自動で Fetch";
 "Never" = "しない";
 "Every %ld minutes" = "%ld 分ごと";
-"These settings are kept in this app only (not written to the git config). The display name appears in windows, tabs and the repository list. Automatic fetch runs only while this repository is open." = "このアプリの中だけの設定（git の設定には書かない）。表示名はウィンドウ・タブ・リポジトリの一覧に出る。自動の fetch は、このリポジトリを開いている間だけ。";
+"These settings are kept in this app only (not written to the git config). The display name appears in windows, tabs and the repository list. Automatic fetch runs only while this repository is open." = "このアプリの中だけの設定（git の設定には書かない）。表示名はウインドウ・タブ・リポジトリの一覧に出る。自動の fetch は、このリポジトリを開いている間だけ。";
 "core.hooksPath (%@) is outside the working tree, so its contents can’t be shown." = "core.hooksPath（%@）は作業ツリーの外なので、中を見られません";
 "Enabled" = "有効";
 "Installed (filter.lfs is set)" = "入っている（filter.lfs が設定されている）";
@@ -558,7 +558,7 @@
 "Current branch only" = "今のブランチだけ";
 "Commits to read per branch" = "ブランチごとに読むコミット";
 "Last %ld" = "直近 %ld 個";
-"Read avatar URLs only once per window" = "アバターの URL はウィンドウを開いて最初の 1 回だけ読む";
+"Read avatar URLs only once per window" = "アバターの URL はウインドウを開いて最初の 1 回だけ読む";
 "After the first read, only the CI status is read (40 KB → 17 KB)." = "2 回目からは CI の状態だけを読む（40 KB → 17 KB）。";
 "Merging" = "マージ";
 "Resolve unambiguous conflicts when the merge editor opens" = "マージエディタを開いたときに、間違えようのないコンフリクトを解く";
@@ -725,7 +725,7 @@
 "Next Conflict" = "次のコンフリクト";
 "Next Conflict (⌥⌘↓)" = "次のコンフリクト（⌥⌘↓）";
 "Resolve all conflicts that fixed rules can solve: both sides are the same, only one side changed (diff3), only whitespace differs, or different words on the same line changed (diff3). You can Undo it." = "決まった規則で解けるコンフリクトをまとめて解く: 両側が同じ、片側だけが変えた（diff3）、空白だけが違う、同じ行の別々の単語を変えた（diff3）。Undo で戻せる";
-"Open in a Separate Window" = "別ウィンドウで開く";
+"Open in a Separate Window" = "別ウインドウで開く";
 "Save & Mark Resolved" = "保存して解決済みにする";
 "Save and mark as resolved (⌘↩)." = "保存して解決済みにする（⌘↩）";
 "Resolved %ld when opened (⌘Z to undo)." = "開いたときに %ld 個を解きました（⌘Z で戻せる）";
@@ -927,7 +927,7 @@
 "Commit as a fixup! of the chosen commit (combine later with rebase -i --autosquash)" = "選んだコミットへの fixup! としてコミットする（後で rebase -i --autosquash でまとめる）";
 "Commit as a squash! of the chosen commit (its message is added when combined)" = "選んだコミットへの squash! としてコミットする（まとめるときにメッセージも足す）";
 "Can’t read: %@" = "読めません: %@";
-"The merge editor is open in a separate window" = "マージエディタを別ウィンドウで開いています";
+"The merge editor is open in a separate window" = "マージエディタを別ウインドウで開いています";
 "Include or exclude the selected lines in the next commit (Space)" = "選んだ行を次のコミットに含める・外す（Space）";
 "Discard the working tree changes and return to the content of the next commit (the index)" = "作業ツリーの変更を捨て、次のコミットに含める内容（index）に戻す";
 "Discard the selected lines’ changes from the working tree (included lines are excluded first)" = "選んだ行の変更を作業ツリーから捨てる（含めている行は先に外す）";
@@ -1491,7 +1491,7 @@
 "all repositories on %@" = "%@ のすべてのリポジトリ";
 "Without the override here: %@" = "ここで上書きしなければ: %@";
 "Where the value comes from" = "値の設定元";
-"Every open repository is fetched at this interval while its window is open." = "開いているすべてのリポジトリを、ウィンドウが開いている間、この間隔で fetch します。";
+"Every open repository is fetched at this interval while its window is open." = "開いているすべてのリポジトリを、ウインドウが開いている間、この間隔で fetch します。";
 "Fast-forward" = "fast-forward";
 "Ignore in this repository only" = "このリポジトリだけで無視する";
 "Branches" = "ブランチ";
@@ -1514,7 +1514,7 @@
 "Merge Editor" = "マージエディタ";
 "Read with gh when a repository opens, on Refresh, and after a fetch or push." = "リポジトリを開いたとき、再読み込み、fetch や push の後に gh で読みます。";
 "About 40 KB per read with 2 branches × 100 commits; 17 KB for CI only; 3 KB for the current branch with 30 commits." = "1 回あたり、2 ブランチ × 100 コミットで両方なら約 40 KB、CI だけなら 17 KB、今のブランチ 30 コミットなら 3 KB。";
-"Shares History, the search index, the operation log and SSH connections among the app, the CLI and the VSCode extension; applies to repositories opened from now on. See Daemon in Window > Activity." = "History・検索の索引・操作の記録・SSH 接続を、アプリ・CLI・VSCode 拡張で共有します。これから開くリポジトリに効きます。様子はウィンドウ > Activity の Daemon で。";
+"Shares History, the search index, the operation log and SSH connections among the app, the CLI and the VSCode extension; applies to repositories opened from now on. See Daemon in Window > Activity." = "History・検索の索引・操作の記録・SSH 接続を、アプリ・CLI・VSCode 拡張で共有します。これから開くリポジトリに効きます。様子はウインドウ > Activity の Daemon で。";
 "Gives git, the shared daemon and gh the terminal’s PATH, SSH agent and GIT_* settings, which an app launched from the Finder doesn’t get. Changes apply at the next launch." = "Finder から起動したアプリには届かない端末の PATH・SSH agent・GIT_* を、git・共有の daemon・gh に渡します。変更は次の起動から。";
 "Used wherever Amon Hen opens a file in an editor. Automatic picks the first code editor installed (VS Code, Cursor, Zed, Sublime Text, BBEdit, Nova, TextMate, Fleet, Xcode), or else the default text editor." = "Amon Hen がファイルをエディタで開くところすべてで使います。自動は、入っているコードエディタ（VS Code・Cursor・Zed・Sublime Text・BBEdit・Nova・TextMate・Fleet・Xcode）の最初のもの、なければ既定のテキストエディタです。";
 "A repository chooses one in its Settings > Commits, or copies it for itself." = "リポジトリはその設定 > コミットで 1 つを選ぶか、専用に写します。";
@@ -2020,8 +2020,8 @@
 "System" = "システム";
 "Nowhere (Standard)" = "なし（標準）";
 "Sidebar and Toolbar" = "サイドバーとツールバー";
-"Whole Window" = "窓全体";
-"Window Transparency" = "窓の透過";
+"Whole Window" = "ウインドウ全体";
+"Window Transparency" = "ウインドウの透過";
 "See through in" = "透過する場所";
 "Transparency" = "透過率";
 "Blur" = "ぼかし";
@@ -2055,11 +2055,11 @@
 "Light" = "明るい";
 "Couldn’t read %@: %@" = "%1$@ を読めませんでした: %2$@";
 "Use a different background for %@" = "%@ は別の背景にする";
-"Otherwise this window follows Settings > Theme." = "しなければ、この窓は設定 > テーマに従います。";
-"Window Background…" = "窓の背景…";
-"Window Background" = "窓の背景";
+"Otherwise this window follows Settings > Theme." = "しなければ、このウインドウは設定 > テーマに従います。";
+"Window Background…" = "ウインドウの背景…";
+"Window Background" = "ウインドウの背景";
 "Theme" = "テーマ";
-"Fill the Window" = "窓いっぱい";
+"Fill the Window" = "ウインドウいっぱい";
 "Top Left" = "左上";
 "Top Right" = "右上";
 "Bottom Left" = "左下";
