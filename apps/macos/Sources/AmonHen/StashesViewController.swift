@@ -81,8 +81,8 @@ final class StashesViewController: NSSplitViewController, NSTableViewDataSource,
 
     private func makeList() -> NSView {
         for (button, title, action, tip) in [
-            (applyButton, "Apply", #selector(applyStash), L("Apply the stash to the working tree and keep it in the list")),
-            (popButton, "Pop", #selector(popStash), L("Apply the stash to the working tree and remove it from the list")),
+            (applyButton, "Apply…", #selector(applyStash), L("Apply the stash to the working tree and keep it in the list")),
+            (popButton, "Pop…", #selector(popStash), L("Apply the stash to the working tree and remove it from the list")),
             (dropButton, L("Drop…"), #selector(dropStash), L("Remove the stash without applying it (you can Undo it)")),
             (branchButton, L("Branch…"), #selector(branchFromStash),
              L("Create a branch at the commit the stash was made on, switch to it and apply the stash there (git stash branch)")),

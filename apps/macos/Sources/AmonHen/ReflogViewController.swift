@@ -56,7 +56,7 @@ final class ReflogViewController: NSSplitViewController, NSTableViewDataSource, 
     private func makeList() -> NSView {
         for (button, title, action, tip) in [
             (branchButton, "New Branch…", #selector(newBranch), L("Create a branch at this commit and switch to it")),
-            (checkoutButton, "Checkout", #selector(checkout), L("Check out this commit as a detached HEAD")),
+            (checkoutButton, "Checkout…", #selector(checkout), L("Check out this commit as a detached HEAD")),
         ] {
             button.title = title
             button.bezelStyle = .push
