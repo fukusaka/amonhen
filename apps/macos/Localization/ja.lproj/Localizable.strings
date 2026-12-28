@@ -166,7 +166,7 @@
 "Couldn’t Rebase" = "Rebase できませんでした";
 "Couldn’t Cherry-pick" = "Cherry-pick できませんでした";
 "Couldn’t Revert" = "Revert できませんでした";
-"Couldn’t Delete the Branch" = "ブランチを消せませんでした";
+"Couldn’t Delete the Branch" = "ブランチを削除できませんでした";
 "Couldn’t Stash" = "Stash できませんでした";
 "Couldn’t Apply the Stash" = "stash を戻せませんでした";
 "Couldn’t Stage" = "Stage できませんでした";
@@ -203,7 +203,7 @@
 "Cherry-pick %@ onto %@?" = "%1$@ を %2$@ に Cherry-pick しますか？";
 "Adds commits that undo them." = "それを打ち消すコミットを足します。";
 "Adds copies of them." = "その写しのコミットを足します。";
-"Applies it to the working tree and removes it from the list." = "作業ツリーに戻し、一覧から消します。";
+"Applies it to the working tree and removes it from the list." = "作業ツリーに戻し、一覧から削除します。";
 "Applies it to the working tree. It stays in the list." = "作業ツリーに戻します。一覧には残ります。";
 "Couldn’t check the branches" = "ブランチを調べられませんでした";
 "Some commits are on no other branch; they go with the branch." = "どのブランチにもないコミットがあります。ブランチと一緒に消えます。";
@@ -231,7 +231,7 @@
 "Your changes to Result are lost." = "Result への変更は失われます。";
 "Take the current file without saving Result?" = "Result を保存せずに、手元のファイルを使いますか？";
 "Take the incoming file without saving Result?" = "Result を保存せずに、取り込む側のファイルを使いますか？";
-"Created where the stash was made, checked out, and the stash applied there (then dropped)." = "stash を作ったコミットにブランチを作って切り替え、そこに stash を戻します（戻せたら stash は消します）。";
+"Created where the stash was made, checked out, and the stash applied there (then dropped)." = "stash を作ったコミットにブランチを作って切り替え、そこに stash を戻します（戻せたら stash は削除します）。";
 "It’s untracked." = "untracked のファイルです。";
 "Discard changes to %@?" = "%@ の変更を Discard しますか？";
 "It has no conflict markers left, so this may replace a finished resolution." = "コンフリクトのマーカーが残っていないので、済んだ解決を置き換えるかもしれません。";
@@ -498,10 +498,10 @@
 "Search by key or value" = "キーか値で検索";
 "Add a key to this repository" = "このリポジトリにキーを追加";
 "Edit in This Repository" = "このリポジトリの値を編集";
-"Remove from This Repository" = "このリポジトリの値を消す";
-"Remove the selected keys from this repository (⌫)" = "選んだキーをこのリポジトリから消す（⌫）";
-"Removed %@ from this repository" = "%@ をこのリポジトリから消しました";
-"Removed %ld keys from this repository" = "%ld 個のキーをこのリポジトリから消しました";
+"Remove from This Repository" = "このリポジトリの値を削除";
+"Remove the selected keys from this repository (⌫)" = "選んだキーをこのリポジトリから削除する（⌫）";
+"Removed %@ from this repository" = "%@ をこのリポジトリから削除しました";
+"Removed %ld keys from this repository" = "%ld 個のキーをこのリポジトリから削除しました";
 "Restore" = "戻す";
 "Change %@" = "%@ の変更";
 "Add %@" = "%@ の追加";
@@ -592,7 +592,7 @@
 "%@ (Try with Sample)" = "%@（見本で試す）";
 "Send the current prompt with a sample diff and message, and see the reply." = "見本の差分・メッセージで、今のプロンプトを実際に送って返事を見る";
 "Stored in ~/Library/Application Support/Amon Hen/prompts/<purpose>.md. A repository’s .amonhen/prompts/<purpose>.md takes precedence (you’re asked to check it the first time). The app appends the reply format (the JSON for resolving conflicts)." = "~/Library/Application Support/Amon Hen/prompts/<用途>.md に置く。リポジトリの .amonhen/prompts/<用途>.md があればそちらを優先する（初めて使うときに中身を確かめる）。返事の形（コンフリクトの解消の JSON）はアプリが末尾に足す。";
-"Forget Per-Repository Permissions" = "リポジトリごとの許可を消す";
+"Forget Per-Repository Permissions" = "リポジトリごとの許可を削除";
 "Forgets the answers to “Use AI in this repository?” and asks again next time." = "「このリポジトリで AI を使うか」の答えを忘れ、次に使うときにもう一度確かめる。";
 "Shared daemon" = "共有の daemon";
 "Open repositories through the shared daemon (SSH hosts too)" = "リポジトリを共有の daemon 越しに開く（SSH 先も）";
@@ -618,10 +618,10 @@
 "Selected Commits" = "選んでいるコミット";
 "Selected Commit (%@)" = "選んでいるコミット（%@）";
 "Working Copy Changes" = "Working Copy の変更";
-"Delete Saved Conversations" = "残した会話を消す";
+"Delete Saved Conversations" = "残した会話を削除";
 "Conversations are kept on this Mac per repository (the latest 20)." = "会話はリポジトリごとにこの Mac に残します（最近の 20 件）。";
 "Conversations are kept on this device per repository (the latest 20)." = "会話はリポジトリごとにこの端末に残します（最近の 20 件）。";
-"Forgot the per-repository permissions." = "リポジトリごとの許可を消しました";
+"Forgot the per-repository permissions." = "リポジトリごとの許可を削除しました";
 "Question" = "質問";
 "Reading %@…" = "%@ を読んでいます…";
 "Searching for %@…" = "%@ を探しています…";
@@ -786,8 +786,8 @@
 "Last Write" = "最後の書き込み";
 "Caches" = "キャッシュ";
 "AI Results" = "AI の結果";
-"Clear" = "消す";
-"Opens History right away next time. Cleared, it is read from git again." = "次に開くとき History をすぐ出します。消すと git から読み直します。";
+"Clear" = "消去";
+"Opens History right away next time. Cleared, it is read from git again." = "次に開くとき History をすぐ出します。消去すると git から読み直します。";
 "Answers the same question again without asking the AI." = "同じ問い合わせには、AI に聞かずに前の結果を出します。";
 "What each open repository’s History cache wrote since the app started (through the shared daemon, what the daemon wrote). It writes only what changed." = "開いているリポジトリの History のキャッシュが、アプリを起動してから書いたもの（共有の daemon 越しなら、daemon が書いたもの）。変わった所だけを書く。";
 "File change notices and the reloads they cause (newest first, up to 500)." = "ファイルの変化の知らせと、それによる読み直し（新しい順に最大 500 件）。";
@@ -837,7 +837,7 @@
 "Don’t Use (Use My Prompt)" = "使わない（自分のプロンプトを使う）";
 "The prompt variable {{%@}} can’t be used for “%@” (available: %@)" = "プロンプトの変数 {{%@}} は「%@」では使えません（使えるもの: %@）";
 "Use AI in this repository?" = "このリポジトリで AI を使いますか？";
-"Sends to %@: %@\nThis repository’s content (messages, diffs and files) goes to an external service through the CLI, and the AI can read the repository’s files to answer.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI." = "%@ に送ります: %@\nこのリポジトリの内容（メッセージ・差分・ファイル）が、CLI を通じて外部のサービスに送られます。答えるために、AI がリポジトリのファイルを読むことがあります。\nあとで設定 > AI の「リポジトリごとの許可を消す」で選び直せます。";
+"Sends to %@: %@\nThis repository’s content (messages, diffs and files) goes to an external service through the CLI, and the AI can read the repository’s files to answer.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI." = "%@ に送ります: %@\nこのリポジトリの内容（メッセージ・差分・ファイル）が、CLI を通じて外部のサービスに送られます。答えるために、AI がリポジトリのファイルを読むことがあります。\nあとで設定 > AI の「リポジトリごとの許可を削除」で選び直せます。";
 "Don’t Use in This Repository" = "このリポジトリでは使わない";
 "No AI CLI is selected, or it can’t be found (Settings > AI)." = "AI の CLI が選ばれていないか、見つかりません（設定 > AI）";
 "No AI CLI is selected." = "AI の CLI が選ばれていません";
@@ -1012,7 +1012,7 @@
 "Merge a branch, tag or the selected commit into the current branch (⌥⌘M)" = "ブランチ・タグ・選んだコミットを今のブランチへ merge（⌥⌘M）";
 "Rebase the current branch onto a branch, tag or the selected commit (⌥⌘R)" = "今のブランチを、ブランチ・タグ・選んだコミットの上へ rebase（⌥⌘R）";
 "Stash your uncommitted changes (⌥⌘S)" = "作業中の変更を退避（⌥⌘S）";
-"Apply the latest stash and remove it (⌥⌘⇧S)" = "最新の stash を戻して消す（⌥⌘⇧S）";
+"Apply the latest stash and remove it (⌥⌘⇧S)" = "最新の stash を戻して削除する（⌥⌘⇧S）";
 "New branch from HEAD (⌥⌘B)" = "HEAD から新しいブランチ（⌥⌘B）";
 "Refresh" = "再読み込み";
 "Reload History, branches and Working Copy (⌘R)" = "History・ブランチ・Working Copy を読み直す（⌘R）";
@@ -1210,7 +1210,7 @@
 "Remove Worktree" = "取り除く";
 "Remove Worktree…" = "取り除く…";
 "Remove the worktree “%@”?" = "worktree「%@」を取り除きますか？";
-"Removes the folder %@. The branch stays." = "フォルダ %@ を消します。ブランチは残ります。";
+"Removes the folder %@. The branch stays." = "フォルダ %@ を削除します。ブランチは残ります。";
 "Unlock and Remove Worktree…" = "ロックを外して取り除く…";
 "Unlock and Remove" = "ロックを外して取り除く";
 "This worktree is locked." = "この worktree はロックしてあります。";
@@ -1251,16 +1251,16 @@
 "Merged into %@" = "%@ に取り込み済み";
 "Its upstream %@ no longer exists on the remote" = "上流の %@ は、リモートにもうありません";
 "Merged and cleaned up on the remote" = "取り込み済みで、リモートも片付いています";
-"All of this branch’s commits are in %@, and its upstream %@ has been deleted on the remote (typically after the pull request was merged). It is safe to delete." = "このブランチのコミットはすべて %1$@ に入っていて、上流の %2$@ はリモートで消されています（ふつうはプルリクエストをマージしたあと）。消しても安全です。";
+"All of this branch’s commits are in %@, and its upstream %@ has been deleted on the remote (typically after the pull request was merged). It is safe to delete." = "このブランチのコミットはすべて %1$@ に入っていて、上流の %2$@ はリモートで削除されています（ふつうはプルリクエストをマージしたあと）。削除しても安全です。";
 "All of this branch’s commits are reachable from %@ (found in the local history, not from GitHub). A branch merged by squash or rebase on GitHub does not count, because its commits were rewritten." = "このブランチのコミットはすべて %@ から辿れます（GitHub ではなく、手元の履歴で分かったこと）。GitHub で Squash か Rebase でマージしたブランチは、コミットが作り直されるので当てはまりません。";
 "Upstream is gone" = "上流がなくなっています";
-"This branch tracks %@, which no longer exists on the remote. Its commits are not in %@ in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting." = "このブランチは %1$@ を追いかけていますが、それはもうリモートにありません。手元の履歴では、コミットは %2$@ に入っていません。プルリクエストを Squash か Rebase でマージしたか、マージせずに閉じたかのどちらかです。消す前に確かめてください。";
+"This branch tracks %@, which no longer exists on the remote. Its commits are not in %@ in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting." = "このブランチは %1$@ を追いかけていますが、それはもうリモートにありません。手元の履歴では、コミットは %2$@ に入っていません。プルリクエストを Squash か Rebase でマージしたか、マージせずに閉じたかのどちらかです。削除する前に確かめてください。";
 "Tip" = "先端";
 "Last commit" = "最後のコミット";
 "Upstream" = "上流";
 "Built on" = "土台";
 "Merged into" = "取り込み先";
-"%@ (deleted on the remote)" = "%@（リモートで消されています）";
+"%@ (deleted on the remote)" = "%@（リモートで削除済み）";
 "%ld ahead" = "%ld 先";
 "%ld behind" = "%ld 遅れ";
 "Delete Branch" = "ブランチを削除";
@@ -1394,8 +1394,8 @@
 
 // Stashes の画面
 "Apply the stash to the working tree and keep it in the list" = "stash を作業ツリーに戻し、一覧に残す";
-"Apply the stash to the working tree and remove it from the list" = "stash を作業ツリーに戻し、一覧から消す";
-"Remove the stash without applying it (you can Undo it)" = "戻さずに stash を消す（Undo で戻せる）";
+"Apply the stash to the working tree and remove it from the list" = "stash を作業ツリーに戻し、一覧から削除する";
+"Remove the stash without applying it (you can Undo it)" = "戻さずに stash を削除する（Undo で戻せる）";
 "Applies to ✎ %@" = "戻す先: ✎ %@";
 "with untracked files" = "untracked のファイルを含む";
 "Create a branch at the commit the stash was made on, switch to it and apply the stash there (git stash branch)" = "stash を作ったときのコミットにブランチを作って切り替え、そこに stash を戻す（git stash branch）";
@@ -1543,11 +1543,11 @@
 "Edit for This Repository" = "このリポジトリ用に編集";
 "Basic: the settings the pages here ask about, set or not. Customized: the keys set for all repositories. All: every key git reads." = "Basic: ここのページが尋ねる設定（未設定のものも）。Customized: すべてのリポジトリに設定したキー。All: git が読むすべてのキー。";
 "Edit for All Repositories" = "すべてのリポジトリの値を編集";
-"Remove from All Repositories" = "すべてのリポジトリの値を消す";
+"Remove from All Repositories" = "すべてのリポジトリの値を削除";
 "Add a key for all repositories" = "すべてのリポジトリにキーを追加";
-"Remove the selected keys from all repositories (⌫)" = "選んだキーをすべてのリポジトリから消す（⌫）";
-"Removed %@ from all repositories" = "%@ をすべてのリポジトリから消しました";
-"Removed %ld keys from all repositories" = "%ld 個のキーをすべてのリポジトリから消しました";
+"Remove the selected keys from all repositories (⌫)" = "選んだキーをすべてのリポジトリから削除する（⌫）";
+"Removed %@ from all repositories" = "%@ をすべてのリポジトリから削除しました";
+"Removed %ld keys from all repositories" = "%ld 個のキーをすべてのリポジトリから削除しました";
 "Click to edit in this repository" = "クリックで、このリポジトリの値を編集";
 "Click to edit for all repositories" = "クリックで、すべてのリポジトリの値を編集";
 "What each commit’s row shows besides the subject." = "コミットの行に、件名のほかに出すもの。";
@@ -1882,7 +1882,7 @@
 /* submodule */
 "Add Submodule" = "submodule を追加";
 "Add Submodule…" = "submodule を追加…";
-"Also delete its repository data (.git/modules/%@)" = "リポジトリのデータも消す（.git/modules/%@）";
+"Also delete its repository data (.git/modules/%@)" = "リポジトリのデータも削除する（.git/modules/%@）";
 "Also update the submodules inside it (--recursive)" = "中の submodule も（--recursive）";
 "At another commit than the one recorded (Update goes back to it)" = "記録したコミットと違うコミットにいる（Update で戻る）";
 "Branch to follow (optional)" = "追うブランチ（任意）";
@@ -1898,7 +1898,7 @@
 "In conflict" = "コンフリクトしている";
 "Kept, it brings back the submodule’s commits and stashes when you add it again, including ones not pushed." = "残しておけば、また追加したときに submodule のコミットや stash（push していないものも）が戻ります。";
 "Not checked out (Update checks it out)" = "取り出していない（Update で取り出す）";
-"Removes the folder and its entry in .gitmodules, and stages that. Commit to keep it." = "フォルダと .gitmodules の記録を消し、それを stage します。残すにはコミットします。";
+"Removes the folder and its entry in .gitmodules, and stages that. Commit to keep it." = "フォルダと .gitmodules の記録を削除し、それを stage します。残すにはコミットします。";
 "Repository URL" = "リポジトリの URL";
 "Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Leave it empty for the remote’s default branch." = "Update で「追うブランチの最新のコミット」を選ぶと、このブランチの最新のコミットにします。空ならリモートの既定のブランチです。";
 "Use the latest commit of the branch it follows (--remote)" = "追うブランチの最新のコミットにする（--remote）";
@@ -1973,7 +1973,7 @@
 "No Ignored Files" = "ignore されたファイルはありません";
 "Delete %ld Ignored Items?" = "ignore された %ld 個を削除しますか？";
 "Nothing in the working tree matches .gitignore." = "作業ツリーに .gitignore に当たるものはありません。";
-"These are removed from the working tree (git clean -X); folders go with everything in them." = "これらを作業ツリーから消します（git clean -X）。フォルダは中身ごと消えます。";
+"These are removed from the working tree (git clean -X); folders go with everything in them." = "これらを作業ツリーから削除します（git clean -X）。フォルダは中身ごと消えます。";
 "Clean Up Branches…" = "ブランチを片付ける…";
 "Delete the branches merged into the default branch, merged by a pull request, or whose upstream is gone" = "既定のブランチに取り込み済み・プルリクエストでマージ済み・上流が消えたブランチを削除する";
 "Couldn’t read the merged pull requests: %@" = "マージされたプルリクエストを読めませんでした: %@";
@@ -1986,7 +1986,7 @@
 "Delete 1 Branch" = "1 本のブランチを削除";
 "Delete %ld Branches" = "%ld 本のブランチを削除";
 "Merged by pull request #%ld" = "プルリクエスト #%ld でマージ済み";
-"Pull request #%1$ld was merged into %2$@ by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete." = "プルリクエスト #%1$ld が、このブランチの先端を head にして、squash か rebase で %2$@ にマージされました（GitHub から読みました）。そのときにコミットが書き換えられたので手元の履歴にはありませんが、中身は入っています。消してかまいません。";
+"Pull request #%1$ld was merged into %2$@ by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete." = "プルリクエスト #%1$ld が、このブランチの先端を head にして、squash か rebase で %2$@ にマージされました（GitHub から読みました）。そのときにコミットが書き換えられたので手元の履歴にはありませんが、中身は入っています。削除してかまいません。";
 "Pull request #%ld merged its changes." = "プルリクエスト #%ld で中身は取り込み済みです。";
 "Merged by pull request: %@" = "プルリクエストでマージ済み: %@";
 "Apply the stash %@?" = "%@ を Apply しますか？";
@@ -2079,7 +2079,7 @@
 
 /* 失敗の知らせ（docs/ux.md: 「Couldn’t <操作>」） */
 "Couldn’t read the commits to edit" = "編集するコミットを読めませんでした";
-"Couldn’t clear the cache" = "キャッシュを消せませんでした";
+"Couldn’t clear the cache" = "キャッシュを消去できませんでした";
 "Couldn’t list the ignored files" = "ignore されたファイルを読めませんでした";
 "Couldn’t list the branches to clean up" = "片付けるブランチを読めませんでした";
 "Couldn’t start the shared daemon" = "共有の daemon を起動できませんでした";
@@ -2310,7 +2310,7 @@
 "Merge a branch into the current branch" = "ブランチを今のブランチにマージする";
 "Rebase the current branch onto a branch" = "今のブランチをほかのブランチの上に rebase する";
 "Stash your uncommitted changes" = "コミットしていない変更を stash する";
-"Apply the latest stash and remove it" = "最新の stash を戻して消す";
+"Apply the latest stash and remove it" = "最新の stash を戻して削除する";
 "New branch from HEAD" = "HEAD から新しいブランチ";
 "Show the AI conversations (when an AI is chosen in Settings)" = "AI の会話を表示（Settings で AI を選んでいるとき）";
 "Merge into the Current Branch" = "今のブランチにマージ";
@@ -2455,7 +2455,7 @@
 "No keys." = "キーはありません。";
 "Add a key to %@" = "%@ にキーを追加";
 "Value in %@" = "%@ の値";
-"Leave it empty to remove it from %@." = "空にすると %@ から消します。";
+"Leave it empty to remove it from %@." = "空にすると %@ から削除します。";
 "Opening “%@”…" = "「%@」を開いています…";
 "detached at %@" = "%@ で detached";
 "Couldn’t archive %@" = "%@ をアーカイブできませんでした";
