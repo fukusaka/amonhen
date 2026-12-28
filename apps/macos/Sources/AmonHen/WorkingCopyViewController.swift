@@ -463,6 +463,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         titleLabel.lineBreakMode = .byTruncatingMiddle
         discardButton.target = self
         discardButton.action = #selector(discard)
+        // 帯が狭いときは絵だけにする（`TitleAndButtonsBar`）。
+        discardButton.image = AppIcons.image(symbol: "arrow.uturn.backward", label: L("Discard Changes"))
+        discardButton.imagePosition = .noImage
         // 行を捨てるのは Undo で戻せるので、赤くしない（赤は元に戻せないものだけ）。
         // コンフリクトのファイルは、下にマージエディタを出す。帯にはファイル全体の操作を置く。
         let conflictActions: [(String, Selector)] = [
@@ -505,7 +508,10 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             viewButtons, preview.control, sideControl, conflictButtons, discardButton, linesButton,
         ])
         actionButtons.spacing = 10
-        let bar = TitleAndButtonsBar(title: titleLabel, buttons: actionButtons)
+        // 狭いときに隠すのは見せ方のボタンだけ（どれも右の「表示の設定」のメニューから使える）。
+        let bar = TitleAndButtonsBar(
+            title: titleLabel, buttons: actionButtons, extras: viewButtons,
+            yielding: [wrapButton, wholeFileButton, quickLookButton, findButton], iconOnly: discardButton)
         diffBar = bar
         diffView.isSelectable = true
         // 隙間の行のボタン: 変更のない所を開く・畳む。
@@ -1857,6 +1863,17 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         let wrap = DiffViewController.wrapLinesMenuItem()
         wrap.indentationLevel = 1
         menu.addItem(wrap)
+        // 帯が狭くて隠したボタンの代わり。
+        if diffBar?.isYielding(findButton) == true {
+            let find = ClosureMenuItem(title: L("Find")) { [weak self] in self?.findInDiff() }
+            find.indentationLevel = 1
+            menu.addItem(find)
+        }
+        if diffBar?.isYielding(quickLookButton) == true {
+            let look = ClosureMenuItem(title: L("Quick Look")) { [weak self] in self?.openInQuickLook() }
+            look.indentationLevel = 1
+            menu.addItem(look)
+        }
         menu.addItem(.sectionHeader(title: L("Commit Message")))
         let collapse = ClosureMenuItem(title: L("Summary Only")) { [weak self] in self?.toggleCommitCollapsed() }
         collapse.state = commitCollapsed ? .on : .off
@@ -1995,7 +2012,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         commitButton.toolTip = commitDisabledReason(staged: count, amend: amend.state == .on)
             ?? L("Commit the checked files (⌘↩)")
         // ボタンの数や名前が変わると幅が変わるので、並べ直す。
-        diffBar?.needsLayout = true
+        diffBar?.buttonsChanged()
         commitButton.title = amend.state == .on ? "Amend Commit"
             : count == 0 ? "Commit" : count == 1 ? "Commit 1 File" : "Commit \(count) Files"
         // 1 行目の長さ。72 文字を超えたら目立たせる（git の慣習）。
@@ -3137,19 +3154,42 @@ final class WorkingFileCell: NSTableCellView {
 }
 
 /// 左に見出し、右にボタン。ボタンは元の幅のまま右に寄せ、見出しは残りの幅に収める（長いパスは途中を省く）。
+/// 見出しの幅が残らないほど狭ければ、`yielding` のボタンを前から順に隠し、まだ足りなければ `iconOnly` を絵だけにする。
 final class TitleAndButtonsBar: NSView {
     private let title: NSTextField
     private let buttons: NSStackView
+    /// `yielding` を並べているスタック（`buttons` の中の 1 つ）。
+    private let extras: NSStackView
+    private let yielding: [NSView]
+    private let iconOnly: NSButton
+    /// `yielding` のうち、今の状態で出すもの（狭くて隠していても含む）。
+    private var wanted: [NSView] = []
+    private var hiddenCount = 0
+    /// 見出しに残す幅（見出しがこれより短ければ、その幅）。
+    private static let titleWidth: CGFloat = 96
 
-    init(title: NSTextField, buttons: NSStackView) {
+    init(title: NSTextField, buttons: NSStackView, extras: NSStackView, yielding: [NSView], iconOnly: NSButton) {
         self.title = title
         self.buttons = buttons
+        self.extras = extras
+        self.yielding = yielding
+        self.iconOnly = iconOnly
         super.init(frame: .zero)
         addSubview(title)
         addSubview(buttons)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    /// 狭くて隠しているか（今の状態では出さないものは含まない）。
+    func isYielding(_ button: NSView) -> Bool { wanted.prefix(hiddenCount).contains(button) }
+
+    /// ボタンの `isHidden`・名前を今の状態に合わせた後に呼ぶ。
+    func buttonsChanged() {
+        wanted = yielding.filter { !$0.isHidden }
+        hiddenCount = 0
+        arrange()
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
@@ -3163,6 +3203,19 @@ final class TitleAndButtonsBar: NSView {
 
     private func arrange() {
         let inset: CGFloat = 8
+        // 今の隠し方での幅に、隠している分を足して、全部出したときの幅にする。
+        iconOnly.imagePosition = .noImage
+        func width(_ view: NSView) -> CGFloat { view.fittingSize.width + extras.spacing }
+        var needed = buttons.fittingSize.width + wanted.prefix(hiddenCount).reduce(0) { $0 + width($1) }
+        let room = bounds.width - inset * 3 - min(Self.titleWidth, title.intrinsicContentSize.width)
+        var count = 0
+        while count < wanted.count, needed > room {
+            needed -= width(wanted[count])
+            count += 1
+        }
+        hiddenCount = count
+        for (i, view) in wanted.enumerated() where view.isHidden != (i < count) { view.isHidden = i < count }
+        if needed > room { iconOnly.imagePosition = .imageOnly }
         let size = buttons.fittingSize
         buttons.frame = NSRect(
             x: max(inset, bounds.width - inset - size.width), y: (bounds.height - size.height) / 2,
