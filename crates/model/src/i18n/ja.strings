@@ -493,7 +493,7 @@
 "The remote branch that Pull brings in from and Push sends to." = "pull で取り込み、push で送るリモートのブランチ";
 "Set" = "設定";
 "Selected Commit {id}" = "選んでいるコミット {id}";
-"Rebase" = "rebase する";
+"Rebase" = "Rebase する";
 "Merge" = "マージする";
 "Add Remote" = "リモートを追加";
 "Open" = "開く";
@@ -504,7 +504,7 @@
 "Include untracked files" = "untracked のファイルも含める";
 "Edit Message" = "メッセージを編集";
 "Can’t Merge Them in One Commit" = "1 つのコミットにまとめられません";
-"Not merged yet: {names}" = "まだ merge していないもの: {names}";
+"Not merged yet: {names}" = "まだ Merge していないもの: {names}";
 "Merge them again after resolving these conflicts." = "このコンフリクトを解決してから、もう一度 merge してください。";
 "Undo: {label} (Ctrl+Alt+Z)" = "Undo: {label}（Ctrl+Alt+Z）";
 "Nothing to Undo" = "Undo できる操作はありません";
@@ -512,7 +512,7 @@
 "New Tag at {name}…" = "{name} にタグを付ける…";
 "Edit Message…" = "メッセージを編集…";
 "Ctrl+Return to save, Esc to cancel. You can Undo it." = "Ctrl+Return で保存、Esc でやめます。Undo で戻せます";
-"Edit a pushed commit?" = "push 済みのコミットを書き換えますか？";
+"Edit a pushed commit?" = "Push 済みのコミットを書き換えますか？";
 "It is in {branches}, so pushing afterwards needs Force Push." = "{branches} にあるので、あとの push には Force Push が要ります。";
 "Drop" = "取り除く";
 "Copy Commit ID" = "コミット ID をコピー";
@@ -822,16 +822,16 @@
 "Applied {name}" = "{name} を Apply しました";
 "Deleted {name}" = "{name} を削除しました";
 "Undone" = "Undo しました";
-"Rebasing {branch} onto {onto}" = "{branch} を {onto} の上に rebase している途中";
-"Merging {from} into {branch}" = "{from} を {branch} に merge している途中";
-"Cherry-picking into {branch}" = "{branch} に cherry-pick している途中";
-"Reverting in {branch}" = "{branch} で revert している途中";
+"Rebasing {branch} onto {onto}" = "{branch} を {onto} の上に Rebase している途中";
+"Merging {from} into {branch}" = "{from} を {branch} に Merge している途中";
+"Cherry-picking into {branch}" = "{branch} に Cherry-pick している途中";
+"Reverting in {branch}" = "{branch} で Revert している途中";
 "Applying patches to {branch}" = "{branch} にパッチを当てている途中";
 "Applying patches" = "パッチを当てている途中";
-"Rebase in progress" = "rebase の途中";
-"Merge in progress" = "merge の途中";
-"Cherry-pick in progress" = "cherry-pick の途中";
-"Revert in progress" = "revert の途中";
+"Rebase in progress" = "Rebase の途中";
+"Merge in progress" = "Merge の途中";
+"Cherry-pick in progress" = "Cherry-pick の途中";
+"Revert in progress" = "Revert の途中";
 "step {current} of {total}" = "{total} 個中 {current} 個目";
 "The command {subject} failed. Fix the problem, then Continue." = "コマンド {subject} が失敗しました。原因を直してから Continue してください。";
 "{count} files have conflicts at {subject} ({without} without markers). Resolve them in Working Copy, then Continue." = "{subject} で {count} ファイルがコンフリクトしています（うち {without} ファイルはマーカーなし）。Working Copy で解決してから Continue してください。";
@@ -887,13 +887,13 @@
 
 /* GTK4 の FE: Settings */
 "General" = "一般";
-"Fetch automatically" = "自動で fetch";
+"Fetch automatically" = "自動で Fetch";
 "Never" = "しない";
 "Every {count} minutes" = "{count} 分ごと";
 "Diff & Merge" = "差分とマージ";
 "Merge Editor" = "マージエディタ";
-"Automatic fetch" = "自動の fetch";
-"Automatic fetch failed: {error}" = "自動の fetch に失敗: {error}";
+"Automatic fetch" = "自動の Fetch";
+"Automatic fetch failed: {error}" = "自動の Fetch に失敗: {error}";
 "Couldn’t Fetch Automatically" = "自動の Fetch ができませんでした";
 /* GTK4 の FE: Stashes の画面 */
 "Apply the stash to the working tree and keep it in the list" = "stash を作業ツリーに戻し、一覧に残す";
@@ -988,7 +988,7 @@
 /* GTK4 の FE: rebase の前と後の絵 */
 "Also move the stacked branches" = "積み重ねたブランチも一緒に動かす";
 "Now" = "今";
-"After the rebase" = "rebase の後";
+"After the rebase" = "Rebase の後";
 "split off {when}" = "{when}に分かれた";
 "After the push" = "Push の後";
 "After the force push" = "Force Push の後";
@@ -1028,8 +1028,8 @@
 "Clone Location" = "Clone する場所";
 "{path} already exists" = "{path} はもうあります";
 "Choose a different name or location." = "別の名前か置き場所にしてください。";
-"Cloning {url}…" = "{url} を clone しています…";
-"Couldn’t clone" = "clone できませんでした";
+"Cloning {url}…" = "{url} を Clone しています…";
+"Couldn’t clone" = "Clone できませんでした";
 /* GTK4: パッチ（Save as Patch・Apply Patch） */
 "Save {count} Commits as Patches…" = "{count} 個のコミットをパッチとして保存…";
 "Save as Patch" = "パッチとして保存";
@@ -1051,7 +1051,7 @@
 "Doesn’t apply cleanly: {reason}" = "そのままでは当たりません: {reason}";
 "3-way merge where it doesn’t apply" = "当たらないところは 3-way merge にする";
 "Leaves conflicts to resolve in Working Copy instead of stopping (--3way)." = "止まる代わりに、Working Copy で解決するコンフリクトを残します（--3way）。";
-"Stage the changes too (--index)" = "stage もする（--index）";
+"Stage the changes too (--index)" = "Stage もする（--index）";
 "Apply" = "当てる";
 
 /* GTK4: いくつもまとめて merge（octopus） */
@@ -1097,9 +1097,9 @@
 "Without the override here: {value}" = "ここで上書きしなければ: {value}";
 "Needs git 2.38 or later. This repository’s git is {version}{host}." = "git 2.38 以降が必要です。このリポジトリの git は {version}{host} です。";
 "Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチの写しを削除";
-"Stash changes before rebasing" = "rebase の前に変更を退避する";
+"Stash changes before rebasing" = "Rebase の前に変更を退避する";
 "History edits always stash, whatever this says." = "History の編集は、この設定に関わらずいつも退避します。";
-"Move stacked branches along when rebasing or editing History" = "rebase と History の編集で、積み重ねたブランチも一緒に動かす";
+"Move stacked branches along when rebasing or editing History" = "Rebase と History の編集で、積み重ねたブランチも一緒に動かす";
 "Branches whose tips are among the rewritten commits. Undo puts them back." = "先頭が書き換えるコミットにあるブランチです。Undo で戻ります。";
 "Leave them" = "動かさない";
 "Move them along" = "一緒に動かす";
@@ -1110,10 +1110,10 @@
 "Both sides and the base, shortened" = "両側と元（共通の部分を省く）";
 "Reuse how conflicts were resolved before" = "前に解いたコンフリクトの解き方を使い回す";
 "When the same conflict comes back, git puts the earlier resolution in the file (rerere)." = "同じコンフリクトがまた出たら、git が前の解き方をファイルに書きます（rerere）。";
-"Stage files resolved that way" = "そうして解けたファイルを stage する";
+"Stage files resolved that way" = "そうして解けたファイルを Stage する";
 "Only while the switch above is on." = "上のスイッチがオンのときだけ効きます。";
 "Fast-forward" = "fast-forward";
-"When pulling, how are the changes brought in?" = "pull のとき、どう取り込むか";
+"When pulling, how are the changes brought in?" = "Pull のとき、どう取り込むか";
 "Line endings" = "改行";
 "Keep as committed" = "コミットのまま";
 "CRLF in the working tree, LF in commits" = "作業ツリーは CRLF、コミットは LF";
@@ -1160,9 +1160,9 @@
 "Remove {name}?" = "{name} を取り除きますか？";
 "This removes the remote’s settings and its remote-tracking branches ({name}/…). The remote repository isn’t touched." = "リモートの設定と、追跡しているリモートブランチ（{name}/…）が消えます。リモートのリポジトリには触れません。";
 "Edit Remote" = "リモートを編集";
-"Same as the fetch URL" = "fetch と同じ";
-"Fetch URL" = "fetch の URL";
-"Push URL" = "push の URL";
+"Same as the fetch URL" = "Fetch と同じ";
+"Fetch URL" = "Fetch の URL";
+"Push URL" = "Push の URL";
 "Points to" = "接続先";
 "Check Connection" = "接続を確認";
 "Remove…" = "取り除く…";
@@ -1182,10 +1182,10 @@
 "Before the message is edited" = "メッセージを書く前";
 "On the commit message" = "コミットのメッセージに";
 "After a commit" = "コミットの後";
-"Before a rebase" = "rebase の前";
-"After a checkout" = "checkout の後";
+"Before a rebase" = "Rebase の前";
+"After a checkout" = "Checkout の後";
 "After a merge" = "マージの後";
-"Before a push" = "push の前";
+"Before a push" = "Push の前";
 "Before an automatic gc" = "自動の gc の前";
 "After commits are rewritten" = "コミットを書き換えた後";
 "Around git am" = "git am の前後";
@@ -1340,7 +1340,7 @@
 "Upstream" = "上流";
 "Built on" = "土台";
 "Merged into" = "取り込み先";
-"Merging into {base}" = "{base} への merge";
+"Merging into {base}" = "{base} への Merge";
 "Delete Branch" = "ブランチを削除";
 "Archive" = "アーカイブ";
 "Unarchive" = "アーカイブから戻す";
@@ -1410,10 +1410,10 @@
 "SSH host {host}" = "SSH 先 {host}";
 "Other" = "その他";
 "Edit Remote" = "リモートを編集";
-"Same as the fetch URL" = "fetch と同じ";
+"Same as the fetch URL" = "Fetch と同じ";
 "Name" = "名前";
-"Fetch URL" = "fetch の URL";
-"Push URL" = "push の URL";
+"Fetch URL" = "Fetch の URL";
+"Push URL" = "Push の URL";
 "Points to" = "接続先";
 "Check Connection" = "接続を確認";
 "Connecting…" = "つないでいます…";
@@ -1624,7 +1624,7 @@
 "Checked out in the worktree “{name}”" = "worktree「{name}」でチェックアウト中";
 "Git lets a branch be checked out in only one worktree, so it can’t be checked out here. Open that worktree to work on it (its folder: {path})." = "git はブランチを 1 つの worktree でしかチェックアウトさせないので、ここではチェックアウトできません。作業するならその worktree を開いてください（フォルダ: {path}）。";
 "Open Worktree {name}" = "worktree {name} を開く";
-"Open the Worktree of {branch} to Merge or Rebase" = "{branch} の worktree を開いて merge か rebase をする";
+"Open the Worktree of {branch} to Merge or Rebase" = "{branch} の worktree を開いて Merge か Rebase をする";
 "  · in the worktree {name}" = "　· worktree {name} で使用中";
 
 /* GTK4: Worktrees（New Worktree…・Remove Worktree…・右クリック） */
@@ -1838,8 +1838,8 @@
 "The signing key has been revoked. This signature can’t be trusted." = "署名した鍵は失効しています。この署名は信用できません。";
 "Tag {name}" = "タグ {name}";
 "Tagger email" = "タガーのメール";
-"Cherry-picked from" = "cherry-pick 元";
-"Reverts" = "revert 元";
+"Cherry-picked from" = "Cherry-pick 元";
+"Reverts" = "Revert 元";
 "Fixes" = "修正対象";
 "Mentions" = "参照";
 "This tag has a valid signature from a trusted key." = "このタグは、信用している鍵による正しい署名を持っています。";
@@ -2229,7 +2229,7 @@
 "Restore {path} as It Was Before {commit}?" = "{path} を {commit} の前の版に戻しますか？";
 "Restore {path} as It Is in {commit}?" = "{path} を {commit} の版に戻しますか？";
 "Replaces the file in the working tree with that version (git restore); a file that version doesn’t have is deleted. Undo brings back the file as it is now." = "作業ツリーのファイルを、その版に置き換えます（git restore）。その版にないファイルは削除します。Undo で今のファイルに戻ります。";
-"Stage it too" = "stage もする";
+"Stage it too" = "Stage もする";
 "Stashing only the staged changes can't include untracked files or keep the index" = "stage した変更だけを stash するときは、untracked のファイルを含めたり index を残したりできません";
 "All changes" = "すべての変更";
 "Only the staged changes" = "stage した変更だけ";
@@ -2319,8 +2319,8 @@
 "Only moves the branch forward; stops if the branches have diverged (git merge --ff-only)." = "ブランチを先へ進めるだけです。分かれていれば取り込みません（git merge --ff-only）。";
 "Makes a merge commit even when the branch could move forward (git merge --no-ff)." = "fast-forward できるときも merge コミットを作ります（git merge --no-ff）。";
 "Makes one ordinary commit with all the changes (git merge --squash, then commit). The branch isn’t marked as merged." = "変更をまとめて 1 つの普通のコミットにします（git merge --squash の後にコミット）。取り込んだブランチは取り込み済みになりません。";
-"Squashing {from} into {branch}" = "{from} を {branch} に squash で取り込み中";
-"Squash in progress" = "squash の途中";
+"Squashing {from} into {branch}" = "{from} を {branch} に Squash で取り込み中";
+"Squash in progress" = "Squash の途中";
 
 /* GTK4 の FE: 窓の背景と構文の色（Settings > Theme） */
 "Theme" = "テーマ";
@@ -2380,7 +2380,7 @@
 "Push to {remote}…" = "{remote} に Push…";
 "No remote to publish to. Add one in Repository > Add Remote…." = "Publish する先のリモートがありません。Repository > リモートを追加… で追加してください。";
 "Couldn’t read History" = "History を読めませんでした";
-"Merge them one by one (a merge commit for each)" = "1 つずつ merge する（それぞれ merge のコミットを作る）";
+"Merge them one by one (a merge commit for each)" = "1 つずつ Merge する（それぞれ merge のコミットを作る）";
 "(optional)" = "（任意）";
 "Branch to follow" = "追うブランチ";
 "Send" = "送る";
@@ -2651,7 +2651,7 @@
 "New" = "新規";
 "New Worktree from {name}…" = "{name} から新しい worktree…";
 "Export" = "書き出す";
-"Stash Changes…" = "変更を stash…";
+"Stash Changes…" = "変更を Stash…";
 "Reload" = "読み直す";
 "New Branch…" = "新しいブランチ…";
 "New Tag…" = "新しいタグ…";
