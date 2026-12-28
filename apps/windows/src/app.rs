@@ -13912,7 +13912,7 @@ impl Root {
             "group:submodules" => {
                 return vec![
                     MenuItem::item("sm-update-all", "Update All"),
-                    MenuItem::item("sm-update:", "Update Submodules…"),
+                    MenuItem::item("sm-update:", tr!("Update with Options…")),
                     MenuItem::item("sm-sync", "Sync URLs"),
                     MenuItem::item("sm-foreach", tr!("Run in Each Submodule…")),
                     MenuItem::separator("-add"),
@@ -13966,14 +13966,14 @@ impl Root {
                 items.push(MenuItem::item(format!("copy:{url}"), tr!("Copy URL")));
             }
             items.push(MenuItem::separator("-copy"));
-            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update… で変えられる。
+            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update with Options… で変えられる。
             items.push(MenuItem::item(
                 format!("sm-update1:{name}"),
                 tr!("Update {path}", path = name),
             ));
             items.push(MenuItem::item(
                 format!("sm-update:{name}"),
-                tr!("Update {path}…", path = name),
+                tr!("Update with Options…"),
             ));
             if state.is_none() || on("initialized") {
                 items.push(MenuItem::item(

@@ -2656,7 +2656,7 @@
 "Reload" = "読み直す";
 "New Branch…" = "新しいブランチ…";
 "New Tag…" = "新しいタグ…";
-"Update {path}…" = "{path} を Update…";
+"Update with Options…" = "オプションを付けて Update…";
 "{branch} is up to date with {upstream}" = "{branch} は {upstream} と同じです";
 "Checkout {branch} to Pull?" = "{branch} を Checkout して Pull しますか？";
 "{branch} and {upstream} both have new commits. Merging or rebasing them needs {branch} checked out; Pull then asks how." = "{branch} と {upstream} の両方に新しいコミットがあります。merge か rebase で合わせるには {branch} を Checkout します。そのあとの Pull で取り込み方を選びます。";

@@ -1614,7 +1614,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             }
             if isGroup, node.title == "Submodules" {
                 menu.addItem(ClosureMenuItem(title: L("Update All")) { actions.perform(["op": "updateSubmodules", "paths": [String]()]) })
-                menu.addItem(ClosureMenuItem(title: L("Update Submodules…")) { [weak self] in self?.onSubmoduleAction?(nil, .update) })
+                menu.addItem(ClosureMenuItem(title: L("Update with Options…")) { [weak self] in self?.onSubmoduleAction?(nil, .update) })
                 menu.addItem(ClosureMenuItem(title: L("Sync URLs")) { [weak self] in self?.onSubmoduleAction?(nil, .sync) })
                 menu.addItem(ClosureMenuItem(title: L("Run in Each Submodule…")) { [weak self] in self?.onSubmoduleAction?(nil, .foreach) })
                 menu.addItem(.separator())
@@ -1717,10 +1717,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 }
             }
             menu.addItem(.separator())
-            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update… で変えられる。見出しの
-            // 「Update All」「Update Submodules…」と同じ形の文言。
+            // Update は git の既定（記録したコミット、中の submodule には入らない）。Update with Options… で
+            // 変えられる（見出しのメニューと同じ文言）。
             add(L("Update %@", name)) { actions.perform(["op": "updateSubmodules", "paths": [name]]) }
-            add(L("Update %@…", name)) { [weak self] in self?.onSubmoduleAction?(name, .update) }
+            add(L("Update with Options…")) { [weak self] in self?.onSubmoduleAction?(name, .update) }
             if submoduleStates[name]?.initialized != false {
                 add(L("Open in New Window")) { [weak self] in self?.onOpenSubmodule?(name) }
             }

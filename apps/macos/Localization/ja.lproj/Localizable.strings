@@ -2256,7 +2256,7 @@
 "New Branch…" = "新しいブランチ…";
 "New Tag…" = "新しいタグ…";
 "Update %@" = "%@ を Update";
-"Update %@…" = "%@ を Update…";
+"Update with Options…" = "オプションを付けて Update…";
 "%@ is up to date with %@" = "%1$@ は %2$@ と同じです";
 "Checkout %@ to Pull?" = "%@ を Checkout して Pull しますか？";
 "%@ and %@ both have new commits. Merging or rebasing them needs %@ checked out; Pull then asks how." = "%1$@ と %2$@ の両方に新しいコミットがあります。merge か rebase で合わせるには %3$@ を Checkout します。そのあとの Pull で取り込み方を選びます。";

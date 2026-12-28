@@ -693,11 +693,11 @@ History のどの merge もたためる。取り込んだコミットを隠し�
 
 - サイドバーの Submodules の見出しの下に並べ、右端に印を付ける: 取り出していない（名前を薄く）、記録と違うコミットに
   いる、中に変更がある、コンフリクトしている。ツールチップに URL と追うブランチ。
-- submodule のメニュー: Update（git の既定: 記録したコミット、中の submodule には入らない）、Update…（中の
+- submodule のメニュー: Update（git の既定: 記録したコミット、中の submodule には入らない）、オプションを付けて Update…（中の
   submodule も、または追うブランチの最新のコミットにするシート）、新しい窓で開く、URL の編集…、追うブランチ…、
   取り除く…。取り除くときは `.git/modules` のリポジトリのデータも消すかを聞く（既定は git と同じく残す。また追加すれば
   push していないコミットも戻る）。
-- 見出しのメニュー: Update All、Update Submodules…、Sync URLs、submodule を追加…（URL、フォルダ（既定は URL から）、
+- 見出しのメニュー: すべて Update、オプションを付けて Update…、Sync URLs、submodule を追加…（URL、フォルダ（既定は URL から）、
   あれば追うブランチ）。Repository のメニューにも submodule を追加…・Update Submodules… がある。
 - 自分のフォルダにリポジトリのデータを持つ submodule（手で clone して足したもの）には、リポジトリのデータを
   .git/modules に移す（`git submodule absorbgitdirs`）。見出しのメニューに それぞれの submodule で動かす…（それぞれの

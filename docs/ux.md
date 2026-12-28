@@ -760,11 +760,11 @@ the sidebar is wider.
 
 - The sidebar's Submodules group lists them with marks at the right: not checked out (the name dimmed), at another
   commit than the one recorded, changes inside, in conflict. The tooltip has the URL and the branch it follows.
-- A submodule's menu: Update (git's default: the recorded commit, nested submodules left alone), Update… (a sheet to
+- A submodule's menu: Update (git's default: the recorded commit, nested submodules left alone), Update with Options… (a sheet to
   also update the submodules inside it, or use the latest commit of the branch it follows), Open in New Window,
   Edit URL…, Branch to Follow… and Remove…. Remove asks whether to delete the repository data in `.git/modules` too
   (off: kept, as git does, so adding it again brings back commits not pushed).
-- The group's menu: Update All, Update Submodules…, Sync URLs and Add Submodule… (URL, folder from the URL by default,
+- The group's menu: Update All, Update with Options…, Sync URLs and Add Submodule… (URL, folder from the URL by default,
   branch to follow if any). The Repository menu has Add Submodule… and Update Submodules… too.
 - A submodule that keeps its repository data in its own folder (cloned by hand, then added) has Move Repository Data
   into .git/modules (`git submodule absorbgitdirs`). The group's menu has Run in Each Submodule… (a shell command in
