@@ -72,7 +72,7 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   Lock…/Unlock, Move… and Remove Worktree…; Working Copy has Copy Path, Finder, Terminal, Editor, Stash Changes…, New
   Worktree… and Prune Worktrees; a remote has Copy URL, Fetch <remote>, Edit…, Prune… and Remove…; a subtree and a
   submodule have Copy Path and Copy URL first. The headings: Branches has New Branch… and Clean Up Branches…, Remotes
-  Fetch All and Add Remote…, Tags New Tag…, Pull Requests Reload and Open in Browser; a folder of branches has
+  Fetch All Remotes and Add Remote…, Tags New Tag…, Pull Requests Reload and Open in Browser; a folder of branches has
   Expand All and Collapse All. Remove (a remote, a submodule, a worktree) is never translated as Delete.
 - A tag's context menu follows what is known: Push <tag> to <remote>… for remotes that lack it, Replace <tag> on
   <remote>… (a forced push) where the remote has a different tag with the name, Delete…, which deletes your own copy only and can
@@ -1018,7 +1018,9 @@ Make every operation available from the menus. Shortcuts do not follow other cli
   button repeats the title's verb, never "OK". A failure is titled "Couldn't <operation>".
   In Japanese, git's verbs stay in English, capitalized in titles, menus and buttons ("feature を Merge しますか？") and
   lower case when a description talks about git itself; a title reads target, then verb ("vendor/tree を Pull"), removing
-  is 削除, adding is 追加, and an optional field says （任意）.
+  is 削除 (clearing a cache is 消去), adding is 追加, and an optional field says （任意）. Rename is 名前を変更, a window is
+  ウインドウ (as in macOS), getting contents or history is 取得 (the remote operation stays Fetch), and 片付ける is only
+  Clean Up Branches. Explanations that end in a full stop are polite (です・ます).
 - **Names in menus** longer than 40 characters are cut in the middle ("feature/a-rather-lo…graph-cope-with-it"), so a
   long branch name doesn't widen the menu; what is copied or acted on is the whole name.
 - **Fields** in a sheet are labeled on the left without a colon, as in the remote and SSH sheets, with the default
