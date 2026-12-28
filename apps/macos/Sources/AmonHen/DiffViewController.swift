@@ -3616,6 +3616,8 @@ extension CommitDetailViewController {
         viewOptions = display.menu
         treeSwitch.target = self
         treeSwitch.action = #selector(treeSwitchChanged)
+        // 何も出さないうち（空のリポジトリなど）も、絵のないボタンを並べない。
+        updateBar()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let stack = NSStackView(views: [viewSwitch, barTotals, spacer, treeSwitch, foldersButton, expandAllButton, whitespace, wrapButton, find, display])
