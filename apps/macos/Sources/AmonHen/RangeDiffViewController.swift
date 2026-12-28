@@ -284,7 +284,7 @@ final class RangeDiffViewController: NSSplitViewController, NSTableViewDataSourc
         let small = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         header.append(NSAttributedString(
             string: L("%1$@ → %2$@ · the colored lines changed between the two versions",
-                      String(pair.old?.oid.prefix(7) ?? ""), String(pair.new?.oid.prefix(7) ?? "")),
+                      String(pair.old?.oid.prefix(Titles.shortIDLength) ?? ""), String(pair.new?.oid.prefix(Titles.shortIDLength) ?? "")),
             attributes: [.font: small, .foregroundColor: NSColor.secondaryLabelColor]))
         pairHeader.attributedStringValue = header
         diffView.show(repository.rangeDiffView(pair))
@@ -354,7 +354,7 @@ final class RangeDiffViewController: NSSplitViewController, NSTableViewDataSourc
         cell.title.toolTip = pair.subject
         // 2 行目: どうなったか、短い ID。
         let small = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        let ids = [pair.old, pair.new].map { $0.map { String($0.oid.prefix(7)) } ?? "–" }.joined(separator: " → ")
+        let ids = [pair.old, pair.new].map { $0.map { String($0.oid.prefix(Titles.shortIDLength)) } ?? "–" }.joined(separator: " → ")
         let sub = NSMutableAttributedString(string: word, attributes: [.font: small, .foregroundColor: color])
         sub.append(NSAttributedString(string: " · " + ids, attributes: [
             .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),

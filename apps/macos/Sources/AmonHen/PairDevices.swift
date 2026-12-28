@@ -980,7 +980,7 @@ private struct RemoveDeviceSheet: View {
         VStack(spacing: 16) {
             if let gate = device.gate, !revoked {
                 Text(L("Remove “%@”?", device.name)).font(.headline).multilineTextAlignment(.center)
-                Text(L("It can no longer open any repository on this Mac, and its open connections are closed. Then you delete its lines from ~/.ssh/authorized_keys."))
+                Text(L("It can no longer open any repository on this Mac, its open connections are closed, and then you delete its lines from ~/.ssh/authorized_keys.") + sentenceGap + Actions.cantUndo)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if !hosts.isEmpty {
                     Text(L("The same goes for these SSH hosts: %@", hosts.joined(separator: ", ")))
@@ -994,6 +994,7 @@ private struct RemoveDeviceSheet: View {
                             do { try await PairedAccess.revoke(gate.id); revoked = true } catch { self.error = "\(error)" }
                         }
                     }
+                    .buttonStyle(.borderedProminent).tint(.red)
                 }
             } else {
                 if removed {

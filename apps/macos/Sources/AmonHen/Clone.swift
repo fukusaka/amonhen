@@ -133,7 +133,7 @@ enum CloneSheet {
                 return
             }
             depth.selectItem(withTag: depthChosen)
-            ShallowHistoryBand.askCount(in: nil, title: L("Recent History"),
+            ShallowHistoryBand.askCount(in: nil, title: L("Choose How Much History"),
                                         message: L("How many recent commits to fetch (git clone --depth)."),
                                         button: L("Choose"), initial: depthChosen) { commits in
                 if depth.indexOfItem(withTag: commits) < 0 {

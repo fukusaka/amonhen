@@ -81,8 +81,8 @@ final class StashesViewController: NSSplitViewController, NSTableViewDataSource,
 
     private func makeList() -> NSView {
         for (button, title, action, tip) in [
-            (applyButton, "Apply", #selector(applyStash), L("Apply the stash to the working tree and keep it in the list")),
-            (popButton, "Pop", #selector(popStash), L("Apply the stash to the working tree and remove it from the list")),
+            (applyButton, "Apply…", #selector(applyStash), L("Apply the stash to the working tree and keep it in the list")),
+            (popButton, "Pop…", #selector(popStash), L("Apply the stash to the working tree and remove it from the list")),
             (dropButton, L("Drop…"), #selector(dropStash), L("Remove the stash without applying it (you can Undo it)")),
             (branchButton, L("Branch…"), #selector(branchFromStash),
              L("Create a branch at the commit the stash was made on, switch to it and apply the stash there (git stash branch)")),
@@ -292,7 +292,7 @@ final class StashesViewController: NSSplitViewController, NSTableViewDataSource,
             part(Self.relative.localizedString(for: Date(timeIntervalSince1970: TimeInterval(info.committerTime)), relativeTo: Date()))
             // 3 つ目の親が untracked のファイル（`git stash -u`）。
             if info.parents.count > 2 { part(L("with untracked files")) }
-            if let base = info.parents.first { part(String(base.prefix(7))) }
+            if let base = info.parents.first { part(String(base.prefix(Titles.shortIDLength))) }
         }
         cell.subtitle.attributedStringValue = sub.truncatingTail()
         return cell

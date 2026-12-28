@@ -531,7 +531,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             }
             return slot
         } catch {
-            showFailure("\(error)", title: L("Can’t open the worktree"))
+            showFailure("\(error)", title: L("Couldn’t Open the Worktree"))
             return nil
         }
     }
@@ -2119,7 +2119,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         let current = editingBranch ?? "HEAD"
         Task { @MainActor in
             guard let (rev, _, mode) = await chooseRevision(
-                title: L("Merge into %@", current), message: L("The branch, tag or commit to merge in"), ok: "Merge",
+                title: L("Merge into %@", current), message: L("Choose the branch, tag or commit to merge in.") + sentenceGap + Actions.canUndo, ok: "Merge",
                 forecast: .merge) else { return }
             actions.perform(Actions.withMergeMode([["op": "merge", "rev": rev]], mode)[0])
         }
@@ -2129,7 +2129,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         let current = editingBranch ?? "HEAD"
         Task { @MainActor in
             guard let (rev, updateRefs, _) = await chooseRevision(
-                title: L("Rebase %@", current), message: L("The branch, tag or commit to rebase onto"), ok: "Rebase",
+                title: L("Rebase %@", current), message: L("Choose the branch, tag or commit to rebase onto.") + sentenceGap + Actions.canUndo, ok: "Rebase",
                 forecast: .rebase) else { return }
             var command: [String: Any] = ["op": "rebase", "onto": rev]
             if let updateRefs { command["updateRefs"] = updateRefs }

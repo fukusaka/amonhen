@@ -61,11 +61,11 @@ enum ExternalEditor {
     @discardableResult
     static func openFolder(_ path: String) -> String? {
         let folder = URL(fileURLWithPath: path, isDirectory: true)
-        guard let app = chosen else { return L("No editor is installed. Choose one in Settings > General.") }
+        guard let app = chosen else { return L("No editor is installed. Choose an External Editor in Settings > General.") }
         let isKnown = known.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.id) == app.url }
         let opensFolders = isKnown || NSWorkspace.shared.urlsForApplications(toOpen: folder)
             .contains { $0.standardizedFileURL == app.url.standardizedFileURL }
-        guard opensFolders else { return L("%@ can’t open folders. Choose a code editor in Settings > General.", app.name) }
+        guard opensFolders else { return L("%@ can’t open folders. Choose another External Editor in Settings > General.", app.name) }
         NSWorkspace.shared.open([folder], withApplicationAt: app.url, configuration: NSWorkspace.OpenConfiguration())
         return nil
     }

@@ -62,7 +62,7 @@ final class TagStatusPopover: NSViewController {
         var grid: [(String, NSView)] = [(L("Tag"), value(item.name))]
         if let target = item.target {
             let hex = target.map { String(format: "%02x", $0) }.joined()
-            grid.append((L("Commit"), value(String(hex.prefix(12)), mono: true)))
+            grid.append((L("Commit"), value(String(hex.prefix(Titles.shortIDLength)), mono: true)))
         }
         for row in rows {
             let (text, color): (String, NSColor) = switch row.state {

@@ -56,7 +56,7 @@ final class ReflogViewController: NSSplitViewController, NSTableViewDataSource, 
     private func makeList() -> NSView {
         for (button, title, action, tip) in [
             (branchButton, "New Branch…", #selector(newBranch), L("Create a branch at this commit and switch to it")),
-            (checkoutButton, "Checkout", #selector(checkout), L("Check out this commit as a detached HEAD")),
+            (checkoutButton, "Checkout…", #selector(checkout), L("Check out this commit as a detached HEAD")),
         ] {
             button.title = title
             button.bezelStyle = .push
@@ -222,7 +222,7 @@ final class ReflogViewController: NSSplitViewController, NSTableViewDataSource, 
         // ブランチから外れたコミットは、ここからしか辿れない（reflog が切れると gc で消える）。
         if !entry.reachable { part(L("not on any branch"), .systemOrange) }
         part(Self.relative.localizedString(for: Date(timeIntervalSince1970: TimeInterval(entry.time)), relativeTo: Date()))
-        part(String(entry.new.prefix(7)))
+        part(String(entry.new.prefix(Titles.shortIDLength)))
         if !entry.subject.isEmpty { part(entry.subject) }
         cell.subtitle.attributedStringValue = sub.truncatingTail()
         cell.subtitle.toolTip = entry.subject

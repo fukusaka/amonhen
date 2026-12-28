@@ -104,7 +104,7 @@ final class BranchStatusPopover: NSViewController {
         var rows: [(String, NSView)] = [(L("Branch"), value(item.name))]
         if let target = item.target {
             let hex = target.map { String(format: "%02x", $0) }.joined()
-            rows.append((L("Tip"), value(String(hex.prefix(12)), mono: true)))
+            rows.append((L("Tip"), value(String(hex.prefix(Titles.shortIDLength)), mono: true)))
         }
         if let time = facts.branch?.time {
             rows.append((L("Last commit"), value(CommitHeaderRenderer.date(time))))
