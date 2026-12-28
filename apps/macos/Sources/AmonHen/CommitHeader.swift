@@ -416,7 +416,7 @@ struct CommitHeaderRenderer {
         }
         if !info.parents.isEmpty {
             add(info.parents.count > 1 ? "  Parents " : "  Parent ", dim)
-            parentLinks(length: 12, separator: ", ")
+            parentLinks(length: Titles.shortIDLength, separator: ", ")
         }
         add("\n", dim)
         addMessageNote()
