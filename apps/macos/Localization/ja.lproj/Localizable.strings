@@ -139,7 +139,7 @@
 "Go to HEAD (⌘⇧H)" = "HEAD へ移動（⌘⇧H）";
 "More" = "その他";
 "Worktrees, pull requests, Terminal, Editor and Finder, History, settings" = "worktree・プルリクエスト・ターミナル・エディタ・Finder・History・設定";
-"Rename Branch…" = "ブランチの名前を変える…";
+"Rename Branch…" = "ブランチの名前を変更…";
 "Checkout %@…" = "%@ を Checkout…";
 "Checkout %@ as Local Branch…" = "%@ をローカルブランチとして Checkout…";
 "Checkout %@ (Detached)…" = "%@ を Checkout（detached）…";
@@ -209,7 +209,7 @@
 "Some commits are on no other branch; they go with the branch." = "どのブランチにもないコミットがあります。ブランチと一緒に消えます。";
 "This can’t be undone." = "元に戻せません。";
 "Name of the branch. It is checked out." = "ブランチの名前。作ったブランチに切り替えます。";
-"Rename %@" = "%@ の名前を変える";
+"Rename %@" = "%@ の名前を変更";
 "New name of the branch." = "ブランチの新しい名前。";
 "New Tag at %@" = "%@ にタグを付ける";
 "Name of the tag." = "タグの名前。";
@@ -304,7 +304,7 @@
 "Add Folder to Scan on This Host…" = "このホストでスキャンするフォルダを追加…";
 "Add Folder to Scan…" = "スキャンするフォルダを追加…";
 "Rename…" = "名前を変更…";
-"Rename Group" = "グループの名前を変える";
+"Rename Group" = "グループの名前を変更";
 "Delete Group" = "グループを削除";
 "Couldn’t search: %@" = "探せませんでした: %@";
 "Search Depth" = "探す深さ";
@@ -2392,7 +2392,7 @@
 " directly in the folder" = "（フォルダの直下）";
 " up to %ld levels below the folder" = "（フォルダの %ld 段下まで）";
 " · Searching…" = " · 探しています…";
-"Rename “%@”" = "「%@」の名前を変える";
+"Rename “%@”" = "「%@」の名前を変更";
 "Amon Hen didn’t send its engine to %@, so the repository can’t be opened. Open it again to be asked again, or install amonhen on the host’s PATH." = "%@ にエンジンを送らなかったので、リポジトリを開けません。もう一度開くとまた尋ねます。SSH 先の PATH に amonhen を入れても開けます。";
 "To open repositories on this host, Amon Hen puts its engine (amonhen, %@ MB, %@) on the host and runs it there." = "この SSH 先のリポジトリを開くために、Amon Hen はエンジン（amonhen、%1$@ MB、%2$@）を SSH 先に置いて、そこで動かします。";
 "Can’t keep the SSH key in the Keychain (%ld)" = "SSH の鍵をキーチェーンに置けません（%ld）";
