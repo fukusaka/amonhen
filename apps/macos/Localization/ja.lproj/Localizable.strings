@@ -2303,6 +2303,7 @@
 "Add to Toolbar" = "ツールバーに追加";
 "Drag to reorder. The toolbar shows them from left to right." = "ドラッグで並べ替えます。ツールバーには左から順に並びます。";
 "Undo the last operation" = "最後の操作を取り消す";
+"Fetch All Remotes" = "すべてのリモートを Fetch";
 "Fetch all remotes" = "すべてのリモートを fetch";
 "Review the incoming commits and how to integrate them" = "取り込むコミットと取り込み方を確かめる";
 "Review the commits to send" = "送るコミットを確かめる";

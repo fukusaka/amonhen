@@ -1583,7 +1583,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 return
             }
             if isGroup, node.title == "Remotes" {
-                menu.addItem(ClosureMenuItem(title: L("Fetch All")) { actions.fetch() })
+                menu.addItem(ClosureMenuItem(title: L("Fetch All Remotes")) { actions.fetch() })
                 menu.addItem(ClosureMenuItem(title: L("Add Remote…")) { [weak self] in self?.onRemoteAction?(nil, .add) })
                 return
             }

@@ -2221,7 +2221,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     private func remotesMenu() -> UIContextMenuConfiguration? {
         guard let actions else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [
-            UIAction(title: L("Fetch All"), image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
+            UIAction(title: L("Fetch All Remotes"), image: UIImage(systemName: "arrow.trianglehead.2.clockwise")) { _ in
                 actions.perform([["op": "fetch"]], failure: L("Couldn’t Fetch"))
             },
             UIAction(title: L("Add Remote…"), image: UIImage(systemName: "plus")) { _ in actions.editRemote(nil) },
