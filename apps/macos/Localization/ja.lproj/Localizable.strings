@@ -568,6 +568,7 @@
 "Commit Details" = "コミット情報";
 "Show the message in a monospaced font" = "本文を等幅の字体で表示する";
 "Show avatars" = "アバターを表示する";
+"Show changed files as a tree" = "変更ファイルをツリーで表示する";
 "Fetched from Gravatar (sends a hash of the email address to gravatar.com)." = "Gravatar から取る（メールアドレスのハッシュを gravatar.com に送る）。";
 "Stack the diffs of all files" = "全ファイルの差分を縦に並べる";
 "Show changed files as a tree left of the diff" = "変更ファイルを差分の左に木で表示する";
@@ -1222,8 +1223,8 @@
 "Edit in %@" = "%@ で編集";
 "Opens in %@" = "%@ で開きます";
 "Couldn’t Open in Editor" = "エディタで開けませんでした";
-"%@ can’t open folders. Choose a code editor in Settings > General." = "%@ はフォルダを開けません。設定 > 一般でコードエディタを選んでください。";
-"No editor is installed. Choose one in Settings > General." = "エディタが入っていません。設定 > 一般で選んでください。";
+"%@ can’t open folders. Choose another External Editor in Settings > General." = "%@ はフォルダを開けません。設定 > 一般の「外部エディタ」で、ほかのものを選んでください。";
+"No editor is installed. Choose an External Editor in Settings > General." = "エディタが入っていません。設定 > 一般の「外部エディタ」で選んでください。";
 "Edit in the worktree “%@”?" = "worktree「%@」で編集しますか？";
 "Staging, committing and the other changes then go to %@ (branch %@)." = "このあとの stage・コミットなどは、%1$@（ブランチ %2$@）に対して行います。";
 "Checked out in the worktree “%@” (%@)" = "worktree「%1$@」（%2$@）で checkout されています";

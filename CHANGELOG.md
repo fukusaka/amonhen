@@ -13,6 +13,11 @@ becomes the GitHub Release notes.
 
 - macOS: Settings > Git > Programs is no longer cut off at the left and right of the window.
 - macOS: Settings > Git is always tall enough to show its whole list of pages, down to iPhone & iPad.
+- macOS: Confirmations say whether you can Undo, their buttons repeat the title, and buttons that open a sheet end in
+  "…". Removing a paired device and replacing a finished conflict resolution are marked as irreversible.
+- macOS: Adding an SSH host and running a command in each submodule wait until the required field is filled in.
+- macOS: When staging or unstaging fails, the alert says which one failed above git's message.
+- macOS: Short commit IDs always have 8 digits, also in the merge editor's column names in every app.
 
 ### [0.4.3] - 2026-12-25
 
