@@ -1479,7 +1479,7 @@
 "No upstream" = "上流なし";
 "Not found" = "見つかりません";
 "Not found — {path}" = "見つかりません — {path}";
-"Open in New Window" = "新しいウィンドウで開く";
+"Open in New Window" = "新しいウインドウで開く";
 "Open in New Tab" = "新しいタブで開く";
 "Current branch" = "今のブランチ";
 "Changes n: files with changes\n↑ commits ahead of the upstream · ↓ commits behind it\n✓ no changes and same as the upstream" = "変更 n: 変更のあるファイルの数\n↑ 上流より先・↓ 後ろのコミットの数\n✓ 変更なしで上流と同じ";
@@ -1676,7 +1676,7 @@
 "Current branch only" = "今のブランチだけ";
 "Commits to read per branch" = "ブランチごとに読むコミット";
 "Last {count}" = "直近 {count} 個";
-"Read avatar URLs only once per window" = "アバターの URL はウィンドウを開いて最初の 1 回だけ読む";
+"Read avatar URLs only once per window" = "アバターの URL はウインドウを開いて最初の 1 回だけ読む";
 "Accounts" = "アカウント";
 "CI Status" = "CI の状態";
 
@@ -1789,7 +1789,7 @@
 "{count} changed files" = "変更のあるファイル {count} 個";
 "{count} commits ahead of upstream" = "上流より {count} コミット先";
 "{count} commits behind upstream" = "上流より {count} コミット後ろ";
-"Enter Open in Tab   Ctrl+Enter Open in New Window   Esc Close" = "Enter タブで開く　Ctrl+Enter 新しいウィンドウで開く　Esc 閉じる";
+"Enter Open in Tab   Ctrl+Enter Open in New Window   Esc Close" = "Enter タブで開く　Ctrl+Enter 新しいウインドウで開く　Esc 閉じる";
 
 /* GTK4: サイドバーの Conflicts */
 "Conflicts" = "コンフリクト";
@@ -1920,8 +1920,8 @@
 /* GTK4: コミット情報の中を探す */
 "Search" = "検索";
 /* GTK4: Working Copy に埋め込むマージエディタ */
-"Open in a Separate Window" = "別ウィンドウで開く";
-"The merge editor is open in a separate window" = "マージエディタを別ウィンドウで開いています";
+"Open in a Separate Window" = "別ウインドウで開く";
+"The merge editor is open in a separate window" = "マージエディタを別ウインドウで開いています";
 "Can’t read: {error}" = "読めません: {error}";
 "It isn’t UTF-8 text, so it can’t be edited here. Use Take Current File or Take Incoming File." = "UTF-8 のテキストではないので、ここでは編集できません。「手元のファイルを使う」か「取り込む側のファイルを使う」を選んでください。";
 
@@ -2327,16 +2327,16 @@
 "System" = "システム";
 "Nowhere (Standard)" = "なし（標準）";
 "Sidebar and Toolbar" = "サイドバーとツールバー";
-"Whole Window" = "窓全体";
-"Window Background" = "窓の背景";
-"Window Background…" = "窓の背景…";
-"Window Transparency" = "窓の透過";
+"Whole Window" = "ウインドウ全体";
+"Window Background" = "ウインドウの背景";
+"Window Background…" = "ウインドウの背景…";
+"Window Transparency" = "ウインドウの透過";
 "See through in" = "透過する場所";
 "Transparency" = "透過率";
 "Background Image" = "背景画像";
 "Image" = "画像";
 "Position" = "位置";
-"Fill the Window" = "窓いっぱい";
+"Fill the Window" = "ウインドウいっぱい";
 "Top Left" = "左上";
 "Top Right" = "右上";
 "Bottom Left" = "左下";
@@ -2370,7 +2370,7 @@
 "Light" = "明るい";
 "Couldn’t read {file}: {error}" = "{file} を読めませんでした: {error}";
 "Use a different background for {name}" = "{name} は別の背景にする";
-"Otherwise this window follows Settings > Theme." = "しなければ、この窓は設定 > テーマに従います。";
+"Otherwise this window follows Settings > Theme." = "しなければ、このウインドウは設定 > テーマに従います。";
 "Push {count} tags to {remote}?" = "{count} 個のタグを {remote} に Push しますか？";
 "Everyone who fetches from {remote} gets them." = "{remote} から Fetch する全員に届きます。";
 "Prune {remote}?" = "{remote} を Prune しますか？";
