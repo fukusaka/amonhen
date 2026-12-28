@@ -73,7 +73,8 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   Worktree… and Prune Worktrees; a remote has Copy URL, Fetch <remote>, Edit…, Prune… and Remove…; a subtree and a
   submodule have Copy Path and Copy URL first. The headings: Branches has New Branch… and Clean Up Branches…, Remotes
   Fetch All Remotes and Add Remote…, Tags New Tag…, Pull Requests Reload and Open in Browser; a folder of branches has
-  Expand All and Collapse All. Remove (a remote, a submodule, a worktree) is never translated as Delete.
+  Expand All and Collapse All. Remove (a remote, a submodule, a worktree, a
+  paired device, an SSH host) is never translated as Delete.
 - A tag's context menu follows what is known: Push <tag> to <remote>… for remotes that lack it, Replace <tag> on
   <remote>… (a forced push) where the remote has a different tag with the name, Delete…, which deletes your own copy only and can
   be undone (an annotated tag comes back with its message), and Delete <tag> from <remote>… for remotes that have it,
@@ -654,7 +655,8 @@ there while deciding.
 - **Range.** A line with a grip under the oldest row in the range is dragged down to take in older commits on the
   first-parent line, or up to leave them out again (only rows still picked in their place can leave).
 - **Apply.** The status bar shows a summary ("Changes: reordered, 1 combined, 1 dropped") with Cancel and Apply
-  Changes. Nothing changes until Apply Changes, which runs one rebase from the core's `plan` (every commit in its new
+  Changes, which can’t be pressed while there is nothing to change. Nothing changes until Apply Changes, which runs
+  one rebase from the core's `plan` (every commit in its new
   order with its action, the messages fed to git's editor in the order git opens it). One Undo puts it all back.
   Under the summary, the core's `rewritePreview` says which stacked branches move with it or stay and why, which
   branches are already pushed (and will need Force Push), and which commits are expected to conflict; those rows'
@@ -759,11 +761,11 @@ the sidebar is wider.
 
 - The sidebar's Submodules group lists them with marks at the right: not checked out (the name dimmed), at another
   commit than the one recorded, changes inside, in conflict. The tooltip has the URL and the branch it follows.
-- A submodule's menu: Update (git's default: the recorded commit, nested submodules left alone), Update… (a sheet to
+- A submodule's menu: Update (git's default: the recorded commit, nested submodules left alone), Update with Options… (a sheet to
   also update the submodules inside it, or use the latest commit of the branch it follows), Open in New Window,
   Edit URL…, Branch to Follow… and Remove…. Remove asks whether to delete the repository data in `.git/modules` too
   (off: kept, as git does, so adding it again brings back commits not pushed).
-- The group's menu: Update All, Update Submodules…, Sync URLs and Add Submodule… (URL, folder from the URL by default,
+- The group's menu: Update All, Update with Options…, Sync URLs and Add Submodule… (URL, folder from the URL by default,
   branch to follow if any). The Repository menu has Add Submodule… and Update Submodules… too.
 - A submodule that keeps its repository data in its own folder (cloned by hand, then added) has Move Repository Data
   into .git/modules (`git submodule absorbgitdirs`). The group's menu has Run in Each Submodule… (a shell command in
@@ -862,8 +864,8 @@ AI pane, beside the main view, not in a window of their own.
 - Conversations are kept on the Mac per repository (local repositories only), the latest twenty, in
   `~/Library/Application Support/Amon Hen/conversations`, and come back when the pane is opened again, even after the
   app is quit. A follow-up to a kept conversation is sent with the prompt it started with, its attached files and the
-  questions and answers so far. Close Conversation deletes one, and Delete Saved Conversations in Settings > AI
-  deletes all. Use isn't offered on a conversation opened again.
+  questions and answers so far. Close Conversation deletes one, and Delete Saved Conversations… in Settings > AI
+  deletes all, after a confirmation since it can’t be undone. Use isn't offered on a conversation opened again.
 - New Conversation starts an empty one: its first question goes as a free question about the repository (the
   Question prompt in Settings > AI). Opening the pane with no conversation starts one too.
 - It is laid out like common AI chats: questions are right-aligned bubbles (for an explanation the first is what was
@@ -925,7 +927,7 @@ The prompt can be edited per purpose (Translate Commit Message, Explain Commit, 
 - Try sends the current prompt (the edited one if any) with a sample diff and message and shows the reply (without the cache).
 - Saved in `~/Library/Application Support/Amon Hen/prompts/<purpose>.md` (editable by hand, portable with dotfiles). If the repository has `.amonhen/prompts/<purpose>.md`, that takes precedence (to match how a team or repository writes things). Which one is in use is shown in Settings and in the button's tooltip. Since repository prompts also come along with clones, show their contents for confirmation the first time they are used and whenever they change (the permission is remembered by repository and prompt hash).
 - The cache key also includes a hash of the prompt contents (edits trigger a refetch).
-- Before sending, show what will be sent (diff size, number of files), and allow Don't Use in This Repository per repository. Disabled by default. Forget Per-Repository Permissions in Settings > AI clears these answers.
+- Before sending, show what will be sent (diff size, number of files), and allow Don't Use in This Repository per repository. Disabled by default. Forget Per-Repository Permissions in Settings > AI clears these answers without a confirmation, since the next use only asks again, and says so next to the button.
 - Results are shown as they stream, and stored in the persistent cache keyed by commit ID + kind + language + CLI + model + prompt hash (shown instantly the second time).
 - Large diffs are trimmed to the list of files and line counts + the diffs of the visible files.
 

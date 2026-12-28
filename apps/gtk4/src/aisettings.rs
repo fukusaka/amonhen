@@ -98,10 +98,24 @@ pub fn page() -> gtk::Widget {
 
     let forget = gtk::Button::with_label(&tr!("Forget Per-Repository Permissions"));
     forget.set_halign(gtk::Align::Start);
-    forget.connect_clicked(|_| assist::forget_repository_decisions());
+    // 次に使うときに聞き直すだけなので、確かめずに消して、消したことを隣に出す（macOS 版と同じ）。
+    let forgot = note(&tr!("Forgot the per-repository permissions."));
+    forgot.set_visible(false);
+    let shown = forgot.clone();
+    forget.connect_clicked(move |b| {
+        assist::forget_repository_decisions();
+        shown.set_visible(true);
+        b.announce(
+            &tr!("Forgot the per-repository permissions."),
+            gtk::AccessibleAnnouncementPriority::Medium,
+        );
+    });
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    line.append(&forget);
+    line.append(&forgot);
     // 説明は付けない（macOS 版と同じ）。枠の節に 1 行で。
     let (list, frame) = boxed_list();
-    add(&list, &forget);
+    add(&list, &line);
     column.append(&frame);
 
     let refresh = {

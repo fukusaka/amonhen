@@ -372,10 +372,9 @@ fn submodule_menu(
         a.perform(command.clone())
     }));
     let (a, p) = (actions.clone(), name.clone());
-    items.push(menu::action(
-        tr!("Update {path}…", path = name),
-        move || crate::submodulesheet::update(&a, vec![p.clone()]),
-    ));
+    items.push(menu::action(tr!("Update with Options…"), move || {
+        crate::submodulesheet::update(&a, vec![p.clone()])
+    }));
     if state.as_ref().is_none_or(|s| s.initialized) {
         let (open, path) = (open_submodule.clone(), name.clone());
         items.push(menu::action(tr!("Open in New Window"), move || open(&path)));
@@ -514,7 +513,7 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
             a.perform(json!({ "op": "updateSubmodules", "paths": [] }))
         });
         let a = actions.clone();
-        let update = menu::action(tr!("Update Submodules…"), move || {
+        let update = menu::action(tr!("Update with Options…"), move || {
             crate::submodulesheet::update(&a, Vec::new())
         });
         let a = actions.clone();

@@ -25,6 +25,10 @@ becomes the GitHub Release notes.
 - macOS: The prompts in Settings > AI are as wide as the other groups.
 - The Japanese text uses one word for one thing (名前を変更, ウインドウ, 取得, 削除) and one style throughout.
 - macOS, iOS, Linux, Windows: The Remotes menu says Fetch All Remotes, so it no longer reads the same as fetching all history.
+- macOS: Delete Saved Conversations in Settings > AI asks first, since it can't be undone.
+- macOS, Linux: Forget Per-Repository Permissions in Settings > AI says when it is done.
+- macOS, Linux, Windows: A submodule's menu says Update with Options… instead of a second Update.
+- macOS, Linux, Windows: Editing commits on History, Apply Changes can't be pressed while there is nothing to change.
 
 ### [0.4.3] - 2026-12-25
 

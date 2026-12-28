@@ -619,6 +619,9 @@
 "Selected Commit (%@)" = "選んでいるコミット（%@）";
 "Working Copy Changes" = "Working Copy の変更";
 "Delete Saved Conversations" = "残した会話を削除";
+"Delete Saved Conversations…" = "残した会話を削除…";
+"Delete Saved Conversations?" = "残した会話を削除しますか？";
+"Deletes the AI conversations kept on this Mac for every repository." = "この Mac に残した、すべてのリポジトリの AI との会話を削除します。";
 "Conversations are kept on this Mac per repository (the latest 20)." = "会話はリポジトリごとにこの Mac に残します（最近の 20 件）。";
 "Conversations are kept on this device per repository (the latest 20)." = "会話はリポジトリごとにこの端末に残します（最近の 20 件）。";
 "Forgot the per-repository permissions." = "リポジトリごとの許可を削除しました";
@@ -2253,7 +2256,7 @@
 "New Branch…" = "新しいブランチ…";
 "New Tag…" = "新しいタグ…";
 "Update %@" = "%@ を Update";
-"Update %@…" = "%@ を Update…";
+"Update with Options…" = "オプションを付けて Update…";
 "%@ is up to date with %@" = "%1$@ は %2$@ と同じです";
 "Checkout %@ to Pull?" = "%@ を Checkout して Pull しますか？";
 "%@ and %@ both have new commits. Merging or rebasing them needs %@ checked out; Pull then asks how." = "%1$@ と %2$@ の両方に新しいコミットがあります。merge か rebase で合わせるには %3$@ を Checkout します。そのあとの Pull で取り込み方を選びます。";

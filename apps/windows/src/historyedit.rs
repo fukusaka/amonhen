@@ -861,7 +861,7 @@ pub fn bar(state: &State, callbacks: Callbacks) -> View {
                 .content(TextBlock::new().text(tr!("Cancel"))),
             Button::new()
                 .style(ButtonStyle::Accent)
-                .is_enabled(!state.busy && !state.resizing)
+                .is_enabled(!state.busy && !state.resizing && state.has_changes())
                 .on_click((callbacks.event)(Event::Apply))
                 .content(TextBlock::new().text(tr!("Apply Changes"))),
         ));
