@@ -18,6 +18,11 @@ becomes the GitHub Release notes.
 - macOS: Adding an SSH host and running a command in each submodule wait until the required field is filled in.
 - macOS: When staging or unstaging fails, the alert says which one failed above git's message.
 - macOS: Short commit IDs always have 8 digits, also in the merge editor's column names in every app.
+- macOS: The Translate button no longer covers a long subject, and a translated message has one Show Original, not two.
+- macOS: Working Copy's diff bar keeps the file name and the discard button in view when it is narrow; the view buttons
+  that don't fit move into View Options.
+- macOS: An empty repository's History says there are no commits yet, and no longer shows two blank buttons.
+- macOS: The prompts in Settings > AI are as wide as the other groups.
 
 ### [0.4.3] - 2026-12-25
 
