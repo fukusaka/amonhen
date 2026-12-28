@@ -147,9 +147,10 @@ enum SubmoduleSheet {
         let recursive = NSButton(checkboxWithTitle: L("Also in the submodules inside them (--recursive)"), target: nil, action: nil)
         alert.accessoryView = stack([command, recursive], height: 56)
         alert.window.initialFirstResponder = command
-        alert.addButton(withTitle: L("Run"))
+        let watching = AlertForm.require([command], for: alert.addButton(withTitle: L("Run")))
         alert.addButton(withTitle: L("Cancel"))
         alert.beginSheetModal(for: window) { response in
+            AlertForm.release(watching)
             guard response == .alertFirstButtonReturn else { return }
             let c = command.stringValue.trimmingCharacters(in: .whitespaces)
             guard !c.isEmpty else { return NSSound.beep() }

@@ -32,10 +32,22 @@ enum AlertForm {
             button.isEnabled = required.allSatisfy { !$0.stringValue.trimmingCharacters(in: .whitespaces).isEmpty }
         }
         update.fire()
-        return required.map { field in
-            NotificationCenter.default.addObserver(forName: NSControl.textDidChangeNotification, object: field, queue: .main) { _ in
-                MainActor.assumeIsolated { update.fire() }
+        return required.flatMap { field in
+            var observers = [
+                NotificationCenter.default.addObserver(forName: NSControl.textDidChangeNotification, object: field, queue: .main) { _ in
+                    MainActor.assumeIsolated { update.fire() }
+                },
+            ]
+            // コンボボックスの一覧から選んだとき。欄の文字は一覧を閉じるときに入る（selectionDidChange の時点ではまだ
+            // 空）ので、閉じた後の回で見る。
+            if field is NSComboBox {
+                observers.append(NotificationCenter.default.addObserver(
+                    forName: NSComboBox.willDismissNotification, object: field, queue: .main
+                ) { _ in
+                    Task { @MainActor in update.fire() }
+                })
             }
+            return observers
         }
     }
 

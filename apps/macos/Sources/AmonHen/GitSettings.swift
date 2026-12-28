@@ -151,11 +151,18 @@ struct GitSettings: View {
         box.completes = true
         alert.accessoryView = box
         alert.window.initialFirstResponder = box
-        alert.addButton(withTitle: L("Add"))
+        let watching = AlertForm.require([box], for: alert.addButton(withTitle: L("Add")))
         alert.addButton(withTitle: L("Cancel"))
         // 設定の窓のシートで聞く（docs/ux.md: アプリ全体を止めない）。
-        guard let window = NSApp.keyWindow else { return added(alert.runModal(), box) }
-        alert.beginSheetModal(for: window) { added($0, box) }
+        guard let window = NSApp.keyWindow else {
+            let response = alert.runModal()
+            AlertForm.release(watching)
+            return added(response, box)
+        }
+        alert.beginSheetModal(for: window) {
+            AlertForm.release(watching)
+            added($0, box)
+        }
     }
 
     private func added(_ response: NSApplication.ModalResponse, _ box: NSComboBox) {
