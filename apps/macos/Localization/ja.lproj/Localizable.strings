@@ -54,7 +54,7 @@
 "You can Undo this (⌥⌘Z)." = "Undo（⌥⌘Z）で戻せます。";
 "Fetch?" = "Fetch しますか？";
 "All Remotes (%@)" = "すべてのリモート（%@）";
-"Remote branches deleted on %1$@ are removed here too (%2$@)." = "%1$@ で消えたブランチは、手元でも片づけます（%2$@）。";
+"Remote branches deleted on %1$@ are removed here too (%2$@)." = "%1$@ で消えたブランチは、手元の写しも削除します（%2$@）。";
 "Also move the stacked branches" = "積み重ねたブランチも一緒に動かす";
 "For this edit only (git’s update-ref). Starts from rebase.updateRefs." = "この編集だけの指定です（git の update-ref）。最初は rebase.updateRefs のとおり。";
 "Now" = "今";
@@ -194,7 +194,7 @@
 "%@ loses the commits %@ doesn’t have." = "%2$@ にないコミットが %1$@ から消えます。";
 "Creates %@." = "%@ を作ります。";
 "Fetch from %@?" = "%@ から Fetch しますか？";
-"Remote branches deleted there are removed here too (%@)." = "リモートで消えたブランチは、手元でも片づけます（%@）。";
+"Remote branches deleted there are removed here too (%@)." = "リモートで消えたブランチは、手元の写しも削除します（%@）。";
 "Checkout %@?" = "%@ を Checkout しますか？";
 "Creates %@ tracking %@." = "%2$@ を追跡する %1$@ を作ります。";
 "HEAD is detached (on no branch)." = "HEAD はどのブランチにも載らない状態（detached）になります。";
@@ -468,13 +468,13 @@
 "Stash before rebase" = "Rebase の前に退避する";
 "Set up the upstream if missing" = "上流がなければ作る";
 "Default push behavior" = "Push の既定";
-"Prune deleted branches on fetch" = "fetch で消えたブランチを片づける";
+"Prune deleted branches on fetch" = "Fetch のとき、リモートで消えたブランチの写しを削除";
 "Conflict style" = "コンフリクトの書き方";
 "Push URL" = "Push の URL";
 "(same)" = "（同じ）";
 "Add…" = "追加…";
 "Edit URL…" = "URL を編集…";
-"Remove remote-tracking branches that no longer exist on the remote." = "リモートで消えたブランチの追跡を消す";
+"Remove remote-tracking branches that no longer exist on the remote." = "リモートで消えたブランチの写しを削除する";
 "Add Remote" = "リモートを追加";
 "Rename Remote" = "リモートの名前を変更";
 "New name" = "新しい名前";
@@ -1202,7 +1202,7 @@
 "Editing this worktree" = "この worktree を編集中";
 "Folder" = "フォルダ";
 "In the worktree “%@”." = "worktree「%@」で行います。";
-"Its folder is gone (Prune removes it): %@" = "フォルダがありません（Prune で片付けられます）: %@";
+"Its folder is gone (Prune removes it): %@" = "フォルダがありません（Prune で記録を削除できます）: %@";
 "Locked" = "ロック中";
 "Locked: %@" = "ロック中: %@";
 "New Worktree" = "新しい worktree";
@@ -1475,7 +1475,7 @@
 "On" = "オン";
 "Rebase" = "Rebase する";
 "Remotes" = "リモート";
-"Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチを片づける";
+"Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチの写しを削除";
 "Stash changes before rebasing" = "Rebase の前に変更を退避する";
 "Reuse how conflicts were resolved before" = "前に解いたコンフリクトの解き方を使い回す";
 "Stage files resolved that way" = "そうして解けたファイルを Stage する";
@@ -2069,7 +2069,7 @@
 "Fast-Forward %@ to %@…" = "%1$@ を %2$@ まで Fast-Forward…";
 "Publish %@…" = "%@ を Publish…";
 "Prune %@?" = "%@ を Prune しますか？";
-"Removes the remote-tracking branches whose branches are gone from %@ (git remote prune)." = "%@ で消えたブランチの、手元の写し（リモートのブランチ）を消します（git remote prune）。";
+"Removes the remote-tracking branches whose branches are gone from %@ (git remote prune)." = "%@ で消えたブランチの、手元の写し（リモートのブランチ）を削除します（git remote prune）。";
 "Push to %@…" = "%@ に Push…";
 "Couldn’t read History" = "History を読めませんでした";
 "No remote to publish to. Add one in Repository > Add Remote…." = "Publish する先のリモートがありません。Repository > リモートを追加… で追加してください。";
