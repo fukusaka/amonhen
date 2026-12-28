@@ -73,7 +73,8 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   Worktree… and Prune Worktrees; a remote has Copy URL, Fetch <remote>, Edit…, Prune… and Remove…; a subtree and a
   submodule have Copy Path and Copy URL first. The headings: Branches has New Branch… and Clean Up Branches…, Remotes
   Fetch All Remotes and Add Remote…, Tags New Tag…, Pull Requests Reload and Open in Browser; a folder of branches has
-  Expand All and Collapse All. Remove (a remote, a submodule, a worktree) is never translated as Delete.
+  Expand All and Collapse All. Remove (a remote, a submodule, a worktree, a
+  paired device, an SSH host) is never translated as Delete.
 - A tag's context menu follows what is known: Push <tag> to <remote>… for remotes that lack it, Replace <tag> on
   <remote>… (a forced push) where the remote has a different tag with the name, Delete…, which deletes your own copy only and can
   be undone (an annotated tag comes back with its message), and Delete <tag> from <remote>… for remotes that have it,
