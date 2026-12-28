@@ -1835,6 +1835,7 @@ First release.
 
 - A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with
   Options….
+- Branch to Follow… says what an empty field means: the remote's default branch.
 
 ### [0.3.2] - 2026-12-19
 

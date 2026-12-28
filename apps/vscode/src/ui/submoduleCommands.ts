@@ -108,7 +108,7 @@ export function registerSubmoduleCommands(manager: RepositoryManager, sidebar: S
       const current = fact(path)?.branch ?? '';
       const branch = await vscode.window.showInputBox({
         title: `Branch for ${path} to follow`,
-        prompt: 'Update with Options… with the latest commit moves it to this branch’s tip. Empty: follow the recorded commit (git’s default)',
+        prompt: 'Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Empty: the remote’s default branch',
         value: current,
       });
       if (branch === undefined || branch.trim() === current) return;
