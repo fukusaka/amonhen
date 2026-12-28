@@ -26,7 +26,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
     /// Settings > AI の用途のタブに出す短い名前。
     var shortTitle: String {
         switch self {
-        case .translate: L("Translate Message")
+        case .translate: L("Translation")
         case .explainCommit: L("Explain Commit")
         case .explainHunk: L("Explain Hunk")
         case .suggestMessage: L("Suggest Message")

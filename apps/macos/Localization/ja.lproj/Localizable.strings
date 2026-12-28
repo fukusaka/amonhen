@@ -2290,7 +2290,6 @@
 
 /* Settings > AI のプロンプト（用途のタブとテキストエリア） */
 "Purpose" = "用途";
-"Translate Message" = "メッセージの翻訳";
 "Suggest Message" = "メッセージの提案";
 
 /* iOS: Customize Toolbar…（ツールバーのボタンを選ぶシート） */
