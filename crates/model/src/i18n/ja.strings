@@ -698,8 +698,8 @@
 "{names} are pushed, so pushing afterwards needs Force Push." = "{names} は push 済みなので、あとの push には Force Push が要ります。";
 "⚠︎ Conflicts expected at {commit}: {files}" = "⚠︎ {commit} でコンフリクトする見込みです: {files}";
 "⚠︎ Conflicts expected at {count} commits, first at {commit}: {files}" = "⚠︎ {count} コミットでコンフリクトする見込みです。最初は {commit}: {files}";
-"Remote branches deleted there are removed here too ({settings})." = "リモートで消えたブランチは、手元でも片づけます（{settings}）。";
-"Remote branches deleted on {remotes} are removed here too ({settings})." = "{remotes} で消えたブランチは、手元でも片づけます（{settings}）。";
+"Remote branches deleted there are removed here too ({settings})." = "リモートで消えたブランチは、手元の写しも削除します（{settings}）。";
+"Remote branches deleted on {remotes} are removed here too ({settings})." = "{remotes} で消えたブランチは、手元の写しも削除します（{settings}）。";
 "Fetch from {remote}?" = "{remote} から Fetch しますか？";
 "Fetch?" = "Fetch しますか？";
 "All Remotes ({names})" = "すべてのリモート（{names}）";
@@ -1096,7 +1096,7 @@
 "{key} is not set" = "{key} は未設定";
 "Without the override here: {value}" = "ここで上書きしなければ: {value}";
 "Needs git 2.38 or later. This repository’s git is {version}{host}." = "git 2.38 以降が必要です。このリポジトリの git は {version}{host} です。";
-"Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチを片づける";
+"Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチの写しを削除";
 "Stash changes before rebasing" = "rebase の前に変更を退避する";
 "History edits always stash, whatever this says." = "History の編集は、この設定に関わらずいつも退避します。";
 "Move stacked branches along when rebasing or editing History" = "rebase と History の編集で、積み重ねたブランチも一緒に動かす";
@@ -1172,7 +1172,7 @@
 "(same)" = "（同じ）";
 "Edit…" = "編集…";
 "Add…" = "追加…";
-"Remove remote-tracking branches that no longer exist on the remote." = "リモートで消えたブランチの追跡を消す";
+"Remove remote-tracking branches that no longer exist on the remote." = "リモートで消えたブランチの写しを削除する";
 "This repository’s own" = "このリポジトリ専用";
 "Message template" = "メッセージのテンプレート";
 "Choose a commit message template file" = "コミットメッセージのテンプレートのファイルを選ぶ";
@@ -1612,7 +1612,7 @@
 "Working Copy shows and commits to this branch’s worktree. Other worktrees are listed under Working Copy." = "Working Copy は、このブランチの worktree を見せ、そこにコミットします。ほかの worktree は Working Copy の下に並びます。";
 "Locked" = "ロック中";
 "Locked: {reason}" = "ロック中: {reason}";
-"Its folder is gone (Prune removes it): {reason}" = "フォルダがありません（Prune で片付けられます）: {reason}";
+"Its folder is gone (Prune removes it): {reason}" = "フォルダがありません（Prune で記録を削除できます）: {reason}";
 "Worktrees with no changes (click to show)" = "変更のない worktree（クリックで表示）";
 
 /* GTK4: Worktrees（書き込む先の worktree） */
@@ -2374,7 +2374,7 @@
 "Push {count} tags to {remote}?" = "{count} 個のタグを {remote} に Push しますか？";
 "Everyone who fetches from {remote} gets them." = "{remote} から Fetch する全員に届きます。";
 "Prune {remote}?" = "{remote} を Prune しますか？";
-"Removes the remote-tracking branches whose branches are gone from {remote} (git remote prune)." = "{remote} で消えたブランチの、手元の写し（リモートのブランチ）を消します（git remote prune）。";
+"Removes the remote-tracking branches whose branches are gone from {remote} (git remote prune)." = "{remote} で消えたブランチの、手元の写し（リモートのブランチ）を削除します（git remote prune）。";
 "Fast-Forward {name} to {upstream}…" = "{name} を {upstream} まで Fast-Forward…";
 "Publish {name}…" = "{name} を Publish…";
 "Push to {remote}…" = "{remote} に Push…";
