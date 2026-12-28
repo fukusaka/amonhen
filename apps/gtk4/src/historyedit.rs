@@ -730,6 +730,16 @@ impl Mode {
                 crate::sheets::can_undo()
             )
         });
+        drop(rows);
+        // 書き換えている間（キャンセルも押せない）は、そのままにする。
+        self.set_applying(!self.buttons[0].is_sensitive());
+    }
+
+    /// 帯の 2 つのボタン。書き換えている間は押せない。「変更を実行」は変更がない間も。
+    fn set_applying(&self, applying: bool) {
+        let [cancel, apply] = &self.buttons;
+        cancel.set_sensitive(!applying);
+        apply.set_sensitive(!applying && self.has_changes());
     }
 
     /// 変えるたびに、一緒に動くブランチとコンフリクトの見込みを読み直す（少し待ってから。続けて変えたら前のものは
@@ -881,11 +891,7 @@ impl Mode {
     /// 書き換えが終わってから編集モードを閉じる。書き換えられなければ（失敗はステータスバーに出し）編集モードと
     /// 選んだものを残す（閉じてしまうと、組んだ手順がすべて消える）。途中で止まったら（コンフリクト・edit）閉じる。
     fn apply_clicked(self: &Rc<Self>) {
-        if !self.has_changes() {
-            self.finish();
-            return;
-        }
-        if self.buttons.iter().any(|b| !b.is_sensitive()) {
+        if !self.has_changes() || self.buttons.iter().any(|b| !b.is_sensitive()) {
             return;
         }
         let (count, steps) = {
@@ -900,9 +906,7 @@ impl Mode {
         if let Some(on) = self.update_refs() {
             command["updateRefs"] = json!(on);
         }
-        for b in &self.buttons {
-            b.set_sensitive(false);
-        }
+        self.set_applying(true);
         let mut preview = json!({ "op": "rewritePreview", "edit": command["edit"].clone() });
         if let Some(on) = command.get("updateRefs") {
             preview["updateRefs"] = on.clone();
@@ -922,9 +926,7 @@ impl Mode {
                 sheet.add(&area);
                 sheet.buttons(&tr!("Apply Changes"), false, None);
                 if sheet.run().await != crate::sheets::Response::Ok {
-                    for b in &m.buttons {
-                        b.set_sensitive(true);
-                    }
+                    m.set_applying(false);
                     return;
                 }
             }
@@ -933,9 +935,7 @@ impl Mode {
                 .perform_in(m.repo.clone(), vec![command], move |reply| {
                     let Some(m) = weak.upgrade() else { return };
                     if reply["error"].is_string() || reply.is_null() {
-                        for b in &m.buttons {
-                            b.set_sensitive(true);
-                        }
+                        m.set_applying(false);
                     } else {
                         m.finish();
                     }

@@ -3180,7 +3180,7 @@ impl Root {
                     Event::Cancel => self.finish_edit(),
                     Event::Apply => {
                         if !state.has_changes() {
-                            return self.finish_edit();
+                            return;
                         }
                         let Some(repo) = self.repo.clone() else {
                             return beep();

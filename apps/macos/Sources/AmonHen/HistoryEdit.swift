@@ -344,6 +344,7 @@ final class HistoryEditController: NSObject {
         let apply = NSButton(title: L("Apply Changes"), target: self, action: #selector(applyClicked))
         apply.keyEquivalent = "\r"
         barButtons = [cancel, apply]
+        updateButtons()
         return StatusBarController.row([icon, texts, NSView(), moveStacked, cancel, apply], height: 34,
                                        tint: NSColor.controlAccentColor.withAlphaComponent(0.08))
     }
@@ -362,6 +363,7 @@ final class HistoryEditController: NSObject {
         if count(.edit) > 0 { parts.append(L("%ld to change files", count(.edit))) }
         summary.stringValue = parts.isEmpty ? L("No changes yet.")
             : L("Changes: %@.", ListFormatter.localizedString(byJoining: parts)) + sentenceGap + Actions.canUndo
+        updateButtons()
         updatePreview()
         onChange?()
     }
@@ -435,19 +437,22 @@ final class HistoryEditController: NSObject {
         return steps
     }
 
-    /// 帯の Cancel と Apply Changes（書き換えている間は押せない）。
+    /// 帯の Cancel と Apply Changes（書き換えている間は押せない。Apply Changes は変更がない間も）。
     private var barButtons: [NSButton] = []
+    private var applying = false { didSet { updateButtons() } }
+
+    private func updateButtons() {
+        guard let cancel = barButtons.first, let apply = barButtons.last else { return }
+        cancel.isEnabled = !applying
+        apply.isEnabled = !applying && hasChanges
+    }
 
     /// 書き換えが終わってから編集モードを閉じる。書き換えられなければ（失敗を知らせて）編集モードと選んだものを
     /// 残す（閉じてしまうと、組んだ手順がすべて消える）。途中で止まったら（コンフリクト・edit）閉じる。
     @objc private func applyClicked() {
-        guard hasChanges else {
-            onFinish?(false)
-            return
-        }
-        guard barButtons.allSatisfy(\.isEnabled) else { return }
+        guard hasChanges, !applying else { return }
         let steps = planSteps()
-        barButtons.forEach { $0.isEnabled = false }
+        applying = true
         let updateRefs = updateRefs
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -460,14 +465,14 @@ final class HistoryEditController: NSObject {
                 alert.accessoryView = EditDrawingView(drawing, current: answer?.current)
                 alert.accessoryView?.frame.size = alert.accessoryView?.intrinsicContentSize ?? .zero
                 guard await actions.present(alert) == .alertFirstButtonReturn else {
-                    barButtons.forEach { $0.isEnabled = true }
+                    applying = false
                     return
                 }
             }
             actions.rewrite(
                 L("Edit %ld Commits", rows.count), ["kind": "plan", "steps": steps], updateRefs: updateRefs,
                 completion: { [weak self] _ in self?.onFinish?(true) },
-                failed: { [weak self] in self?.barButtons.forEach { $0.isEnabled = true } })
+                failed: { [weak self] in self?.applying = false })
         }
     }
 }

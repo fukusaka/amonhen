@@ -655,7 +655,8 @@ there while deciding.
 - **Range.** A line with a grip under the oldest row in the range is dragged down to take in older commits on the
   first-parent line, or up to leave them out again (only rows still picked in their place can leave).
 - **Apply.** The status bar shows a summary ("Changes: reordered, 1 combined, 1 dropped") with Cancel and Apply
-  Changes. Nothing changes until Apply Changes, which runs one rebase from the core's `plan` (every commit in its new
+  Changes, which can’t be pressed while there is nothing to change. Nothing changes until Apply Changes, which runs
+  one rebase from the core's `plan` (every commit in its new
   order with its action, the messages fed to git's editor in the order git opens it). One Undo puts it all back.
   Under the summary, the core's `rewritePreview` says which stacked branches move with it or stay and why, which
   branches are already pushed (and will need Force Push), and which commits are expected to conflict; those rows'
