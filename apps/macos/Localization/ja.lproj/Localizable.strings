@@ -169,6 +169,8 @@
 "Couldn’t Delete the Branch" = "ブランチを消せませんでした";
 "Couldn’t Stash" = "Stash できませんでした";
 "Couldn’t Apply the Stash" = "stash を戻せませんでした";
+"Couldn’t Stage" = "Stage できませんでした";
+"Couldn’t Unstage" = "Unstage できませんでした";
 "Couldn’t Discard" = "変更を捨てられませんでした";
 "Couldn’t Undo" = "Undo できませんでした";
 "Couldn’t Finish" = "操作を終えられませんでした";
@@ -1191,7 +1193,7 @@
 "%@ — editing the worktree %@. Click to switch repository" = "%1$@ — worktree %2$@ を編集中。押すとリポジトリを切り替える";
 "Branch name" = "ブランチの名前";
 "Branch: %@" = "ブランチ: %@";
-"Can’t open the worktree" = "worktree を開けません";
+"Couldn’t Open the Worktree" = "worktree を開けませんでした";
 "Click to edit this worktree" = "押すと、この worktree を編集する";
 "Creates a branch from %@ and checks it out in a new folder." = "%@ からブランチを作り、新しいフォルダに checkout します。";
 "Switch to This Worktree" = "この worktree に切り替える";

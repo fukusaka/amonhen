@@ -1733,9 +1733,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
                 let repository = self.repository
                 let path = entry.item.path
                 if entry.item.isStaged && !entry.item.isUnstaged {
-                    run { try repository.unstage(paths: [path]) }
+                    run(unstaging: true) { try repository.unstage(paths: [path]) }
                 } else {
-                    run { try repository.stage(paths: [path]) }
+                    run(unstaging: false) { try repository.stage(paths: [path]) }
                 }
             })
             if entry.item.isUnstaged {
@@ -2021,13 +2021,17 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
 
     // MARK: - 操作
 
-    /// 裏で git を実行し、終わったら status を読み直す。失敗したら知らせる。
-    private func run(_ work: @escaping @Sendable () throws -> Void) {
+    /// 裏で git を実行し、終わったら status を読み直す。失敗したら、stage・unstage のどちらができなかったかを知らせる。
+    private func run(unstaging: Bool, _ work: @escaping @Sendable () throws -> Void) {
         Task {
             do {
                 try await Task.detached(priority: .userInitiated) { try work() }.value
             } catch {
-                _ = await NSAlert(error: error).beginSheetModal(for: view.window!)
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = unstaging ? L("Couldn’t Unstage") : L("Couldn’t Stage")
+                alert.informativeText = error.localizedDescription
+                if let window = view.window { _ = await alert.beginSheetModal(for: window) } else { alert.runModal() }
             }
             // 押したチェックは AppKit が先に進めている。何も変わらなかったとき（失敗・断られた）は status が同じで
             // 一覧を作り直さないので、今の状態から付け直す。
@@ -2045,9 +2049,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         let repository = self.repository
         let paths = targets.map(\.item.path)
         if targets.allSatisfy({ $0.check == .on }) {
-            run { try repository.unstage(paths: paths) }
+            run(unstaging: true) { try repository.unstage(paths: paths) }
         } else {
-            run { try repository.stage(paths: paths) }
+            run(unstaging: false) { try repository.stage(paths: paths) }
         }
     }
 
@@ -2091,7 +2095,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         if current.isCombined {
             setStaged(rows: rows, staged: !rows.allSatisfy { current.isStaged(row: $0) })
         } else {
-            run { try current.stage(rows: rows) }
+            run(unstaging: diffSide == .staged) { try current.stage(rows: rows) }
         }
     }
 
@@ -2100,21 +2104,21 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         if let stacked = multi?.stacked {
             guard whitespacePopUp.whitespace == .exact else { return NSSound.beep() }
             let parts = stacked.split(rows)
-            return run { for (file, rows) in parts { try stacked.files[file].stage(rows: rows) } }
+            return run(unstaging: diffSide == .staged) { for (file, rows) in parts { try stacked.files[file].stage(rows: rows) } }
         }
         guard let current, !current.isCombined, !rows.isEmpty else { return }
         guard whitespacePopUp.whitespace == .exact else { return NSSound.beep() }
-        run { try current.stage(rows: rows) }
+        run(unstaging: diffSide == .staged) { try current.stage(rows: rows) }
     }
 
     /// 1 本の差分の `rows` 行目の変更を、次のコミットに含める・外す。
     private func setStaged(rows: [Int], staged: Bool) {
         if let stacked = multi?.stacked {
             let parts = stacked.split(rows)
-            return run { for (file, rows) in parts { try stacked.files[file].setStaged(rows: rows, staged: staged) } }
+            return run(unstaging: !staged) { for (file, rows) in parts { try stacked.files[file].setStaged(rows: rows, staged: staged) } }
         }
         guard let current, current.isCombined else { return }
-        run { try current.setStaged(rows: rows, staged: staged) }
+        run(unstaging: !staged) { try current.setStaged(rows: rows, staged: staged) }
     }
 
     // MARK: - コミットの入力と差分の間の仕切り

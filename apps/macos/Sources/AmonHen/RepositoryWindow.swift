@@ -531,7 +531,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             }
             return slot
         } catch {
-            showFailure("\(error)", title: L("Can’t open the worktree"))
+            showFailure("\(error)", title: L("Couldn’t Open the Worktree"))
             return nil
         }
     }
