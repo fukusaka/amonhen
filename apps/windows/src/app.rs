@@ -13876,7 +13876,7 @@ impl Root {
             }
             "group:remotes" => {
                 return vec![
-                    MenuItem::item("fetch-all", tr!("Fetch All")),
+                    MenuItem::item("fetch-all", tr!("Fetch All Remotes")),
                     MenuItem::item("remote-add", tr!("Add Remote…")),
                 ];
             }

@@ -203,7 +203,7 @@
 "Can’t write {path} (it may be running): {e}" = "{path} を書けません（動いているかもしれません）: {e}";
 "Leaving {path} alone because it isn’t a link" = "{path} はリンクではないので、そのままにします";
 "Links are Unix only" = "リンクは Unix だけです";
-"usage: amonhen [<path>]\n       amonhen open [<path> | ssh://host/path] [--daemon] [--snapshot]\n       amonhen log [-n <count> | --all] [--fold] [--topo-order] [--branch <name>]… [--no-graph] [--rebuild] [--json] [<query>…]\n       amonhen status [--json]\n       amonhen diff [--staged | --combined] [--rows] [--stat] [--json] [<rev> [<rev>]] [[--] <path>…]\n       amonhen show [<rev>] [--stat] [--no-patch] [--rows] [--json]\n       amonhen stage [--rows <rows>] <path>… | --all\n       amonhen unstage [--rows <rows>] <path>… | --all\n       amonhen discard [--rows <rows>] <path>…\n       amonhen restore --source <rev> [--staged] <path>…\n       amonhen commit -m <message> [--amend]\n       amonhen refs [--verify] [--json]\n       amonhen run [<json>…]\n       amonhen watch [--json]\n       amonhen undo [--list | --peek]\n       amonhen worktree [list [--changes] [--json] | add <path> [<start>] [-b <branch>] | remove [--force] <path> | prune | lock [--reason <text>] <path> | unlock <path> | move <path> <new-path> | repair [<path>…]]\n       amonhen merge-file [--all] [--check] <file>…\n       amonhen merge-check [--into <branch>] [--json] <rev>…\n       amonhen rewrite-preview [--update-refs | --no-update-refs] [--json] (<onto> | --edit <json>)\n       amonhen range-diff [--creation-factor <n>] [--json] (<old>...<new> | <base> <old> <new> | <old-range> <new-range> | --previous [<branch>])\n       amonhen format-patch [-o <dir> | --mbox <file> | --stdout] [--cover-letter] [-v <n>] [-<n>] [<rev> | <from>..<to>]\n       amonhen am [--3way | --no-3way] [--check] <file>… | --continue | --skip | --abort | --retry-3way\n       amonhen apply [--index] [--3way] [--check] <file>…\n       amonhen archive [--format zip|tar|tar.gz] [--prefix <dir>/] [-o <file>] [<rev>] [-- <path>…]\n       amonhen bundle create [--json] <file> (--all | <ref>… [^<base>…] | <base>..<ref>)\n       amonhen bundle fetch [--json] <file> [<name>]\n       amonhen clone [--filter=<spec>] [--depth <n>] [--sparse] [-b <branch>] [--recurse-submodules] <url> [<dir>]\n       amonhen submodule [list [--json] | add [-b <branch>] <url> <path> | update [--recursive] [--remote] [<path>…] | remove [--delete-git-dir] <path> | set-url <path> <url> | set-branch (-b <branch> | --default) <path> | sync [--recursive] | absorb [<path>…] | foreach [--recursive] <command>]\n       amonhen subtree [list [--json] | add [--squash] <dir> <url> <ref> | pull [--squash | --no-squash] <dir> [<url> <ref>] | push <dir> [<url> <ref>] | split <dir> -b <branch>]\n       amonhen daemon [status [--json] | start | stop | rebuild [<path> | ssh://host/path]]\n       amonhen install [--quiet] [--no-link] [--force]   (puts the engine in ~/.local/share/amonhen and links ~/.local/bin/amonhen)\n       amonhen engine   (the engine to start as the shared daemon)\n       amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)\n       amonhen --version\n       amonhen --serve [<socket>] | --stdio <repo> | --socket   (runs as a daemon; used by FEs and SSH hosts)\n\nCommands that work on a repository choose it with -C <path>, -C ssh://host/path (through the shared daemon) or\n-C daemon:<path>. When an SSH host has no engine of this build, the CLI asks before sending one there (--send-engine\nsends it without asking; without a terminal and without it, the CLI stops). Besides the human-readable form, --json prints the form FEs read (also --color=auto|always|never).\nlog's <query> uses the History search syntax (author:name path:path contents:\"text\" and so on).\ndiff shows unstaged changes by default, staged changes with --staged, and with --combined the changes since HEAD with\nstaged lines marked (●). With one <rev> it shows that commit's diff; with two, the same diff as selecting two commits in\nHistory (if they connect along first-parent, from the older one's parent to the newer one).\n--rows prints diff line numbers. The --rows <rows> of stage and unstage (like 3,5-9) are diff --combined line numbers,\nand discard's --rows are diff (unstaged) line numbers; only the changes on those lines are touched. discard and commit\ncan be undone with undo.\nrestore puts files as they are in <rev> into the working tree (and the index with --staged); a file <rev> lacks is\ndeleted. undo brings the working tree files back.\nrun takes commands like {\"op\":\"checkout\",\"branch\":\"main\"} (the core's command.rs). Each answer is one line of JSON.\nlog --rebuild and daemon rebuild throw away the History cache and build it again (the shared daemon's too).\nmerge-file applies only the rules that can't go wrong by default (--all for every rule). If conflicts remain the exit\ncode is 1, so it also works as git's mergetool:\n  git config mergetool.amonhen.cmd 'amonhen merge-file \"$MERGED\"'\n  git config mergetool.amonhen.trustExitCode true\nmerge-check lists the files that merging <rev> into HEAD (or --into <branch>) would conflict in, without touching the\nworktree. With several revs it checks merging them all in one commit (an octopus merge), each on top of the ones before.\nThe exit code is 1 if there are conflicts, and 2 if it can't tell (git older than 2.38).\nrewrite-preview tells, without touching anything, what rebasing the current branch onto <onto> (or a History edit given\nas --edit with the core's JSON, like {\"kind\":\"drop\",\"oid\":\"…\"}) would do: the stacked branches that move with\nit or stay and why, the branches already pushed, and the commits expected to conflict (git 2.40 or newer).\n--update-refs and --no-update-refs decide for this one operation instead of rebase.updateRefs. The exit code is 1 if\nconflicts are expected, and 2 if it can't tell.\nrange-diff compares two versions of a series of commits with git range-diff (merge commits are left out, as in git).\n--previous compares a branch (the current one by default) with its version before it was last rewritten (a rebase,\nHistory edit, amend or reset), found in its reflog.\nformat-patch saves commits as patches, one file per commit named by git (--mbox puts them in one file). It follows\nfirst parents: <rev> alone means <rev>..HEAD, and -<n> the last n commits. am applies mail patches as commits, and apply\napplies a diff to the worktree (--index stages it too); both can be undone with undo. --check shows what the patches\nchange and whether they apply. When am stops at a patch that doesn't apply, --retry-3way merges it with conflicts to\nresolve.\narchive writes the files of <rev> (HEAD by default) as git archive does, to -o <file> or the standard output, in the\nformat named by --format or by the file name (tar otherwise); .gitattributes decides what is left out. In a partial\nclone the missing contents are fetched first, in one go.\nbundle create writes commits into one file that git can clone or fetch from (- for the standard output): --all for HEAD\nand every branch and tag, or the refs given, leaving out what <base> already has. A shallow clone refuses a bundle that\nneeds history it hasn't fetched.\nbundle fetch puts the branches of a bundle under refs/remotes/<name>/ (the name is taken from the file otherwise),\nover SSH too; it says so when the repository lacks commits the bundle needs.\nclone --filter=blob:none fetches file contents only when they're needed (a partial clone), --depth <n> only the latest\nn commits (a shallow clone), and --sparse checks out only the top-level files (git 2.27 or later; choose folders with\nrun '{\"op\":\"sparseCheckout\",\"folders\":[\"<dir>\"]}').\n<url> can be a bundle file. When the bundle has no HEAD, clone checks out main, master or its first branch\n(-b chooses another); a bundle of only the commits after some others can't be cloned, so it says so.\nclone --recurse-submodules checks out the submodules too.\nsubmodule lists the submodules with a mark like git submodule status (- not checked out, + at another commit than the\none recorded, U in conflict) and * when they have changes inside. update checks them out at the recorded commits\n(--remote: at the latest of the branch they follow; --recursive: their submodules too; all of them without <path>).\nremove keeps .git/modules/<name> as git does, unless --delete-git-dir.\nsubtree needs git subtree, which some builds of git leave out. pull and push without <url> <ref> use the ones used\nlast for that folder, and pull squashes if the last pull or add did (--squash and --no-squash choose)." = "usage: amonhen [<path>]\n       amonhen open [<path> | ssh://host/path] [--daemon] [--snapshot]\n       amonhen log [-n <count> | --all] [--fold] [--topo-order] [--branch <name>]… [--no-graph] [--rebuild] [--json] [<query>…]\n       amonhen status [--json]\n       amonhen diff [--staged | --combined] [--rows] [--stat] [--json] [<rev> [<rev>]] [[--] <path>…]\n       amonhen show [<rev>] [--stat] [--no-patch] [--rows] [--json]\n       amonhen stage [--rows <rows>] <path>… | --all\n       amonhen unstage [--rows <rows>] <path>… | --all\n       amonhen discard [--rows <rows>] <path>…\n       amonhen restore --source <rev> [--staged] <path>…\n       amonhen commit -m <message> [--amend]\n       amonhen refs [--verify] [--json]\n       amonhen run [<json>…]\n       amonhen watch [--json]\n       amonhen undo [--list | --peek]\n       amonhen worktree [list [--changes] [--json] | add <path> [<start>] [-b <branch>] | remove [--force] <path> | prune | lock [--reason <text>] <path> | unlock <path> | move <path> <new-path> | repair [<path>…]]\n       amonhen merge-file [--all] [--check] <file>…\n       amonhen merge-check [--into <branch>] [--json] <rev>…\n       amonhen rewrite-preview [--update-refs | --no-update-refs] [--json] (<onto> | --edit <json>)\n       amonhen range-diff [--creation-factor <n>] [--json] (<old>...<new> | <base> <old> <new> | <old-range> <new-range> | --previous [<branch>])\n       amonhen format-patch [-o <dir> | --mbox <file> | --stdout] [--cover-letter] [-v <n>] [-<n>] [<rev> | <from>..<to>]\n       amonhen am [--3way | --no-3way] [--check] <file>… | --continue | --skip | --abort | --retry-3way\n       amonhen apply [--index] [--3way] [--check] <file>…\n       amonhen archive [--format zip|tar|tar.gz] [--prefix <dir>/] [-o <file>] [<rev>] [-- <path>…]\n       amonhen bundle create [--json] <file> (--all | <ref>… [^<base>…] | <base>..<ref>)\n       amonhen bundle fetch [--json] <file> [<name>]\n       amonhen clone [--filter=<spec>] [--depth <n>] [--sparse] [-b <branch>] [--recurse-submodules] <url> [<dir>]\n       amonhen submodule [list [--json] | add [-b <branch>] <url> <path> | update [--recursive] [--remote] [<path>…] | remove [--delete-git-dir] <path> | set-url <path> <url> | set-branch (-b <branch> | --default) <path> | sync [--recursive] | absorb [<path>…] | foreach [--recursive] <command>]\n       amonhen subtree [list [--json] | add [--squash] <dir> <url> <ref> | pull [--squash | --no-squash] <dir> [<url> <ref>] | push <dir> [<url> <ref>] | split <dir> -b <branch>]\n       amonhen daemon [status [--json] | start | stop | rebuild [<path> | ssh://host/path]]\n       amonhen install [--quiet] [--no-link] [--force]   （エンジンを ~/.local/share/amonhen に置き、~/.local/bin/amonhen を張る）\n       amonhen engine   （共有の daemon として起動するエンジンの場所）\n       amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   （フォルダの下のリポジトリ。SSH 先のスキャンに使う）\n       amonhen --version\n       amonhen --serve [<socket>] | --stdio <repo> | --socket   （daemon として動く。FE と SSH 先が使う）\n\nリポジトリを扱う命令は -C <path>・-C ssh://host/path（共有の daemon 越し）・-C daemon:<path> で場所を選ぶ。\nSSH 先にこのビルドのエンジンがなければ、送る前に聞く（--send-engine なら聞かずに送る。端末がなく、これもなければやめる）。\n人が読む形のほかに --json で FE が読む形を出す（--color=auto|always|never も）。\nlog の <query> は History の検索と同じ書き方（author:名前 path:パス contents:\"文字列\" など）。\ndiff は既定で stage していない変更、--staged で stage 済み、--combined で HEAD からの変更に stage 済みの行の印\n（●）。<rev> を 1 つ渡すとそのコミットの差分、2 つ渡すと History で 2 つ選んだときと同じ差分（first-parent で\nつながっていれば、古いほうの親から新しいほうまで）。\n--rows は差分の行番号を出す。stage・unstage の --rows <rows>（3,5-9 の形）は diff --combined の行番号、discard\nの --rows は diff（stage していない差分）の行番号で、その行の変更だけを扱う。discard と commit は undo で戻せる。\nrestore は <rev> の版のファイルを作業ツリーに置く（--staged なら index にも）。<rev> にないファイルは消す。undo で作業ツリーのファイルが戻る。\nrun の命令は {\"op\":\"checkout\",\"branch\":\"main\"} の形（コアの command.rs）。答えも 1 行の JSON。\nlog --rebuild と daemon rebuild は、History のキャッシュを捨てて最初から作り直す（共有の daemon の分も）。\nmerge-file は既定で間違えようのない規則だけをかける（--all ですべての規則）。コンフリクトが残れば終了コード 1\nなので、git の mergetool にも使える:\n  git config mergetool.amonhen.cmd 'amonhen merge-file \"$MERGED\"'\n  git config mergetool.amonhen.trustExitCode true\nmerge-check は <rev> を HEAD（--into <branch> ならそのブランチ）にマージしたらコンフリクトするファイルを、\n作業ツリーに触らずに出す。<rev> をいくつも渡すと、1 つのコミットにまとめてマージする（octopus merge）ときを、前のものを\nマージした上に 1 つずつ重ねて調べる。コンフリクトがあれば終了コード 1、わからなければ（git が 2.38 より古い）2。\nrewrite-preview は、今のブランチを <onto> に載せ直す（--edit にコアの JSON、たとえば {\"kind\":\"drop\",\"oid\":\"…\"} を\n渡せばコミットの編集）と何が起きるかを、何も変えずに出す: 一緒に動く・残る積み重ねたブランチとその理由、push 済みの\nブランチ、コンフリクトしそうなコミット（git 2.40 以降）。--update-refs・--no-update-refs で、rebase.updateRefs の\n代わりにこの操作だけ決める。コンフリクトしそうなら終了コード 1、わからなければ 2。\nrange-diff は同じ一連のコミットの 2 つの版を git range-diff で比べる（merge コミットは git と同じく比べない）。\n--previous はブランチ（既定は今のブランチ）を、最後に書き換える（rebase・コミットの編集・amend・reset）前の版と\n比べる。前の版は reflog から探す。\nformat-patch はコミットをパッチにする（1 コミット 1 ファイル、名前は git が付ける。--mbox なら 1 つのファイル）。\nfirst-parent で辿り、<rev> だけなら <rev>..HEAD、-<n> なら新しい方から n 個。am はメールのパッチをコミットとして、\napply は diff を作業ツリーに当てる（--index なら stage も）。どちらも undo で戻せる。--check はパッチが何を変えるか\nと、そのまま当たるかを出す。am が当たらないパッチで止まったら、--retry-3way でコンフリクトつきのマージにできる。\narchive は <rev>（既定は HEAD）のファイルを git archive と同じくまとめ、-o <file> か標準出力に書く。形は --format\nか、ファイル名で決める（決まらなければ tar）。何を外すかは .gitattributes に従う。partial clone なら、手元にない中身を\n先にまとめて取る。\nbundle create はコミットを、git が clone や fetch できる 1 つのファイルに書く（- なら標準出力）。--all なら HEAD と\nすべてのブランチ・タグ、でなければ渡した ref を入れ、<base> が持っているものは外す。shallow clone では、取っていない\n履歴が要る bundle は断る。\nbundle fetch は bundle のブランチを refs/remotes/<name>/ に取り込む（名前の既定はファイルから）。SSH 先にも取り込める。\nbundle に要るコミットがリポジトリになければ、そう言う。\nclone の --filter=blob:none はファイルの中身を必要なときに取り（partial clone）、--depth <n> は最近の n 個のコミット\nだけを取り（shallow clone）、--sparse は根のファイルだけを取り出す（git 2.27 以降。フォルダは\nrun '{\"op\":\"sparseCheckout\",\"folders\":[\"<dir>\"]}' で選ぶ）。\n<url> は bundle のファイルでもよい。bundle に HEAD がなければ main・master・最初のブランチを取り出す（-b でほかを\n選べる）。ほかのコミットより後だけの bundle は clone できないので、そう言う。\nclone の --recurse-submodules は submodule も取り出す。\nsubmodule は submodule を git submodule status と同じ印（- は取り出していない、+ は記録と違うコミット、U は\nコンフリクト）と、中に変更があれば * をつけて並べる。update は記録したコミットで取り出す（--remote は追うブランチの\n最新、--recursive は中の submodule も。<path> がなければすべて）。remove は git と同じく .git/modules/<name> を\n残す（--delete-git-dir なら消す）。\nsubtree には git subtree が要る（入っていない git もある）。pull と push は <url> <ref> を省くと、そのフォルダで前に\n使ったものにし、pull は前の pull か add で squash したなら squash する（--squash・--no-squash で選ぶ）。";
+"usage: amonhen [<path>]\n       amonhen open [<path> | ssh://host/path] [--daemon] [--snapshot]\n       amonhen log [-n <count> | --all] [--fold] [--topo-order] [--branch <name>]… [--no-graph] [--rebuild] [--json] [<query>…]\n       amonhen status [--json]\n       amonhen diff [--staged | --combined] [--rows] [--stat] [--json] [<rev> [<rev>]] [[--] <path>…]\n       amonhen show [<rev>] [--stat] [--no-patch] [--rows] [--json]\n       amonhen stage [--rows <rows>] <path>… | --all\n       amonhen unstage [--rows <rows>] <path>… | --all\n       amonhen discard [--rows <rows>] <path>…\n       amonhen restore --source <rev> [--staged] <path>…\n       amonhen commit -m <message> [--amend]\n       amonhen refs [--verify] [--json]\n       amonhen run [<json>…]\n       amonhen watch [--json]\n       amonhen undo [--list | --peek]\n       amonhen worktree [list [--changes] [--json] | add <path> [<start>] [-b <branch>] | remove [--force] <path> | prune | lock [--reason <text>] <path> | unlock <path> | move <path> <new-path> | repair [<path>…]]\n       amonhen merge-file [--all] [--check] <file>…\n       amonhen merge-check [--into <branch>] [--json] <rev>…\n       amonhen rewrite-preview [--update-refs | --no-update-refs] [--json] (<onto> | --edit <json>)\n       amonhen range-diff [--creation-factor <n>] [--json] (<old>...<new> | <base> <old> <new> | <old-range> <new-range> | --previous [<branch>])\n       amonhen format-patch [-o <dir> | --mbox <file> | --stdout] [--cover-letter] [-v <n>] [-<n>] [<rev> | <from>..<to>]\n       amonhen am [--3way | --no-3way] [--check] <file>… | --continue | --skip | --abort | --retry-3way\n       amonhen apply [--index] [--3way] [--check] <file>…\n       amonhen archive [--format zip|tar|tar.gz] [--prefix <dir>/] [-o <file>] [<rev>] [-- <path>…]\n       amonhen bundle create [--json] <file> (--all | <ref>… [^<base>…] | <base>..<ref>)\n       amonhen bundle fetch [--json] <file> [<name>]\n       amonhen clone [--filter=<spec>] [--depth <n>] [--sparse] [-b <branch>] [--recurse-submodules] <url> [<dir>]\n       amonhen submodule [list [--json] | add [-b <branch>] <url> <path> | update [--recursive] [--remote] [<path>…] | remove [--delete-git-dir] <path> | set-url <path> <url> | set-branch (-b <branch> | --default) <path> | sync [--recursive] | absorb [<path>…] | foreach [--recursive] <command>]\n       amonhen subtree [list [--json] | add [--squash] <dir> <url> <ref> | pull [--squash | --no-squash] <dir> [<url> <ref>] | push <dir> [<url> <ref>] | split <dir> -b <branch>]\n       amonhen daemon [status [--json] | start | stop | rebuild [<path> | ssh://host/path]]\n       amonhen install [--quiet] [--no-link] [--force]   (puts the engine in ~/.local/share/amonhen and links ~/.local/bin/amonhen)\n       amonhen engine   (the engine to start as the shared daemon)\n       amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)\n       amonhen --version\n       amonhen --serve [<socket>] | --stdio <repo> | --socket   (runs as a daemon; used by FEs and SSH hosts)\n\nCommands that work on a repository choose it with -C <path>, -C ssh://host/path (through the shared daemon) or\n-C daemon:<path>. When an SSH host has no engine of this build, the CLI asks before sending one there (--send-engine\nsends it without asking; without a terminal and without it, the CLI stops). Besides the human-readable form, --json prints the form FEs read (also --color=auto|always|never).\nlog's <query> uses the History search syntax (author:name path:path contents:\"text\" and so on).\ndiff shows unstaged changes by default, staged changes with --staged, and with --combined the changes since HEAD with\nstaged lines marked (●). With one <rev> it shows that commit's diff; with two, the same diff as selecting two commits in\nHistory (if they connect along first-parent, from the older one's parent to the newer one).\n--rows prints diff line numbers. The --rows <rows> of stage and unstage (like 3,5-9) are diff --combined line numbers,\nand discard's --rows are diff (unstaged) line numbers; only the changes on those lines are touched. discard and commit\ncan be undone with undo.\nrestore puts files as they are in <rev> into the working tree (and the index with --staged); a file <rev> lacks is\ndeleted. undo brings the working tree files back.\nrun takes commands like {\"op\":\"checkout\",\"branch\":\"main\"} (the core's command.rs). Each answer is one line of JSON.\nlog --rebuild and daemon rebuild throw away the History cache and build it again (the shared daemon's too).\nmerge-file applies only the rules that can't go wrong by default (--all for every rule). If conflicts remain the exit\ncode is 1, so it also works as git's mergetool:\n  git config mergetool.amonhen.cmd 'amonhen merge-file \"$MERGED\"'\n  git config mergetool.amonhen.trustExitCode true\nmerge-check lists the files that merging <rev> into HEAD (or --into <branch>) would conflict in, without touching the\nworktree. With several revs it checks merging them all in one commit (an octopus merge), each on top of the ones before.\nThe exit code is 1 if there are conflicts, and 2 if it can't tell (git older than 2.38).\nrewrite-preview tells, without touching anything, what rebasing the current branch onto <onto> (or a History edit given\nas --edit with the core's JSON, like {\"kind\":\"drop\",\"oid\":\"…\"}) would do: the stacked branches that move with\nit or stay and why, the branches already pushed, and the commits expected to conflict (git 2.40 or newer).\n--update-refs and --no-update-refs decide for this one operation instead of rebase.updateRefs. The exit code is 1 if\nconflicts are expected, and 2 if it can't tell.\nrange-diff compares two versions of a series of commits with git range-diff (merge commits are left out, as in git).\n--previous compares a branch (the current one by default) with its version before it was last rewritten (a rebase,\nHistory edit, amend or reset), found in its reflog.\nformat-patch saves commits as patches, one file per commit named by git (--mbox puts them in one file). It follows\nfirst parents: <rev> alone means <rev>..HEAD, and -<n> the last n commits. am applies mail patches as commits, and apply\napplies a diff to the worktree (--index stages it too); both can be undone with undo. --check shows what the patches\nchange and whether they apply. When am stops at a patch that doesn't apply, --retry-3way merges it with conflicts to\nresolve.\narchive writes the files of <rev> (HEAD by default) as git archive does, to -o <file> or the standard output, in the\nformat named by --format or by the file name (tar otherwise); .gitattributes decides what is left out. In a partial\nclone the missing contents are fetched first, in one go.\nbundle create writes commits into one file that git can clone or fetch from (- for the standard output): --all for HEAD\nand every branch and tag, or the refs given, leaving out what <base> already has. A shallow clone refuses a bundle that\nneeds history it hasn't fetched.\nbundle fetch puts the branches of a bundle under refs/remotes/<name>/ (the name is taken from the file otherwise),\nover SSH too; it says so when the repository lacks commits the bundle needs.\nclone --filter=blob:none fetches file contents only when they're needed (a partial clone), --depth <n> only the latest\nn commits (a shallow clone), and --sparse checks out only the top-level files (git 2.27 or later; choose folders with\nrun '{\"op\":\"sparseCheckout\",\"folders\":[\"<dir>\"]}').\n<url> can be a bundle file. When the bundle has no HEAD, clone checks out main, master or its first branch\n(-b chooses another); a bundle of only the commits after some others can't be cloned, so it says so.\nclone --recurse-submodules checks out the submodules too.\nsubmodule lists the submodules with a mark like git submodule status (- not checked out, + at another commit than the\none recorded, U in conflict) and * when they have changes inside. update checks them out at the recorded commits\n(--remote: at the latest of the branch they follow; --recursive: their submodules too; all of them without <path>).\nremove keeps .git/modules/<name> as git does, unless --delete-git-dir.\nsubtree needs git subtree, which some builds of git leave out. pull and push without <url> <ref> use the ones used\nlast for that folder, and pull squashes if the last pull or add did (--squash and --no-squash choose)." = "usage: amonhen [<path>]\n       amonhen open [<path> | ssh://host/path] [--daemon] [--snapshot]\n       amonhen log [-n <count> | --all] [--fold] [--topo-order] [--branch <name>]… [--no-graph] [--rebuild] [--json] [<query>…]\n       amonhen status [--json]\n       amonhen diff [--staged | --combined] [--rows] [--stat] [--json] [<rev> [<rev>]] [[--] <path>…]\n       amonhen show [<rev>] [--stat] [--no-patch] [--rows] [--json]\n       amonhen stage [--rows <rows>] <path>… | --all\n       amonhen unstage [--rows <rows>] <path>… | --all\n       amonhen discard [--rows <rows>] <path>…\n       amonhen restore --source <rev> [--staged] <path>…\n       amonhen commit -m <message> [--amend]\n       amonhen refs [--verify] [--json]\n       amonhen run [<json>…]\n       amonhen watch [--json]\n       amonhen undo [--list | --peek]\n       amonhen worktree [list [--changes] [--json] | add <path> [<start>] [-b <branch>] | remove [--force] <path> | prune | lock [--reason <text>] <path> | unlock <path> | move <path> <new-path> | repair [<path>…]]\n       amonhen merge-file [--all] [--check] <file>…\n       amonhen merge-check [--into <branch>] [--json] <rev>…\n       amonhen rewrite-preview [--update-refs | --no-update-refs] [--json] (<onto> | --edit <json>)\n       amonhen range-diff [--creation-factor <n>] [--json] (<old>...<new> | <base> <old> <new> | <old-range> <new-range> | --previous [<branch>])\n       amonhen format-patch [-o <dir> | --mbox <file> | --stdout] [--cover-letter] [-v <n>] [-<n>] [<rev> | <from>..<to>]\n       amonhen am [--3way | --no-3way] [--check] <file>… | --continue | --skip | --abort | --retry-3way\n       amonhen apply [--index] [--3way] [--check] <file>…\n       amonhen archive [--format zip|tar|tar.gz] [--prefix <dir>/] [-o <file>] [<rev>] [-- <path>…]\n       amonhen bundle create [--json] <file> (--all | <ref>… [^<base>…] | <base>..<ref>)\n       amonhen bundle fetch [--json] <file> [<name>]\n       amonhen clone [--filter=<spec>] [--depth <n>] [--sparse] [-b <branch>] [--recurse-submodules] <url> [<dir>]\n       amonhen submodule [list [--json] | add [-b <branch>] <url> <path> | update [--recursive] [--remote] [<path>…] | remove [--delete-git-dir] <path> | set-url <path> <url> | set-branch (-b <branch> | --default) <path> | sync [--recursive] | absorb [<path>…] | foreach [--recursive] <command>]\n       amonhen subtree [list [--json] | add [--squash] <dir> <url> <ref> | pull [--squash | --no-squash] <dir> [<url> <ref>] | push <dir> [<url> <ref>] | split <dir> -b <branch>]\n       amonhen daemon [status [--json] | start | stop | rebuild [<path> | ssh://host/path]]\n       amonhen install [--quiet] [--no-link] [--force]   （エンジンを ~/.local/share/amonhen に置き、~/.local/bin/amonhen を張る）\n       amonhen engine   （共有の daemon として起動するエンジンの場所）\n       amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   （フォルダの下のリポジトリ。SSH 先のスキャンに使う）\n       amonhen --version\n       amonhen --serve [<socket>] | --stdio <repo> | --socket   （daemon として動く。FE と SSH 先が使う）\n\nリポジトリを扱う命令は -C <path>・-C ssh://host/path（共有の daemon 越し）・-C daemon:<path> で場所を選ぶ。\nSSH 先にこのビルドのエンジンがなければ、送る前に聞く（--send-engine なら聞かずに送る。端末がなく、これもなければやめる）。\n人が読む形のほかに --json で FE が読む形を出す（--color=auto|always|never も）。\nlog の <query> は History の検索と同じ書き方（author:名前 path:パス contents:\"文字列\" など）。\ndiff は既定で stage していない変更、--staged で stage 済み、--combined で HEAD からの変更に stage 済みの行の印\n（●）。<rev> を 1 つ渡すとそのコミットの差分、2 つ渡すと History で 2 つ選んだときと同じ差分（first-parent で\nつながっていれば、古いほうの親から新しいほうまで）。\n--rows は差分の行番号を出す。stage・unstage の --rows <rows>（3,5-9 の形）は diff --combined の行番号、discard\nの --rows は diff（stage していない差分）の行番号で、その行の変更だけを扱う。discard と commit は undo で戻せる。\nrestore は <rev> の版のファイルを作業ツリーに置く（--staged なら index にも）。<rev> にないファイルは削除する。undo で作業ツリーのファイルが戻る。\nrun の命令は {\"op\":\"checkout\",\"branch\":\"main\"} の形（コアの command.rs）。答えも 1 行の JSON。\nlog --rebuild と daemon rebuild は、History のキャッシュを捨てて最初から作り直す（共有の daemon の分も）。\nmerge-file は既定で間違えようのない規則だけをかける（--all ですべての規則）。コンフリクトが残れば終了コード 1\nなので、git の mergetool にも使える:\n  git config mergetool.amonhen.cmd 'amonhen merge-file \"$MERGED\"'\n  git config mergetool.amonhen.trustExitCode true\nmerge-check は <rev> を HEAD（--into <branch> ならそのブランチ）にマージしたらコンフリクトするファイルを、\n作業ツリーに触らずに出す。<rev> をいくつも渡すと、1 つのコミットにまとめてマージする（octopus merge）ときを、前のものを\nマージした上に 1 つずつ重ねて調べる。コンフリクトがあれば終了コード 1、わからなければ（git が 2.38 より古い）2。\nrewrite-preview は、今のブランチを <onto> に載せ直す（--edit にコアの JSON、たとえば {\"kind\":\"drop\",\"oid\":\"…\"} を\n渡せばコミットの編集）と何が起きるかを、何も変えずに出す: 一緒に動く・残る積み重ねたブランチとその理由、push 済みの\nブランチ、コンフリクトしそうなコミット（git 2.40 以降）。--update-refs・--no-update-refs で、rebase.updateRefs の\n代わりにこの操作だけ決める。コンフリクトしそうなら終了コード 1、わからなければ 2。\nrange-diff は同じ一連のコミットの 2 つの版を git range-diff で比べる（merge コミットは git と同じく比べない）。\n--previous はブランチ（既定は今のブランチ）を、最後に書き換える（rebase・コミットの編集・amend・reset）前の版と\n比べる。前の版は reflog から探す。\nformat-patch はコミットをパッチにする（1 コミット 1 ファイル、名前は git が付ける。--mbox なら 1 つのファイル）。\nfirst-parent で辿り、<rev> だけなら <rev>..HEAD、-<n> なら新しい方から n 個。am はメールのパッチをコミットとして、\napply は diff を作業ツリーに当てる（--index なら stage も）。どちらも undo で戻せる。--check はパッチが何を変えるか\nと、そのまま当たるかを出す。am が当たらないパッチで止まったら、--retry-3way でコンフリクトつきのマージにできる。\narchive は <rev>（既定は HEAD）のファイルを git archive と同じくまとめ、-o <file> か標準出力に書く。形は --format\nか、ファイル名で決める（決まらなければ tar）。何を外すかは .gitattributes に従う。partial clone なら、手元にない中身を\n先にまとめて取得する。\nbundle create はコミットを、git が clone や fetch できる 1 つのファイルに書く（- なら標準出力）。--all なら HEAD と\nすべてのブランチ・タグ、でなければ渡した ref を入れ、<base> が持っているものは外す。shallow clone では、取得していない\n履歴が要る bundle は断る。\nbundle fetch は bundle のブランチを refs/remotes/<name>/ に取り込む（名前の既定はファイルから）。SSH 先にも取り込める。\nbundle に要るコミットがリポジトリになければ、そう言う。\nclone の --filter=blob:none はファイルの中身を必要なときに取り（partial clone）、--depth <n> は最近の n 個のコミット\nだけを取り（shallow clone）、--sparse は根のファイルだけを取り出す（git 2.27 以降。フォルダは\nrun '{\"op\":\"sparseCheckout\",\"folders\":[\"<dir>\"]}' で選ぶ）。\n<url> は bundle のファイルでもよい。bundle に HEAD がなければ main・master・最初のブランチを取り出す（-b でほかを\n選べる）。ほかのコミットより後だけの bundle は clone できないので、そう言う。\nclone の --recurse-submodules は submodule も取り出す。\nsubmodule は submodule を git submodule status と同じ印（- は取り出していない、+ は記録と違うコミット、U は\nコンフリクト）と、中に変更があれば * をつけて並べる。update は記録したコミットで取り出す（--remote は追うブランチの\n最新、--recursive は中の submodule も。<path> がなければすべて）。remove は git と同じく .git/modules/<name> を\n残す（--delete-git-dir なら削除する）。\nsubtree には git subtree が要る（入っていない git もある）。pull と push は <url> <ref> を省くと、そのフォルダで前に\n使ったものにし、pull は前の pull か add で squash したなら squash する（--squash・--no-squash で選ぶ）。";
 "{name} needs a value" = "{name} に値がありません";
 "{path} isn’t a Git repository" = "{path} は Git のリポジトリではありません";
 "The shared daemon isn’t running ({endpoint})" = "共有の daemon は動いていません（{endpoint}）";
@@ -310,8 +310,8 @@
 "prunable" = "片付け待ち";
 "Give the folder for the new worktree" = "新しい worktree のフォルダを渡してください";
 "Created the worktree {path}" = "worktree {path} を作りました";
-"Give the worktree to remove" = "消す worktree を渡してください";
-"Removed the worktree {path}" = "worktree {path} を消しました";
+"Give the worktree to remove" = "取り除く worktree を渡してください";
+"Removed the worktree {path}" = "worktree {path} を取り除きました";
 
 /* model: worktree */
 "Can’t list worktrees here" = "この環境では worktree の一覧を読めません";
@@ -321,7 +321,7 @@
 "Give the commit to merge" = "マージするコミットを渡してください";
 "Can’t tell without git 2.38 or newer" = "git 2.38 以降でないとわかりません";
 "Merging {rev} into {ours} would conflict in {count} files:" = "{rev} を {ours} にマージすると、{count} 個のファイルでコンフリクトする:";
-"git stops before the last one when a conflict comes earlier: put the one that conflicts last, or merge them one at a time." = "最後より前のものでコンフリクトすると git は止まる。コンフリクトするものを最後に回すか、1 つずつマージする。";
+"git stops before the last one when a conflict comes earlier: put the one that conflicts last, or merge them one at a time." = "最後より前のものでコンフリクトすると git は止まります。コンフリクトするものを最後に回すか、1 つずつマージしてください。";
 "Nothing to merge" = "マージするものがありません";
 "{operation} in progress: continue or abort it first, then try again" = "{operation} の途中です。Continue か Abort で終えてから、もう一度してください";
 "{rev} merges into {ours} without conflicts" = "{rev} は {ours} にコンフリクトなしでマージできる";
@@ -405,8 +405,8 @@
 "Create Pull Request…" = "プルリクエストを作成…";
 "Open on GitHub" = "GitHub で開く";
 "Switch Branch…" = "ブランチを切り替える…";
-"Rename Branch…" = "ブランチの名前を変える…";
-"Rename {name}" = "{name} の名前を変える";
+"Rename Branch…" = "ブランチの名前を変更…";
+"Rename {name}" = "{name} の名前を変更";
 "New name of the branch." = "ブランチの新しい名前。";
 "Prune Worktrees" = "worktree を Prune";
 "Compare with Previous Version" = "前の版と比べる";
@@ -465,7 +465,7 @@
 
 /* GTK4 の FE */
 "Loading History… {size} received" = "History を読み込んでいます… {size} 受信";
-"Commit frequency (left) and branch activity (right). Click to jump there." = "コミットの頻度（左）とブランチの活動量（右）。押すとそこへ飛ぶ";
+"Commit frequency (left) and branch activity (right). Click to jump there." = "コミットの頻度（左）とブランチの活動量（右）です。押すとそこへ飛びます。";
 "The mailmap changed. Showing the names again." = "mailmap が変わったので、名前を出し直しました。";
 "Background tab: dropped {count} History chunks" = "裏のタブ: History のチャンクを {count} 個捨てた";
 "Blame at {commit}" = "{commit} の時点で Blame";
@@ -486,14 +486,14 @@
 "Merge a branch, tag or the selected commit into the current branch (Ctrl+Alt+M)" = "ブランチ・タグ・選んだコミットを今のブランチへ merge（Ctrl+Alt+M）";
 "Rebase the current branch onto a branch, tag or the selected commit (Ctrl+Alt+R)" = "今のブランチを、ブランチ・タグ・選んだコミットの上へ rebase（Ctrl+Alt+R）";
 "Stash your uncommitted changes (Ctrl+Alt+S)" = "作業中の変更を退避（Ctrl+Alt+S）";
-"Apply the latest stash and remove it (Ctrl+Alt+Shift+S)" = "最新の stash を戻して消す（Ctrl+Alt+Shift+S）";
+"Apply the latest stash and remove it (Ctrl+Alt+Shift+S)" = "最新の stash を戻して削除（Ctrl+Alt+Shift+S）";
 "Reload History, branches and Working Copy (Ctrl+R)" = "History・ブランチ・Working Copy を読み直す（Ctrl+R）";
 "Change" = "変更";
 "Upstream of {branch}" = "{branch} の上流";
 "The remote branch that Pull brings in from and Push sends to." = "pull で取り込み、push で送るリモートのブランチ";
 "Set" = "設定";
 "Selected Commit {id}" = "選んでいるコミット {id}";
-"Rebase" = "rebase する";
+"Rebase" = "Rebase する";
 "Merge" = "マージする";
 "Add Remote" = "リモートを追加";
 "Open" = "開く";
@@ -504,15 +504,15 @@
 "Include untracked files" = "untracked のファイルも含める";
 "Edit Message" = "メッセージを編集";
 "Can’t Merge Them in One Commit" = "1 つのコミットにまとめられません";
-"Not merged yet: {names}" = "まだ merge していないもの: {names}";
+"Not merged yet: {names}" = "まだ Merge していないもの: {names}";
 "Merge them again after resolving these conflicts." = "このコンフリクトを解決してから、もう一度 merge してください。";
 "Undo: {label} (Ctrl+Alt+Z)" = "Undo: {label}（Ctrl+Alt+Z）";
 "Nothing to Undo" = "Undo できる操作はありません";
 "Cancel" = "キャンセル";
 "New Tag at {name}…" = "{name} にタグを付ける…";
 "Edit Message…" = "メッセージを編集…";
-"Ctrl+Return to save, Esc to cancel. You can Undo it." = "Ctrl+Return で保存、Esc でやめる。Undo で戻せる";
-"Edit a pushed commit?" = "push 済みのコミットを書き換えますか？";
+"Ctrl+Return to save, Esc to cancel. You can Undo it." = "Ctrl+Return で保存、Esc でやめます。Undo で戻せます";
+"Edit a pushed commit?" = "Push 済みのコミットを書き換えますか？";
 "It is in {branches}, so pushing afterwards needs Force Push." = "{branches} にあるので、あとの push には Force Push が要ります。";
 "Drop" = "取り除く";
 "Copy Commit ID" = "コミット ID をコピー";
@@ -544,7 +544,7 @@
 "Binary" = "バイナリ";
 "{count} folded" = "{count} 件を折りたたみ";
 "Search (author:, path:, contents: also work)" = "検索（author: path: contents: も使える）";
-"Words match the subject, author and ID. Spaces mean AND, “or” means OR, and parentheses group.\nauthor:name  committer:name  subject:text  message:text  commit:ID  path:path  contents:\"diff text\"\nExample: path:fs/ (author:linus or author:greg)" = "語は件名・作者・ID から探す。空白で区切ると AND、or で OR、括弧でまとめる。\nauthor:名前  committer:名前  subject:件名  message:メッセージ  commit:ID  path:パス  contents:\"差分の文字列\"\n例: path:fs/ (author:linus or author:greg)";
+"Words match the subject, author and ID. Spaces mean AND, “or” means OR, and parentheses group.\nauthor:name  committer:name  subject:text  message:text  commit:ID  path:path  contents:\"diff text\"\nExample: path:fs/ (author:linus or author:greg)" = "語は件名・作者・ID から探します。空白で区切ると AND、or で OR、括弧でまとめます。\nauthor:名前  committer:名前  subject:件名  message:メッセージ  commit:ID  path:パス  contents:\"差分の文字列\"\n例: path:fs/ (author:linus or author:greg)";
 "Previous Match (Shift+Enter, Ctrl+Shift+G)" = "前の一致（Shift+Enter・Ctrl+Shift+G）";
 "Next Match (Enter, Ctrl+G)" = "次の一致（Enter・Ctrl+G）";
 "Show Only Matching Commits" = "一致したコミットだけを出す";
@@ -587,7 +587,7 @@
 "Base (common ancestor)" = "Base（共通の祖先）";
 "Previous Conflict (Alt+↑)" = "前のコンフリクト（Alt+↑）";
 "Next Conflict (Alt+↓)" = "次のコンフリクト（Alt+↓）";
-"Resolve all conflicts that fixed rules can solve: both sides are the same, only one side changed (diff3), only whitespace differs, or different words on the same line changed (diff3). You can Undo it." = "決まった規則で解けるコンフリクトをまとめて解く: 両側が同じ、片側だけが変えた（diff3）、空白だけが違う、同じ行の別々の単語を変えた（diff3）。Undo で戻せる";
+"Resolve all conflicts that fixed rules can solve: both sides are the same, only one side changed (diff3), only whitespace differs, or different words on the same line changed (diff3). You can Undo it." = "決まった規則で解けるコンフリクトをまとめて解きます: 両側が同じ、片側だけが変えた（diff3）、空白だけが違う、同じ行の別々の単語を変えた（diff3）。Undo で戻せます。";
 "Accept Current" = "Current を採用";
 "Accept Incoming" = "Incoming を採用";
 "Accept Both" = "両方を採用";
@@ -611,14 +611,14 @@
 "Failures Only" = "失敗だけ";
 "Filter" = "絞り込む";
 "Export JSON…" = "JSON に書き出す…";
-"git runs and core commands, newest first, up to 1,000 (for repositories through the daemon, also the git it starts). ● means running; fetch, pull, push and clone show their progress and can be canceled." = "git の起動とコアの命令を、新しい順に最大 1000 件（daemon 越しのリポジトリは daemon で起動した git も）。● は実行中で、fetch・pull・push・clone は進み具合を出し、取り消せる。";
+"git runs and core commands, newest first, up to 1,000 (for repositories through the daemon, also the git it starts). ● means running; fetch, pull, push and clone show their progress and can be canceled." = "git の起動とコアの命令を、新しい順に最大 1000 件並べます（daemon 越しのリポジトリは daemon で起動した git も）。● は実行中で、fetch・pull・push・clone は進み具合を出し、取り消せます。";
 "Operations" = "操作";
 "Cancel Operation" = "取り消す";
-"Operations you can Undo (newest first). It stops where another tool has moved a ref." = "Undo できる操作（新しい順）。ほかのツールで ref が動いていると、そこで止まります。";
+"Operations you can Undo (newest first). It stops where another tool has moved a ref." = "Undo できる操作です（新しい順）。ほかのツールで ref が動いていると、そこで止まります。";
 "Undo to Here" = "ここまで戻す";
 "Undo this operation." = "この操作を戻す";
 "Undo the {count} latest operations, down to and including this one." = "この操作を含め、これより新しい {count} 個の操作を順に戻す";
-"The last 500 of each since the app started. Orange when p95 exceeds twice a frame (16.7 ms)." = "アプリを起動してからの直近 500 回ずつ。p95 が 1 フレームの倍（16.7 ms）を超えたら橙色。";
+"The last 500 of each since the app started. Orange when p95 exceeds twice a frame (16.7 ms)." = "アプリを起動してからの直近 500 回ずつです。p95 が 1 フレームの倍（16.7 ms）を超えると橙色になります。";
 "History Cache" = "History のキャッシュ";
 "Size" = "大きさ";
 "Writes" = "書いた回数";
@@ -627,10 +627,10 @@
 "Caches" = "キャッシュ";
 "History" = "History";
 "AI Results" = "AI の結果";
-"Clear" = "消す";
-"Opens History right away next time. Cleared, it is read from git again." = "次に開くとき History をすぐ出します。消すと git から読み直します。";
+"Clear" = "消去";
+"Opens History right away next time. Cleared, it is read from git again." = "次に開くとき History をすぐ出します。消去すると git から読み直します。";
 "Answers the same question again without asking the AI." = "同じ問い合わせには、AI に聞かずに前の結果を出します。";
-"What each open repository’s History cache wrote since the app started (through the shared daemon, what the daemon wrote). It writes only what changed." = "開いているリポジトリの History のキャッシュが、アプリを起動してから書いたもの（共有の daemon 越しなら、daemon が書いたもの）。変わった所だけを書く。";
+"What each open repository’s History cache wrote since the app started (through the shared daemon, what the daemon wrote). It writes only what changed." = "開いているリポジトリの History のキャッシュが、アプリを起動してから書いたものです（共有の daemon 越しなら、daemon が書いたもの）。変わった所だけを書きます。";
 "Performance" = "パフォーマンス";
 "Item" = "項目";
 "Count" = "回数";
@@ -638,7 +638,7 @@
 "Last ms" = "直近 ms";
 "Events" = "イベント";
 "Start" = "起動";
-"File change notices and the reloads they cause (newest first, up to 500)." = "ファイルの変化の知らせと、それによる読み直し（新しい順に最大 500 件）。";
+"File change notices and the reloads they cause (newest first, up to 500)." = "ファイルの変化の知らせと、それによる読み直しです（新しい順に最大 500 件）。";
 "Open Repositories" = "開いているリポジトリ";
 "It starts automatically when you open a repository through the daemon (right-click in the repository list, or Settings > Performance)." = "daemon 越しにリポジトリを開くと（リポジトリの一覧の右クリック、または設定 > パフォーマンス）、自動で起動します。";
 "The shared daemon is running" = "共有の daemon は動いています";
@@ -663,7 +663,7 @@
 "SSH host (direct)" = "SSH 先（直接）";
 "Shared daemon → SSH host" = "共有の daemon → SSH 先";
 "Local shared daemon" = "手元の共有の daemon";
-"The daemon exits after {duration} with no connections. From a terminal, run amonhen daemon status to see it." = "daemon はだれもつながらなくなって {duration}たつと終わる。端末からは amonhen daemon status で見られる。";
+"The daemon exits after {duration} with no connections. From a terminal, run amonhen daemon status to see it." = "daemon はだれもつながらなくなって {duration}たつと終わります。端末からは amonhen daemon status で見られます。";
 "Yes" = "あり";
 "Resolve unambiguous conflicts when the merge editor opens" = "マージエディタを開いたときに、間違えようのないコンフリクトを解く";
 "Commit Details" = "コミット情報";
@@ -698,8 +698,8 @@
 "{names} are pushed, so pushing afterwards needs Force Push." = "{names} は push 済みなので、あとの push には Force Push が要ります。";
 "⚠︎ Conflicts expected at {commit}: {files}" = "⚠︎ {commit} でコンフリクトする見込みです: {files}";
 "⚠︎ Conflicts expected at {count} commits, first at {commit}: {files}" = "⚠︎ {count} コミットでコンフリクトする見込みです。最初は {commit}: {files}";
-"Remote branches deleted there are removed here too ({settings})." = "リモートで消えたブランチは、手元でも片づけます（{settings}）。";
-"Remote branches deleted on {remotes} are removed here too ({settings})." = "{remotes} で消えたブランチは、手元でも片づけます（{settings}）。";
+"Remote branches deleted there are removed here too ({settings})." = "リモートで消えたブランチは、手元の写しも削除します（{settings}）。";
+"Remote branches deleted on {remotes} are removed here too ({settings})." = "{remotes} で消えたブランチは、手元の写しも削除します（{settings}）。";
 "Fetch from {remote}?" = "{remote} から Fetch しますか？";
 "Fetch?" = "Fetch しますか？";
 "All Remotes ({names})" = "すべてのリモート（{names}）";
@@ -746,7 +746,7 @@
 "Cherry-pick {what} onto {onto}?" = "{what} を {onto} に Cherry-pick しますか？";
 "Adds commits that undo them." = "それを打ち消すコミットを足します。";
 "Adds copies of them." = "その写しのコミットを足します。";
-"Applies it to the working tree and removes it from the list." = "作業ツリーに戻し、一覧から消します。";
+"Applies it to the working tree and removes it from the list." = "作業ツリーに戻し、一覧から削除します。";
 "Applies it to the working tree. It stays in the list." = "作業ツリーに戻します。一覧には残ります。";
 "Pop {name}?" = "{name} を Pop しますか？";
 "Apply {name}?" = "{name} を当てますか？";
@@ -791,7 +791,7 @@
 "Couldn’t Apply the Patch" = "パッチを当てられませんでした";
 "Couldn’t Commit" = "コミットできませんでした";
 "Couldn’t Continue" = "続けられませんでした";
-"Couldn’t Delete the Branch" = "ブランチを消せませんでした";
+"Couldn’t Delete the Branch" = "ブランチを削除できませんでした";
 "Couldn’t Stash" = "Stash できませんでした";
 "Couldn’t Apply the Stash" = "stash を戻せませんでした";
 "Couldn’t Discard" = "変更を捨てられませんでした";
@@ -822,16 +822,16 @@
 "Applied {name}" = "{name} を Apply しました";
 "Deleted {name}" = "{name} を削除しました";
 "Undone" = "Undo しました";
-"Rebasing {branch} onto {onto}" = "{branch} を {onto} の上に rebase している途中";
-"Merging {from} into {branch}" = "{from} を {branch} に merge している途中";
-"Cherry-picking into {branch}" = "{branch} に cherry-pick している途中";
-"Reverting in {branch}" = "{branch} で revert している途中";
+"Rebasing {branch} onto {onto}" = "{branch} を {onto} の上に Rebase している途中";
+"Merging {from} into {branch}" = "{from} を {branch} に Merge している途中";
+"Cherry-picking into {branch}" = "{branch} に Cherry-pick している途中";
+"Reverting in {branch}" = "{branch} で Revert している途中";
 "Applying patches to {branch}" = "{branch} にパッチを当てている途中";
 "Applying patches" = "パッチを当てている途中";
-"Rebase in progress" = "rebase の途中";
-"Merge in progress" = "merge の途中";
-"Cherry-pick in progress" = "cherry-pick の途中";
-"Revert in progress" = "revert の途中";
+"Rebase in progress" = "Rebase の途中";
+"Merge in progress" = "Merge の途中";
+"Cherry-pick in progress" = "Cherry-pick の途中";
+"Revert in progress" = "Revert の途中";
 "step {current} of {total}" = "{total} 個中 {current} 個目";
 "The command {subject} failed. Fix the problem, then Continue." = "コマンド {subject} が失敗しました。原因を直してから Continue してください。";
 "{count} files have conflicts at {subject} ({without} without markers). Resolve them in Working Copy, then Continue." = "{subject} で {count} ファイルがコンフリクトしています（うち {without} ファイルはマーカーなし）。Working Copy で解決してから Continue してください。";
@@ -887,19 +887,19 @@
 
 /* GTK4 の FE: Settings */
 "General" = "一般";
-"Fetch automatically" = "自動で fetch";
+"Fetch automatically" = "自動で Fetch";
 "Never" = "しない";
 "Every {count} minutes" = "{count} 分ごと";
 "Diff & Merge" = "差分とマージ";
 "Merge Editor" = "マージエディタ";
-"Automatic fetch" = "自動の fetch";
-"Automatic fetch failed: {error}" = "自動の fetch に失敗: {error}";
+"Automatic fetch" = "自動の Fetch";
+"Automatic fetch failed: {error}" = "自動の Fetch に失敗: {error}";
 "Couldn’t Fetch Automatically" = "自動の Fetch ができませんでした";
 /* GTK4 の FE: Stashes の画面 */
 "Apply the stash to the working tree and keep it in the list" = "stash を作業ツリーに戻し、一覧に残す";
-"Apply the stash to the working tree and remove it from the list" = "stash を作業ツリーに戻し、一覧から消す";
+"Apply the stash to the working tree and remove it from the list" = "stash を作業ツリーに戻し、一覧から削除する";
 "Drop…" = "Drop…";
-"Remove the stash without applying it (you can Undo it)" = "戻さずに stash を消す（Undo で戻せる）";
+"Remove the stash without applying it (you can Undo it)" = "戻さずに stash を削除する（Undo で戻せる）";
 "Branch…" = "Branch…";
 "Create a branch at the commit the stash was made on, switch to it and apply the stash there (git stash branch)" = "stash を作ったときのコミットにブランチを作って切り替え、そこに stash を戻す（git stash branch）";
 "not in HEAD’s history" = "HEAD の履歴にない";
@@ -916,7 +916,7 @@
 "{count} yr. ago" = "{count} 年前";
 "Copy Name" = "名前をコピー";
 "New Branch from {name}" = "{name} から新しいブランチ";
-"Created where the stash was made, checked out, and the stash applied there (then dropped)." = "stash を作ったコミットにブランチを作って切り替え、そこに stash を戻します（戻せたら stash は消します）。";
+"Created where the stash was made, checked out, and the stash applied there (then dropped)." = "stash を作ったコミットにブランチを作って切り替え、そこに stash を戻します（戻せたら stash は削除します）。";
 
 /* GTK4 の FE: Push のシートの中身 */
 "This pushes straight to {upstream}." = "{upstream} に直接 push します。";
@@ -988,7 +988,7 @@
 /* GTK4 の FE: rebase の前と後の絵 */
 "Also move the stacked branches" = "積み重ねたブランチも一緒に動かす";
 "Now" = "今";
-"After the rebase" = "rebase の後";
+"After the rebase" = "Rebase の後";
 "split off {when}" = "{when}に分かれた";
 "After the push" = "Push の後";
 "After the force push" = "Force Push の後";
@@ -1012,7 +1012,7 @@
 "{count} commits in one" = "{count} コミットを 1 つに";
 "Apply These Changes?" = "この変更を実行しますか？";
 "removed from {upstream}" = "{upstream} から消える";
-"For this rebase only (git’s --update-refs). Starts from rebase.updateRefs." = "この rebase だけの指定です（git の --update-refs）。最初は rebase.updateRefs のとおり。";
+"For this rebase only (git’s --update-refs). Starts from rebase.updateRefs." = "この rebase だけの指定です（git の --update-refs）。最初は rebase.updateRefs のとおりです。";
 
 /* GTK4 の FE: つながりが切れた */
 "Lost connection to {host}" = "{host} との接続が切れました";
@@ -1028,8 +1028,8 @@
 "Clone Location" = "Clone する場所";
 "{path} already exists" = "{path} はもうあります";
 "Choose a different name or location." = "別の名前か置き場所にしてください。";
-"Cloning {url}…" = "{url} を clone しています…";
-"Couldn’t clone" = "clone できませんでした";
+"Cloning {url}…" = "{url} を Clone しています…";
+"Couldn’t clone" = "Clone できませんでした";
 /* GTK4: パッチ（Save as Patch・Apply Patch） */
 "Save {count} Commits as Patches…" = "{count} 個のコミットをパッチとして保存…";
 "Save as Patch" = "パッチとして保存";
@@ -1051,7 +1051,7 @@
 "Doesn’t apply cleanly: {reason}" = "そのままでは当たりません: {reason}";
 "3-way merge where it doesn’t apply" = "当たらないところは 3-way merge にする";
 "Leaves conflicts to resolve in Working Copy instead of stopping (--3way)." = "止まる代わりに、Working Copy で解決するコンフリクトを残します（--3way）。";
-"Stage the changes too (--index)" = "stage もする（--index）";
+"Stage the changes too (--index)" = "Stage もする（--index）";
 "Apply" = "当てる";
 
 /* GTK4: いくつもまとめて merge（octopus） */
@@ -1096,10 +1096,10 @@
 "{key} is not set" = "{key} は未設定";
 "Without the override here: {value}" = "ここで上書きしなければ: {value}";
 "Needs git 2.38 or later. This repository’s git is {version}{host}." = "git 2.38 以降が必要です。このリポジトリの git は {version}{host} です。";
-"Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチを片づける";
-"Stash changes before rebasing" = "rebase の前に変更を退避する";
+"Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチの写しを削除";
+"Stash changes before rebasing" = "Rebase の前に変更を退避する";
 "History edits always stash, whatever this says." = "History の編集は、この設定に関わらずいつも退避します。";
-"Move stacked branches along when rebasing or editing History" = "rebase と History の編集で、積み重ねたブランチも一緒に動かす";
+"Move stacked branches along when rebasing or editing History" = "Rebase と History の編集で、積み重ねたブランチも一緒に動かす";
 "Branches whose tips are among the rewritten commits. Undo puts them back." = "先頭が書き換えるコミットにあるブランチです。Undo で戻ります。";
 "Leave them" = "動かさない";
 "Move them along" = "一緒に動かす";
@@ -1110,10 +1110,10 @@
 "Both sides and the base, shortened" = "両側と元（共通の部分を省く）";
 "Reuse how conflicts were resolved before" = "前に解いたコンフリクトの解き方を使い回す";
 "When the same conflict comes back, git puts the earlier resolution in the file (rerere)." = "同じコンフリクトがまた出たら、git が前の解き方をファイルに書きます（rerere）。";
-"Stage files resolved that way" = "そうして解けたファイルを stage する";
+"Stage files resolved that way" = "そうして解けたファイルを Stage する";
 "Only while the switch above is on." = "上のスイッチがオンのときだけ効きます。";
 "Fast-forward" = "fast-forward";
-"When pulling, how are the changes brought in?" = "pull のとき、どう取り込むか";
+"When pulling, how are the changes brought in?" = "Pull のとき、どう取り込むか";
 "Line endings" = "改行";
 "Keep as committed" = "コミットのまま";
 "CRLF in the working tree, LF in commits" = "作業ツリーは CRLF、コミットは LF";
@@ -1160,9 +1160,9 @@
 "Remove {name}?" = "{name} を取り除きますか？";
 "This removes the remote’s settings and its remote-tracking branches ({name}/…). The remote repository isn’t touched." = "リモートの設定と、追跡しているリモートブランチ（{name}/…）が消えます。リモートのリポジトリには触れません。";
 "Edit Remote" = "リモートを編集";
-"Same as the fetch URL" = "fetch と同じ";
-"Fetch URL" = "fetch の URL";
-"Push URL" = "push の URL";
+"Same as the fetch URL" = "Fetch と同じ";
+"Fetch URL" = "Fetch の URL";
+"Push URL" = "Push の URL";
 "Points to" = "接続先";
 "Check Connection" = "接続を確認";
 "Remove…" = "取り除く…";
@@ -1172,7 +1172,7 @@
 "(same)" = "（同じ）";
 "Edit…" = "編集…";
 "Add…" = "追加…";
-"Remove remote-tracking branches that no longer exist on the remote." = "リモートで消えたブランチの追跡を消す";
+"Remove remote-tracking branches that no longer exist on the remote." = "リモートで消えたブランチの写しを削除する";
 "This repository’s own" = "このリポジトリ専用";
 "Message template" = "メッセージのテンプレート";
 "Choose a commit message template file" = "コミットメッセージのテンプレートのファイルを選ぶ";
@@ -1182,10 +1182,10 @@
 "Before the message is edited" = "メッセージを書く前";
 "On the commit message" = "コミットのメッセージに";
 "After a commit" = "コミットの後";
-"Before a rebase" = "rebase の前";
-"After a checkout" = "checkout の後";
+"Before a rebase" = "Rebase の前";
+"After a checkout" = "Checkout の後";
 "After a merge" = "マージの後";
-"Before a push" = "push の前";
+"Before a push" = "Push の前";
 "Before an automatic gc" = "自動の gc の前";
 "After commits are rewritten" = "コミットを書き換えた後";
 "Around git am" = "git am の前後";
@@ -1213,10 +1213,10 @@
 "Files matching the pattern are stored in LFS from now on (git lfs track)." = "このパターンに合うファイルを、これから LFS に置きます（git lfs track）。";
 "Track" = "追跡";
 "(empty)" = "（空）";
-"Removed {what} from this repository" = "{what} をこのリポジトリから消しました";
-"Removed {what} from all repositories" = "{what} をすべてのリポジトリから消しました";
-"Removed {count} keys from this repository" = "{count} 個のキーをこのリポジトリから消しました";
-"Removed {count} keys from all repositories" = "{count} 個のキーをすべてのリポジトリから消しました";
+"Removed {what} from this repository" = "{what} をこのリポジトリから削除しました";
+"Removed {what} from all repositories" = "{what} をすべてのリポジトリから削除しました";
+"Removed {count} keys from this repository" = "{count} 個のキーをこのリポジトリから削除しました";
+"Removed {count} keys from all repositories" = "{count} 個のキーをすべてのリポジトリから削除しました";
 "Restore" = "戻す";
 "Value" = "値";
 "Click to edit in this repository" = "クリックで、このリポジトリの値を編集";
@@ -1229,13 +1229,13 @@
 "Search by key or value" = "キーか値で検索";
 "Edit in This Repository" = "このリポジトリの値を編集";
 "Edit for All Repositories" = "すべてのリポジトリの値を編集";
-"Remove from This Repository" = "このリポジトリの値を消す";
-"Remove from All Repositories" = "すべてのリポジトリの値を消す";
+"Remove from This Repository" = "このリポジトリの値を削除";
+"Remove from All Repositories" = "すべてのリポジトリの値を削除";
 "Copy" = "コピー";
 "Add a key to this repository" = "このリポジトリにキーを追加";
 "Add a key for all repositories" = "すべてのリポジトリにキーを追加";
-"Remove the selected keys from this repository (Delete)" = "選んだキーをこのリポジトリから消す（Delete）";
-"Remove the selected keys from all repositories (Delete)" = "選んだキーをすべてのリポジトリから消す（Delete）";
+"Remove the selected keys from this repository (Delete)" = "選んだキーをこのリポジトリから削除（Delete）";
+"Remove the selected keys from all repositories (Delete)" = "選んだキーをすべてのリポジトリから削除（Delete）";
 "Couldn’t prepare the settings repository" = "設定のためのリポジトリを用意できませんでした";
 
 /* GTK4 の FE: File History */
@@ -1301,7 +1301,7 @@
 "Choose what to do with each commit and drag rows to reorder them. Nothing changes until Apply Changes." = "コミットごとにすることを選び、行をドラッグして並べ替えます。「変更を実行」を押すまで何も変わりません。";
 "Choose what to do with each commit. Merges are recreated as they are, so rows can’t be reordered across them. Nothing changes until Apply Changes." = "コミットごとにすることを選びます。merge はそのまま作り直すので、merge をまたいで並べ替えることはできません。「変更を実行」を押すまで何も変わりません。";
 "Also move the stacked branches" = "積み重ねたブランチも一緒に動かす";
-"For this edit only (git’s update-ref). Starts from rebase.updateRefs." = "この編集だけの指定です（git の update-ref）。最初は rebase.updateRefs のとおり。";
+"For this edit only (git’s update-ref). Starts from rebase.updateRefs." = "この編集だけの指定です（git の update-ref）。最初は rebase.updateRefs のとおりです。";
 "Apply Changes" = "変更を実行";
 "Conflicts expected in {files}" = "{files} でコンフリクトする見込みです";
 "Message of the Combined Commit" = "まとめたコミットのメッセージ";
@@ -1322,11 +1322,11 @@
 "Combine {count} Commits…" = "{count} コミットをまとめる…";
 /* GTK4: サイドバーのブランチの分け方（お気に入り・積み重ね・Inactive・Archived・取り込み済みの印と吹き出し） */
 "Merged and cleaned up on the remote" = "取り込み済みで、リモートも片付いています";
-"All of this branch’s commits are in {base}, and its upstream {upstream} has been deleted on the remote (typically after the pull request was merged). It is safe to delete." = "このブランチのコミットはすべて {base} に入っていて、上流の {upstream} はリモートで消されています（ふつうはプルリクエストをマージしたあと）。消しても安全です。";
+"All of this branch’s commits are in {base}, and its upstream {upstream} has been deleted on the remote (typically after the pull request was merged). It is safe to delete." = "このブランチのコミットはすべて {base} に入っていて、上流の {upstream} はリモートで削除されています（ふつうはプルリクエストをマージしたあと）。削除しても安全です。";
 "Merged into {base}" = "{base} に取り込み済み";
 "All of this branch’s commits are reachable from {base} (found in the local history, not from GitHub). A branch merged by squash or rebase on GitHub does not count, because its commits were rewritten." = "このブランチのコミットはすべて {base} から辿れます（GitHub ではなく、手元の履歴で分かったこと）。GitHub で Squash か Rebase でマージしたブランチは、コミットが作り直されるので当てはまりません。";
 "Upstream is gone" = "上流がなくなっています";
-"This branch tracks {upstream}, which no longer exists on the remote. Its commits are not in {base} in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting." = "このブランチは {upstream} を追いかけていますが、それはもうリモートにありません。手元の履歴では、コミットは {base} に入っていません。プルリクエストを Squash か Rebase でマージしたか、マージせずに閉じたかのどちらかです。消す前に確かめてください。";
+"This branch tracks {upstream}, which no longer exists on the remote. Its commits are not in {base} in the local history: the pull request was merged by squash or rebase, or it was closed without merging. Check before deleting." = "このブランチは {upstream} を追いかけていますが、それはもうリモートにありません。手元の履歴では、コミットは {base} に入っていません。プルリクエストを Squash か Rebase でマージしたか、マージせずに閉じたかのどちらかです。削除する前に確かめてください。";
 "Diverged from {upstream}" = "{upstream} と分かれています";
 "Ahead of {upstream}" = "{upstream} より先にあります";
 "Behind {upstream}" = "{upstream} より遅れています";
@@ -1336,11 +1336,11 @@
 "Branch" = "ブランチ";
 "Tip" = "先端";
 "Last commit" = "最後のコミット";
-"{upstream} (deleted on the remote)" = "{upstream}（リモートで消されています）";
+"{upstream} (deleted on the remote)" = "{upstream}（リモートで削除済み）";
 "Upstream" = "上流";
 "Built on" = "土台";
 "Merged into" = "取り込み先";
-"Merging into {base}" = "{base} への merge";
+"Merging into {base}" = "{base} への Merge";
 "Delete Branch" = "ブランチを削除";
 "Archive" = "アーカイブ";
 "Unarchive" = "アーカイブから戻す";
@@ -1410,10 +1410,10 @@
 "SSH host {host}" = "SSH 先 {host}";
 "Other" = "その他";
 "Edit Remote" = "リモートを編集";
-"Same as the fetch URL" = "fetch と同じ";
+"Same as the fetch URL" = "Fetch と同じ";
 "Name" = "名前";
-"Fetch URL" = "fetch の URL";
-"Push URL" = "push の URL";
+"Fetch URL" = "Fetch の URL";
+"Push URL" = "Push の URL";
 "Points to" = "接続先";
 "Check Connection" = "接続を確認";
 "Connecting…" = "つないでいます…";
@@ -1479,7 +1479,7 @@
 "No upstream" = "上流なし";
 "Not found" = "見つかりません";
 "Not found — {path}" = "見つかりません — {path}";
-"Open in New Window" = "新しいウィンドウで開く";
+"Open in New Window" = "新しいウインドウで開く";
 "Open in New Tab" = "新しいタブで開く";
 "Current branch" = "今のブランチ";
 "Changes n: files with changes\n↑ commits ahead of the upstream · ↓ commits behind it\n✓ no changes and same as the upstream" = "変更 n: 変更のあるファイルの数\n↑ 上流より先・↓ 後ろのコミットの数\n✓ 変更なしで上流と同じ";
@@ -1499,7 +1499,7 @@
 "Remove from List" = "一覧から外す";
 "Rename" = "名前を変更";
 "Rename…" = "名前を変更…";
-"Rename Group" = "グループの名前を変える";
+"Rename Group" = "グループの名前を変更";
 "Search Again" = "探し直す";
 "Search Depth" = "探す深さ";
 "Searches {path}" = "{path} を探す";
@@ -1612,7 +1612,7 @@
 "Working Copy shows and commits to this branch’s worktree. Other worktrees are listed under Working Copy." = "Working Copy は、このブランチの worktree を見せ、そこにコミットします。ほかの worktree は Working Copy の下に並びます。";
 "Locked" = "ロック中";
 "Locked: {reason}" = "ロック中: {reason}";
-"Its folder is gone (Prune removes it): {reason}" = "フォルダがありません（Prune で片付けられます）: {reason}";
+"Its folder is gone (Prune removes it): {reason}" = "フォルダがありません（Prune で記録を削除できます）: {reason}";
 "Worktrees with no changes (click to show)" = "変更のない worktree（クリックで表示）";
 
 /* GTK4: Worktrees（書き込む先の worktree） */
@@ -1624,7 +1624,7 @@
 "Checked out in the worktree “{name}”" = "worktree「{name}」でチェックアウト中";
 "Git lets a branch be checked out in only one worktree, so it can’t be checked out here. Open that worktree to work on it (its folder: {path})." = "git はブランチを 1 つの worktree でしかチェックアウトさせないので、ここではチェックアウトできません。作業するならその worktree を開いてください（フォルダ: {path}）。";
 "Open Worktree {name}" = "worktree {name} を開く";
-"Open the Worktree of {branch} to Merge or Rebase" = "{branch} の worktree を開いて merge か rebase をする";
+"Open the Worktree of {branch} to Merge or Rebase" = "{branch} の worktree を開いて Merge か Rebase をする";
 "  · in the worktree {name}" = "　· worktree {name} で使用中";
 
 /* GTK4: Worktrees（New Worktree…・Remove Worktree…・右クリック） */
@@ -1637,7 +1637,7 @@
 "Remove Worktree…" = "取り除く…";
 "Remove the worktree “{name}”?" = "worktree「{name}」を取り除きますか？";
 "{path} has uncommitted changes in {count} files. They are lost with the folder. The branch stays." = "{path} には、コミットしていない変更が {count} ファイルあります。フォルダと一緒に失われます。ブランチは残ります。";
-"Removes the folder {path}. The branch stays." = "フォルダ {path} を消します。ブランチは残ります。";
+"Removes the folder {path}. The branch stays." = "フォルダ {path} を削除します。ブランチは残ります。";
 "Unlock and Remove Worktree…" = "ロックを外して取り除く…";
 "Unlock and Remove" = "ロックを外して取り除く";
 "This worktree is locked." = "この worktree はロックしてあります。";
@@ -1676,7 +1676,7 @@
 "Current branch only" = "今のブランチだけ";
 "Commits to read per branch" = "ブランチごとに読むコミット";
 "Last {count}" = "直近 {count} 個";
-"Read avatar URLs only once per window" = "アバターの URL はウィンドウを開いて最初の 1 回だけ読む";
+"Read avatar URLs only once per window" = "アバターの URL はウインドウを開いて最初の 1 回だけ読む";
 "Accounts" = "アカウント";
 "CI Status" = "CI の状態";
 
@@ -1687,7 +1687,7 @@
 "Show merge commits" = "マージのコミットも出す";
 "SSH agent found" = "SSH の agent があります";
 "No SSH agent here, so keys that need a passphrase can’t be used" = "ここに SSH の agent はないので、パスフレーズのある鍵を使えません";
-"Fetched from Gravatar (sends a hash of the email address to gravatar.com)." = "Gravatar から取る（メールアドレスのハッシュを gravatar.com に送る）。";
+"Fetched from Gravatar (sends a hash of the email address to gravatar.com)." = "Gravatar から取得します（メールアドレスのハッシュを gravatar.com に送ります）。";
 "Committer" = "コミッター";
 
 /* GTK4 の FE: GitHub: サイドバーの Pull Requests、ブランチのプルリクエスト */
@@ -1730,10 +1730,10 @@
 "Try" = "試す";
 "{purpose} (Try with Sample)" = "{purpose}（見本で試す）";
 "Send the current prompt with a sample diff and message, and see the reply." = "見本の差分・メッセージで、今のプロンプトを実際に送って返事を見る";
-"Forget Per-Repository Permissions" = "リポジトリごとの許可を消す";
+"Forget Per-Repository Permissions" = "リポジトリごとの許可を削除";
 "Stored in {dir}." = "{dir} に置きます。";
 "Use AI in this repository?" = "このリポジトリで AI を使いますか？";
-"Sends to {cli}: {summary}\nThis repository’s content (messages and diffs) goes to an external service through the CLI.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI." = "{cli} に送ります: {summary}\nこのリポジトリの内容（メッセージ・差分）が、CLI を通じて外部のサービスに送られます。\nあとで設定 > AI の「リポジトリごとの許可を消す」で選び直せます。";
+"Sends to {cli}: {summary}\nThis repository’s content (messages and diffs) goes to an external service through the CLI.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI." = "{cli} に送ります: {summary}\nこのリポジトリの内容（メッセージ・差分）が、CLI を通じて外部のサービスに送られます。\nあとで設定 > AI の「リポジトリごとの許可を削除」で選び直せます。";
 "Use" = "使う";
 "Don’t Use in This Repository" = "このリポジトリでは使わない";
 "Use the repository’s prompt?" = "リポジトリのプロンプトを使いますか？";
@@ -1789,7 +1789,7 @@
 "{count} changed files" = "変更のあるファイル {count} 個";
 "{count} commits ahead of upstream" = "上流より {count} コミット先";
 "{count} commits behind upstream" = "上流より {count} コミット後ろ";
-"Enter Open in Tab   Ctrl+Enter Open in New Window   Esc Close" = "Enter タブで開く　Ctrl+Enter 新しいウィンドウで開く　Esc 閉じる";
+"Enter Open in Tab   Ctrl+Enter Open in New Window   Esc Close" = "Enter タブで開く　Ctrl+Enter 新しいウインドウで開く　Esc 閉じる";
 
 /* GTK4: サイドバーの Conflicts */
 "Conflicts" = "コンフリクト";
@@ -1838,8 +1838,8 @@
 "The signing key has been revoked. This signature can’t be trusted." = "署名した鍵は失効しています。この署名は信用できません。";
 "Tag {name}" = "タグ {name}";
 "Tagger email" = "タガーのメール";
-"Cherry-picked from" = "cherry-pick 元";
-"Reverts" = "revert 元";
+"Cherry-picked from" = "Cherry-pick 元";
+"Reverts" = "Revert 元";
 "Fixes" = "修正対象";
 "Mentions" = "参照";
 "This tag has a valid signature from a trusted key." = "このタグは、信用している鍵による正しい署名を持っています。";
@@ -1920,8 +1920,8 @@
 /* GTK4: コミット情報の中を探す */
 "Search" = "検索";
 /* GTK4: Working Copy に埋め込むマージエディタ */
-"Open in a Separate Window" = "別ウィンドウで開く";
-"The merge editor is open in a separate window" = "マージエディタを別ウィンドウで開いています";
+"Open in a Separate Window" = "別ウインドウで開く";
+"The merge editor is open in a separate window" = "マージエディタを別ウインドウで開いています";
 "Can’t read: {error}" = "読めません: {error}";
 "It isn’t UTF-8 text, so it can’t be edited here. Use Take Current File or Take Incoming File." = "UTF-8 のテキストではないので、ここでは編集できません。「手元のファイルを使う」か「取り込む側のファイルを使う」を選んでください。";
 
@@ -1943,7 +1943,7 @@
 "Space" = "スペース";
 "Flexible Space" = "フレキシブルスペース";
 "Files" = "ファイル";
-"The Repository menu and the main menu stay where they are." = "Repository のメニューと主メニューは動かない。";
+"The Repository menu and the main menu stay where they are." = "Repository のメニューと主メニューは動きません。";
 "New branch from HEAD (Ctrl+Alt+B)" = "HEAD から新しいブランチ（Ctrl+Alt+B）";
 "Show the Repositories page (Ctrl+Shift+R)" = "リポジトリのページに切り替える（Ctrl+Shift+R）";
 "Terminal" = "ターミナル";
@@ -1954,7 +1954,7 @@
 "All Repositories…" = "すべてのリポジトリ…";
 "Open the repository page (Ctrl+Shift+R)" = "リポジトリのページを開く（Ctrl+Shift+R）";
 "{name} — click to switch repository" = "{name} — 押すとリポジトリを切り替える";
-"{name} — editing the worktree {worktree}. Click to switch repository" = "{name} — worktree {worktree} を編集中。押すとリポジトリを切り替える";
+"{name} — editing the worktree {worktree}. Click to switch repository" = "{name} — worktree {worktree} を編集中です。押すとリポジトリを切り替えます";
 /* GTK4: パスを列で選ぶシート */
 "You can still type the path above and choose it." = "上の欄にパスを打ち込んで選ぶこともできます。";
 "Show hidden files" = "隠しファイルを表示";
@@ -1987,8 +1987,8 @@
 "Hide" = "非表示";
 "Give either commits (1 or more) or since" = "commits（1 以上）か since のどちらかを渡してください";
 "This repository has all of its history (not a shallow clone)" = "このリポジトリは履歴をすべて持っています（shallow clone ではありません）";
-"Older history isn’t fetched (shallow clone): git fetch --deepen=<n> or --unshallow" = "これより古い履歴は取得していません（shallow clone）: git fetch --deepen=<n> か --unshallow で取れます";
-"Can’t fetch contents here" = "ここでは、中身を取れません";
+"Older history isn’t fetched (shallow clone): git fetch --deepen=<n> or --unshallow" = "これより古い履歴は取得していません（shallow clone）: git fetch --deepen=<n> か --unshallow で取得できます";
+"Can’t fetch contents here" = "ここでは、中身を取得できません";
 "Can’t change the sparse checkout here" = "ここでは、取り出すフォルダを変えられません";
 "Can’t read the tree here" = "ここでは、ツリーを読めません";
 "A folder name can’t contain a line break" = "フォルダの名前に改行は使えません";
@@ -2008,11 +2008,11 @@
 "Can’t change git maintenance here" = "ここでは、git maintenance の登録を変えられません";
 "git maintenance" = "git maintenance";
 "Can’t read the date “{date}”" = "日時「{date}」を読めません";
-"This search needs more than {limit} file contents that aren’t fetched yet. Narrow it with path:, after: or before:, or fetch all contents in Repository Settings." = "この検索には、まだ取っていない中身が {limit} 個より多く要ります。path:・after:・before: で絞るか、リポジトリの設定で中身をすべて取ってください。";
+"This search needs more than {limit} file contents that aren’t fetched yet. Narrow it with path:, after: or before:, or fetch all contents in Repository Settings." = "この検索には、まだ取得していない中身が {limit} 個より多く要ります。path:・after:・before: で絞るか、リポジトリの設定で中身をすべて取得してください。";
 "Search the Contents?" = "中身を検索しますか？";
-"This search fetches {count} file contents not fetched yet." = "この検索は、まだ取っていない中身を {count} 個取ります。";
-"Too Many Contents to Fetch" = "取る中身が多すぎます";
-"This search needs more than {count} file contents not fetched yet. Narrow it with path:, after: or before:, or fetch all contents in Fetching and Folders." = "この検索には、まだ取っていない中身が {count} 個より多く要ります。path:・after:・before: で絞るか、「取得とフォルダ」で中身をすべて取ってください。";
+"This search fetches {count} file contents not fetched yet." = "この検索は、まだ取得していない中身を {count} 個取得します。";
+"Too Many Contents to Fetch" = "取得する中身が多すぎます";
+"This search needs more than {count} file contents not fetched yet. Narrow it with path:, after: or before:, or fetch all contents in Fetching and Folders." = "この検索には、まだ取得していない中身が {count} 個より多く要ります。path:・after:・before: で絞るか、「取得とフォルダ」で中身をすべて取得してください。";
 "Open Fetching and Folders" = "「取得とフォルダ」を開く";
 "{count} found · {percent}%" = "{count} 件 · {percent}%";
 "Search by Author (author:)" = "作者で探す（author:）";
@@ -2030,15 +2030,16 @@
 "1,000 Commits" = "1,000 コミット";
 "10,000 Commits" = "10,000 コミット";
 "Older history isn’t fetched (shallow clone)" = "これより古い履歴は取得していません";
-"Fetch More" = "さらに取る";
-"Fetch older commits from the remote (git fetch --deepen)" = "リモートから、より古いコミットを取ります（git fetch --deepen）";
-"Fetch All" = "すべて取る";
-"Fetch the whole history from the remote (git fetch --unshallow)" = "リモートから履歴をすべて取ります（git fetch --unshallow）";
+"Fetch More" = "さらに取得";
+"Fetch older commits from the remote (git fetch --deepen)" = "リモートから、より古いコミットを取得します（git fetch --deepen）";
+"Fetch All Remotes" = "すべてのリモートを Fetch";
+"Fetch All" = "すべて取得";
+"Fetch the whole history from the remote (git fetch --unshallow)" = "リモートから履歴をすべて取得します（git fetch --unshallow）";
 "Up to a Date…" = "この日付まで…";
-"Fetch More History" = "さらに履歴を取る";
-"How many older commits to fetch (git fetch --deepen)." = "いくつ古いコミットを取り足すか（git fetch --deepen）。";
-"Fetch History Up to a Date" = "この日付までの履歴を取る";
-"Fetches the commits made after this date (git fetch --shallow-since)." = "この日付より後のコミットをすべて取ります（git fetch --shallow-since）。";
+"Fetch More History" = "さらに履歴を取得";
+"How many older commits to fetch (git fetch --deepen)." = "さらに取得するコミットの数（git fetch --deepen）。";
+"Fetch History Up to a Date" = "この日付までの履歴を取得";
+"Fetches the commits made after this date (git fetch --shallow-since)." = "この日付より後のコミットをすべて取得します（git fetch --shallow-since）。";
 "(not fetched)" = "（取得していません）";
 
 /* GTK4 の FE: リポジトリの形と、リポジトリの設定の取得とフォルダ */
@@ -2049,20 +2050,20 @@
 "Sparse checkout: only the files at the top are checked out." = "sparse checkout: 最上位のファイルだけを取り出しています。";
 "Sparse checkout: only 1 folder is checked out." = "sparse checkout: 1 個のフォルダだけを取り出しています。";
 "Sparse checkout: only {count} folders are checked out." = "sparse checkout: {count} 個のフォルダだけを取り出しています。";
-"Older history isn’t fetched. Fetch more in Fetching and Folders, or at the end of History." = "これより古い履歴は取得していません。「取得とフォルダ」か、History の終わりで取り足せます。";
+"Older history isn’t fetched. Fetch more in Fetching and Folders, or at the end of History." = "これより古い履歴は取得していません。「取得とフォルダ」か、History の終わりで、さらに取得できます。";
 "Partial clone: file contents are fetched from {remote} when you ask for them or an operation needs them." = "partial clone: ファイルの中身は、頼んだときか操作に要るときに {remote} から取得します。";
 "Some folders only" = "一部のフォルダだけ";
 "Registered with git maintenance, which tidies it up in the background." = "git maintenance に登録してあり、裏で整理されます。";
 "Contents fetched when asked ({filter})" = "中身は頼んだときに取得（{filter}）";
 "Contents fetched when asked" = "中身は頼んだときに取得";
 "This repository has all of its history and contents." = "このリポジトリは、履歴も中身もすべて持っています。";
-"Fetch more of it from the remote, as at the end of History." = "History の終わりと同じく、リモートから取り足せます。";
-"Fetch All Contents…" = "中身をすべて取る…";
-"Fetch All Contents?" = "中身をすべて取りますか？";
-"Fetches the contents of every file in the history from {remote} (git fetch --refetch). In a large repository this can take long and use a lot of disk. Afterwards it’s no longer a partial clone." = "履歴にあるすべてのファイルの中身を {remote} から取ります（git fetch --refetch）。大きなリポジトリでは時間がかかり、ディスクも多く使います。取った後は partial clone ではなくなります。";
-"Fetch All Contents" = "中身をすべて取る";
+"Fetch more of it from the remote, as at the end of History." = "History の終わりと同じく、リモートからさらに取得できます。";
+"Fetch All Contents…" = "中身をすべて取得…";
+"Fetch All Contents?" = "中身をすべて取得しますか？";
+"Fetches the contents of every file in the history from {remote} (git fetch --refetch). In a large repository this can take long and use a lot of disk. Afterwards it’s no longer a partial clone." = "履歴にあるすべてのファイルの中身を {remote} から取得します（git fetch --refetch）。大きなリポジトリでは時間がかかり、ディスクも多く使います。取得した後は partial clone ではなくなります。";
+"Fetch All Contents" = "中身をすべて取得";
 "Contents" = "中身";
-"Diffs, blame and contents: searches fetch what they need from {remote}." = "差分・blame・contents: の検索は、要るものを {remote} から取ります。";
+"Diffs, blame and contents: searches fetch what they need from {remote}." = "差分・blame・contents: の検索は、要るものを {remote} から取得します。";
 "Check Out All Folders…" = "すべてのフォルダを取り出す…";
 "Only the files at the top are checked out" = "最上位のファイルだけを取り出しています";
 "Add the folders to check out with +." = "取り出すフォルダは + で足せます。";
@@ -2101,7 +2102,7 @@
 
 /* GTK4 の FE: Clone のシートの取得する範囲と、一部のフォルダ */
 "Everything" = "すべて";
-"File contents when needed" = "ファイルの中身は必要なときに取る";
+"File contents when needed" = "ファイルの中身は必要なときに取得";
 "Recent history only" = "最近の履歴だけ";
 "The whole history and the contents of every file, as git does by default." = "すべての履歴と、すべてのファイルの中身を取得します（git の既定）。";
 "Good for large repositories: file contents are fetched when a diff or file needs them." = "大きなリポジトリ向けです。ファイルの中身は、差分やファイルを見るときに取得します。";
@@ -2109,7 +2110,7 @@
 "1 Commit" = "1 コミット";
 "{count} Commits" = "{count} コミット";
 "Recent History" = "最近の履歴";
-"How many recent commits to fetch (git clone --depth)." = "新しいほうからいくつのコミットを取るか（git clone --depth）。";
+"How many recent commits to fetch (git clone --depth)." = "新しいほうから取得するコミットの数（git clone --depth）。";
 "Download" = "取得する範囲";
 "Check out only some folders" = "一部のフォルダだけ取り出す";
 "Only the files at the top are checked out; right after the clone, choose a folder to check out." = "最上位のファイルだけを取り出し、clone の後で取り出すフォルダを選びます。";
@@ -2120,7 +2121,7 @@
 "Unknown archive format: {format}" = "知らないアーカイブの形です: {format}";
 "The archive is {size} MB, more than can be brought here at once (1 GB). Choose a folder to export, or run git archive where the repository is" = "アーカイブが {size} MB あり、一度に持ってこられる大きさ（1 GB）を超えています。書き出すフォルダを選ぶか、リポジトリのある所で git archive を使ってください";
 "Give one revision" = "時点を 1 つだけ渡してください";
-"Fetching {count}{more} file contents missing from this partial clone…" = "partial clone で手元にない中身を {count}{more} 個取っています…";
+"Fetching {count}{more} file contents missing from this partial clone…" = "partial clone で手元にない中身を {count}{more} 個取得しています…";
 "Export Archive…" = "アーカイブとして書き出す…";
 "Save the files of the selected commit as a zip or tar.gz file, like git archive" = "選んだコミットのファイルを、git archive のように zip・tar.gz のファイルにして保存する";
 "Export Archive" = "アーカイブとして書き出す";
@@ -2133,12 +2134,12 @@
 "Every file in the working tree (ignored files are left out)" = "作業ツリーのすべてのファイル（無視しているファイルは出さない）";
 "Export One Folder" = "1 つのフォルダだけを書き出す";
 "Folders in this commit." = "このコミットのフォルダです。";
-"Fetch File Contents First?" = "先に中身を取ってきますか？";
-"This is a partial clone: the contents of {count} files in the archive aren’t here yet. They are fetched from the remote in one go before the archive is written." = "partial clone なので、アーカイブに入るファイルのうち {count} 個の中身がまだ手元にありません。書き出す前に、リモートからまとめて取ってきます。";
-"Fetch and Export" = "取ってきて書き出す";
+"Fetch File Contents First?" = "先に中身を取得しますか？";
+"This is a partial clone: the contents of {count} files in the archive aren’t here yet. They are fetched from the remote in one go before the archive is written." = "partial clone なので、アーカイブに入るファイルのうち {count} 個の中身がまだ手元にありません。書き出す前に、リモートからまとめて取得します。";
+"Fetch and Export" = "取得して書き出す";
 "Couldn’t write {file}: {error}" = "{file} に書けませんでした: {error}";
 "There are no commits to put in the bundle" = "bundle に入れるコミットがありません";
-"This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base" = "この shallow clone には、bundle に要る履歴がそろっていません。履歴を取り足すか、もっと新しい基点を選んでください";
+"This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base" = "この shallow clone には、bundle に要る履歴がそろっていません。さらに履歴を取得するか、もっと新しい基点を選んでください";
 "The bundle is {size} MB, more than can be brought here at once (1 GB). Leave out older history (choose a base), or run git bundle where the repository is" = "bundle が {size} MB あり、一度に持ってこられる大きさ（1 GB）を超えています。古い履歴を外す（基点を選ぶ）か、リポジトリのある所で git bundle を使ってください";
 "Give the bundle file" = "bundle のファイルを渡してください";
 "Give the branches or tags to put in the bundle, or --all" = "bundle に入れるブランチかタグ、または --all を渡してください";
@@ -2151,14 +2152,14 @@
 "Tag, branch or commit" = "タグ・ブランチ・コミット";
 "Whoever receives the bundle needs that commit already." = "受け取る側は、そのコミットをもう持っている必要があります。";
 "HEAD and all branches and tags" = "HEAD とすべてのブランチ・タグ";
-"Fetch and Save" = "取ってきて保存";
+"Fetch and Save" = "取得して保存";
 "Nothing to Save" = "保存するものがありません";
 "Can’t Save the Bundle" = "bundle を保存できません";
 "Save {count} as Bundle…" = "{count} 個を bundle として保存…";
 "{what}, in one file that git can clone or fetch from (git bundle)." = "{what} を、git が clone や fetch できる 1 つのファイルに保存します（git bundle）。";
-"This is a partial clone: the contents of {count} files in the bundle aren’t here yet. They are fetched from the remote in one go before the bundle is written." = "partial clone なので、bundle に入るファイルのうち {count} 個の中身がまだ手元にありません。書き出す前に、リモートからまとめて取ってきます。";
+"This is a partial clone: the contents of {count} files in the bundle aren’t here yet. They are fetched from the remote in one go before the bundle is written." = "partial clone なので、bundle に入るファイルのうち {count} 個の中身がまだ手元にありません。書き出す前に、リモートからまとめて取得します。";
 "There are no commits to put in the bundle." = "bundle に入れるコミットがありません。";
-"This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base." = "この shallow clone には、bundle に要る履歴がそろっていません。履歴を取り足すか、もっと新しい基点を選んでください。";
+"This shallow clone doesn’t have all the history the bundle needs. Fetch more history, or choose a newer base." = "この shallow clone には、bundle に要る履歴がそろっていません。さらに履歴を取得するか、もっと新しい基点を選んでください。";
 "This bundle has only the commits after ones it doesn’t include, so it can’t be cloned. Fetch it into a repository that has them" = "この bundle には、入っていないコミットより後のコミットしかないので、clone できません。それらを持っているリポジトリに取り込んでください";
 "https://github.com/owner/repo.git, git@host:owner/repo.git or a bundle file" = "https://github.com/owner/repo.git、git@host:owner/repo.git、または bundle のファイル";
 "Choose Bundle…" = "bundle を選ぶ…";
@@ -2201,11 +2202,11 @@
 "In conflict" = "コンフリクトしている";
 "Kept, it brings back the submodule’s commits and stashes when you add it again, including ones not pushed." = "残しておけば、また追加したときに submodule のコミットや stash（push していないものも）が戻ります。";
 "Not checked out (Update checks it out)" = "取り出していない（Update で取り出す）";
-"Removes the folder and its entry in .gitmodules, and stages that. Commit to keep it." = "フォルダと .gitmodules の記録を消し、それを stage します。残すにはコミットします。";
+"Removes the folder and its entry in .gitmodules, and stages that. Commit to keep it." = "フォルダと .gitmodules の記録を削除し、それを stage します。残すにはコミットします。";
 "Repository URL" = "リポジトリの URL";
 "Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Leave it empty for the remote’s default branch." = "Update で「追うブランチの最新のコミット」を選ぶと、このブランチの最新のコミットにします。空ならリモートの既定のブランチです。";
 "Use the latest commit of the branch it follows (--remote)" = "追うブランチの最新のコミットにする（--remote）";
-"Also delete its repository data (.git/modules/{name})" = "リポジトリのデータも消す（.git/modules/{name}）";
+"Also delete its repository data (.git/modules/{name})" = "リポジトリのデータも削除する（.git/modules/{name}）";
 "This machine’s git has no git subtree" = "この機械の git には git subtree がありません";
 "Not a valid value: {value}" = "使えない値です: {value}";
 "Unknown subtree command: {command}" = "subtree の知らない命令です: {command}";
@@ -2227,8 +2228,8 @@
 "Restore Version Before This Commit…" = "このコミットの前の版に戻す…";
 "Restore {path} as It Was Before {commit}?" = "{path} を {commit} の前の版に戻しますか？";
 "Restore {path} as It Is in {commit}?" = "{path} を {commit} の版に戻しますか？";
-"Replaces the file in the working tree with that version (git restore); a file that version doesn’t have is deleted. Undo brings back the file as it is now." = "作業ツリーのファイルを、その版に置き換えます（git restore）。その版にないファイルは消します。Undo で今のファイルに戻ります。";
-"Stage it too" = "stage もする";
+"Replaces the file in the working tree with that version (git restore); a file that version doesn’t have is deleted. Undo brings back the file as it is now." = "作業ツリーのファイルを、その版に置き換えます（git restore）。その版にないファイルは削除します。Undo で今のファイルに戻ります。";
+"Stage it too" = "Stage もする";
 "Stashing only the staged changes can't include untracked files or keep the index" = "stage した変更だけを stash するときは、untracked のファイルを含めたり index を残したりできません";
 "All changes" = "すべての変更";
 "Only the staged changes" = "stage した変更だけ";
@@ -2274,7 +2275,7 @@
 "No Ignored Files" = "ignore されたファイルはありません";
 "Delete {count} Ignored Items?" = "ignore された {count} 個を削除しますか？";
 "Nothing in the working tree matches .gitignore." = "作業ツリーに .gitignore に当たるものはありません。";
-"These are removed from the working tree (git clean -X); folders go with everything in them." = "これらを作業ツリーから消します（git clean -X）。フォルダは中身ごと消えます。";
+"These are removed from the working tree (git clean -X); folders go with everything in them." = "これらを作業ツリーから削除します（git clean -X）。フォルダは中身ごと消えます。";
 "Clean Up Branches…" = "ブランチを片付ける…";
 "Delete the branches merged into the default branch, merged by a pull request, or whose upstream is gone" = "既定のブランチに取り込み済み・プルリクエストでマージ済み・上流が消えたブランチを削除する";
 "Couldn’t read the merged pull requests: {error}" = "マージされたプルリクエストを読めませんでした: {error}";
@@ -2287,11 +2288,11 @@
 "Delete 1 Branch" = "1 本のブランチを削除";
 "Delete {count} Branches" = "{count} 本のブランチを削除";
 "Merged by pull request #{number}" = "プルリクエスト #{number} でマージ済み";
-"Pull request #{number} was merged into {base} by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete." = "プルリクエスト #{number} が、このブランチの先端を head にして、squash か rebase で {base} にマージされました（GitHub から読みました）。そのときにコミットが書き換えられたので手元の履歴にはありませんが、中身は入っています。消してかまいません。";
+"Pull request #{number} was merged into {base} by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete." = "プルリクエスト #{number} が、このブランチの先端を head にして、squash か rebase で {base} にマージされました（GitHub から読みました）。そのときにコミットが書き換えられたので手元の履歴にはありませんが、中身は入っています。削除してかまいません。";
 "Pull request #{number} merged its changes." = "プルリクエスト #{number} で中身は取り込み済みです。";
 "Merged by pull request: {branches}" = "プルリクエストでマージ済み: {branches}";
-"“{name}” wasn’t deleted: git only deletes a branch merged into the current branch or its upstream. Switch to the branch it’s merged into and try again." = "「{name}」は消していません: git が消すのは、今のブランチか上流に取り込んだブランチだけです。取り込んだ先のブランチに切り替えて、やり直してください。";
-"Already deleted: {count}." = "消したもの: {count} 本。";
+"“{name}” wasn’t deleted: git only deletes a branch merged into the current branch or its upstream. Switch to the branch it’s merged into and try again." = "「{name}」は削除していません: git が削除するのは、今のブランチか上流に取り込んだブランチだけです。取り込んだ先のブランチに切り替えて、やり直してください。";
+"Already deleted: {count}." = "削除したもの: {count} 本。";
 "Apply the stash {name}?" = "{name} を Apply しますか？";
 "New Worktree…" = "新しい worktree…";
 "Update Submodules…" = "submodule を Update…";
@@ -2318,24 +2319,24 @@
 "Only moves the branch forward; stops if the branches have diverged (git merge --ff-only)." = "ブランチを先へ進めるだけです。分かれていれば取り込みません（git merge --ff-only）。";
 "Makes a merge commit even when the branch could move forward (git merge --no-ff)." = "fast-forward できるときも merge コミットを作ります（git merge --no-ff）。";
 "Makes one ordinary commit with all the changes (git merge --squash, then commit). The branch isn’t marked as merged." = "変更をまとめて 1 つの普通のコミットにします（git merge --squash の後にコミット）。取り込んだブランチは取り込み済みになりません。";
-"Squashing {from} into {branch}" = "{from} を {branch} に squash で取り込み中";
-"Squash in progress" = "squash の途中";
+"Squashing {from} into {branch}" = "{from} を {branch} に Squash で取り込み中";
+"Squash in progress" = "Squash の途中";
 
 /* GTK4 の FE: 窓の背景と構文の色（Settings > Theme） */
 "Theme" = "テーマ";
 "System" = "システム";
 "Nowhere (Standard)" = "なし（標準）";
 "Sidebar and Toolbar" = "サイドバーとツールバー";
-"Whole Window" = "窓全体";
-"Window Background" = "窓の背景";
-"Window Background…" = "窓の背景…";
-"Window Transparency" = "窓の透過";
+"Whole Window" = "ウインドウ全体";
+"Window Background" = "ウインドウの背景";
+"Window Background…" = "ウインドウの背景…";
+"Window Transparency" = "ウインドウの透過";
 "See through in" = "透過する場所";
 "Transparency" = "透過率";
 "Background Image" = "背景画像";
 "Image" = "画像";
 "Position" = "位置";
-"Fill the Window" = "窓いっぱい";
+"Fill the Window" = "ウインドウいっぱい";
 "Top Left" = "左上";
 "Top Right" = "右上";
 "Bottom Left" = "左下";
@@ -2369,24 +2370,24 @@
 "Light" = "明るい";
 "Couldn’t read {file}: {error}" = "{file} を読めませんでした: {error}";
 "Use a different background for {name}" = "{name} は別の背景にする";
-"Otherwise this window follows Settings > Theme." = "しなければ、この窓は設定 > テーマに従います。";
+"Otherwise this window follows Settings > Theme." = "しなければ、このウインドウは設定 > テーマに従います。";
 "Push {count} tags to {remote}?" = "{count} 個のタグを {remote} に Push しますか？";
 "Everyone who fetches from {remote} gets them." = "{remote} から Fetch する全員に届きます。";
 "Prune {remote}?" = "{remote} を Prune しますか？";
-"Removes the remote-tracking branches whose branches are gone from {remote} (git remote prune)." = "{remote} で消えたブランチの、手元の写し（リモートのブランチ）を消します（git remote prune）。";
+"Removes the remote-tracking branches whose branches are gone from {remote} (git remote prune)." = "{remote} で消えたブランチの、手元の写し（リモートのブランチ）を削除します（git remote prune）。";
 "Fast-Forward {name} to {upstream}…" = "{name} を {upstream} まで Fast-Forward…";
 "Publish {name}…" = "{name} を Publish…";
 "Push to {remote}…" = "{remote} に Push…";
 "No remote to publish to. Add one in Repository > Add Remote…." = "Publish する先のリモートがありません。Repository > リモートを追加… で追加してください。";
 "Couldn’t read History" = "History を読めませんでした";
-"Merge them one by one (a merge commit for each)" = "1 つずつ merge する（それぞれ merge のコミットを作る）";
+"Merge them one by one (a merge commit for each)" = "1 つずつ Merge する（それぞれ merge のコミットを作る）";
 "(optional)" = "（任意）";
 "Branch to follow" = "追うブランチ";
 "Send" = "送る";
 "Don’t Send" = "送らない";
 
 /* 失敗の知らせ（docs/ux.md: 「Couldn’t <操作>」） */
-"Couldn’t clear the cache" = "キャッシュを消せませんでした";
+"Couldn’t clear the cache" = "キャッシュを消去できませんでした";
 "Couldn’t list the ignored files" = "ignore されたファイルを読めませんでした";
 "Couldn’t list the branches to clean up" = "片付けるブランチを読めませんでした";
 "Couldn’t start the shared daemon" = "共有の daemon を起動できませんでした";
@@ -2478,8 +2479,8 @@
 "HTML details: Details" = "Details";
 "This is a merge: the changes below are against its first parent ({id})." = "merge のコミット: 下の変更は最初の親（{id}）との差分。";
 "Fit Height Automatically" = "高さを自動で決める";
-"Size the commit details to each message. Dragging the divider keeps its position instead." = "コミット情報の高さを、メッセージごとに自動で決める。仕切りを動かすと、代わりにその高さを保つ。";
-"Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg." = "Android VectorDrawable・iOS（CoreSVG）・flutter_svg・react-native-svg で崩れると知られている機能はない。";
+"Size the commit details to each message. Dragging the divider keeps its position instead." = "コミット情報の高さを、メッセージごとに自動で決めます。仕切りを動かすと、代わりにその高さを保ちます。";
+"Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg." = "Android VectorDrawable・iOS（CoreSVG）・flutter_svg・react-native-svg で崩れると知られている機能はありません。";
 "(deleted in this commit)" = "（このコミットで削除）";
 "{count} lines deleted here" = "ここで {count} 行を削除";
 "2-Up" = "並べる";
@@ -2599,8 +2600,8 @@
 "Every change from HEAD to the working tree (the bar on the left of each line shows whether it’s staged)" = "HEAD から working tree までのすべての変更（行の左の帯で staged かどうかを示す）";
 "No staged changes in this file" = "このファイルに staged の変更はありません";
 "No unstaged changes in this file" = "このファイルに unstaged の変更はありません";
-"All can’t be shown while whitespace is ignored. See Unstaged and Staged." = "空白を無視している間は All を出せない。Unstaged と Staged で見る";
-"This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged." = "このファイルの staged と unstaged の変更は 1 本の差分で出せない。Unstaged と Staged で見る";
+"All can’t be shown while whitespace is ignored. See Unstaged and Staged." = "空白を無視している間は All を出せません。Unstaged と Staged で見てください。";
+"This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged." = "このファイルの staged と unstaged の変更は、1 本の差分で出せません。Unstaged と Staged で見てください。";
 "Split the list into Staged and Unstaged, like git status (a partly staged file is in both)" = "git status のように一覧を Staged と Unstaged に分ける（一部だけ stage したファイルは両方に出る）";
 "{n} lines selected" = "{n} 行を選択";
 "{n} unchanged lines" = "変更のない {n} 行";
@@ -2612,7 +2613,7 @@
 "Staging lines" = "行の Stage の仕方";
 "Select lines, then use the hunk header" = "行を選んでから、hunk の見出しで";
 "Click the change bar or line numbers" = "変更の帯・行番号を押して";
-"How lines are staged and unstaged in the Working Copy diff. Space and the right-click menu work either way." = "Working Copy の差分で、行を stage・unstage する形。Space と右クリックのメニューはどちらでも使える";
+"How lines are staged and unstaged in the Working Copy diff. Space and the right-click menu work either way." = "Working Copy の差分で、行を stage・unstage する形です。Space と右クリックのメニューは、どちらでも使えます。";
 "Open every unchanged part of the file (each part also opens from its own row)" = "変更のない所をすべて開く（1 つずつなら、その所の行から開く）";
 "Showing the whole file" = "ファイル全体を表示中";
 "(showing the first {n})" = "（上から {n} 個を表示）";
@@ -2623,10 +2624,10 @@
 "The contents of {count} files aren’t here yet (partial clone)" = "partial clone なので、{count} 個のファイルの中身がまだ手元にありません";
 "Not here yet" = "まだ手元にない";
 "The contents of {count} files aren’t here yet (partial clone)." = "partial clone なので、{count} 個のファイルの中身がまだ手元にありません。";
-"Fetch Contents" = "取ってくる";
-"Fetch just these contents from the remote, in one go, and show them." = "これらの中身だけをリモートからまとめて取ってきて、出します。";
-"Couldn’t fetch the contents: {error}" = "中身を取ってこられませんでした: {error}";
-"Fetching the contents…" = "中身を取ってきています…";
+"Fetch Contents" = "中身を取得";
+"Fetch just these contents from the remote, in one go, and show them." = "これらの中身だけをリモートからまとめて取得して、出します。";
+"Couldn’t fetch the contents: {error}" = "中身を取得できませんでした: {error}";
+"Fetching the contents…" = "中身を取得しています…";
 "This file’s contents aren’t here yet." = "このファイルの中身はまだ手元にありません。";
 "This file’s contents aren’t here yet (partial clone)." = "partial clone なので、このファイルの中身がまだ手元にありません。";
 
@@ -2650,7 +2651,7 @@
 "New" = "新規";
 "New Worktree from {name}…" = "{name} から新しい worktree…";
 "Export" = "書き出す";
-"Stash Changes…" = "変更を stash…";
+"Stash Changes…" = "変更を Stash…";
 "Reload" = "読み直す";
 "New Branch…" = "新しいブランチ…";
 "New Tag…" = "新しいタグ…";
