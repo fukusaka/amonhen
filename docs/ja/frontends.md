@@ -138,7 +138,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Accounts: GitHub（CI の状態・アバター） | ✓ | ✓ | ✓ | — | n/a | — | ✓ | iOS: アプリの Settings の GitHub の節。SSH 先の gh で読む |
 | Appearance: History の順・1 行・行の項目・アバター | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | TUI: `o`・`z` で、その回だけ順と畳み方を変える。<br>iOS: Settings の History で、並び順・1 行の表示・アバター・行の項目。 |
 | Appearance: フォント・グラフの色 | — | — | — | n/a | n/a | n/a | — |  |
-| Theme: 窓の背景（透過とぼかし・背景画像・ツールバーの色・リポジトリごと） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: ぼかしはない（GNOME で窓の後ろをぼかせるのは GNOME 51 と GTK 4.24 から。`ext-background-effect-v1` を使うが、アプリはまだ使っていない）。透かすにはコンポジタが要る。<br>Windows: ぼかしの強さは Acrylic で決まっている。<br>iOS: 背景画像（置き方・透過率）とツールバーの色・その濃さ。リポジトリごとにも変えられる（リポジトリの一覧の「ウインドウの背景…」）。iOS の窓は後ろを透かせないので透過とぼかしはない。 |
+| Theme: ウインドウの背景（透過とぼかし・背景画像・ツールバーの色・リポジトリごと） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | GTK4: ぼかしはない（GNOME で窓の後ろをぼかせるのは GNOME 51 と GTK 4.24 から。`ext-background-effect-v1` を使うが、アプリはまだ使っていない）。透かすにはコンポジタが要る。<br>Windows: ぼかしの強さは Acrylic で決まっている。<br>iOS: 背景画像（置き方・透過率）とツールバーの色・その濃さ。リポジトリごとにも変えられる（リポジトリの一覧の「ウインドウの背景…」）。iOS の窓は後ろを透かせないので透過とぼかしはない。 |
 | Theme: 構文と差分の色（内蔵のテーマ・VSCode のテーマ・差分は標準の色） | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | VSCode: VSCode 自身のテーマに従う。<br>Windows: Windows のアプリ モード（明るい・暗い）に合わせ、外観ごとにテーマを選ぶ。<br>TUI: 端末の色に従う。<br>iOS: 明るい・暗い外観それぞれに同じ内蔵のテーマ、ファイルから読み込む VSCode のテーマ、差分の標準の色。Settings > Theme で |
 | Diff & Merge: 開いたときに迷わないコンフリクトを解く | ✓ | ✓ | ✓ | n/a | n/a | n/a | ✓ | iOS: ファイルを開くと確かな規則をかける（Settings の This App で切れる）。いくつ解いたかと Undo で戻せることを知らせる。 |
 | Diff & Merge: unified/split・空白・前後の行・折り返し・タブの幅 | — | — | — | — | n/a | n/a | — |  |
@@ -147,7 +147,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | AI のプロンプト: 目的ごとのタブ、その場で編集 | ✓ | ✓ | — | — | n/a | — | ✓ |  |
 | Performance: commit-graph・共有の daemon | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | VSCode: VSCode の設定の `amonhen.writeCommitGraph`・`amonhen.daemon.enabled`・`amonhen.daemon.path`。<br>iOS: Settings に Write commit-graph automatically（開いたときと Fetch・Pull の後に SSH 先で書く）。iOS はほかのプロセスを動かさないので共有の daemon はない。窓どうしは SSH 先ごとに 1 本の SSH の接続を使い回す。 |
 | Performance: fsmonitor | ✓ | ✓ | ✓ | ✓ | n/a | n/a | n/a | GTK4: Linux・BSD では、エンジンを git の fsmonitor の hook（`amonhen fsmonitor-watchman`）にして Watchman を使う。Watchman がないか、git が 2.26 より古い（hook の版 2 がない）と押せない。<br>VSCode: VSCode の設定の `amonhen.fsmonitor`（既定はオン）。<br>iOS: リポジトリは SSH 先だけで、端末では git を動かさない。 |
-| Performance: 永続キャッシュの場所・大きさ・消す | ✓ | ✓ | ✓ | — | △ | n/a | ✓ | History と AI の結果を 1 行ずつ、大きさと「消す」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。<br>iOS: Settings の Caches に History と AI の結果を、それぞれ何に使うかと大きさ、Clear つきで。 |
+| Performance: 永続キャッシュの場所・大きさ・消去 | ✓ | ✓ | ✓ | — | △ | n/a | ✓ | History と AI の結果を 1 行ずつ、大きさと「消去」。CLI: `log --rebuild`・`daemon rebuild`。<br>Windows: History だけ（AI はない）。<br>iOS: Settings の Caches に History と AI の結果を、それぞれ何に使うかと大きさ、Clear つきで。 |
 | 設定の変更の Undo・Redo | △ | △ | △ | n/a | n/a | n/a | △ | macOS: Git のページとリポジトリの設定だけ。<br>GTK4: Git のページとリポジトリの設定だけ。<br>Windows: Git のページとリポジトリの設定だけ（文字の欄の外で Ctrl+Z・Ctrl+Shift+Z）。<br>iOS: macOS と同じ範囲。リポジトリの設定、SSH 先のすべてのリポジトリ（リポジトリからも SSH Hosts からも）、プログラム、SSH 先のログインシェルの切り替え。ページの上の Undo（長押しで Redo）、⌘Z・3 本指 |
 
 ## 4. リポジトリの設定

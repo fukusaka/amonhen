@@ -23,8 +23,8 @@ becomes the GitHub Release notes.
   that don't fit move into View Options.
 - macOS: An empty repository's History says there are no commits yet, and no longer shows two blank buttons.
 - macOS: The prompts in Settings > AI are as wide as the other groups.
-- macOS, iOS: The Japanese text uses one word for one thing (名前を変更, ウインドウ, 取得, 削除) and one style throughout.
-- macOS, iOS: The Remotes menu says Fetch All Remotes, so it no longer reads the same as fetching all history.
+- The Japanese text uses one word for one thing (名前を変更, ウインドウ, 取得, 削除) and one style throughout.
+- macOS, iOS, Linux, Windows: The Remotes menu says Fetch All Remotes, so it no longer reads the same as fetching all history.
 
 ### [0.4.3] - 2026-12-25
 
