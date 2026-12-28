@@ -1369,7 +1369,7 @@ async function shallowFlow(): Promise<void> {
 }
 
 /**
- * Submodules の行に印と URL・追うブランチが出る。Add Submodule… で足し、追うブランチと URL を変え、Update… で追う
+ * Submodules の行に印と URL・追うブランチが出る。Add Submodule… で足し、追うブランチと URL を変え、Update with Options… で追う
  * ブランチの最新にし（違うコミットの印）、Remove… で外す（.git/modules は残す）。コアの命令（daemon だけ）
  */
 async function submoduleFlow(): Promise<void> {

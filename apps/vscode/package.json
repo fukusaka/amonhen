@@ -1606,7 +1606,7 @@
       },
       {
         "command": "amonhen.submodule.updateWith",
-        "title": "Update…",
+        "title": "Update with Options…",
         "category": "Amon Hen"
       },
       {
@@ -1632,7 +1632,7 @@
       },
       {
         "command": "amonhen.submodules.update",
-        "title": "Update Submodules…",
+        "title": "Update Submodules with Options…",
         "category": "Amon Hen"
       },
       {

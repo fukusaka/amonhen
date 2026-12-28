@@ -1,6 +1,6 @@
 /**
  * submodule の操作（アプリのサイドバーの Submodules と同じ）。Update と別のウィンドウで開くは git 実行層でも、
- * Update…・URL・追うブランチ・外す・Update All・Update Submodules…・Sync URLs・Add Submodule… は共有の daemon の
+ * Update with Options…・URL・追うブランチ・外す・Update All・Update Submodules with Options…・Sync URLs・Add Submodule… は共有の daemon の
  * コアで行う（エンジンがなければメニューに出さない）
  */
 import { join } from 'node:path';
@@ -33,7 +33,7 @@ async function run(repo: Repository, command: Json, title: string): Promise<void
 /** Run in Each Submodule の出力を出す出力パネル（アプリの Activity にあたる） */
 let foreachOutput: vscode.OutputChannel | undefined;
 
-/** Update… のしかた（git の既定はどちらもしない） */
+/** Update with Options… のしかた（git の既定はどちらもしない） */
 async function pickUpdateOptions(title: string): Promise<{ recursive: boolean; remote: boolean } | undefined> {
   const items = [
     { label: 'Also update the submodules inside', detail: 'git submodule update --recursive', key: 'recursive' },
@@ -108,7 +108,7 @@ export function registerSubmoduleCommands(manager: RepositoryManager, sidebar: S
       const current = fact(path)?.branch ?? '';
       const branch = await vscode.window.showInputBox({
         title: `Branch for ${path} to follow`,
-        prompt: 'Update… with the latest commit moves it to this branch’s tip. Empty: follow the recorded commit (git’s default)',
+        prompt: 'Updating with “the latest commit of the branch it follows” moves to this branch’s latest commit. Empty: the remote’s default branch',
         value: current,
       });
       if (branch === undefined || branch.trim() === current) return;

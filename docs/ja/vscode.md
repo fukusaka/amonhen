@@ -245,7 +245,7 @@ macOS アプリに追いつく（1 つの機能を 1 つの pull request で、�
 - [x] 21. Stashes の残り（Branch…・`--index`・行の詳しい情報・Pop の前の確認）
 - [x] 22. Undo の前の確認と、Undo の記録の一覧
 - [x] 23. リポジトリの設定
-- [x] 24. submodule: 印・Update…・URL の編集・追うブランチ・外す・Update All・Sync URLs・Add Submodule…
+- [x] 24. submodule: 印・Update with Options…・URL の編集・追うブランチ・外す・Update All・Sync URLs・Add Submodule…
 - [x] 25. subtree: Add・Pull・Push・Split
 - [x] 26. ファイルをコミットの版・その前の版に戻す
 - [x] 27. stage した変更だけ・stage した変更を残して・1 つのファイルだけ stash する
