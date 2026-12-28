@@ -2191,7 +2191,7 @@ impl Repository {
                 subject = head_subject;
             }
             let mut label = serde_json::json!({
-                "name": oid.get(..7).unwrap_or(&oid),
+                "name": oid.get(..8).unwrap_or(&oid),
                 "role": role,
             });
             if let Some(subject) = subject {
@@ -11179,7 +11179,7 @@ mod tests {
         commit("1\nTOPIC\n3\n", "Change on topic");
         git(dir, &["switch", "-q", "main"]);
         commit("1\nMAIN\n3\n", "Change on main");
-        let short = |rev: &str| git(dir, &["rev-parse", "--short=7", rev]);
+        let short = |rev: &str| git(dir, &["rev-parse", "--short=8", rev]);
         // コンフリクトで止まる git（失敗で終わる）。
         let stop = |args: &[&str]| {
             let out = Process::new("git")

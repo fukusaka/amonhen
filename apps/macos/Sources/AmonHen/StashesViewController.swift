@@ -292,7 +292,7 @@ final class StashesViewController: NSSplitViewController, NSTableViewDataSource,
             part(Self.relative.localizedString(for: Date(timeIntervalSince1970: TimeInterval(info.committerTime)), relativeTo: Date()))
             // 3 つ目の親が untracked のファイル（`git stash -u`）。
             if info.parents.count > 2 { part(L("with untracked files")) }
-            if let base = info.parents.first { part(String(base.prefix(7))) }
+            if let base = info.parents.first { part(String(base.prefix(Titles.shortIDLength))) }
         }
         cell.subtitle.attributedStringValue = sub.truncatingTail()
         return cell

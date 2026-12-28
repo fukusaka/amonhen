@@ -222,7 +222,7 @@ final class ReflogViewController: NSSplitViewController, NSTableViewDataSource, 
         // ブランチから外れたコミットは、ここからしか辿れない（reflog が切れると gc で消える）。
         if !entry.reachable { part(L("not on any branch"), .systemOrange) }
         part(Self.relative.localizedString(for: Date(timeIntervalSince1970: TimeInterval(entry.time)), relativeTo: Date()))
-        part(String(entry.new.prefix(7)))
+        part(String(entry.new.prefix(Titles.shortIDLength)))
         if !entry.subject.isEmpty { part(entry.subject) }
         cell.subtitle.attributedStringValue = sub.truncatingTail()
         cell.subtitle.toolTip = entry.subject
