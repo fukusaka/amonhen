@@ -405,8 +405,8 @@
 "Create Pull Request…" = "プルリクエストを作成…";
 "Open on GitHub" = "GitHub で開く";
 "Switch Branch…" = "ブランチを切り替える…";
-"Rename Branch…" = "ブランチの名前を変える…";
-"Rename {name}" = "{name} の名前を変える";
+"Rename Branch…" = "ブランチの名前を変更…";
+"Rename {name}" = "{name} の名前を変更";
 "New name of the branch." = "ブランチの新しい名前。";
 "Prune Worktrees" = "worktree を Prune";
 "Compare with Previous Version" = "前の版と比べる";
@@ -1499,7 +1499,7 @@
 "Remove from List" = "一覧から外す";
 "Rename" = "名前を変更";
 "Rename…" = "名前を変更…";
-"Rename Group" = "グループの名前を変える";
+"Rename Group" = "グループの名前を変更";
 "Search Again" = "探し直す";
 "Search Depth" = "探す深さ";
 "Searches {path}" = "{path} を探す";
