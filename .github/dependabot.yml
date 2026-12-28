@@ -14,9 +14,10 @@ updates:
     groups:
       actions:
         patterns: ['*']
-  # ルートの workspace と、GTK4 のアプリ（apps/gtk4。別の workspace で Cargo.lock も別）。
+  # ルートの workspace と、GTK4・Windows のアプリ（apps/gtk4・apps/windows。別の workspace で Cargo.lock も別）。
+  # どれもルートの crate を使うので、1 つの PR でまとめて上げる（分けると、ほかの Cargo.lock が合わなくなる）。
   - package-ecosystem: cargo
-    directories: ['/', '/apps/gtk4']
+    directories: ['/', '/apps/gtk4', '/apps/windows']
     schedule:
       interval: weekly
     cooldown:
@@ -24,6 +25,21 @@ updates:
     groups:
       crates:
         patterns: ['*']
+    ignore:
+      # 手を入れて apps/windows/vendor に置いたもの。上げるときは手で。
+      - dependency-name: windows-reactor
+      # windows-reactor と、または互いに版をそろえて使うもの。次の版へは windows-reactor と一緒に手で上げる
+      # （windows-sys はルートの crate も使い、そろえなくてよいので入れない）。
+      - dependency-name: windows
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-collections
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-core
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-numerics
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-reference
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
   # VSCode 拡張（apps/vscode）。
   - package-ecosystem: npm
     directory: /apps/vscode
