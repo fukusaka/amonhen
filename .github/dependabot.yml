@@ -28,7 +28,7 @@ updates:
     ignore:
       # 手を入れて apps/windows/vendor に置いたもの。上げるときは手で。
       - dependency-name: windows-reactor
-      # windows-reactor と、または互いに版をそろえて使うもの。次の版へは windows-reactor と一緒に手で上げる
+      # windows-reactor と、または互いに版をそろえて使うもの（vendor の windows-reactor の依存も）。次の版へは windows-reactor と一緒に手で上げる
       # （windows-sys はルートの crate も使い、そろえなくてよいので入れない）。
       - dependency-name: windows
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
@@ -36,9 +36,15 @@ updates:
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
       - dependency-name: windows-core
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-future
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
       - dependency-name: windows-numerics
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
       - dependency-name: windows-reference
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-threading
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-time
         update-types: ['version-update:semver-major', 'version-update:semver-minor']
   # VSCode 拡張（apps/vscode）。
   - package-ecosystem: npm
