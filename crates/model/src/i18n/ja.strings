@@ -321,7 +321,7 @@
 "Give the commit to merge" = "マージするコミットを渡してください";
 "Can’t tell without git 2.38 or newer" = "git 2.38 以降でないとわかりません";
 "Merging {rev} into {ours} would conflict in {count} files:" = "{rev} を {ours} にマージすると、{count} 個のファイルでコンフリクトする:";
-"git stops before the last one when a conflict comes earlier: put the one that conflicts last, or merge them one at a time." = "最後より前のものでコンフリクトすると git は止まる。コンフリクトするものを最後に回すか、1 つずつマージする。";
+"git stops before the last one when a conflict comes earlier: put the one that conflicts last, or merge them one at a time." = "最後より前のものでコンフリクトすると git は止まります。コンフリクトするものを最後に回すか、1 つずつマージしてください。";
 "Nothing to merge" = "マージするものがありません";
 "{operation} in progress: continue or abort it first, then try again" = "{operation} の途中です。Continue か Abort で終えてから、もう一度してください";
 "{rev} merges into {ours} without conflicts" = "{rev} は {ours} にコンフリクトなしでマージできる";
@@ -465,7 +465,7 @@
 
 /* GTK4 の FE */
 "Loading History… {size} received" = "History を読み込んでいます… {size} 受信";
-"Commit frequency (left) and branch activity (right). Click to jump there." = "コミットの頻度（左）とブランチの活動量（右）。押すとそこへ飛ぶ";
+"Commit frequency (left) and branch activity (right). Click to jump there." = "コミットの頻度（左）とブランチの活動量（右）です。押すとそこへ飛びます。";
 "The mailmap changed. Showing the names again." = "mailmap が変わったので、名前を出し直しました。";
 "Background tab: dropped {count} History chunks" = "裏のタブ: History のチャンクを {count} 個捨てた";
 "Blame at {commit}" = "{commit} の時点で Blame";
@@ -511,7 +511,7 @@
 "Cancel" = "キャンセル";
 "New Tag at {name}…" = "{name} にタグを付ける…";
 "Edit Message…" = "メッセージを編集…";
-"Ctrl+Return to save, Esc to cancel. You can Undo it." = "Ctrl+Return で保存、Esc でやめる。Undo で戻せる";
+"Ctrl+Return to save, Esc to cancel. You can Undo it." = "Ctrl+Return で保存、Esc でやめます。Undo で戻せます";
 "Edit a pushed commit?" = "push 済みのコミットを書き換えますか？";
 "It is in {branches}, so pushing afterwards needs Force Push." = "{branches} にあるので、あとの push には Force Push が要ります。";
 "Drop" = "取り除く";
@@ -544,7 +544,7 @@
 "Binary" = "バイナリ";
 "{count} folded" = "{count} 件を折りたたみ";
 "Search (author:, path:, contents: also work)" = "検索（author: path: contents: も使える）";
-"Words match the subject, author and ID. Spaces mean AND, “or” means OR, and parentheses group.\nauthor:name  committer:name  subject:text  message:text  commit:ID  path:path  contents:\"diff text\"\nExample: path:fs/ (author:linus or author:greg)" = "語は件名・作者・ID から探す。空白で区切ると AND、or で OR、括弧でまとめる。\nauthor:名前  committer:名前  subject:件名  message:メッセージ  commit:ID  path:パス  contents:\"差分の文字列\"\n例: path:fs/ (author:linus or author:greg)";
+"Words match the subject, author and ID. Spaces mean AND, “or” means OR, and parentheses group.\nauthor:name  committer:name  subject:text  message:text  commit:ID  path:path  contents:\"diff text\"\nExample: path:fs/ (author:linus or author:greg)" = "語は件名・作者・ID から探します。空白で区切ると AND、or で OR、括弧でまとめます。\nauthor:名前  committer:名前  subject:件名  message:メッセージ  commit:ID  path:パス  contents:\"差分の文字列\"\n例: path:fs/ (author:linus or author:greg)";
 "Previous Match (Shift+Enter, Ctrl+Shift+G)" = "前の一致（Shift+Enter・Ctrl+Shift+G）";
 "Next Match (Enter, Ctrl+G)" = "次の一致（Enter・Ctrl+G）";
 "Show Only Matching Commits" = "一致したコミットだけを出す";
@@ -587,7 +587,7 @@
 "Base (common ancestor)" = "Base（共通の祖先）";
 "Previous Conflict (Alt+↑)" = "前のコンフリクト（Alt+↑）";
 "Next Conflict (Alt+↓)" = "次のコンフリクト（Alt+↓）";
-"Resolve all conflicts that fixed rules can solve: both sides are the same, only one side changed (diff3), only whitespace differs, or different words on the same line changed (diff3). You can Undo it." = "決まった規則で解けるコンフリクトをまとめて解く: 両側が同じ、片側だけが変えた（diff3）、空白だけが違う、同じ行の別々の単語を変えた（diff3）。Undo で戻せる";
+"Resolve all conflicts that fixed rules can solve: both sides are the same, only one side changed (diff3), only whitespace differs, or different words on the same line changed (diff3). You can Undo it." = "決まった規則で解けるコンフリクトをまとめて解きます: 両側が同じ、片側だけが変えた（diff3）、空白だけが違う、同じ行の別々の単語を変えた（diff3）。Undo で戻せます。";
 "Accept Current" = "Current を採用";
 "Accept Incoming" = "Incoming を採用";
 "Accept Both" = "両方を採用";
@@ -611,14 +611,14 @@
 "Failures Only" = "失敗だけ";
 "Filter" = "絞り込む";
 "Export JSON…" = "JSON に書き出す…";
-"git runs and core commands, newest first, up to 1,000 (for repositories through the daemon, also the git it starts). ● means running; fetch, pull, push and clone show their progress and can be canceled." = "git の起動とコアの命令を、新しい順に最大 1000 件（daemon 越しのリポジトリは daemon で起動した git も）。● は実行中で、fetch・pull・push・clone は進み具合を出し、取り消せる。";
+"git runs and core commands, newest first, up to 1,000 (for repositories through the daemon, also the git it starts). ● means running; fetch, pull, push and clone show their progress and can be canceled." = "git の起動とコアの命令を、新しい順に最大 1000 件並べます（daemon 越しのリポジトリは daemon で起動した git も）。● は実行中で、fetch・pull・push・clone は進み具合を出し、取り消せます。";
 "Operations" = "操作";
 "Cancel Operation" = "取り消す";
-"Operations you can Undo (newest first). It stops where another tool has moved a ref." = "Undo できる操作（新しい順）。ほかのツールで ref が動いていると、そこで止まります。";
+"Operations you can Undo (newest first). It stops where another tool has moved a ref." = "Undo できる操作です（新しい順）。ほかのツールで ref が動いていると、そこで止まります。";
 "Undo to Here" = "ここまで戻す";
 "Undo this operation." = "この操作を戻す";
 "Undo the {count} latest operations, down to and including this one." = "この操作を含め、これより新しい {count} 個の操作を順に戻す";
-"The last 500 of each since the app started. Orange when p95 exceeds twice a frame (16.7 ms)." = "アプリを起動してからの直近 500 回ずつ。p95 が 1 フレームの倍（16.7 ms）を超えたら橙色。";
+"The last 500 of each since the app started. Orange when p95 exceeds twice a frame (16.7 ms)." = "アプリを起動してからの直近 500 回ずつです。p95 が 1 フレームの倍（16.7 ms）を超えると橙色になります。";
 "History Cache" = "History のキャッシュ";
 "Size" = "大きさ";
 "Writes" = "書いた回数";
@@ -630,7 +630,7 @@
 "Clear" = "消去";
 "Opens History right away next time. Cleared, it is read from git again." = "次に開くとき History をすぐ出します。消去すると git から読み直します。";
 "Answers the same question again without asking the AI." = "同じ問い合わせには、AI に聞かずに前の結果を出します。";
-"What each open repository’s History cache wrote since the app started (through the shared daemon, what the daemon wrote). It writes only what changed." = "開いているリポジトリの History のキャッシュが、アプリを起動してから書いたもの（共有の daemon 越しなら、daemon が書いたもの）。変わった所だけを書く。";
+"What each open repository’s History cache wrote since the app started (through the shared daemon, what the daemon wrote). It writes only what changed." = "開いているリポジトリの History のキャッシュが、アプリを起動してから書いたものです（共有の daemon 越しなら、daemon が書いたもの）。変わった所だけを書きます。";
 "Performance" = "パフォーマンス";
 "Item" = "項目";
 "Count" = "回数";
@@ -638,7 +638,7 @@
 "Last ms" = "直近 ms";
 "Events" = "イベント";
 "Start" = "起動";
-"File change notices and the reloads they cause (newest first, up to 500)." = "ファイルの変化の知らせと、それによる読み直し（新しい順に最大 500 件）。";
+"File change notices and the reloads they cause (newest first, up to 500)." = "ファイルの変化の知らせと、それによる読み直しです（新しい順に最大 500 件）。";
 "Open Repositories" = "開いているリポジトリ";
 "It starts automatically when you open a repository through the daemon (right-click in the repository list, or Settings > Performance)." = "daemon 越しにリポジトリを開くと（リポジトリの一覧の右クリック、または設定 > パフォーマンス）、自動で起動します。";
 "The shared daemon is running" = "共有の daemon は動いています";
@@ -663,7 +663,7 @@
 "SSH host (direct)" = "SSH 先（直接）";
 "Shared daemon → SSH host" = "共有の daemon → SSH 先";
 "Local shared daemon" = "手元の共有の daemon";
-"The daemon exits after {duration} with no connections. From a terminal, run amonhen daemon status to see it." = "daemon はだれもつながらなくなって {duration}たつと終わる。端末からは amonhen daemon status で見られる。";
+"The daemon exits after {duration} with no connections. From a terminal, run amonhen daemon status to see it." = "daemon はだれもつながらなくなって {duration}たつと終わります。端末からは amonhen daemon status で見られます。";
 "Yes" = "あり";
 "Resolve unambiguous conflicts when the merge editor opens" = "マージエディタを開いたときに、間違えようのないコンフリクトを解く";
 "Commit Details" = "コミット情報";
@@ -1012,7 +1012,7 @@
 "{count} commits in one" = "{count} コミットを 1 つに";
 "Apply These Changes?" = "この変更を実行しますか？";
 "removed from {upstream}" = "{upstream} から消える";
-"For this rebase only (git’s --update-refs). Starts from rebase.updateRefs." = "この rebase だけの指定です（git の --update-refs）。最初は rebase.updateRefs のとおり。";
+"For this rebase only (git’s --update-refs). Starts from rebase.updateRefs." = "この rebase だけの指定です（git の --update-refs）。最初は rebase.updateRefs のとおりです。";
 
 /* GTK4 の FE: つながりが切れた */
 "Lost connection to {host}" = "{host} との接続が切れました";
@@ -1301,7 +1301,7 @@
 "Choose what to do with each commit and drag rows to reorder them. Nothing changes until Apply Changes." = "コミットごとにすることを選び、行をドラッグして並べ替えます。「変更を実行」を押すまで何も変わりません。";
 "Choose what to do with each commit. Merges are recreated as they are, so rows can’t be reordered across them. Nothing changes until Apply Changes." = "コミットごとにすることを選びます。merge はそのまま作り直すので、merge をまたいで並べ替えることはできません。「変更を実行」を押すまで何も変わりません。";
 "Also move the stacked branches" = "積み重ねたブランチも一緒に動かす";
-"For this edit only (git’s update-ref). Starts from rebase.updateRefs." = "この編集だけの指定です（git の update-ref）。最初は rebase.updateRefs のとおり。";
+"For this edit only (git’s update-ref). Starts from rebase.updateRefs." = "この編集だけの指定です（git の update-ref）。最初は rebase.updateRefs のとおりです。";
 "Apply Changes" = "変更を実行";
 "Conflicts expected in {files}" = "{files} でコンフリクトする見込みです";
 "Message of the Combined Commit" = "まとめたコミットのメッセージ";
@@ -1943,7 +1943,7 @@
 "Space" = "スペース";
 "Flexible Space" = "フレキシブルスペース";
 "Files" = "ファイル";
-"The Repository menu and the main menu stay where they are." = "Repository のメニューと主メニューは動かない。";
+"The Repository menu and the main menu stay where they are." = "Repository のメニューと主メニューは動きません。";
 "New branch from HEAD (Ctrl+Alt+B)" = "HEAD から新しいブランチ（Ctrl+Alt+B）";
 "Show the Repositories page (Ctrl+Shift+R)" = "リポジトリのページに切り替える（Ctrl+Shift+R）";
 "Terminal" = "ターミナル";
@@ -1954,7 +1954,7 @@
 "All Repositories…" = "すべてのリポジトリ…";
 "Open the repository page (Ctrl+Shift+R)" = "リポジトリのページを開く（Ctrl+Shift+R）";
 "{name} — click to switch repository" = "{name} — 押すとリポジトリを切り替える";
-"{name} — editing the worktree {worktree}. Click to switch repository" = "{name} — worktree {worktree} を編集中。押すとリポジトリを切り替える";
+"{name} — editing the worktree {worktree}. Click to switch repository" = "{name} — worktree {worktree} を編集中です。押すとリポジトリを切り替えます";
 /* GTK4: パスを列で選ぶシート */
 "You can still type the path above and choose it." = "上の欄にパスを打ち込んで選ぶこともできます。";
 "Show hidden files" = "隠しファイルを表示";
@@ -2479,8 +2479,8 @@
 "HTML details: Details" = "Details";
 "This is a merge: the changes below are against its first parent ({id})." = "merge のコミット: 下の変更は最初の親（{id}）との差分。";
 "Fit Height Automatically" = "高さを自動で決める";
-"Size the commit details to each message. Dragging the divider keeps its position instead." = "コミット情報の高さを、メッセージごとに自動で決める。仕切りを動かすと、代わりにその高さを保つ。";
-"Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg." = "Android VectorDrawable・iOS（CoreSVG）・flutter_svg・react-native-svg で崩れると知られている機能はない。";
+"Size the commit details to each message. Dragging the divider keeps its position instead." = "コミット情報の高さを、メッセージごとに自動で決めます。仕切りを動かすと、代わりにその高さを保ちます。";
+"Nothing known to break on Android VectorDrawable, iOS (CoreSVG), flutter_svg or react-native-svg." = "Android VectorDrawable・iOS（CoreSVG）・flutter_svg・react-native-svg で崩れると知られている機能はありません。";
 "(deleted in this commit)" = "（このコミットで削除）";
 "{count} lines deleted here" = "ここで {count} 行を削除";
 "2-Up" = "並べる";
@@ -2600,8 +2600,8 @@
 "Every change from HEAD to the working tree (the bar on the left of each line shows whether it’s staged)" = "HEAD から working tree までのすべての変更（行の左の帯で staged かどうかを示す）";
 "No staged changes in this file" = "このファイルに staged の変更はありません";
 "No unstaged changes in this file" = "このファイルに unstaged の変更はありません";
-"All can’t be shown while whitespace is ignored. See Unstaged and Staged." = "空白を無視している間は All を出せない。Unstaged と Staged で見る";
-"This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged." = "このファイルの staged と unstaged の変更は 1 本の差分で出せない。Unstaged と Staged で見る";
+"All can’t be shown while whitespace is ignored. See Unstaged and Staged." = "空白を無視している間は All を出せません。Unstaged と Staged で見てください。";
+"This file’s staged and unstaged changes can’t be shown in one diff. See Unstaged and Staged." = "このファイルの staged と unstaged の変更は、1 本の差分で出せません。Unstaged と Staged で見てください。";
 "Split the list into Staged and Unstaged, like git status (a partly staged file is in both)" = "git status のように一覧を Staged と Unstaged に分ける（一部だけ stage したファイルは両方に出る）";
 "{n} lines selected" = "{n} 行を選択";
 "{n} unchanged lines" = "変更のない {n} 行";
@@ -2613,7 +2613,7 @@
 "Staging lines" = "行の Stage の仕方";
 "Select lines, then use the hunk header" = "行を選んでから、hunk の見出しで";
 "Click the change bar or line numbers" = "変更の帯・行番号を押して";
-"How lines are staged and unstaged in the Working Copy diff. Space and the right-click menu work either way." = "Working Copy の差分で、行を stage・unstage する形。Space と右クリックのメニューはどちらでも使える";
+"How lines are staged and unstaged in the Working Copy diff. Space and the right-click menu work either way." = "Working Copy の差分で、行を stage・unstage する形です。Space と右クリックのメニューは、どちらでも使えます。";
 "Open every unchanged part of the file (each part also opens from its own row)" = "変更のない所をすべて開く（1 つずつなら、その所の行から開く）";
 "Showing the whole file" = "ファイル全体を表示中";
 "(showing the first {n})" = "（上から {n} 個を表示）";
