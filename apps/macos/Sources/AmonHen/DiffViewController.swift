@@ -3050,6 +3050,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         // 帯の高さは人によるので、人を入れてから並べる。
         if showPeople { peopleStrip.show(info, date: CommitHeaderRenderer.date) }
         layoutPeopleStrip(visible: showPeople)
+        keepRoomForTranslateButton(in: text)
         header.textStorage?.setAttributedString(text)
         scheduleHeaderFit()
         placeTranslateButton()
@@ -3248,7 +3249,7 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
 
     // MARK: - 件名の「訳す」
 
-    /// メッセージにマウスが乗っている間だけ、件名の行末に出す「訳す」（訳していれば「原文に戻す」）。右上には
+    /// メッセージにマウスが乗っている間だけ、件名の行末に出す「訳す」。右上には
     /// 置かない（右上は ⤢ だけ）。
     private func setUpTranslateButton(in container: NSView) {
         translateButton.bezelStyle = .inline
@@ -3276,11 +3277,35 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
 
     @objc private func translateButtonPressed() { translateMessage() }
 
-    /// 「訳す」を件名の最後の文字の右に置く（入らなければ行の右端に、件名に重ねて）。訳せないとき・マウスが
-    /// 外にあるときは隠す。
+    /// 右上の ⤢ と縦のスクロールバーの分の、「訳す」を置かない幅。
+    private static let translateButtonMargin: CGFloat = 36
+
+    /// 件名を「訳す」の幅の分だけ手前で折り返す（ボタンが件名に重ならず、マウスを乗せても行が動かないように）。
+    private func keepRoomForTranslateButton(in text: NSMutableAttributedString) {
+        guard canTranslate, translation == nil else { return }
+        sizeTranslateButton()
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.tailIndent = -(translateButton.frame.width + 8 + Self.translateButtonMargin)
+        text.enumerateAttribute(
+            CommitHeaderRenderer.subjectKey, in: NSRange(location: 0, length: text.length)
+        ) { value, range, _ in
+            if value != nil { text.addAttribute(.paragraphStyle, value: paragraph, range: range) }
+        }
+    }
+
+    private func sizeTranslateButton() {
+        if translateButton.title.isEmpty {
+            translateButton.title = L("Translate")
+            translateButton.toolTip = L("Show the Message Translated") + " (⌃⌘T)"
+        }
+        translateButton.sizeToFit()
+    }
+
+    /// 「訳す」を件名の最後の文字の右に置く。訳せないとき・マウスが外にあるとき・訳を出しているとき（戻すのは
+    /// 件名の上の「原文に戻す」）は隠す。
     private func placeTranslateButton() {
         guard !isPreview else { return }
-        guard pointerInHeader, canTranslate, let storage = header.textStorage, let layout = header.layoutManager,
+        guard pointerInHeader, canTranslate, translation == nil, let storage = header.textStorage, let layout = header.layoutManager,
               let container = header.textContainer else {
             translateButton.isHidden = true
             return
@@ -3297,19 +3322,13 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
             translateButton.isHidden = true
             return
         }
-        let title = translation == nil ? L("Translate") : L("Show Original")
-        if translateButton.title != title {
-            translateButton.title = title
-            translateButton.toolTip = (translation == nil ? L("Show the Message Translated") : L("Show Original")) + " (⌃⌘T)"
-        }
-        translateButton.sizeToFit()
+        sizeTranslateButton()
         let glyphs = layout.glyphRange(
             forCharacterRange: NSRange(location: NSMaxRange(subject) - 1, length: 1), actualCharacterRange: nil)
         let last = layout.boundingRect(forGlyphRange: glyphs, in: container)
         let origin = header.textContainerOrigin
         let size = translateButton.frame.size
-        // 右上の ⤢ と縦のスクロールバーの分は空ける。
-        let limit = header.bounds.width - size.width - 36
+        let limit = header.bounds.width - size.width - Self.translateButtonMargin
         let x = min(origin.x + last.maxX + 8, limit)
         let y = origin.y + last.midY - size.height / 2
         translateButton.frame.origin = NSPoint(x: max(origin.x, x), y: y)
@@ -3597,6 +3616,8 @@ extension CommitDetailViewController {
         viewOptions = display.menu
         treeSwitch.target = self
         treeSwitch.action = #selector(treeSwitchChanged)
+        // 何も出さないうち（空のリポジトリなど）も、絵のないボタンを並べない。
+        updateBar()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let stack = NSStackView(views: [viewSwitch, barTotals, spacer, treeSwitch, foldersButton, expandAllButton, whitespace, wrapButton, find, display])

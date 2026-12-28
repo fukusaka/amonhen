@@ -336,6 +336,7 @@
 "Fetch failed: %@" = "Fetch に失敗: %@";
 "%ld files with changes" = "変更のあるファイル %ld 個";
 "No changes" = "変更なし";
+"No commits yet" = "まだコミットがありません";
 "%ld ahead of the upstream, %ld behind" = "上流より %ld 先、%ld 後ろ";
 "No upstream" = "上流なし";
 "Not found — %@" = "見つかりません — %@";
@@ -2289,7 +2290,6 @@
 
 /* Settings > AI のプロンプト（用途のタブとテキストエリア） */
 "Purpose" = "用途";
-"Translate Message" = "メッセージの翻訳";
 "Suggest Message" = "メッセージの提案";
 
 /* iOS: Customize Toolbar…（ツールバーのボタンを選ぶシート） */

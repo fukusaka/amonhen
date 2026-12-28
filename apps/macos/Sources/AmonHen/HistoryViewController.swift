@@ -156,6 +156,8 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
     private var history: History?
     private let renderer: GraphRenderer
     private let scrollView: NSScrollView = HistoryScrollView()
+    /// コミットが 1 つもないときの一言。
+    private let emptyLabel = NSTextField(labelWithString: L("No commits yet"))
     private let tableView = FocusTableView()
     /// 窓を開いたときにキー入力を受けるところ（GTK4 版と同じく一覧）。
     var initialKeyView: NSView { tableView }
@@ -528,6 +530,10 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
         loadingSpinner.controlSize = .small
         loadingSpinner.isDisplayedWhenStopped = false
         loadingLabel.isHidden = true
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.isHidden = true
+        container.addSubview(emptyLabel)
         container.addSubview(loadingLabel)
         container.addSubview(loadingSpinner)
         view = container
@@ -562,6 +568,9 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
         // 右端に密度の帯（スクロールバーの左）。
         let stripWidth: CGFloat = 8
         scrollView.frame = NSRect(x: 0, y: 0, width: view.bounds.width - stripWidth, height: view.bounds.height - barHeight)
+        let emptyHeight = emptyLabel.intrinsicContentSize.height
+        emptyLabel.frame = NSRect(
+            x: 0, y: (scrollView.frame.height - emptyHeight) / 2, width: scrollView.frame.width, height: emptyHeight)
         let oldHeight = densityView.frame.height
         densityView.frame = NSRect(x: view.bounds.width - stripWidth, y: 0, width: stripWidth, height: scrollView.frame.height)
         if Int(oldHeight) != Int(densityView.frame.height) { updateDensity() }
@@ -858,6 +867,8 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
             preparedRows.merge(item.prepared) { new, _ in new }
         }
         tableView.reloadData()
+        // 一致したコミットだけを出しているときの空は、「一致なし」のほうで言う。
+        emptyLabel.isHidden = history.rowCount > 0 || baseHistory != nil
         // 行が変わるので、検索の結果は捨てる（問い合わせは残し、Enter で探し直せる）。表を読み直してから描き直す。
         clearSearchResults()
         if first { tableView.scrollRowToVisible(0) }

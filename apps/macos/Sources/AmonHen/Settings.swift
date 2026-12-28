@@ -979,6 +979,12 @@ private struct AISettings: View {
     /// モデルの「その他…」を選んだ（名前を書く欄を出す）。
     @State private var otherModel = false
 
+    private var purposePicker: some View {
+        Picker(L("Purpose"), selection: $purpose) {
+            ForEach(AssistPurpose.allCases) { Text($0.shortTitle).tag($0) }
+        }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -1048,11 +1054,8 @@ private struct AISettings: View {
             }
             Section(L("Prompts by Purpose")) {
                 // 用途は横のタブで切り替え、プロンプトはその下で直接書き換える（打つたびに保存）。
-                Picker(L("Purpose"), selection: $purpose) {
-                    ForEach(AssistPurpose.allCases) { Text($0.shortTitle).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                // 小さくして、ほかの箱と同じ幅に収める。
+                purposePicker.pickerStyle(.segmented).labelsHidden().controlSize(.small)
                 TextEditor(text: Binding(get: { promptText }, set: { text in
                     promptText = text
                     Assistant.savePrompt(purpose, text)
