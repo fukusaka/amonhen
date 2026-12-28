@@ -494,7 +494,7 @@ fn remote_menu(actions: &Rc<Actions>, data: &Data) -> Vec<Item> {
     }
     if matches!(data.item, sidebar::Item::Group) && data.title == "Remotes" {
         let a = actions.clone();
-        let fetch = menu::action(tr!("Fetch All"), move || {
+        let fetch = menu::action(tr!("Fetch All Remotes"), move || {
             a.perform(json!({ "op": "fetch" }))
         });
         let a = actions.clone();

@@ -2032,6 +2032,7 @@
 "Older history isn’t fetched (shallow clone)" = "これより古い履歴は取得していません";
 "Fetch More" = "さらに取る";
 "Fetch older commits from the remote (git fetch --deepen)" = "リモートから、より古いコミットを取ります（git fetch --deepen）";
+"Fetch All Remotes" = "すべてのリモートを Fetch";
 "Fetch All" = "すべて取る";
 "Fetch the whole history from the remote (git fetch --unshallow)" = "リモートから履歴をすべて取ります（git fetch --unshallow）";
 "Up to a Date…" = "この日付まで…";
