@@ -1731,6 +1731,7 @@
 "{purpose} (Try with Sample)" = "{purpose}（見本で試す）";
 "Send the current prompt with a sample diff and message, and see the reply." = "見本の差分・メッセージで、今のプロンプトを実際に送って返事を見る";
 "Forget Per-Repository Permissions" = "リポジトリごとの許可を削除";
+"Forgot the per-repository permissions." = "リポジトリごとの許可を削除しました";
 "Stored in {dir}." = "{dir} に置きます。";
 "Use AI in this repository?" = "このリポジトリで AI を使いますか？";
 "Sends to {cli}: {summary}\nThis repository’s content (messages and diffs) goes to an external service through the CLI.\nYou can change this later with “Forget Per-Repository Permissions” in Settings > AI." = "{cli} に送ります: {summary}\nこのリポジトリの内容（メッセージ・差分）が、CLI を通じて外部のサービスに送られます。\nあとで設定 > AI の「リポジトリごとの許可を削除」で選び直せます。";

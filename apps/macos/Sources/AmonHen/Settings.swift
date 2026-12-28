@@ -978,10 +978,31 @@ private struct AISettings: View {
     @State private var promptText = ""
     /// モデルの「その他…」を選んだ（名前を書く欄を出す）。
     @State private var otherModel = false
+    /// 許可を消した（消したことをボタンの隣に出す）。
+    @State private var forgotPermissions = false
 
     private var purposePicker: some View {
         Picker(L("Purpose"), selection: $purpose) {
             ForEach(AssistPurpose.allCases) { Text($0.shortTitle).tag($0) }
+        }
+    }
+
+    /// 残した会話をすべて消す。戻せないので先に確かめる。
+    private func deleteConversations() {
+        let alert = NSAlert()
+        alert.messageText = L("Delete Saved Conversations?")
+        alert.informativeText = L("Deletes the AI conversations kept on this Mac for every repository.") + sentenceGap + Actions.cantUndo
+        // 戻せないので、赤く、↩ では押せない（↩ は Cancel）。
+        alert.addButton(withTitle: L("Delete")).markDestructive()
+        alert.addButton(withTitle: L("Cancel")).keyEquivalent = "\r"
+        let run = { (response: NSApplication.ModalResponse) in
+            if response == .alertFirstButtonReturn { AssistantStore.removeAll() }
+        }
+        // 窓のシートで聞く（docs/ux.md: アプリ全体を止めない）。
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            alert.beginSheetModal(for: window, completionHandler: run)
+        } else {
+            run(alert.runModal())
         }
     }
 
@@ -1092,8 +1113,16 @@ private struct AISettings: View {
             }
             .onChange(of: purpose, initial: true) { _, now in promptText = Assistant.userPrompt(now) }
             Section {
-                Button(L("Forget Per-Repository Permissions")) { Assistant.forgetRepositoryDecisions() }
-                Button(L("Delete Saved Conversations")) { AssistantStore.removeAll() }
+                HStack {
+                    // 次に使うときに聞き直すだけなので、確かめずに消して、消したことを隣に出す。
+                    Button(L("Forget Per-Repository Permissions")) {
+                        Assistant.forgetRepositoryDecisions()
+                        forgotPermissions = true
+                        AccessibilityNotification.Announcement(L("Forgot the per-repository permissions.")).post()
+                    }
+                    if forgotPermissions { Note(L("Forgot the per-repository permissions.")) }
+                }
+                Button(L("Delete Saved Conversations…")) { deleteConversations() }
                     .help(L("Conversations are kept on this Mac per repository (the latest 20)."))
             }
         }

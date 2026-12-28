@@ -619,6 +619,9 @@
 "Selected Commit (%@)" = "選んでいるコミット（%@）";
 "Working Copy Changes" = "Working Copy の変更";
 "Delete Saved Conversations" = "残した会話を削除";
+"Delete Saved Conversations…" = "残した会話を削除…";
+"Delete Saved Conversations?" = "残した会話を削除しますか？";
+"Deletes the AI conversations kept on this Mac for every repository." = "この Mac に残した、すべてのリポジトリの AI との会話を削除します。";
 "Conversations are kept on this Mac per repository (the latest 20)." = "会話はリポジトリごとにこの Mac に残します（最近の 20 件）。";
 "Conversations are kept on this device per repository (the latest 20)." = "会話はリポジトリごとにこの端末に残します（最近の 20 件）。";
 "Forgot the per-repository permissions." = "リポジトリごとの許可を削除しました";
