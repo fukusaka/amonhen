@@ -121,7 +121,7 @@
 "Combine %ld Commits…" = "%ld コミットをまとめる…";
 "Squash into Previous…" = "前のコミットに Squash…";
 "Interactive Rebase from Here…" = "ここから Interactive Rebase…";
-"Split %@?" = "%@ を分けますか？";
+"Split %@?" = "%@ を Split しますか？";
 "Its changes go back to the working tree; commit them in parts, then Continue." = "変更を作業ツリーに戻します。分けてコミットしてから Continue してください。";
 "Only commits on HEAD’s first-parent line can be edited." = "編集できるのは、HEAD から最初の親をたどったコミットです。";
 "Only commits next to each other can be combined." = "まとめられるのは、隣り合ったコミットだけです。";
@@ -234,7 +234,7 @@
 "Created where the stash was made, checked out, and the stash applied there (then dropped)." = "stash を作ったコミットにブランチを作って切り替え、そこに stash を戻します（戻せたら stash は消します）。";
 "It’s untracked." = "untracked のファイルです。";
 "Discard changes to %@?" = "%@ の変更を Discard しますか？";
-"No conflict markers are left, so it may already be resolved. It becomes one side’s whole file." = "マーカーが残っていないので、もう解決しているかもしれません。片側のファイルそのものになります。";
+"It has no conflict markers left, so this may replace a finished resolution." = "コンフリクトのマーカーが残っていないので、済んだ解決を置き換えるかもしれません。";
 "Mark %@ as resolved with %ld conflicts left?" = "%1$@ にコンフリクトが %2$ld 残っていますが、解決済みにしますか？";
 "Commits to pull" = "取り込むコミット";
 "Commits only here" = "手元にだけあるコミット";
@@ -867,7 +867,7 @@
 /* Actions.swift */
 "The operation failed" = "操作に失敗しました";
 "Edit Message" = "メッセージを編集";
-"Change" = "変更";
+"Fetch" = "取る";
 "Message (optional)" = "メッセージ（任意）";
 "Include untracked files" = "untracked のファイルも含める";
 
@@ -966,9 +966,9 @@
 "Couldn’t Rebuild History" = "History を作り直せませんでした";
 "Merge into %@" = "%@ に Merge";
 "Merge into %@…" = "%@ に Merge…";
-"The branch, tag or commit to merge in" = "取り込むブランチ・タグ・コミット";
+"Choose the branch, tag or commit to merge in." = "取り込むブランチ・タグ・コミットを選んでください。";
 "Rebase %@" = "%@ を Rebase";
-"The branch, tag or commit to rebase onto" = "上に載せる先のブランチ・タグ・コミット";
+"Choose the branch, tag or commit to rebase onto." = "上に載せる先のブランチ・タグ・コミットを選んでください。";
 "Upstream of %@" = "%@ の上流";
 "The remote branch that Pull brings in from and Push sends to." = "pull で取り込み、push で送るリモートのブランチ";
 "Set" = "設定";
@@ -1705,7 +1705,8 @@
 "no markers" = "マーカーなし";
 "git rerere applied the earlier resolution. Check the result, then Mark Resolved." = "git の rerere が前の解決を適用しました。結果を確かめて「解決済みにする」を押してください。";
 "No conflict markers are left. Check the result, then Mark Resolved." = "コンフリクトのマーカーは残っていません。結果を確かめて「解決済みにする」を押してください。";
-"Replace the resolved content of %@?" = "%@ の解決した内容を置き換えますか？";
+"Take the current file for %@?" = "%@ に手元のファイルを使いますか？";
+"Take the incoming file for %@?" = "%@ に取り込む側のファイルを使いますか？";
 "Mark %ld Without Markers Resolved" = "マーカーのない %ld ファイルを解決済みにする";
 "Mark the conflicted files that have no conflict markers left as resolved (rerere or another editor resolved them)." = "マーカーの残っていないコンフリクトのファイルを解決済みにします（rerere やほかのエディタで解決したもの）。";
 "%ld files have conflicts at %@ (%ld without markers). Resolve them in Working Copy, then Continue." = "%2$@ で %1$ld ファイルがコンフリクトしています（うち %3$ld ファイルはマーカーなし）。Working Copy で解決してから Continue してください。";
@@ -1746,14 +1747,14 @@
 
 /* MergeSeveralSheet.swift */
 "Merge %ld into %@?" = "%1$ld 個を %2$@ に Merge しますか？";
-"This makes one merge commit with all of them as parents, as git merge does with several branches. Drag to change the order. Undo puts it back." = "すべてを親とする merge のコミットを 1 つ作ります（git merge にいくつものブランチを渡したときと同じ）。順はドラッグで変えられます。Undo で戻せます。";
+"Makes one merge commit with all of them as parents, in this order (drag to change it)." = "すべてを親とする merge のコミットを、この順で 1 つ作ります（順はドラッグで変えられます）。";
 "Merge One by One" = "1 つずつ Merge";
 "⚠︎ %@ conflicts, and git stops when one before the last conflicts. Put it last to resolve the conflicts in this merge, or merge them one by one." = "⚠︎ %@ がコンフリクトします。最後より前のものがコンフリクトすると git は止まります。最後に回せば、この merge でコンフリクトを解けます。1 つずつ merge することもできます。";
 "⚠︎ %@ conflict, and git stops when one before the last conflicts. Merge them one by one instead." = "⚠︎ %@ がコンフリクトします。最後より前のものがコンフリクトすると git は止まるので、1 つずつ merge してください。";
 "Put %@ Last" = "%@ を最後に回す";
 "Message: %@" = "メッセージ: %@";
-"Can’t Merge Them in One Commit" = "1 つのコミットにまとめられません";
-"git stopped because one of them conflicts before the last, and nothing was changed. Merge them one by one instead? Each makes its own merge commit, and you resolve conflicts as they come. Undo puts them all back." = "最後より前のものがコンフリクトしたので git は止まりました。何も変わっていません。代わりに 1 つずつ merge しますか？ それぞれが merge のコミットになり、コンフリクトはその都度解きます。Undo ですべて戻せます。";
+"Couldn’t Merge Them in One Commit" = "1 つのコミットに Merge できませんでした";
+"One before the last conflicts, so git stopped without changing anything; merging them one by one makes a merge commit for each." = "最後より前のものがコンフリクトしたので、git は何も変えずに止まりました。1 つずつ Merge すると、それぞれが merge のコミットになります。";
 "Merge %ld into %@…" = "%1$ld 個を %2$@ に Merge…";
 "Older history isn’t fetched (shallow clone)" = "これより古い履歴は取得していません";
 "Fetch More" = "さらに取る";
@@ -1764,7 +1765,7 @@
 "%@ Commits" = "%@ コミット";
 "Fetch More History" = "さらに履歴を取る";
 "How many older commits to fetch (git fetch --deepen)." = "いくつ古いコミットを取り足すか（git fetch --deepen）。";
-"Recent History" = "最近の履歴";
+"Choose How Much History" = "取る履歴の量を選ぶ";
 "How many recent commits to fetch (git clone --depth)." = "新しいほうからいくつのコミットを取るか（git clone --depth）。";
 "10,000 Commits" = "10,000 コミット";
 "Up to a Date…" = "この日付まで…";
@@ -1916,7 +1917,7 @@
 "Restore Version Before This Commit…" = "このコミットの前の版に戻す…";
 "Restore %@ as It Was Before %@?" = "%1$@ を %2$@ の前の版に戻しますか？";
 "Restore %@ as It Is in %@?" = "%1$@ を %2$@ の版に戻しますか？";
-"Replaces the file in the working tree with that version (git restore); a file that version doesn’t have is deleted. Undo brings back the file as it is now." = "作業ツリーのファイルを、その版に置き換えます（git restore）。その版にないファイルは消します。Undo で今のファイルに戻ります。";
+"Replaces the file in the working tree with that version, or deletes it if that version doesn’t have it (git restore)." = "作業ツリーのファイルをその版に置き換えます。その版になければ削除します（git restore）。";
 "Stage it too" = "stage もする";
 
 /* stash options */
@@ -2532,7 +2533,7 @@
 "Can’t find Amon Hen’s engine." = "Amon Hen のエンジンが見つかりません。";
 "Move Amon Hen to the Applications folder, open it from there, and pair again." = "Amon Hen を「アプリケーション」フォルダに移し、そこから開いて、ペアリングし直してください。";
 "Remove “%@”?" = "「%@」を取り除きますか？";
-"It can no longer open any repository on this Mac, and its open connections are closed. Then you delete its lines from ~/.ssh/authorized_keys." = "この Mac のリポジトリは開けなくなり、つながっている接続も切れます。その後、~/.ssh/authorized_keys の行をご自身で消してください。";
+"It can no longer open any repository on this Mac, its open connections are closed, and then you delete its lines from ~/.ssh/authorized_keys." = "この Mac のリポジトリは開けなくなり、つながっている接続も切れます（その後、~/.ssh/authorized_keys の行をご自身で消してください）。";
 "Allow" = "許可";
 "This Mac was paired with an earlier version of Amon Hen. Pair with it again (+ > Pair with a Mac…)." = "この Mac は前の版の Amon Hen でペアリングしたものです。ペアリングし直してください（+ >「Mac とペアリング…」）。";
 "This code is from another version of Amon Hen. Update Amon Hen on the Mac and on this device." = "このコードは、別の版の Amon Hen のものです。Mac とこの端末の Amon Hen を新しくしてください。";
@@ -2565,7 +2566,7 @@
 "Remove the SSH host %@ from this device?" = "この端末から SSH 先 %@ を取り除きますか？";
 "Forget Without Checking" = "確かめずに忘れる";
 "Forget only if the host is gone: Amon Hen then no longer shows whether the device can still sign in there." = "SSH 先がもうないときだけにしてください。端末がまだログインできるかどうかを、Amon Hen は出さなくなります。";
-"The device can no longer open any repository on the host, and its open connections there are closed. Then you delete its lines from ~/.ssh/authorized_keys on the host." = "この SSH 先のリポジトリは開けなくなり、つながっている接続も切れます。その後、SSH 先の ~/.ssh/authorized_keys の行をご自身で消してください。";
+"The device can no longer open any repository on the host, its open connections there are closed, and then you delete its lines from ~/.ssh/authorized_keys on the host." = "この SSH 先のリポジトリは開けなくなり、つながっている接続も切れます（その後、SSH 先の ~/.ssh/authorized_keys の行をご自身で消してください）。";
 "Remove Host" = "SSH 先を取り除く";
 "A paired Mac no longer connects to its SSH hosts for this device. On the Mac, allow the host for this device (Settings > Git > iPhone & iPad), then open the repository from the host’s list." = "ペアリングした Mac は、この端末のために Mac の SSH 先へはつながなくなりました。Mac の「設定」>「Git」>「iPhone・iPad」でこの端末に SSH 先を許可してから、SSH 先の一覧から開いてください。";
 "SSH Host" = "SSH 先";

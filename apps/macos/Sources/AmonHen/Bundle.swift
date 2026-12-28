@@ -177,7 +177,7 @@ extension Actions {
         // Fetch… と同じく、worktree が 2 つ以上なら、どの worktree の操作かを書く。
         alert.informativeText = sheetMessage(L("%@ has %ld branches (%@). They are fetched under the name below, like a remote’s branches; tags aren’t fetched.",
                                                (file as NSString).lastPathComponent, branches.count, shown))
-        alert.addButton(withTitle: L("Fetch"))
+        alert.addButton(withTitle: L("Fetch from Bundle"))
         alert.addButton(withTitle: L("Cancel"))
         let field = NSTextField(string: suggested)
         field.widthAnchor.constraint(equalToConstant: 220).isActive = true

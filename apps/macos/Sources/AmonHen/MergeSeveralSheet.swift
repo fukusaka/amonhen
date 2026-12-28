@@ -26,7 +26,7 @@ extension Actions {
             drawing?.preview = octopus
             let alert = makeAlert(
                 L("Merge %ld into %@?", sources.count, target),
-                L("This makes one merge commit with all of them as parents, as git merge does with several branches. Drag to change the order. Undo puts it back."))
+                L("Makes one merge commit with all of them as parents, in this order (drag to change it).") + sentenceGap + Self.canUndo)
             alert.addButton(withTitle: "Merge")
             alert.addButton(withTitle: L("Cancel"))
             // 1 つずつ merge するかは、3 つ目のボタンではなく選ぶもの（ボタンが 3 つだと縦に並び、Cancel が真ん中に来る）。
@@ -143,8 +143,8 @@ extension Actions {
         perform(command, recover: { [weak self] failure in
             guard let self, !oneByOne, failure.kind == "octopus" else { return false }
             let alert = makeAlert(
-                L("Can’t Merge Them in One Commit"),
-                L("git stopped because one of them conflicts before the last, and nothing was changed. Merge them one by one instead? Each makes its own merge commit, and you resolve conflicts as they come. Undo puts them all back."))
+                L("Couldn’t Merge Them in One Commit"),
+                L("One before the last conflicts, so git stopped without changing anything; merging them one by one makes a merge commit for each.") + sentenceGap + Self.canUndo)
             alert.addButton(withTitle: L("Merge One by One"))
             alert.addButton(withTitle: L("Cancel"))
             if await present(alert) == .alertFirstButtonReturn { merge(revs, oneByOne: true, mode: mode) }

@@ -427,11 +427,12 @@ private struct RemovePairedHostSheet: View {
                 }
                 if let error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             } else {
-                Text(L("The device can no longer open any repository on the host, and its open connections there are closed. Then you delete its lines from ~/.ssh/authorized_keys on the host."))
+                Text(L("The device can no longer open any repository on the host, its open connections there are closed, and then you delete its lines from ~/.ssh/authorized_keys on the host.") + sentenceGap + Actions.cantUndo)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button(L("Cancel"), action: close).keyboardShortcut(.cancelAction)
                     Button(L("Remove Host")) { confirmed = true }
+                        .buttonStyle(.borderedProminent).tint(.red)
                 }
             }
         }

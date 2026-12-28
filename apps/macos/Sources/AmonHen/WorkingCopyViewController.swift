@@ -2270,7 +2270,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             Task { @MainActor in
                 guard await actions.confirm(
                     ours ? L("Take the current file without saving Result?") : L("Take the incoming file without saving Result?"),
-                    message: L("Your changes to Result are lost."), ok: title, destructive: true) else { return }
+                    message: L("Your changes to Result are lost.") + sentenceGap + Actions.cantUndo, ok: title, destructive: true) else { return }
                 performTakeSide(key.path, ours: ours)
             }
             return
@@ -2280,9 +2280,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             let title = ours ? L("Take Current File") : L("Take Incoming File")
             Task { @MainActor in
                 guard await actions.confirm(
-                    L("Replace the resolved content of %@?", key.path),
-                    message: L("No conflict markers are left, so it may already be resolved. It becomes one side’s whole file."),
-                    ok: title) else { return }
+                    ours ? L("Take the current file for %@?", key.path) : L("Take the incoming file for %@?", key.path),
+                    message: L("It has no conflict markers left, so this may replace a finished resolution.") + sentenceGap + Actions.cantUndo,
+                    ok: title, destructive: true) else { return }
                 performTakeSide(key.path, ours: ours)
             }
             return

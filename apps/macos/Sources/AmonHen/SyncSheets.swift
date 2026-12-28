@@ -206,7 +206,7 @@ extension Actions {
                 title = L("Force push %@?", branch)
                 message = incoming.count > 0
                     ? L("%@ loses %ld commits. This can’t be undone.", upstream, incoming.count)
-                    : L("It fails if %@ has moved since you last fetched.", upstream)
+                    : L("It fails if %@ has moved since you last fetched.", upstream) + sentenceGap + Self.cantUndo
             } else {
                 title = L("Push %ld commits to %@?", outgoing.count, upstream)
                 message = ""

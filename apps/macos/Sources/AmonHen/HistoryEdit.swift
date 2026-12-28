@@ -300,7 +300,7 @@ final class HistoryEditController: NSObject {
         let initial = rows[i].newMessage ?? (combining ? combinedMessage(endingAt: i) : rows[i].message)
         Task { @MainActor in
             guard let edited = await actions.editMessage(combining ? L("Message of the Combined Commit") : L("Edit Message"),
-                                                         initial: initial, ok: L("Change")) else { return }
+                                                         initial: initial, ok: L("Edit Message")) else { return }
             if !combining { rows[i].action = .reword }
             rows[i].newMessage = edited
             update()
@@ -454,7 +454,7 @@ final class HistoryEditController: NSObject {
             // 前と後の絵を見せて確かめる（merge を越える編集では描けないので、そのまま）。
             let answer = await actions.rewritePreview(edit: ["kind": "plan", "steps": steps], updateRefs: updateRefs)
             if let drawing = answer?.editDrawing {
-                let alert = actions.makeAlert(L("Apply These Changes?"), (answer?.lines() ?? []).joined(separator: " "))
+                let alert = actions.makeAlert(L("Apply These Changes?"), ((answer?.lines() ?? []) + [Actions.canUndo]).joined(separator: " "))
                 alert.addButton(withTitle: L("Apply Changes"))
                 alert.addButton(withTitle: L("Cancel"))
                 alert.accessoryView = EditDrawingView(drawing, current: answer?.current)
