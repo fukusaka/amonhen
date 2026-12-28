@@ -35,7 +35,7 @@
 "Pull them first, or force push to replace them. Force Push can’t be undone." = "先に Pull するか、Force Push で置き換えます。Force Push は元に戻せません。";
 "%@ loses %ld commits. This can’t be undone." = "%1$@ から %2$ld コミットが消えます。元に戻せません。";
 "It fails if %@ has moved since you last fetched." = "最後の Fetch のあとに %@ が動いていれば、失敗します。";
-"Not merged yet: %@" = "まだ merge していないもの: %@";
+"Not merged yet: %@" = "まだ Merge していないもの: %@";
 "Merge them again after resolving these conflicts." = "このコンフリクトを解決してから、もう一度 merge してください。";
 "Nothing to push. Pull the %ld new commits first." = "送るコミットはありません。先に新しい %ld コミットを Pull してください。";
 "No remote branch to pull from" = "取り込み元のリモートのブランチがありません";
@@ -58,7 +58,7 @@
 "Also move the stacked branches" = "積み重ねたブランチも一緒に動かす";
 "For this edit only (git’s update-ref). Starts from rebase.updateRefs." = "この編集だけの指定です（git の update-ref）。最初は rebase.updateRefs のとおり。";
 "Now" = "今";
-"After the rebase" = "rebase の後";
+"After the rebase" = "Rebase の後";
 "split off %@" = "%@に分かれた";
 "After the push" = "Push の後";
 "After the force push" = "Force Push の後";
@@ -223,7 +223,7 @@
 "The difference from now (%ld files) stays in the working tree." = "今との違い（%ld ファイル）は作業ツリーに残ります。";
 "The working tree matches the commit; the difference from now (%ld files) goes away (Undo brings it back)." = "作業ツリーをコミットに合わせます。今との違い（%ld ファイル）は消えます（Undo で戻せます）。";
 "%@ has commits this takes off, so pushing afterwards needs Force Push." = "%@ は外れるコミットを持っているので、このあとの Push には Force Push が要ります。";
-"Edit a pushed commit?" = "push 済みのコミットを書き換えますか？";
+"Edit a pushed commit?" = "Push 済みのコミットを書き換えますか？";
 "It is in %@, so pushing afterwards needs Force Push." = "%@ にあるので、あとの push には Force Push が要ります。";
 "Mark as resolved with %ld conflicts left?" = "コンフリクトが %ld 残っていますが、解決済みにしますか？";
 "The conflict markers stay in the file." = "コンフリクトのマーカーはファイルに残ります。";
@@ -244,7 +244,7 @@
 "Rebase applies the commits one at a time, so this is only an estimate." = "Rebase はコミットを 1 つずつ載せ直すので、これは目安です。";
 "Can’t check for conflicts ahead (needs git 2.38 or newer)." = "前もってコンフリクトを調べられません（git 2.38 以降が必要です）。";
 "Couldn’t check for conflicts." = "コンフリクトを調べられませんでした。";
-"Merging into %@" = "%@ への merge";
+"Merging into %@" = "%@ への Merge";
 "Pop %@?" = "%@ を Pop しますか？";
 "Nothing to Undo" = "Undo できる操作はありません";
 "Undo “%@”?" = "「%@」を戻しますか？";
@@ -370,7 +370,7 @@
 "Loading…" = "読んでいます…";
 "None found" = "見つかりません";
 "Choose a different name or location." = "別の名前か置き場所にしてください。";
-"Cloning %@…" = "%@ を clone しています…";
+"Cloning %@…" = "%@ を Clone しています…";
 "Download" = "取得する範囲";
 "Everything" = "すべて";
 "File contents when needed" = "ファイルの中身は必要なときに取る";
@@ -384,7 +384,7 @@
 "Only the files at the top are checked out. Choose a folder to check out too; add more later in Settings > Fetching and Folders." = "最上位のファイルだけを取り出しました。ほかに取り出すフォルダを選んでください。後から設定 > 取得とフォルダで足せます。";
 "Checking out %@…" = "%@ を取り出しています…";
 "Couldn’t check out %@" = "%@ を取り出せませんでした";
-"Couldn’t clone" = "clone できませんでした";
+"Couldn’t clone" = "Clone できませんでした";
 
 /* RepositorySettings.swift */
 "Points to" = "接続先";
@@ -398,10 +398,10 @@
 "Before the message is edited" = "メッセージを書く前";
 "On the commit message" = "コミットのメッセージに";
 "After a commit" = "コミットの後";
-"Before a rebase" = "rebase の前";
-"After a checkout" = "checkout の後";
+"Before a rebase" = "Rebase の前";
+"After a checkout" = "Checkout の後";
 "After a merge" = "マージの後";
-"Before a push" = "push の前";
+"Before a push" = "Push の前";
 "Before an automatic gc" = "自動の gc の前";
 "After commits are rewritten" = "コミットを書き換えた後";
 "Around git am" = "git am の前後";
@@ -441,7 +441,7 @@
 "Choose a commit message template file" = "コミットメッセージのテンプレートのファイルを選ぶ";
 "Display name" = "表示名";
 "Color label" = "色ラベル";
-"Fetch automatically" = "自動で fetch";
+"Fetch automatically" = "自動で Fetch";
 "Never" = "しない";
 "Every %ld minutes" = "%ld 分ごと";
 "These settings are kept in this app only (not written to the git config). The display name appears in windows, tabs and the repository list. Automatic fetch runs only while this repository is open." = "このアプリの中だけの設定（git の設定には書かない）。表示名はウィンドウ・タブ・リポジトリの一覧に出る。自動の fetch は、このリポジトリを開いている間だけ。";
@@ -463,14 +463,14 @@
 "Fingerprint or key ID" = "指紋か鍵の ID";
 "This is an %1$@ key, but the format is %2$@." = "これは %1$@ の鍵ですが、形式は %2$@ です。";
 "Signing key" = "署名の鍵";
-"Rebase on pull" = "pull で rebase する";
+"Rebase on pull" = "Pull で Rebase する";
 "Fast-forward only" = "fast-forward だけ";
-"Stash before rebase" = "rebase の前に退避する";
+"Stash before rebase" = "Rebase の前に退避する";
 "Set up the upstream if missing" = "上流がなければ作る";
-"Default push behavior" = "push の既定";
+"Default push behavior" = "Push の既定";
 "Prune deleted branches on fetch" = "fetch で消えたブランチを片づける";
 "Conflict style" = "コンフリクトの書き方";
-"Push URL" = "push の URL";
+"Push URL" = "Push の URL";
 "(same)" = "（同じ）";
 "Add…" = "追加…";
 "Edit URL…" = "URL を編集…";
@@ -530,8 +530,8 @@
 
 /* RemoteSheet.swift */
 "Edit Remote" = "リモートを編集";
-"Fetch URL" = "fetch の URL";
-"Same as the fetch URL" = "fetch と同じ";
+"Fetch URL" = "Fetch の URL";
+"Same as the fetch URL" = "Fetch と同じ";
 "A path" = "パス";
 "SSH host %@" = "SSH 先 %@";
 "Other" = "その他";
@@ -977,8 +977,8 @@
 "Can’t read pull requests: %@" = "プルリクエストを読めません: %@";
 "Can’t read the CI status: %@" = "CI の状態を読めません: %@";
 "Pull Request Created" = "プルリクエストを作りました";
-"Automatic fetch" = "自動の fetch";
-"Automatic fetch failed: %@" = "自動の fetch に失敗: %@";
+"Automatic fetch" = "自動の Fetch";
+"Automatic fetch failed: %@" = "自動の Fetch に失敗: %@";
 "Selected Commit %@" = "選んでいるコミット %@";
 
 /* Toolbar.swift */
@@ -1115,8 +1115,8 @@
 "Brief" = "簡潔";
 "Standard" = "標準";
 "Full" = "詳細";
-"Cherry-picked from" = "cherry-pick 元";
-"Reverts" = "revert 元";
+"Cherry-picked from" = "Cherry-pick 元";
+"Reverts" = "Revert 元";
 "Fixes" = "修正対象";
 "Mentions" = "参照";
 "Show only commits by %@" = "%@ のコミットで絞り込む";
@@ -1286,17 +1286,17 @@
 "Read from %@ at %@" = "%1$@ から %2$@ に読みました";
 "%ld files have conflicts at %@. Resolve them in Working Copy, then Continue." = "%2$@ で %1$ld ファイルがコンフリクトしています。Working Copy で解決してから Continue してください。";
 "%ld files have conflicts. Resolve them in Working Copy, then Continue." = "%ld ファイルがコンフリクトしています。Working Copy で解決してから Continue してください。";
-"Cherry-pick in progress" = "cherry-pick の途中";
-"Cherry-picking into %@" = "%@ に cherry-pick している途中";
+"Cherry-pick in progress" = "Cherry-pick の途中";
+"Cherry-picking into %@" = "%@ に Cherry-pick している途中";
 "Conflicts resolved. Continue to finish, or Abort to go back to where you started." = "コンフリクトは解決しました。Continue で仕上げるか、Abort で始める前に戻せます。";
-"Merge in progress" = "merge の途中";
-"Merging %@ into %@" = "%1$@ を %2$@ に merge している途中";
-"Open the Worktree of %@ to Merge or Rebase" = "%@ の worktree を開いて merge か rebase をする";
+"Merge in progress" = "Merge の途中";
+"Merging %@ into %@" = "%1$@ を %2$@ に Merge している途中";
+"Open the Worktree of %@ to Merge or Rebase" = "%@ の worktree を開いて Merge か Rebase をする";
 "Open Worktree %@" = "worktree %@ を開く";
-"Rebase in progress" = "rebase の途中";
-"Rebasing %@ onto %@" = "%1$@ を %2$@ の上に rebase している途中";
-"Revert in progress" = "revert の途中";
-"Reverting in %@" = "%@ で revert している途中";
+"Rebase in progress" = "Rebase の途中";
+"Rebasing %@ onto %@" = "%1$@ を %2$@ の上に Rebase している途中";
+"Revert in progress" = "Revert の途中";
+"Reverting in %@" = "%@ で Revert している途中";
 "step %ld of %ld" = "%2$ld 個中 %1$ld 個目";
 "Stopped to edit %@. Change files or amend the commit, then Continue." = "%@ を編集するために止まっています。ファイルを変えるかコミットを直してから Continue してください。";
 "The command %@ failed. Fix the problem, then Continue." = "コマンド %@ が失敗しました。原因を直してから Continue してください。";
@@ -1468,21 +1468,21 @@
 "Line endings" = "改行";
 "Merge" = "マージする";
 "Message template" = "メッセージのテンプレート";
-"Move stacked branches along when rebasing" = "rebase のとき、積み重ねたブランチも一緒に動かす";
-"Move stacked branches along when rebasing or editing History" = "rebase と History の編集で、積み重ねたブランチも一緒に動かす";
+"Move stacked branches along when rebasing" = "Rebase のとき、積み重ねたブランチも一緒に動かす";
+"Move stacked branches along when rebasing or editing History" = "Rebase と History の編集で、積み重ねたブランチも一緒に動かす";
 "Needs git 2.38 or later. This repository’s git is %@%@." = "git 2.38 以降が必要です。このリポジトリの git は %@%@ です。";
 "Nothing is set anywhere, so git’s own default applies." = "どこにも書かれていないので、git 自身の既定が効いています。";
 "On" = "オン";
-"Rebase" = "rebase する";
+"Rebase" = "Rebase する";
 "Remotes" = "リモート";
 "Remove remote-tracking branches deleted on the remote" = "リモートで消えたブランチを片づける";
-"Stash changes before rebasing" = "rebase の前に変更を退避する";
+"Stash changes before rebasing" = "Rebase の前に変更を退避する";
 "Reuse how conflicts were resolved before" = "前に解いたコンフリクトの解き方を使い回す";
-"Stage files resolved that way" = "そうして解けたファイルを stage する";
+"Stage files resolved that way" = "そうして解けたファイルを Stage する";
 "Stop overriding here. The value above takes over." = "ここでの上書きをやめます。上の値が効くようになります。";
 "The choice preselected in the Pull sheet (toolbar and ⌃⌘L). You can change it there each time, or use Repository > Pull With. “Follow git’s settings” uses the repository’s pull.rebase and pull.ff, as git pull in a terminal does." = "Pull のシート（ツールバーと ⌃⌘L）で最初に選ばれている取り込み方です。シートでそのたびに変えられ、Repository > Pull With でも選べます。「git の設定に従う」は、端末の git pull と同じく、リポジトリの pull.rebase と pull.ff で決めます。";
 "Track changes to the executable bit" = "実行の権限の変化を追う";
-"When pulling, how are the changes brought in?" = "pull のとき、どう取り込むか";
+"When pulling, how are the changes brought in?" = "Pull のとき、どう取り込むか";
 "git’s default" = "git の既定";
 "system-wide" = "システム全体";
 "this repository" = "このリポジトリ";
@@ -1737,7 +1737,7 @@
 "Doesn’t apply cleanly: %@" = "そのままでは当たりません: %@";
 "3-way merge where it doesn’t apply" = "当たらないところは 3-way merge にする";
 "Leaves conflicts to resolve in Working Copy instead of stopping (--3way)." = "止まる代わりに、Working Copy で解決するコンフリクトを残します（--3way）。";
-"Stage the changes too (--index)" = "stage もする（--index）";
+"Stage the changes too (--index)" = "Stage もする（--index）";
 "Couldn’t Save the Patches" = "パッチを保存できませんでした";
 "Couldn’t Apply the Patch" = "パッチを当てられませんでした";
 "Retry with 3-Way Merge" = "3-way merge で当て直す";
@@ -1920,7 +1920,7 @@
 "Restore %@ as It Was Before %@?" = "%1$@ を %2$@ の前の版に戻しますか？";
 "Restore %@ as It Is in %@?" = "%1$@ を %2$@ の版に戻しますか？";
 "Replaces the file in the working tree with that version, or deletes it if that version doesn’t have it (git restore)." = "作業ツリーのファイルをその版に置き換えます。その版になければ削除します（git restore）。";
-"Stage it too" = "stage もする";
+"Stage it too" = "Stage もする";
 
 /* stash options */
 "All changes" = "すべての変更";
@@ -2015,8 +2015,8 @@
 "Only moves the branch forward; stops if the branches have diverged (git merge --ff-only)." = "ブランチを先へ進めるだけです。分かれていれば取り込みません（git merge --ff-only）。";
 "Makes a merge commit even when the branch could move forward (git merge --no-ff)." = "fast-forward できるときも merge コミットを作ります（git merge --no-ff）。";
 "Makes one ordinary commit with all the changes (git merge --squash, then commit). The branch isn’t marked as merged." = "変更をまとめて 1 つの普通のコミットにします（git merge --squash の後にコミット）。取り込んだブランチは取り込み済みになりません。";
-"Squashing %@ into %@" = "%1$@ を %2$@ に squash で取り込み中";
-"Squash in progress" = "squash の途中";
+"Squashing %@ into %@" = "%1$@ を %2$@ に Squash で取り込み中";
+"Squash in progress" = "Squash の途中";
 "System" = "システム";
 "Nowhere (Standard)" = "なし（標準）";
 "Sidebar and Toolbar" = "サイドバーとツールバー";
@@ -2073,7 +2073,7 @@
 "Push to %@…" = "%@ に Push…";
 "Couldn’t read History" = "History を読めませんでした";
 "No remote to publish to. Add one in Repository > Add Remote…." = "Publish する先のリモートがありません。Repository > リモートを追加… で追加してください。";
-"Merge them one by one (a merge commit for each)" = "1 つずつ merge する（それぞれ merge のコミットを作る）";
+"Merge them one by one (a merge commit for each)" = "1 つずつ Merge する（それぞれ merge のコミットを作る）";
 "(optional)" = "（任意）";
 "Branch to follow" = "追うブランチ";
 
@@ -2248,7 +2248,7 @@
 "New" = "新規";
 "New Worktree from %@…" = "%@ から新しい worktree…";
 "Export" = "書き出す";
-"Stash Changes…" = "変更を stash…";
+"Stash Changes…" = "変更を Stash…";
 "Reload" = "読み直す";
 "New Branch…" = "新しいブランチ…";
 "New Tag…" = "新しいタグ…";
@@ -2314,8 +2314,8 @@
 "New branch from HEAD" = "HEAD から新しいブランチ";
 "Show the AI conversations (when an AI is chosen in Settings)" = "AI の会話を表示（Settings で AI を選んでいるとき）";
 "Merge into the Current Branch" = "今のブランチにマージ";
-"Rebase the Current Branch" = "今のブランチを rebase";
-"Pop Latest Stash" = "最新の stash を pop";
+"Rebase the Current Branch" = "今のブランチを Rebase";
+"Pop Latest Stash" = "最新の stash を Pop";
 "Pair iPhone or iPad…" = "iPhone・iPad とペアリング…";
 "Pair iPhone or iPad" = "iPhone・iPad とペアリング";
 "iPhone & iPad" = "iPhone・iPad";
