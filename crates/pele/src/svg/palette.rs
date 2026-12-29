@@ -170,6 +170,8 @@ pub struct Palette {
     pub style: String,
     /// 系列の色の上の文字の色（色の見やすさが分かるとき）。
     pub inks: Vec<Option<&'static str>>,
+    /// `RenderOptions::series_ink`。
+    pub series_ink: bool,
 }
 
 /// 図のテーマ変数が決めるパレットの `--pele-series-*` の宣言。使える色でないものは、その系列をテーマの色のままにする。
@@ -199,6 +201,7 @@ pub fn palette(type_: &str, config: &Config) -> Palette {
         Palette {
             style: esc(&style),
             inks,
+            series_ink: false,
         }
     }
 }
@@ -225,4 +228,15 @@ pub fn series_ink_fill(index: i64) -> String {
         Some(color) => format!(" fill=\"{color}\""),
         None => String::new(),
     })
+}
+
+/// `series_ink_fill` と同じで、系列の色で塗りつぶした上のラベル用。図のパレットが決めなければ、
+/// `RenderOptions::series_ink` のときは系列ごとの変数（なければ地の色）で書く。
+pub fn series_label_fill(index: i64) -> String {
+    let own = series_ink_fill(index);
+    if !own.is_empty() || !CURRENT.with(|c| c.borrow().series_ink) {
+        return own;
+    }
+    let k = index.rem_euclid(SLOTS as i64) + 1;
+    format!(" fill=\"var(--pele-series-ink-{k},var(--_bg))\"")
 }

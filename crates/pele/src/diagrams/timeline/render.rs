@@ -8,7 +8,7 @@ use crate::js;
 use crate::preprocess::Config;
 use crate::svg::builder::{esc_text, label_svg, num};
 use crate::svg::edges::{ARROW, marker};
-use crate::svg::palette::series_ink_fill;
+use crate::svg::palette::series_label_fill;
 use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::{rounded, series_color};
 use crate::text::label::Label;
@@ -187,7 +187,7 @@ fn draw(model: &TimelineDb, config: &Config, options: &RenderOptions, vertical: 
         }
     };
     let on_color = |series: Option<i64>| -> String {
-        let fill = series.map(series_ink_fill).unwrap_or_default();
+        let fill = series.map(series_label_fill).unwrap_or_default();
         if fill.is_empty() {
             ON_COLOR.to_string()
         } else {
