@@ -2564,8 +2564,10 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             }.value
             PerformanceLog.record("Create Pull Request: read", ms: (CACurrentMediaTime() - started) * 1000)
             let repo = target.repo
+            // 下書きの鍵: SSH 先のものはホストも入れる（別のホストの同じパスと混ぜない）。
             let form = PullRequestForm(
-                repository: repository, repositoryKey: repository.workdir ?? location, workdir: repository.workdir,
+                repository: repository, repositoryKey: isLocal ? repository.workdir ?? location : location,
+                workdir: repository.workdir,
                 branch: branch, tip: tip, target: repo.slug, bases: prepared.bases, defaultBase: defaultBase,
                 base: prepared.base, baseRemote: baseRemote, templates: prepared.templates, commits: prepared.commits,
                 messages: prepared.messages,
