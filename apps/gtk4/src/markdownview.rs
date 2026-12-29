@@ -581,7 +581,7 @@ struct Doc {
     /// 表と、その段落の左の下げ（欄の幅が変わったら広げ直す）。
     tables: RefCell<Vec<(glib::WeakRef<gtk::Grid>, i32)>>,
     /// 幅を割合で決めた絵（欄の幅が変わったら大きさを決め直す）。
-    percent: RefCell<Vec<(glib::WeakRef<gtk::Picture>, PercentSize)>>,
+    pictures: RefCell<Vec<(glib::WeakRef<gtk::Picture>, FitSize)>>,
     /// Markdown のファイル。
     from: String,
     on_open: OnOpenPath,
@@ -769,7 +769,7 @@ fn make(
         links: RefCell::default(),
         dark: Cell::new(false),
         tables: RefCell::default(),
-        percent: RefCell::default(),
+        pictures: RefCell::default(),
         from: path.to_owned(),
         on_open,
         find: RefCell::default(),
@@ -839,7 +839,7 @@ fn make(
             let (weak, doc) = (weak.clone(), doc.clone());
             glib::idle_add_local_once(move || {
                 if let Some(text) = weak.upgrade() {
-                    fit_tables(&doc, &text);
+                    fit_to_width(&doc, &text);
                 }
             });
         });
@@ -910,13 +910,13 @@ fn build(doc: &Rc<Doc>, text: &gtk::TextView) {
         .into_iter()
         .map(|(grid, margin)| (grid.downgrade(), margin))
         .collect();
-    *doc.percent.borrow_mut() = builder
-        .percent
+    *doc.pictures.borrow_mut() = builder
+        .pictures
         .take()
         .into_iter()
         .map(|(picture, size)| (picture.downgrade(), size))
         .collect();
-    fit_tables(doc, text);
+    fit_to_width(doc, text);
     if let Some(find) = doc.find.borrow().upgrade() {
         find.refresh();
     }
@@ -956,13 +956,13 @@ fn compare_on_click(picture: &gtk::Picture, before: Block, after: Block, on_comp
 
 /// 表を欄の幅に広げる（macOS 版の幅 100% の表と同じ。列は収まれば 1 行で、収まらないときだけ折り返す）。
 /// 文字の間に埋め込んだ部品は最小の大きさで置かれ、折り返すラベルは 1 語の幅まで縮むので、幅を決めておく。
-/// 幅を割合で決めた絵も、欄の幅に合わせて大きさを決め直す。
-fn fit_tables(doc: &Doc, text: &gtk::TextView) {
+/// 絵（図・画像・数式のブロック）も、欄の幅に収まるように大きさを決め直す。
+fn fit_to_width(doc: &Doc, text: &gtk::TextView) {
     let width = text.width();
     if width <= 0 {
         return;
     }
-    for (picture, size) in doc.percent.borrow().iter() {
+    for (picture, size) in doc.pictures.borrow().iter() {
         if let Some(picture) = picture.upgrade() {
             let (w, h) = size.at(width);
             if picture.width_request() != w || picture.height_request() != h {
@@ -1040,34 +1040,41 @@ fn link_at(text: &gtk::TextView, links: &[(i32, i32, String)], x: f64, y: f64) -
         .map(|(_, _, url)| url.clone())
 }
 
-/// 幅を割合で決めた絵（HTML の `width="50%"`）の大きさの決め方。
+/// 欄の幅に収める絵（図・画像・数式のブロック）の大きさの決め方。
 #[derive(Clone, Copy)]
-struct PercentSize {
+struct FitSize {
     /// 段落の左の下げ。
     margin: i32,
     /// 表のマスの中なら、欄の幅に対するマスの幅の割合。
     share: Option<f64>,
-    /// 幅の割合（1〜100）。
-    percent: u32,
-    /// HTML の高さ（なければ比を保つ）。
-    height: Option<u32>,
+    /// 幅の割合（1〜100。HTML の `width="50%"`）と、HTML の高さ（なければ比を保つ）。
+    percent: Option<(u32, Option<u32>)>,
     /// 絵の大きさ。
     natural: (i32, i32),
 }
 
-impl PercentSize {
-    /// 欄の幅 `width` のときの大きさ（幅は 640 px まで、高さは決まっていなければ比を保つ）。
+impl FitSize {
+    /// 欄の幅 `width` のときの大きさ（幅は欄と 640 px まで、高さは決まっていなければ比を保つ）。
     fn at(&self, width: i32) -> (i32, i32) {
-        // 左右の余白（24 と 24）と段落の下げを除く。マスの中なら、そのマスの分からマスの左右の余白（8 と 8）と枠を除く。
-        let column = f64::from((width - 48 - self.margin - 2).max(0));
-        let base = self
-            .share
-            .map_or(column, |share| (column * share - 18.0).max(0.0));
-        let w = ((base * f64::from(self.percent) / 100.0).round() as i32).max(1);
+        // 左右の余白（24 と 24）と段落の下げを除く。
+        let column = (width - 48 - self.margin - 2).max(1);
         let (tw, th) = (self.natural.0.max(1), self.natural.1.max(1));
-        let h = self.height.map_or(th * w / tw, |h| h as i32);
-        if w > MAX_IMAGE_WIDTH {
-            (MAX_IMAGE_WIDTH, h * MAX_IMAGE_WIDTH / w)
+        let (w, h) = match self.percent {
+            Some((percent, height)) => {
+                // マスの中なら、そのマスの分からマスの左右の余白（8 と 8）と枠を除く。
+                let base = self.share.map_or(f64::from(column), |share| {
+                    (f64::from(column) * share - 18.0).max(0.0)
+                });
+                let w = ((base * f64::from(percent) / 100.0).round() as i32).max(1);
+                (w, height.map_or(th * w / tw, |h| h as i32))
+            }
+            None => (tw, th),
+        };
+        // 決まった大きさの絵は、マスの中でも欄の幅まで（列の幅は中身で決まるので、マスの分には縮めない）。
+        let cell = if self.share.is_some() { 18 } else { 0 };
+        let limit = (column - cell).clamp(1, MAX_IMAGE_WIDTH);
+        if w > limit {
+            (limit, (h * limit / w).max(1))
         } else {
             (w, h)
         }
@@ -1098,8 +1105,8 @@ struct Builder<'a> {
     linked: RefCell<Vec<(gtk::Widget, String)>>,
     /// 表（欄の幅に広げる）と、その段落の左の下げ。
     tables: RefCell<Vec<(gtk::Grid, i32)>>,
-    /// 幅を割合で決めた絵（欄の幅に合わせる）。
-    percent: RefCell<Vec<(gtk::Picture, PercentSize)>>,
+    /// 絵（欄の幅に収める）。
+    pictures: RefCell<Vec<(gtk::Picture, FitSize)>>,
     /// 今のブロックの段落の左の下げ（割合の幅の絵の基準）。
     margin: Cell<i32>,
     /// 暗い外観か（`<picture>` の画像を選ぶ）。
@@ -1126,7 +1133,7 @@ impl<'a> Builder<'a> {
             labels: RefCell::default(),
             linked: RefCell::default(),
             tables: RefCell::default(),
-            percent: RefCell::default(),
+            pictures: RefCell::default(),
             margin: Cell::new(0),
             dark,
             open,
@@ -1353,23 +1360,16 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// 画像: このコミットの中で読めたものは絵（HTML の大きさがあればその大きさで、幅は 640 px まで）、ほか（外の
+    /// 画像: このコミットの中で読めたものは絵（HTML の大きさがあればその大きさで、幅は欄と 640 px まで）、ほか（外の
     /// URL など）は代わりの文を薄く。リンクの中の絵は押せる。
     fn image(&self, src: &str, run: &Run) {
         let alt = run.text.as_str();
         match self.images.get(src) {
             Some(texture) => {
-                let (w, h) = image_size(texture, run.width, run.height);
-                let (w, h) = if w > MAX_IMAGE_WIDTH {
-                    (MAX_IMAGE_WIDTH, h * MAX_IMAGE_WIDTH / w.max(1))
-                } else {
-                    (w, h)
-                };
                 let picture = gtk::Picture::for_paintable(texture);
                 picture.set_can_shrink(true);
                 picture.set_content_fit(gtk::ContentFit::Contain);
-                picture.set_size_request(w, h);
-                self.percent_width(&picture, texture, run, None);
+                self.fit_image(&picture, texture, run, None);
                 if !alt.is_empty() {
                     picture.set_alternative_text(Some(alt));
                     picture.set_tooltip_text(Some(alt));
@@ -1492,6 +1492,8 @@ impl<'a> Builder<'a> {
                 let mut end = self.buffer.end_iter();
                 let anchor = self.buffer.create_child_anchor(&mut end);
                 self.view.add_child_at_anchor(&picture, &anchor);
+                let natural = (picture.width_request(), picture.height_request());
+                self.fit(&picture, natural, None, None);
                 self.diagrams.borrow_mut().push(picture);
                 self.insert("\n", &[]);
                 self.paragraph(start, ctx, 0, 12);
@@ -1530,21 +1532,16 @@ impl<'a> Builder<'a> {
                     }
                     return;
                 };
-                // 数式のブロックは中央に（幅は 640 px まで、比を保って縮める）
+                // 数式のブロックは中央に（幅は欄と 640 px まで、比を保って縮める）
                 self.lone_marker(ctx);
                 let (w, h, _) = formula_size(math, BODY);
-                let (shown_w, shown_h) = if w > MAX_IMAGE_WIDTH {
-                    (MAX_IMAGE_WIDTH, h * MAX_IMAGE_WIDTH / w.max(1))
-                } else {
-                    (w, h)
-                };
                 let scale = self.view.scale_factor().max(2);
                 let picture = gtk::Picture::for_paintable(&formula::Formula::new(
                     &math.svg, w, h, scale, &self.view,
                 ));
                 picture.set_can_shrink(true);
                 picture.set_content_fit(gtk::ContentFit::Contain);
-                picture.set_size_request(shown_w, shown_h);
+                self.fit(&picture, (w, h), None, None);
                 picture.set_alternative_text(Some(text));
                 picture.set_tooltip_text(Some(text));
                 let start = self.offset();
@@ -1793,24 +1790,44 @@ impl<'a> Builder<'a> {
         self.paragraph(start, ctx, 0, 10);
     }
 
-    /// 幅を割合で決めた絵（HTML の `width="50%"`）なら、欄の幅（表のマスの中なら、欄の幅の `share` の分）に合わせる
-    /// ように覚えておく（大きさは `fit_tables` で決める）。
-    fn percent_width(
+    /// 画像を欄の幅に収める。幅が割合（HTML の `width="50%"`）なら、欄の幅（表のマスの中なら、欄の幅の `share` の
+    /// 分）のその割合に。
+    fn fit_image(
         &self,
         picture: &gtk::Picture,
         texture: &gdk::Texture,
         run: &Run,
         share: Option<f64>,
     ) {
-        let Some(percent) = run.width_percent else {
-            return;
-        };
-        let size = PercentSize {
+        match run.width_percent {
+            Some(percent) => self.fit(
+                picture,
+                (texture.width(), texture.height()),
+                Some((percent, run.height)),
+                share,
+            ),
+            None => self.fit(
+                picture,
+                image_size(texture, run.width, run.height),
+                None,
+                share,
+            ),
+        }
+    }
+
+    /// 絵 `picture`（大きさは `natural`）を欄の幅に収め、幅が変わったら決め直すように覚えておく（`fit_to_width`）。
+    fn fit(
+        &self,
+        picture: &gtk::Picture,
+        natural: (i32, i32),
+        percent: Option<(u32, Option<u32>)>,
+        share: Option<f64>,
+    ) {
+        let size = FitSize {
             margin: self.margin.get(),
             share,
             percent,
-            height: run.height,
-            natural: (texture.width(), texture.height()),
+            natural,
         };
         let width = self.view.width();
         let (w, h) = size.at(if width > 0 {
@@ -1819,7 +1836,7 @@ impl<'a> Builder<'a> {
             MAX_IMAGE_WIDTH + 50
         });
         picture.set_size_request(w, h);
-        self.percent.borrow_mut().push((picture.clone(), size));
+        self.pictures.borrow_mut().push((picture.clone(), size));
     }
 
     /// 表のマス: 文字はラベル（Pango のマークアップ）、画像はこのコミットの中で読めたものなら絵。改行で行を分ける。
@@ -1886,15 +1903,10 @@ impl<'a> Builder<'a> {
                         if !text.is_empty() {
                             row.append(&label(&std::mem::take(&mut text)));
                         }
-                        let (w, h) = image_size(texture, run.width, run.height);
                         let picture = gtk::Picture::for_paintable(texture);
                         picture.set_can_shrink(true);
                         picture.set_content_fit(gtk::ContentFit::Contain);
-                        picture.set_size_request(
-                            w.min(MAX_IMAGE_WIDTH),
-                            h * w.min(MAX_IMAGE_WIDTH) / w.max(1),
-                        );
-                        self.percent_width(&picture, texture, run, Some(share));
+                        self.fit_image(&picture, texture, run, Some(share));
                         picture.set_valign(gtk::Align::Center);
                         if !run.text.is_empty() {
                             picture.set_tooltip_text(Some(&run.text));
@@ -2004,6 +2016,41 @@ fn markup(runs: &[Run], head: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_fit_the_pane() {
+        let size = |margin, share, percent, natural| FitSize {
+            margin,
+            share,
+            percent,
+            natural,
+        };
+        let plain = size(0, None, None, (800, 400));
+        // 広い欄では 640 px まで、狭い欄では左右の余白を除いた幅まで（比は保つ）。
+        assert_eq!(plain.at(1000), (640, 320));
+        assert_eq!(plain.at(450), (400, 200));
+        // 収まる絵は大きくしない。
+        assert_eq!(size(0, None, None, (100, 50)).at(450), (100, 50));
+        // 段落の下げの分だけ狭い。
+        assert_eq!(size(100, None, None, (800, 400)).at(450), (300, 150));
+        // 表のマスの中も、欄の幅まで。
+        assert_eq!(size(0, Some(0.5), None, (800, 400)).at(468), (400, 200));
+        // 割合の幅は、欄（マスの中ならマス）の幅に対して。
+        assert_eq!(
+            size(0, None, Some((50, None)), (800, 400)).at(450),
+            (200, 100)
+        );
+        assert_eq!(
+            size(0, None, Some((50, Some(30))), (800, 400)).at(450),
+            (200, 30)
+        );
+        assert_eq!(
+            size(0, Some(0.5), Some((100, None)), (800, 400)).at(450),
+            (182, 91)
+        );
+        // 欄がまだ狭すぎても、大きさは 0 にならない。
+        assert_eq!(plain.at(10), (1, 1));
+    }
 
     #[test]
     fn resolves_links_from_the_markdown_file() {
