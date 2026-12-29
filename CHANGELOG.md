@@ -29,6 +29,8 @@ becomes the GitHub Release notes.
 - macOS, Linux: Forget Per-Repository Permissions in Settings > AI says when it is done.
 - macOS, Linux, Windows: A submodule's menu says Update with Options… instead of a second Update.
 - macOS, Linux, Windows: Editing commits on History, Apply Changes can't be pressed while there is nothing to change.
+- Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
+  colors, in light and dark.
 
 ### [0.4.3] - 2026-12-25
 
@@ -1836,6 +1838,8 @@ First release.
 - A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with
   Options….
 - Branch to Follow… says what an empty field means: the remote's default branch.
+- Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
+  colors, in light and dark.
 
 ### [0.3.2] - 2026-12-19
 

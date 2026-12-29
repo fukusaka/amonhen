@@ -53,6 +53,8 @@ pub trait TimeZone: Send + Sync {
 #[derive(Clone, Default)]
 pub struct RenderOptions {
     pub measurer: Option<Rc<dyn TextMeasurer>>,
+    /// 系列の色の上の文字を `--pele-series-ink-*` の色で書くか（pele にはない）。変数がなければ pele と同じ地の色。
+    pub series_ink: bool,
     /// ラベルを測る書体。ページが --pele-font・--pele-font-mono を決めないときは、この書体で描く。
     pub font_family: Option<String>,
     pub font_family_mono: Option<String>,

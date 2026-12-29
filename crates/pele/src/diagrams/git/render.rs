@@ -10,7 +10,7 @@ use crate::errors::Result;
 use crate::js;
 use crate::preprocess::Config;
 use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::palette::series_ink_fill;
+use crate::svg::palette::series_label_fill;
 use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::{ROUNDED, series_color};
 use crate::text::label::{Label, layout_label};
@@ -366,7 +366,7 @@ fn draw(model: &GitModel, config: &Config, options: &RenderOptions, direction: &
             ));
             if !name.lines.is_empty() {
                 b.grow(cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0);
-                let ink = series_ink_fill(i as i64);
+                let ink = series_label_fill(i as i64);
                 let ink = if ink.is_empty() {
                     " fill=\"var(--_bg)\"".to_string()
                 } else {

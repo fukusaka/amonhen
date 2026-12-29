@@ -8,7 +8,7 @@ use crate::errors::Result;
 use crate::js;
 use crate::preprocess::Config;
 use crate::svg::builder::{esc_text, label_svg, num};
-use crate::svg::palette::series_ink_fill;
+use crate::svg::palette::series_label_fill;
 use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::series_color;
 use crate::text::label::{Label, layout_label};
@@ -283,7 +283,7 @@ fn draw(
                 "<text x=\"{}\" y=\"{}\"{}>{text}</text>",
                 num(fdlibm::sin(mid) * r),
                 num(-fdlibm::cos(mid) * r + small * 0.35),
-                series_ink_fill(index as i64)
+                series_label_fill(index as i64)
             ));
         }
         angle = end;

@@ -364,6 +364,7 @@ fn draw_mermaid(text: &str, zone: Option<Arc<dyn TimeZone>>) -> Option<Drawn> {
         .spawn(move || {
             let options = amonhen_pele::RenderOptions {
                 time_zone: zone,
+                series_ink: true,
                 ..Default::default()
             };
             amonhen_pele::render_with(&source, &options).map(|r| r.svg)
@@ -707,6 +708,7 @@ pub fn palette(scheme: Scheme, dark: bool, theme: &ThemeColors) -> Vec<(String, 
             for (i, name) in SERIES.iter().enumerate() {
                 out.push((format!("--pele-series-{}", i + 1), kind(name)));
             }
+            add_series_inks(&mut out);
             out
         }
     }
@@ -742,7 +744,47 @@ fn from_mermaid(vars: &[(&'static str, String)]) -> Vec<(String, String)> {
         }
     }
     out.push(("--pele-fg-on-dark".to_owned(), "#ffffff".to_owned()));
+    add_series_inks(&mut out);
     out
+}
+
+/// 系列の色の上の文字に要るコントラスト（WCAG の AA）。
+const READABLE: f64 = 4.5;
+
+/// 系列の色ごとに、その上の文字の色（`--pele-series-ink-*`）を足す。pele と同じ地の色で読めればそのまま、読めなければ
+/// 地の色と文字の色のうち読みやすいほう（Mermaid の Dark は扇形も地も暗い）。
+fn add_series_inks(vars: &mut Vec<(String, String)>) {
+    let get = |key: &str| vars.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let (Some(ground), Some(text)) = (get("--pele-bg"), get("--pele-fg")) else {
+        return;
+    };
+    let inks: Vec<_> = (1..=8)
+        .filter_map(|i| {
+            let series = get(&format!("--pele-series-{i}"))?;
+            let on_ground = contrast(&ground, &series)?;
+            let use_text = on_ground < READABLE && contrast(&text, &series)? > on_ground;
+            let ink = if use_text { &text } else { &ground };
+            Some((format!("--pele-series-ink-{i}"), ink.clone()))
+        })
+        .collect();
+    vars.extend(inks);
+}
+
+/// 2 つの色のコントラスト比（WCAG、1〜21）。読めない色なら `None`。
+fn contrast(a: &str, b: &str) -> Option<f64> {
+    let luminance = |color: &str| {
+        let [r, g, b] = rgb(color)?.map(|c| {
+            let c = f64::from(c) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        Some(0.2126 * r + 0.7152 * g + 0.0722 * b)
+    };
+    let (a, b) = (luminance(a)?, luminance(b)?);
+    Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
 }
 
 /// `#rrggbbaa` を `base` に重ねた `#rrggbb`（不透明ならそのまま）。
@@ -1425,5 +1467,75 @@ mod tests {
             pele("Unknown thing.", ErrorCode::Semantic),
             "Unknown thing."
         );
+    }
+
+    #[test]
+    fn series_inks_are_readable_on_every_mermaid_theme() {
+        for dark in [false, true] {
+            for scheme in Scheme::all() {
+                let vars: HashMap<_, _> = palette(scheme, dark, &theme()).into_iter().collect();
+                for i in 1..=8 {
+                    let Some(series) = vars.get(&format!("--pele-series-{i}")) else {
+                        continue;
+                    };
+                    let ink = &vars[&format!("--pele-series-ink-{i}")];
+                    let got = contrast(ink, series).unwrap();
+                    let best = ["--pele-bg", "--pele-fg"]
+                        .map(|k| contrast(&vars[k], series).unwrap())
+                        .into_iter()
+                        .fold(0.0, f64::max);
+                    assert!(
+                        got >= READABLE.min(best),
+                        "{scheme:?} {i}: {ink} on {series}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "diagrams")]
+    #[test]
+    fn labels_on_series_colors_are_readable() {
+        // (図, 系列の色の上の文字, その系列)
+        for (source, word, series) in [
+            ("pie\n  \"A\" : 60\n  \"B\" : 40\n", "60%", 1),
+            ("gitGraph\n  commit\n  branch dev\n  commit\n", "dev", 2),
+            ("timeline\n  section One\n    2001 : a\n", "One", 1),
+            ("treemap-beta\n\"Root\"\n  \"Leaf\": 10\n", "Leaf", 1),
+        ] {
+            let Some(Drawn::Svg(svg, None)) = draw("mermaid", source) else {
+                panic!("not drawn: {source}");
+            };
+            let fill = |scheme, dark| {
+                let vars = palette(scheme, dark, &theme());
+                let colored = colorize(&svg, &vars, true).unwrap();
+                let label = colored
+                    .split("<text")
+                    .find(|t| t.contains(&format!(">{word}<")))
+                    .unwrap_or_else(|| panic!("no {word}: {colored}"))
+                    .to_owned();
+                (label, vars.into_iter().collect::<HashMap<_, _>>())
+            };
+            for dark in [false, true] {
+                let (label, vars) = fill(Scheme::Mermaid(None), dark);
+                let ink = &vars[&format!("--pele-series-ink-{series}")];
+                assert_eq!(ink, &vars["--pele-fg"]);
+                assert!(label.contains(&format!("fill=\"{ink}\"")), "{label}");
+            }
+            // 系列の色を決めない配色では、pele と同じ地の色
+            let (label, _) = fill(Scheme::Pele, true);
+            assert!(label.contains("fill=\"#1e1e1e\""), "{label}");
+        }
+    }
+
+    #[cfg(feature = "diagrams")]
+    #[test]
+    fn treemap_headings_keep_the_text_color() {
+        let source = "treemap-beta\n\"Root\"\n  \"Leaf\": 10\n";
+        let Some(Drawn::Svg(svg, None)) = draw("mermaid", source) else {
+            panic!("not drawn");
+        };
+        let heading = svg.split("<text").find(|t| t.contains(">Root<")).unwrap();
+        assert!(!heading.contains("series-ink"), "{heading}");
     }
 }

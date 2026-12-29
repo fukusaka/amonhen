@@ -10,7 +10,7 @@ use crate::js;
 use crate::preprocess::Config;
 use crate::svg::builder::{esc, esc_text, label_svg, num};
 use crate::svg::ink::ink_fill;
-use crate::svg::palette::series_ink_fill;
+use crate::svg::palette::{series_ink_fill, series_label_fill};
 use crate::svg::root::{Accessible, svg_document};
 use crate::svg::theme::{class_names, resolve_style, rounded, series_color, sets_fill};
 use crate::text::entities::decode_entities;
@@ -192,8 +192,11 @@ pub fn render_treemap(
             (if st.bold { style::BOLD } else { 0 }) | (if st.italic { style::ITALIC } else { 0 });
         let ink = if sets_fill(&st.shape) {
             ink_fill(&st.shape, &st.text, None)
-        } else {
+        } else if node.children.is_some() {
+            // 見出しの地は系列の色を薄くしたもの
             series_ink_fill(b.series as i64)
+        } else {
+            series_label_fill(b.series as i64)
         };
         let classes = class_names(node.class_selector.as_deref().unwrap_or(""));
 

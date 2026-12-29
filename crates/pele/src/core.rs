@@ -195,7 +195,9 @@ pub fn render_with(text: &str, options: &RenderOptions) -> Result<RenderResult> 
         None
     };
     let mut rendered = tag_errors(&found, || {
-        with_palette(palette(found.type_, &config), || {
+        let mut colors = palette(found.type_, &config);
+        colors.series_ink = options.series_ink;
+        with_palette(colors, || {
             with_math(math, || {
                 with_icons(icons, || (diagram.render)(model.as_ref(), &config, &opts))
             })
