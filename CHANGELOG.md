@@ -9,6 +9,12 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Changed
+
+- macOS: Create Pull Request… is a resizable sheet that lists the commits, starts the title and body from them and the
+  repository's template, picks the base from a searchable list (starting at the branch this one is stacked on), previews
+  the Markdown, and keeps what you typed as a draft. ✨ has the AI write the title and body.
+
 #### Fixed
 
 - macOS: Settings > Git > Programs is no longer cut off at the left and right of the window.

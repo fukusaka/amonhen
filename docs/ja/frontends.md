@@ -418,7 +418,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | --- |
 | `gh` を通す GitHub | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: エンジンが SSH 先の gh を動かす。ログインはその gh に任せる。gh がなければ GitHub の機能は出ない。 |
 | Pull Requests（CI・draft・レビュー、checkout・開く・URL のコピー） | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: サイドバーの Workspace の下に、draft と CI の印、2 行目に作者・ブランチ・レビュー。押すと History でそのブランチを選び、長押しのメニューでブランチ名・URL のコピー、checkout（SSH 先で gh pr checkout）、ブラウザで開く。 |
-| Create Pull Request（base・draft） | ✓ | ✓ | ✓ | — | — | — | ✓ | macOS: base は打ち込む（最初は既定のブランチ）。fork からは元のリポジトリへ。<br>GTK4: base は打ち込む（最初は既定のブランチ）。fork からは元のリポジトリへ。<br>Windows: base は打ち込む（最初は既定のブランチ）。fork からは元のリポジトリへ。<br>iOS: 題・base・本文・Create as Draft のシート。先にブランチを publish か push する。fork からは元のリポジトリへ。 |
+| Create Pull Request（コミット・base を選ぶ・テンプレート・Preview・下書きを残す・✨） | ✓ | △ | △ | — | — | — | △ | macOS: 大きさを変えられるシート。base の初期値はこのブランチを積んだ先。fork からは元のリポジトリへ。<br>GTK4: 前の小さなシート: タイトルと本文はブランチの先頭のコミットから、base は打ち込む（最初は既定のブランチ）、Create as Draft。コミットの一覧・base を選ぶ・テンプレート・Preview・✨・下書きを残すはない。fork からは元のリポジトリへ。<br>Windows: 前の小さなシート（GTK4 と同じ）。fork からは元のリポジトリへ。<br>iOS: タイトル・打ち込む base・本文・Create as Draft のシート。先にブランチを publish か push する。コミットの一覧・base を選ぶ・テンプレート・Preview・✨・下書きを残すはない。fork からは元のリポジトリへ。 |
 | ブランチの状態のポップオーバー（CI・プルリクエスト） | ✓ | ✓ | ✓ | — | — | — | ✓ | Windows: 行の右端の印（取り込み済み・gone・上流との差）と、右クリックのメニューの先頭から開く。キーボードで開いたメニューからはダイアログ。<br>iOS: 行の右端の印と、長押しのメニューの Show Status から開く。 |
 | Open on GitHub | ✓ | ✓ | ✓ | — | — | — | ✓ | iOS: ブランチと GitHub のリモートの長押しのメニューに。 |
 | メッセージの `#123` のリンク | ✓ | ✓ | ✓ | — | — | — | ✓ |  |
