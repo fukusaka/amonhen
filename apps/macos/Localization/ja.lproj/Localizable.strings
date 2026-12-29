@@ -2596,6 +2596,7 @@
 "Create the pull request (⌘↩)" = "プルリクエストを作る（⌘↩）";
 "Suggest a title and body with AI" = "AI でタイトルと本文を提案";
 "Stop and go back to the text before" = "提案をやめて、前の文に戻す";
+"There are no commits to write the title and body from" = "タイトルと本文のもとにするコミットがありません";
 "AI: write the title and body from the commits, the diff and the template" = "AI: コミット・差分・テンプレートからタイトルと本文を書く";
 "default" = "既定";
 "this branch is stacked on it" = "このブランチを積んだ先";

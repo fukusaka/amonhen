@@ -626,7 +626,10 @@ final class PullRequestSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
         suggestButton.image = suggestTask != nil
             ? AppIcons.image(symbol: "stop.circle", label: L("Stop Suggesting"))
             : AppIcons.image(symbol: "sparkles", label: L("Suggest a title and body with AI"))
+        // もとにするコミットがなければ押せない（base より先にない、出す先を指すリモートがなくて分からない）。
+        suggestButton.isEnabled = suggestTask != nil || range.count > 0
         suggestButton.toolTip = suggestTask != nil ? L("Stop and go back to the text before")
+            : range.count == 0 ? L("There are no commits to write the title and body from")
             : L("AI: write the title and body from the commits, the diff and the template")
     }
 
