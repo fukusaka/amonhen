@@ -333,6 +333,22 @@ enum GitHub {
         return data.flatMap { try? JSONDecoder().decode(View.self, from: $0) }?.defaultBranchRef?.name
     }
 
+    /// `repo` のブランチの名前（手元にそのリポジトリを指すリモートがないときの、base の候補）。読めなければ空。
+    static func branches(_ repo: GitHubRepository) async -> [String] {
+        var args = ["api", "repos/\(repo.owner)/\(repo.name)/branches", "--paginate", "--jq", ".[].name"]
+        if repo.host != "github.com" { args += ["--hostname", repo.host] }
+        guard let data = try? await run(args) else { return [] }
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+
+    /// 最近マージしたプルリクエストのタイトルと本文（新しい順、5 件）。AI に書き方の手本として渡す。読めなければ空。
+    static func recentPullRequests(_ repo: GitHubRepository) async -> [(title: String, body: String)] {
+        struct Entry: Decodable { let title: String; let body: String? }
+        guard let data = try? await run(["pr", "list", "-R", repo.slug, "--state", "merged", "--limit", "5", "--json", "title,body"]),
+              let list = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
+        return list.map { ($0.title, $0.body ?? "") }
+    }
+
     /// `head` のブランチからプルリクエストを作り、その URL を返す。そのブランチを push してあること。
     static func createPullRequest(
         in dir: String?, repo: GitHubRepository, head: String, title: String, body: String, base: String, draft: Bool
@@ -456,65 +472,5 @@ enum GitHub {
     /// プルリクエストのブランチをチェックアウトする（なければ作る）。
     static func checkout(_ number: Int, in dir: String, repo: GitHubRepository) async throws {
         _ = try await run(["pr", "checkout", "\(number)", "-R", repo.slug], in: dir)
-    }
-}
-
-/// Repository > Create Pull Request… のシート。
-enum CreatePullRequestSheet {
-    /// `title`・`body` を初期値に、base と draft を選んでもらう。キャンセルなら nil。
-    static func ask(
-        in window: NSWindow, branch: String, title: String, body: String, base: String,
-        completion: @escaping ((title: String, body: String, base: String, draft: Bool)?) -> Void
-    ) {
-        let alert = NSAlert()
-        alert.messageText = L("Create Pull Request")
-        alert.informativeText = L("From %@", branch)
-        let create = alert.addButton(withTitle: L("Create"))
-        alert.addButton(withTitle: L("Cancel"))
-        let titleField = NSTextField(string: title)
-        titleField.placeholderString = L("Title")
-        let baseField = NSTextField(string: base)
-        baseField.placeholderString = "main"
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 160))
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        let bodyView = NSTextView(frame: scroll.bounds)
-        bodyView.isRichText = false
-        bodyView.font = .systemFont(ofSize: 12)
-        bodyView.isAutomaticQuoteSubstitutionEnabled = false
-        bodyView.autoresizingMask = [.width]
-        bodyView.string = body
-        scroll.documentView = bodyView
-        let draft = NSButton(checkboxWithTitle: L("Create as Draft"), target: nil, action: nil)
-        let grid = NSGridView(views: [
-            [NSTextField(labelWithString: L("Title")), titleField],
-            [NSTextField(labelWithString: "base"), baseField],
-            [NSTextField(labelWithString: L("Body")), scroll],
-            [NSGridCell.emptyContentView, draft],
-        ])
-        grid.column(at: 0).xPlacement = .trailing
-        grid.row(at: 2).yPlacement = .top
-        grid.rowSpacing = 8
-        grid.column(at: 1).width = 460
-        grid.frame = NSRect(x: 0, y: 0, width: 540, height: 260)
-        alert.accessoryView = grid
-        alert.window.initialFirstResponder = titleField
-        // 題と base が空の間は Create を押せない（押してもシートと打った文を黙って捨てないように）。
-        let trimmed = { (field: NSTextField) in field.stringValue.trimmingCharacters(in: .whitespaces) }
-        let update = { create.isEnabled = !trimmed(titleField).isEmpty && !trimmed(baseField).isEmpty }
-        update()
-        nonisolated(unsafe) let refresh = update
-        let observers = [titleField, baseField].map {
-            NotificationCenter.default.addObserver(forName: NSControl.textDidChangeNotification, object: $0, queue: .main) { _ in
-                MainActor.assumeIsolated { refresh() }
-            }
-        }
-        alert.beginSheetModal(for: window) { response in
-            observers.forEach(NotificationCenter.default.removeObserver)
-            let t = titleField.stringValue.trimmingCharacters(in: .whitespaces)
-            let b = baseField.stringValue.trimmingCharacters(in: .whitespaces)
-            guard response == .alertFirstButtonReturn, !t.isEmpty, !b.isEmpty else { return completion(nil) }
-            completion((t, bodyView.string, b, draft.state == .on))
-        }
     }
 }
