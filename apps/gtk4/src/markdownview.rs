@@ -595,7 +595,7 @@ struct Doc {
 
 /// 差分のプレビューの枠（左の太い線と薄い地）を描く TextView。枠は文字の位置（始まりと終わり）と変わり方。
 mod framed {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use amonhen_core::markdown::diff::Change;
     use gtk::subclass::prelude::*;
@@ -607,6 +607,10 @@ mod framed {
         #[derive(Default)]
         pub struct FramedText {
             pub frames: RefCell<Vec<(i32, i32, Change)>>,
+            /// 最後に答えた高さ。
+            pub measured: Cell<i32>,
+            /// 割り当ての後の確かめを待っているか。
+            pub checking: Cell<bool>,
         }
 
         #[glib::object_subclass]
@@ -617,7 +621,52 @@ mod framed {
         }
 
         impl ObjectImpl for FramedText {}
-        impl WidgetImpl for FramedText {}
+        impl WidgetImpl for FramedText {
+            /// 高さは文字の並びの高さと上下の余白だけ。GtkTextView は、埋め込んだ部品（図・画像・表）のうち一番高いものの
+            /// 高さをさらに足して答えるので、そのままだと中身の高さで場所を取る欄（`fit`）の下にその分の空きができる。
+            fn measure(
+                &self,
+                orientation: gtk::Orientation,
+                for_size: i32,
+            ) -> (i32, i32, i32, i32) {
+                let measured = self.parent_measure(orientation, for_size);
+                if orientation != gtk::Orientation::Vertical {
+                    return measured;
+                }
+                let content = self.content_height();
+                self.measured.set(content);
+                (content, content, measured.2, measured.3)
+            }
+
+            /// 埋め込んだ部品の大きさや折り返しが変わると、文字の並びの高さは割り当ての後（GTK が裏で並べ直してから）
+            /// 決まる。測ったときと違っていたら、もう一度測ってもらう。
+            fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+                self.parent_size_allocate(width, height, baseline);
+                if self.checking.replace(true) {
+                    return;
+                }
+                let weak = self.obj().downgrade();
+                // GTK の並べ直しは既定のアイドルより先に終わる。
+                glib::idle_add_local_once(move || {
+                    if let Some(text) = weak.upgrade() {
+                        let imp = text.imp();
+                        imp.checking.set(false);
+                        if imp.content_height() != imp.measured.get() {
+                            text.queue_resize();
+                        }
+                    }
+                });
+            }
+        }
+
+        impl FramedText {
+            /// 文字の並びの高さと上下の余白。
+            fn content_height(&self) -> i32 {
+                let text = self.obj();
+                let (y, height) = text.line_yrange(&text.buffer().end_iter());
+                y + height + text.top_margin() + text.bottom_margin()
+            }
+        }
 
         impl TextViewImpl for FramedText {
             fn snapshot_layer(&self, layer: gtk::TextViewLayer, snapshot: gtk::Snapshot) {
