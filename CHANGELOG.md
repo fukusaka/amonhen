@@ -31,6 +31,7 @@ becomes the GitHub Release notes.
 - macOS, Linux, Windows: Editing commits on History, Apply Changes can't be pressed while there is nothing to change.
 - Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
   colors, in light and dark.
+- Linux: Diagrams, images and formulas in a Markdown preview shrink to a narrow pane instead of being cut off.
 
 ### [0.4.3] - 2026-12-25
 
