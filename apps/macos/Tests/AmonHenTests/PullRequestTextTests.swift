@@ -86,6 +86,42 @@ struct PullRequestTextTests {
         #expect(PullRequestTemplates.initial(found) == nil)
     }
 
+    @Test func takesOnlyTheFilesEachHostingReadsAsText() {
+        // Gitea・Forgejo の雛形は `.md` だけ（`.yaml` は欄の定義、`.txt` は読まれない）。
+        let forms = PullRequestTemplates.find(list: tree([
+            ".gitea/pull_request_template.yaml", ".gitea/PULL_REQUEST_TEMPLATE.txt", ".forgejo/pull_request_template.yml",
+            ".forgejo/pull_request_template",
+        ]))
+        #expect(forms.isEmpty)
+        // Azure DevOps は `.md` と `.txt`。GitHub は拡張子なしも。
+        let found = PullRequestTemplates.find(list: tree([
+            ".vsts/pull_request_template.txt", ".vsts/pull_request_template/notes", "PULL_REQUEST_TEMPLATE",
+            ".github/PULL_REQUEST_TEMPLATE/form.yml",
+        ]))
+        #expect(found.map(\.path) == ["PULL_REQUEST_TEMPLATE", ".vsts/pull_request_template.txt"])
+        #expect(found.map(\.system) == [.gitHub, .azureDevOps])
+    }
+
+    @Test func findsAzureDevOpsBranchTemplatesInEveryPlaceAndInFolders() {
+        let found = PullRequestTemplates.find(list: tree([
+            "docs/pull_request_template.md", "docs/pull_request_template/extra.md",
+            "docs/pull_request_template/branches/feature.md",
+            "pull_request_template/branches/release/october.md", "pull_request_template/branches/release/october/week1.txt",
+            ".azuredevops/pull_request_template/branches/main.md",
+        ]))
+        // `docs/` と根の 1 つと追加のものは GitHub と同じファイルなので、GitHub のものとして 1 度だけ並ぶ。
+        #expect(found.filter { $0.system == .gitHub }.map(\.path) == [
+            "docs/pull_request_template.md", "docs/pull_request_template/extra.md",
+        ])
+        #expect(found.filter { $0.system == .azureDevOps }.map(\.path) == [
+            ".azuredevops/pull_request_template/branches/main.md",
+            "docs/pull_request_template/branches/feature.md",
+            "pull_request_template/branches/release/october.md",
+            "pull_request_template/branches/release/october/week1.txt",
+        ])
+        #expect(Set(found.map(\.path)).count == found.count)
+    }
+
     @Test func picksTheOnlyGitHubTemplateAndNothingWhenThereAreSeveral() {
         let one = PullRequestTemplates.find(list: tree([".github/PULL_REQUEST_TEMPLATE/feature.md"]))
         #expect(PullRequestTemplates.initial(one)?.path == ".github/PULL_REQUEST_TEMPLATE/feature.md")
