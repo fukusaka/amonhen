@@ -229,26 +229,25 @@ pub fn diagram_sample() -> View {
     }
 }
 
-/// Windows の字体（最初に図を描くときに 1 度だけ読む。千近い字体で 0.2 秒ほど）。
-fn fonts() -> Arc<usvg::fontdb::Database> {
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        })
-        .clone()
+/// Windows の字体（最初に字のある SVG を描くときに 1 度だけ読む。千近い字体で 0.2 秒ほど）。
+fn fonts() -> &'static usvg::FontdbResolver {
+    static FONTS: OnceLock<usvg::FontdbResolver> = OnceLock::new();
+    FONTS.get_or_init(usvg::FontdbResolver::system)
+}
+
+/// SVG を読む（字は Windows の字体で組む）。
+fn parse_svg(data: &[u8]) -> Option<usvg::Tree> {
+    let resolvers = usvg::Resolvers {
+        font: fonts(),
+        ..Default::default()
+    };
+    usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers).ok()
 }
 
 /// 色を当てた図の SVG を、見せる大きさの 2 倍の画素で絵にする（高い解像度の画面でもぼやけないよう。GTK4 版と
 /// 同じ）。欄より広い図は欄の幅に縮めて見せる。裏のスレッドで呼ぶ。
 fn render_diagram(svg: &str) -> Option<DiagramPicture> {
-    let options = usvg::Options {
-        fontdb: fonts(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &options).ok()?;
+    let tree = parse_svg(svg.as_bytes())?;
     let size = tree.size();
     let shown = (size.width().min(TEXT_WIDTH), 0.0);
     let shown = (shown.0, size.height() * shown.0 / size.width().max(1.0));
@@ -441,11 +440,7 @@ fn math_png(
         return Some((png, w, h, depth));
     }
     let colored = amonhen_core::math::colorize(&math.svg, &fg)?;
-    let options = usvg::Options {
-        fontdb: fonts(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(colored.as_bytes(), &options).ok()?;
+    let tree = parse_svg(colored.as_bytes())?;
     let scale = (2.0 * w / f64::from(tree.size().width()).max(0.0001)) as f32;
     let mut pixmap = tiny_skia::Pixmap::new(
         (2.0 * w).ceil().max(1.0) as u32,
@@ -695,11 +690,7 @@ pub fn load_images(
 
 /// SVG を `scale` 倍の画素で絵にする（大きさは SVG の大きさ）。
 fn render_svg(data: &[u8], scale: f32) -> Option<MdImage> {
-    let options = usvg::Options {
-        fontdb: fonts(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(data, &options).ok()?;
+    let tree = parse_svg(data)?;
     let size = tree.size();
     // 大きすぎる絵は、幅の上限の 2 倍の画素までに収める。
     let scale = scale
