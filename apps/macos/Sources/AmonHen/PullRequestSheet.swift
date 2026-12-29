@@ -272,7 +272,11 @@ final class PullRequestSheet: NSObject, NSTableViewDataSource, NSTableViewDelega
     private func buildCommits() -> NSView {
         commitsLabel.font = .boldSystemFont(ofSize: NSFont.smallSystemFontSize)
         commitsLabel.textColor = .secondaryLabelColor
-        commitsLabel.lineBreakMode = .byTruncatingTail
+        // 長い見出し（コミットが分からないわけ）は 2 行まで折り返す。列の幅は見出しに合わせて広げない。
+        commitsLabel.lineBreakMode = .byWordWrapping
+        commitsLabel.maximumNumberOfLines = 2
+        commitsLabel.cell?.truncatesLastVisibleLine = true
+        commitsLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
         table.addTableColumn(NSTableColumn(identifier: .init("commit")))
         table.headerView = nil
