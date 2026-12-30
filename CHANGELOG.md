@@ -36,6 +36,7 @@ becomes the GitHub Release notes.
 - macOS, Linux, Windows: A submodule's menu says Update with Options… instead of a second Update.
 - macOS, Linux, Windows: Editing commits on History, Apply Changes can't be pressed while there is nothing to change.
 - iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
+- iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
 - Linux: On History, a Markdown preview with diagrams or images no longer leaves a large empty space below it.
 - Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
   colors, in light and dark.

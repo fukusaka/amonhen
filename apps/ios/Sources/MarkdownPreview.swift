@@ -422,19 +422,8 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
             if let src = run.image(dark: dark) {
                 if run.imageDark != nil || run.imageLight != nil { hasColoredPictures = true }
                 if let picture = loadImage(src) {
-                    let attachment = NSTextAttachment(image: picture)
-                    var bounds = CGSize(width: picture.size.width, height: picture.size.height)
-                    if let w = run.width, let h = run.height {
-                        bounds = CGSize(width: w, height: h)
-                    } else if let w = run.width, picture.size.width > 0 {
-                        bounds = CGSize(width: CGFloat(w), height: CGFloat(w) * picture.size.height / picture.size.width)
-                    } else if let h = run.height, picture.size.height > 0 {
-                        bounds = CGSize(width: CGFloat(h) * picture.size.width / picture.size.height, height: CGFloat(h))
-                    }
-                    // 列より広い絵は縮める（列の幅は後で決まるので、画面の幅で抑える）。
-                    let limit = max(200, (window?.windowScene?.screen.bounds.width ?? 800) - 80)
-                    if bounds.width > limit { bounds = CGSize(width: limit, height: bounds.height * limit / bounds.width) }
-                    attachment.bounds = CGRect(origin: .zero, size: bounds)
+                    let attachment = FittingAttachment(
+                        image: picture, width: run.width, height: run.height, widthPercent: run.widthPercent)
                     let piece = NSMutableAttributedString(attachment: attachment)
                     if let link = run.link { piece.addAttribute(.link, value: link, range: NSRange(location: 0, length: piece.length)) }
                     out.append(piece)
@@ -666,6 +655,58 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
     func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
         guard case let .link(url) = textItem.content else { return defaultAction }
         return url.scheme == nil ? nil : defaultAction
+    }
+}
+
+/// 列の幅に縮む画像（macOS の FittingAttachment と同じ）。
+private final class FittingAttachment: NSTextAttachment {
+    private let natural: CGSize
+    /// 幅の割合（HTML の `width="50%"`）。基準は列（表のマスの中ならマス）の幅。
+    private let percent: CGFloat?
+    private let fixedHeight: CGFloat?
+
+    /// `width`・`height`（HTML の大きさ、pt）があればその大きさで（片方だけなら比を保つ）。
+    init(image: UIImage, width: Int?, height: Int?, widthPercent: Int?) {
+        let size = image.size
+        percent = widthPercent.map { CGFloat($0) / 100 }
+        fixedHeight = height.map { CGFloat($0) }
+        natural = switch (width, height) {
+        case let (w?, h?): CGSize(width: w, height: h)
+        case let (w?, nil): CGSize(width: CGFloat(w), height: size.width > 0 ? size.height * CGFloat(w) / size.width : size.height)
+        case let (nil, h?): CGSize(width: size.height > 0 ? size.width * CGFloat(h) / size.height : size.width, height: CGFloat(h))
+        case (nil, nil): size
+        }
+        super.init(data: nil, ofType: nil)
+        self.image = image
+        bounds = CGRect(origin: .zero, size: natural)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// 幅 `width` に収めた大きさ。
+    private func fitting(_ width: CGFloat) -> CGRect {
+        var size = natural
+        // 幅が決まる前（測るときの限りない幅）には割合を使えない。
+        if let percent, width < 100_000 {
+            let w = (width * percent).rounded()
+            let picture = image?.size ?? natural
+            size = CGSize(width: w, height: fixedHeight ?? (picture.width > 0 ? picture.height * w / picture.width : picture.height))
+        }
+        if width > 0, size.width > width { size = CGSize(width: width, height: size.height * width / size.width) }
+        return CGRect(origin: .zero, size: size)
+    }
+
+    /// TextKit 2（UITextView）。
+    override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: any NSTextLocation,
+                                   textContainer: NSTextContainer?, proposedLineFragment: CGRect, position: CGPoint) -> CGRect {
+        fitting(proposedLineFragment.width)
+    }
+
+    /// TextKit 1（UILabel）。
+    override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect,
+                                   glyphPosition position: CGPoint, characterIndex charIndex: Int) -> CGRect {
+        fitting(lineFrag.width)
     }
 }
 
