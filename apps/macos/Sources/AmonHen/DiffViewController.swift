@@ -238,6 +238,8 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
     func panelsResized() {
         rebuildExtra()
         positionPanels()
+        // 欄の並べ直し（layout）の途中に呼ばれると、ここで描いた行は画面に出ないことがあるので、次の回でも描き直す。
+        DispatchQueue.main.async { [weak self] in self?.redraw() }
     }
 
     /// 欄を置く。`deferred` は、まだ作っていない欄（ファイルの番号 → 作ったときの高さ）。見える所の近くに来たら
