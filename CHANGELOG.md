@@ -9,6 +9,23 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Fixed
+
+- iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
+- iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
+
+### [0.5.0] - 2026-12-30
+
+On macOS, a Markdown preview has a table of contents you can keep open, and Create Pull Request… is a larger sheet that
+lists the commits, previews the Markdown and keeps a draft. Many small display problems on macOS are fixed, and Markdown
+previews on Linux fit a narrow pane.
+
+#### Added
+
+- macOS: A Markdown preview has a table of contents: a strip at its top right marks the heading being read, and
+  pointing at it lists the headings to go to. Pin keeps the list open, over the text (Settings > Theme
+  has its transparency and blur) or beside it. Links to a heading in the same file (`#install`) work too.
+
 #### Changed
 
 - macOS: Create Pull Request… is a resizable sheet that lists the commits, starts the title and body from them and the
@@ -17,8 +34,11 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- macOS: Resting the pointer at the window's right edge no longer opens an empty AI column.
 - macOS: Settings > Git > Programs is no longer cut off at the left and right of the window.
 - macOS: Settings > Git is always tall enough to show its whole list of pages, down to iPhone & iPad.
+- macOS: On History, the files below a Markdown preview are no longer drawn over it until you scroll.
+- macOS: On History, opening a `<details>` in a Markdown preview makes the preview taller instead of cutting it off.
 - macOS: Confirmations say whether you can Undo, their buttons repeat the title, and buttons that open a sheet end in
   "…". Removing a paired device and replacing a finished conflict resolution are marked as irreversible.
 - macOS: Adding an SSH host and running a command in each submodule wait until the required field is filled in.
@@ -35,8 +55,6 @@ becomes the GitHub Release notes.
 - macOS, Linux: Forget Per-Repository Permissions in Settings > AI says when it is done.
 - macOS, Linux, Windows: A submodule's menu says Update with Options… instead of a second Update.
 - macOS, Linux, Windows: Editing commits on History, Apply Changes can't be pressed while there is nothing to change.
-- iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
-- iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
 - Linux: On History, a Markdown preview with diagrams or images no longer leaves a large empty space below it.
 - Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
   colors, in light and dark.

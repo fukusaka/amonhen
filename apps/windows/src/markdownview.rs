@@ -1005,7 +1005,9 @@ fn blocks(list: &[Block], pictures: &Pictures) -> View {
 
 fn block(b: &Block, pictures: &Pictures) -> View {
     match b {
-        Block::Heading { level, runs, align } => {
+        Block::Heading {
+            level, runs, align, ..
+        } => {
             let size = HEADINGS[(*level as usize).clamp(1, 6) - 1];
             let heading = paragraph(runs, size, true, *align, pictures);
             // 大きな見出しは、下に細い線（GitHub と同じ）。

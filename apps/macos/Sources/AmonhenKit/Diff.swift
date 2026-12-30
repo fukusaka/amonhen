@@ -813,8 +813,9 @@ public indirect enum MarkdownBlock: Decodable, Sendable {
         public let blocks: [MarkdownBlock]
     }
 
-    /// 見出し・段落。`align` は HTML の `align`（left・center・right。なければ nil）。
-    case heading(level: Int, runs: [Run], align: String?)
+    /// 見出し・段落。`align` は HTML の `align`（left・center・right。なければ nil）。`anchor` は見出しへのリンクの先と
+    /// しての名前（`#install` の install。差分のプレビューの消した見出しは nil）。
+    case heading(level: Int, runs: [Run], align: String?, anchor: String?)
     case paragraph(runs: [Run], align: String?)
     case code(language: String, text: String)
     /// 図（` ```mermaid ` など）。`svg` は色を CSS の変数のままにした絵（描くときに `colorizeDiagram` で配色を当てる）。
@@ -835,7 +836,7 @@ public indirect enum MarkdownBlock: Decodable, Sendable {
 
     enum Key: String, CodingKey {
         case kind, level, runs, language, text, alert, blocks, start, items, aligns, head, rows, label, svg, config, note, error
-        case align, summary, open, columns, cells
+        case align, anchor, summary, open, columns, cells
     }
 
     public init(from decoder: any Decoder) throws {
@@ -844,7 +845,8 @@ public indirect enum MarkdownBlock: Decodable, Sendable {
         case "heading":
             self = .heading(
                 level: try c.decode(Int.self, forKey: .level), runs: try c.decode([Run].self, forKey: .runs),
-                align: try c.decodeIfPresent(String.self, forKey: .align))
+                align: try c.decodeIfPresent(String.self, forKey: .align),
+                anchor: try c.decodeIfPresent(String.self, forKey: .anchor))
         case "paragraph":
             self = .paragraph(runs: try c.decode([Run].self, forKey: .runs), align: try c.decodeIfPresent(String.self, forKey: .align))
         case "code": self = .code(language: try c.decode(String.self, forKey: .language), text: try c.decode(String.self, forKey: .text))

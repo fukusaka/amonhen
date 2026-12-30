@@ -7,6 +7,7 @@ import CAmonhen
 /// 押すとブラウザで開く（リポジトリの中のファイルへのリンクは、そのファイルを開く）。HTML の `<details>` は、
 /// 見出しを押すと開く・閉じる（組み直す）。`<picture>` は外観に合う画像を出し、外観が変わったら組み直す。数式
 /// （```` ```math ````・`$$…$$`・`$…$`）はコアが描いた SVG を、文字の色を当てて絵にする（文中の式は基線にそろえる）。
+/// 見出しへは、右端の目次の目盛り（`MarkdownOutlineRail`）と文書の中の `#名前` のリンクから飛ぶ。
 /// ⌘F で、見えている文字（`<kbd>` の文字も）を探す。帯は差分・ファイルの検索と同じ形。絵と閉じた `<details>` の中は探さない。
 final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
     private let scroll = MarkdownScrollView()
@@ -33,6 +34,14 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
     private let image: (String) -> NSImage?
     /// 読んだ画像（組み直すたびに読み直さない。読めなかったものは nil）。
     private var images: [String: NSImage?] = [:]
+    /// 見出し（文書の順。閉じた `<details>` の中のものも含む）。
+    let headings: [MarkdownHeading]
+    /// 組み立てた文字の中の、見出しの範囲（見出しの番号から。閉じた `<details>` の中のものはない）。
+    private var headingRanges: [Int: NSRange] = [:]
+    /// `fitsContent` のとき: この欄の上から `y` の所が一番上に来るように、外をスクロールする。
+    var onScroll: ((CGFloat) -> Void)?
+    /// `fitsContent` のとき: `<details>` を開け閉めして中身の高さが変わった（欄の高さを合わせ直す）。
+    var onHeightChange: (() -> Void)?
     /// 開いている `<details>`（文書の中の順の番号）。
     private var openDetails: Set<Int>
     /// 組み立てたときの外観（暗いか）。
@@ -64,6 +73,7 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         self.blocks = blocks
         self.marks = marks
         self.image = image
+        headings = MarkdownHeading.list(blocks, marks: marks)
         openDetails = MarkdownBuilder.initiallyOpen(blocks)
         // 表（NSTextTable）は TextKit 1 で描く。`<kbd>` の札は自前の NSLayoutManager が描く。
         let layoutManager = KeyCapLayoutManager()
@@ -95,11 +105,15 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         rebuild()
         // 図の配色・構文の色のテーマを変えたら描き直す（図は描くときに色を当てる）。
         NotificationCenter.default.addObserver(self, selector: #selector(themeChanged), name: .syntaxThemeChanged, object: nil)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(boundsScrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    @objc private func boundsScrolled() { scrolled() }
     @objc private func themeChanged() { text.needsDisplay = true }
 
     private var dark: Bool { effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
@@ -119,6 +133,10 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         }
         let origin = scroll.contentView.bounds.origin
         text.textStorage?.setAttributedString(builder.out)
+        headingRanges = [:]
+        builder.out.enumerateAttribute(.amonhenHeading, in: NSRange(location: 0, length: builder.out.length)) { value, range, _ in
+            if let index = value as? Int { headingRanges[index] = range }
+        }
         fittedWidth = 0
         fitAttachments()
         scroll.contentView.scroll(to: origin)
@@ -129,6 +147,7 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
 
     /// 幅 `width` で組んだときの中身の高さ（`fitsContent` の欄の高さ）。
     func contentHeight(width: CGFloat) -> CGFloat {
+        let width = textWidth(width)
         text.frame.size.width = width
         fitAttachments()
         guard let manager = text.layoutManager, let container = text.textContainer else { return 0 }
@@ -151,6 +170,227 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         }
     }
 
+    // MARK: - 見出しへ飛ぶ
+
+    /// 見出しを一番上に出したときの、見出しの上の空き。
+    private static let headingMargin: CGFloat = 12
+    /// 見出しがここまで上に来たら、その見出しを読んでいるとみなす（文書の頭の余白の下の見出しも含む）。
+    private static let readingLine: CGFloat = 24
+
+    /// 見出しの文字の上端（この欄の文字の座標）。閉じた `<details>` の中なら nil。
+    private func top(of heading: MarkdownHeading) -> CGFloat? {
+        guard let range = headingRanges[heading.index], let manager = text.layoutManager, let container = text.textContainer
+        else { return nil }
+        let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        return manager.boundingRect(forGlyphRange: glyphs, in: container).minY + text.textContainerOrigin.y
+    }
+
+    /// この欄の、見えている範囲（`visibleRect` は、欄の外まで含むことがある）。
+    private var visibleArea: NSRect { visibleRect.intersection(bounds) }
+
+    /// 見えている範囲の上端の、文書の先頭からの位置。`fitsContent` で見えていなければ nil。
+    private var visibleTop: CGFloat? {
+        guard fitsContent else { return scrollPosition.y }
+        let visible = visibleArea
+        return visible.isEmpty ? nil : bounds.maxY - visible.maxY
+    }
+
+    /// 飛んだ見出しと、飛んだ後の位置。最後の方の見出しは一番上まで来ないことがあるので、動かすまでは、飛んだ見出しを
+    /// 読んでいるとみなす。
+    private var jumped: (heading: Int, top: CGFloat)?
+
+    /// 今読んでいる見出し（見えている範囲の上端の文字より前の、最後のもの）の、`headings` の中の位置。最初の見出しより
+    /// 前を読んでいるなら nil。
+    var currentHeading: Int? {
+        guard let top = visibleTop, let manager = text.layoutManager, let container = text.textContainer, manager.numberOfGlyphs > 0
+        else { return nil }
+        if let jumped, abs(jumped.top - top) < 1 { return jumped.heading }
+        // 上端の文字だけを引く（すべての見出しの位置を求めると、長い文書では最後まで並べることになる）。
+        let origin = text.textContainerOrigin
+        let glyph = manager.glyphIndex(for: NSPoint(x: container.size.width, y: top + Self.readingLine - origin.y), in: container)
+        let character = manager.characterIndexForGlyph(at: glyph)
+        return headings.lastIndex { headingRanges[$0.index].map { $0.location <= character } ?? false }
+    }
+
+    /// 見出しを一番上に出す（閉じた `<details>` の中なら開く）。
+    func jump(to heading: MarkdownHeading) {
+        if !openDetails.isSuperset(of: heading.details) {
+            openDetails.formUnion(heading.details)
+            rebuild()
+            onHeightChange?()
+        }
+        guard let top = top(of: heading) else { return }
+        jumped = nil
+        scroll(toY: max(0, top - Self.headingMargin))
+        if let index = headings.firstIndex(where: { $0.index == heading.index }), let visibleTop { jumped = (index, visibleTop) }
+        scrolled()
+        window?.makeFirstResponder(text)
+    }
+
+    // MARK: - 目次
+
+    /// 右端に目次の目盛りを出す（ファイルのプレビューだけ。AI の会話では出さない）。見出しが 2 つ以上あるときだけ。
+    var offersOutline = false {
+        didSet {
+            guard offersOutline, rail == nil, headings.count >= 2 else { return }
+            let rail = MarkdownOutlineRail(headings: headings)
+            let card = MarkdownOutlineCard(headings: headings) { [weak self] heading in
+                // 一覧は、続けて選べるように、マウスが離れるまで出しておく。
+                self?.jump(to: heading)
+            }
+            rail.onOpen = { [weak self] in self?.openOutline() }
+            rail.onChoose = { [weak self] index in
+                guard let self else { return }
+                jump(to: headings[index])
+            }
+            rail.onIcon = { [weak self] in self?.outlineIconPressed() }
+            rail.onLeave = { [weak self] in self?.closeOutlineIfLeft() }
+            card.onLeave = { [weak self] in self?.closeOutlineIfLeft() }
+            for v in [rail, card.background, card] { addSubview(v) }
+            (self.rail, outlineCard) = (rail, card)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(pinChanged), name: MarkdownOutlineCard.pinChanged, object: nil)
+            needsLayout = true
+        }
+    }
+    private(set) var rail: MarkdownOutlineRail?
+    private(set) var outlineCard: MarkdownOutlineCard?
+    /// 本文の右に空ける幅（目盛りが文字やスクロールバーと重ならないように）。
+    private var railRoom: CGFloat { rail == nil ? 0 : MarkdownOutlineRail.room }
+    /// 一覧を固定しても本文に残す幅。足りなければ、固定していても目盛りにする。
+    private static let minimumTextWidth: CGFloat = 340
+    /// 固定した一覧の列の幅。
+    private var dockWidth: CGFloat { min(outlineCard?.fittingWidth ?? 0, 240) }
+    private func canDock(_ width: CGFloat) -> Bool { outlineCard != nil && width - dockWidth - railRoom >= Self.minimumTextWidth }
+    /// 幅 `width` の欄で、固定した一覧に譲る幅。
+    private func dockedWidth(_ width: CGFloat) -> CGFloat { MarkdownOutlineCard.pinned == .beside && canDock(width) ? dockWidth : 0 }
+    /// 幅 `width` の欄の、本文の幅。
+    private func textWidth(_ width: CGFloat) -> CGFloat { width - dockedWidth(width) - railRoom }
+
+    /// 一覧を固定した・外した。本文の幅が変わるので、読んでいる見出しからの位置を保つ。
+    @objc private func pinChanged() {
+        let heading = currentHeading.map { headings[$0] }
+        let offset = heading.flatMap(top(of:)).flatMap { top in visibleTop.map { $0 - top } }
+        jumped = nil
+        outlineCard?.pinChanged()
+        if MarkdownOutlineCard.pinned != .over {
+            outlineCard?.isHidden = true
+            rail?.isOpen = false
+        }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        onHeightChange?()
+        if let heading, let offset, let top = top(of: heading), top + offset > 0 { scroll(toY: top + offset) }
+        scrolled()
+    }
+
+    private func openOutline() {
+        guard let outlineCard, outlineCard.isHidden else { return }
+        outlineCard.isHidden = false
+        rail?.isOpen = true
+        placeOutline()
+        outlineCard.current = currentHeading
+    }
+
+    /// 目盛りのアイコン: 一覧を固定する・外す。固定する幅がなければ、一覧を開け閉めする。
+    private func outlineIconPressed() {
+        guard let outlineCard, let rail else { return }
+        let pinned = MarkdownOutlineCard.pinned
+        if (pinned == .none ? MarkdownOutlineCard.lastPin : pinned) == .over || canDock(bounds.width) {
+            MarkdownOutlineCard.togglePin()
+        } else if outlineCard.isHidden {
+            openOutline()
+        } else {
+            outlineCard.isHidden = true
+            rail.isOpen = false
+        }
+    }
+
+    /// 目盛りと一覧のどちらからもマウスが離れていたら閉じる（間を渡るときに閉じないよう、少し待って確かめる）。
+    private func closeOutlineIfLeft() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, let rail, let outlineCard, !outlineCard.isDocked, !outlineCard.isMenuOpen, MarkdownOutlineCard.pinned != .over,
+                let window else { return }
+            let mouse = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            if !rail.frame.contains(mouse), !outlineCard.frame.contains(mouse) {
+                outlineCard.isHidden = true
+                rail.isOpen = false
+            }
+        }
+    }
+
+    /// 見えている範囲が動いた: 今の見出しを追い、`fitsContent` なら目盛りを見えている範囲に留める。
+    func scrolled() {
+        guard let rail, let outlineCard else { return }
+        placeOutline()
+        let current = currentHeading
+        rail.current = current
+        if !outlineCard.isHidden { outlineCard.current = current }
+    }
+
+    private func placeOutline() {
+        guard let rail, let outlineCard else { return }
+        let area = fitsContent ? visibleArea : scroll.frame
+        // 少ししか見えていない欄（スクロールの途中）には出さない。
+        let shown = area.height >= 60
+        let docked = dockedWidth(bounds.width)
+        rail.isHidden = !shown
+        outlineCard.canDock = canDock(bounds.width)
+        if outlineCard.isDocked != (docked > 0) {
+            outlineCard.isDocked = docked > 0
+            outlineCard.isHidden = true
+            rail.isOpen = false
+        }
+        guard shown else {
+            outlineCard.isHidden = true
+            return rail.isOpen = false
+        }
+        // いつも見えている範囲の右上から始める（固定しても同じ所に残し、同じアイコンで外せるようにする）。
+        let railHeight = rail.fit(height: area.height - 16)
+        let frame = NSRect(
+            x: bounds.width - MarkdownOutlineRail.width - 4, y: area.maxY - 8 - railHeight, width: MarkdownOutlineRail.width, height: railHeight)
+        if rail.frame != frame { rail.frame = frame }
+        if docked > 0 {
+            outlineCard.isHidden = false
+            rail.isOpen = true
+            let height = fitsContent ? min(outlineCard.contentHeight, area.height) : area.height
+            let frame = NSRect(x: bounds.width - railRoom - docked, y: area.maxY - height, width: docked, height: height)
+            if outlineCard.frame != frame { outlineCard.frame = frame }
+            return
+        }
+        if MarkdownOutlineCard.pinned == .over {
+            outlineCard.isHidden = false
+            rail.isOpen = true
+        }
+        guard !outlineCard.isHidden else { return }
+        let width = min(outlineCard.fittingWidth, frame.minX - 8)
+        let height = min(outlineCard.contentHeight, area.height - 16)
+        outlineCard.frame = NSRect(x: frame.minX - width, y: area.maxY - 8 - height, width: width, height: height)
+    }
+
+    /// `#名前` のリンクの見出しへ飛ぶ。`#` と `#top` は先頭へ（ブラウザと同じ）。その名前の見出しがなければ false。
+    @discardableResult
+    func jump(anchor: String) -> Bool {
+        let name = (anchor.removingPercentEncoding ?? anchor).lowercased()
+        if let heading = headings.first(where: { $0.anchor == name }) {
+            jump(to: heading)
+            return true
+        }
+        guard name.isEmpty || name == "top" else { return false }
+        scroll(toY: 0)
+        return true
+    }
+
+    private func scroll(toY y: CGFloat) {
+        if fitsContent { return onScroll?(y) ?? () }
+        // 文字の欄は並べ終えた所までしか伸びていないので、最後まで並べてから下の端を決める（最後の見出しは、一番上まで
+        // 来ないことがある）。
+        if let manager = text.layoutManager, let container = text.textContainer { manager.ensureLayout(for: container) }
+        text.sizeToFit()
+        let limit = max(0, text.frame.height - scroll.contentView.bounds.height)
+        scrollPosition = NSPoint(x: 0, y: min(y, limit))
+    }
+
     private func cachedImage(_ src: String) -> NSImage? {
         if let hit = images[src] { return hit }
         let picture = image(src)
@@ -170,8 +410,9 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         super.layout()
         let barHeight = isFindBarVisible ? Self.findBarHeight : 0
         findBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
-        scroll.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - barHeight))
+        scroll.frame = NSRect(x: 0, y: 0, width: textWidth(bounds.width), height: max(0, bounds.height - barHeight))
         fitAttachments()
+        scrolled()
     }
 
     // MARK: - 検索
@@ -342,6 +583,7 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
             // `<details>` の見出し: 開く・閉じる。
             if openDetails.remove(number) == nil { openDetails.insert(number) }
             rebuild()
+            onHeightChange?()
             return true
         }
         if target.hasPrefix(Self.compareLink), let number = Int(target.dropFirst(Self.compareLink.count)) {
@@ -350,7 +592,9 @@ final class MarkdownView: NSView, NSTextViewDelegate, NSSearchFieldDelegate {
         }
         if let url = URL(string: target), let scheme = url.scheme, ["http", "https", "mailto"].contains(scheme) {
             NSWorkspace.shared.open(url)
-        } else if !target.hasPrefix("#"), let resolved = Self.resolve(target, from: path) {
+        } else if target.hasPrefix("#") {
+            if !jump(anchor: String(target.dropFirst())) { NSSound.beep() }
+        } else if let resolved = Self.resolve(target, from: path) {
             onOpenPath?(resolved)
         }
         return true
@@ -591,6 +835,8 @@ final class MarkdownTextView: NSTextView {
 extension NSAttributedString.Key {
     /// `<kbd>` の文字（値は札ごとの番号。並んだ札を分ける）。
     nonisolated static let amonhenKeyCap = NSAttributedString.Key("AmonhenKeyCap")
+    /// 見出しの文字（値は `MarkdownHeading.index`）。
+    nonisolated static let amonhenHeading = NSAttributedString.Key("AmonhenHeading")
 }
 
 /// `<kbd>` の札の枠を、`.amonhenKeyCap` の付いた文字の後ろに描く（行に折り返したら行ごとに 1 つ）。色は描くときの
@@ -729,6 +975,8 @@ private struct MarkdownBuilder {
     private final class Counter { var count = 0 }
     /// 次の `<details>` の番号（文書の中の順。閉じたものの中のものも数える）。
     private var detailsIndex = 0
+    /// 次の見出しの番号（`MarkdownHeading.index` と同じ数え方）。
+    private var headingIndex = 0
     /// `<details>` の見出しのリンク（後ろに番号）。
     static let detailsLink = "amonhen-details:"
 
@@ -770,6 +1018,13 @@ private struct MarkdownBuilder {
         return count
     }
 
+    /// `blocks` の中の見出しの数。
+    private static func countHeadings(_ blocks: [MarkdownBlock]) -> Int {
+        var count = 0
+        walk(blocks) { if case .heading = $0 { count += 1 } }
+        return count
+    }
+
     /// 外観で選ぶ画像（`<picture>`）があるか。
     static func hasPictures(_ blocks: [MarkdownBlock]) -> Bool {
         var found = false
@@ -778,7 +1033,7 @@ private struct MarkdownBuilder {
         }
         walk(blocks) { block in
             switch block {
-            case .heading(_, let runs, _), .paragraph(let runs, _), .details(let runs, _, _): check(runs)
+            case .heading(_, let runs, _, _), .paragraph(let runs, _), .details(let runs, _, _): check(runs)
             case .table(_, let head, let rows): (head + rows.flatMap { $0 }).forEach(check)
             case .htmlTable(_, _, let cells): cells.forEach { check($0.runs) }
             default: break
@@ -1009,13 +1264,16 @@ private struct MarkdownBuilder {
     mutating func add(_ blocks: [MarkdownBlock], depth: Int, outer: [NSTextBlock] = [], indent: CGFloat = 0) {
         for block in blocks {
             switch block {
-            case .heading(let level, let content, let align):
+            case .heading(let level, let content, let align, _):
                 let sizes: [CGFloat] = [26, 21, 17, 15, 14, 13]
                 let style = paragraph(indent: indent, spacing: level <= 2 ? 12 : 8, blocks: outer)
                 style.alignment = Self.alignment(align)
                 style.paragraphSpacingBefore = out.length == 0 ? 0 : 10
+                let start = out.length
                 out.append(runs(content, size: sizes[min(max(level, 1), 6) - 1], bold: true, style: style))
                 out.append(newline(style))
+                out.addAttribute(.amonhenHeading, value: headingIndex, range: NSRange(location: start, length: out.length - start))
+                headingIndex += 1
             case .paragraph(let content, let align):
                 let style = paragraph(indent: indent, blocks: outer)
                 style.alignment = Self.alignment(align)
@@ -1204,6 +1462,7 @@ private struct MarkdownBuilder {
                     add(inner, depth: depth, outer: outer, indent: indent)
                 } else {
                     detailsIndex += Self.countDetails(inner)
+                    headingIndex += Self.countHeadings(inner)
                 }
             case .htmlTable(let columns, _, let cells):
                 let table = NSTextTable()

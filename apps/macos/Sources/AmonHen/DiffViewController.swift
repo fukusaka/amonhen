@@ -238,6 +238,8 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
     func panelsResized() {
         rebuildExtra()
         positionPanels()
+        // 欄の並べ直し（layout）の途中に呼ばれると、ここで描いた行は画面に出ないことがあるので、次の回でも描き直す。
+        DispatchQueue.main.async { [weak self] in self?.redraw() }
     }
 
     /// 欄を置く。`deferred` は、まだ作っていない欄（ファイルの番号 → 作ったときの高さ）。見える所の近くに来たら
@@ -542,6 +544,7 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
             } else if !near, v.superview != nil {
                 v.removeFromSuperview()
             }
+            if near { (v as? PreviewPanel)?.visibleRangeChanged() }
         }
     }
 
@@ -4004,6 +4007,8 @@ extension CommitDetailViewController {
             reshowStacked(keepScroll: true)
         }
         panel.onHeightChange = { [weak self] in self?.diffView.panelsResized() }
+        // 欄はファイルの見出しの行のすぐ下にあり、スクロールすると見出しの行が上に張り付くので、その分は相殺する。
+        panel.onScroll = { [weak self] y in self?.diffView.scroll(to: (file, y)) }
         panel.load(
             path: path(of: file), before: fileBlob(file, after: false), after: fileBlob(file, after: true),
             source: previewSource(),

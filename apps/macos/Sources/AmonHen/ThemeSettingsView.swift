@@ -176,7 +176,11 @@ struct SyntaxThemeSection: View {
                     Text(seconds == 0 ? L("No limit") : L("%ld s", seconds)).tag(seconds)
                 }
             }
-            Note(L("Formulas past the limit show their TeX."))
+        }
+        // Markdown の目次
+        Section(L("Markdown Table of Contents")) {
+            Percent(L("Transparency"), value: $model.outlineTransparency, in: 0...0.9)
+            Percent(L("Blur"), value: $model.outlineBlur, in: 0...1)
         }
     }
 

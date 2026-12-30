@@ -198,6 +198,7 @@ final class FilePreview {
             view = MarkdownView(blocks: blocks, path: path, image: image)
         }
         view.onOpenPath = { [weak self] in self?.onOpenPath?($0) }
+        view.offersOutline = true
         return view
     }
 
@@ -299,6 +300,8 @@ final class PreviewPanel: NSView {
     private let bar = NSStackView()
     private let loading = NSTextField(labelWithString: L("Loading the diff…"))
     private var content: NSView?
+    /// 整形した Markdown の見出しへ飛ぶ: この欄の上から `y` の所を、見えている範囲の一番上に出す。
+    var onScroll: ((CGFloat) -> Void)?
     private var fittedWidth: CGFloat = 0
     private static let barHeight: CGFloat = 30
     private static let pictureHeight: CGFloat = 300
@@ -333,7 +336,15 @@ final class PreviewPanel: NSView {
                 path: path, before: before, after: after, changed: true, source: source, appearance: appearance, window: window)
             else { return fallback() }
             loading.removeFromSuperview()
-            (made as? MarkdownView)?.fitsContent = true
+            if let markdown = made as? MarkdownView {
+                markdown.fitsContent = true
+                markdown.onScroll = { [weak self] y in self?.onScroll?(Self.barHeight + y) }
+                markdown.onHeightChange = { [weak self] in
+                    self?.fittedWidth = 0
+                    self?.needsLayout = true
+                    self?.layoutSubtreeIfNeeded()
+                }
+            }
             content = made
             addSubview(made)
             fittedWidth = 0
@@ -341,6 +352,9 @@ final class PreviewPanel: NSView {
             if !(made is MarkdownView) { setHeight(Self.barHeight + Self.pictureHeight) }
         }
     }
+
+    /// 差分をスクロールした・欄を置き直した（目次の目盛りを見えている範囲に留める）。
+    func visibleRangeChanged() { (content as? MarkdownView)?.scrolled() }
 
     private func setHeight(_ height: CGFloat) {
         guard abs(frame.height - height) > 0.5 else { return }
