@@ -2538,41 +2538,77 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
                 actions.pushWithConfirmation(branch: branch, then: again)
                 return
             }
-            // タイトルと本文は、ブランチの先頭のコミットのメッセージから（命令はコミット ID を取る）。
+            // base の候補・積んだ先・雛形・入るコミットを読んでから、シートを出す（開いたときに、もう埋まっている）。
+            let started = CACurrentMediaTime()
             let tip = item?.target.map { $0.map { String(format: "%02x", $0) }.joined() } ?? "HEAD"
-            let message = (try? await Task.detached { try repository.run(["op": "commitMessage", "oid": tip]).text }.value) ?? nil
-            let parts = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-            let title = parts.first.map(String.init) ?? branch
-            let body = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
-            let base = await GitHub.defaultBranch(target.repo) ?? "main"
-            CreatePullRequestSheet.ask(in: window, branch: branch, title: title, body: body, base: base) { [weak self] answer in
-                guard let self, let answer else { return }
+            struct Remotes: Decodable {
+                struct Remote: Decodable { let name: String; let fetchUrl: String }
+                let remotes: [Remote]
+            }
+            let remotes = (try? await Task.detached { try repository.info(["op": "remotes"], as: Remotes.self) }.value)?.remotes ?? []
+            // 出す先のリポジトリを指すリモート（fork なら元のリポジトリのもの。なければ、入るコミットは調べられない）。
+            let same = { (url: String) -> Bool in
+                guard let other = GitHubRepository(remoteURL: url) else { return false }
+                return other.slug.lowercased() == target.repo.slug.lowercased()
+            }
+            let baseRemote = target.isFork ? remotes.first { same($0.fetchUrl) }?.name : remote
+            async let defaultBranch = GitHub.defaultBranch(target.repo)
+            async let listed = baseRemote == nil ? GitHub.branches(target.repo) : []
+            let defaultBase = await defaultBranch ?? sidebar.defaultBranchName ?? "main"
+            let otherBases = await listed
+            let isFork = target.isFork
+            let prepared = await Task.detached(priority: .userInitiated) {
+                PullRequestForm.prepare(
+                    repository: repository, refs: refs, baseRemote: baseRemote, headRemote: remote, isFork: isFork,
+                    branch: branch, tip: tip, defaultBase: defaultBase, otherBases: otherBases)
+            }.value
+            PerformanceLog.record("Create Pull Request: read", ms: (CACurrentMediaTime() - started) * 1000)
+            let repo = target.repo
+            // 下書きの鍵: SSH 先のものはホストも入れる（別のホストの同じパスと混ぜない）。
+            let form = PullRequestForm(
+                repository: repository, repositoryKey: isLocal ? repository.workdir ?? location : location,
+                workdir: repository.workdir,
+                branch: branch, tip: tip, target: repo.slug, bases: prepared.bases, defaultBase: defaultBase,
+                base: prepared.base, baseRemote: baseRemote, templates: prepared.templates, commits: prepared.commits,
+                messages: prepared.messages,
+                recentPullRequests: { PullRequestText.examples(await GitHub.recentPullRequests(repo)) })
+            let sheet = PullRequestSheet(form: form)
+            var tried = false
+            // 作るのに失敗したら、わけを見せてからシートをもう一度出す（打ったものはそのまま）。
+            while let answer = await sheet.present(in: window) {
+                tried = true
                 RunningOperations.begin()
-                Task {
-                    defer { RunningOperations.end() }
-                    do {
-                        // SSH 先のパスは手元にないので、そこでは gh を起動しない（送り先は -R と --head で決まる）。
-                        let url = try await GitHub.createPullRequest(
-                            in: self.isLocal ? dir : nil, repo: target.repo, head: target.head(branch), title: answer.title, body: answer.body, base: answer.base,
-                            draft: answer.draft)
-                        let done = NSAlert()
-                        done.messageText = L("Pull Request Created")
-                        done.informativeText = url
-                        done.addButton(withTitle: L("Open in Browser"))
-                        done.addButton(withTitle: L("Close"))
-                        if await done.beginSheetModal(for: self.window) == .alertFirstButtonReturn, let link = URL(string: url) {
-                            NSWorkspace.shared.open(link)
-                        }
-                    } catch {
-                        let alert = NSAlert()
-                        alert.messageText = L("Couldn’t Create the Pull Request")
-                        alert.informativeText = error.localizedDescription
-                        _ = await alert.beginSheetModal(for: self.window)
+                let result: Result<String, Error>
+                do {
+                    // SSH 先のパスは手元にないので、そこでは gh を起動しない（送り先は -R と --head で決まる）。
+                    result = .success(try await GitHub.createPullRequest(
+                        in: isLocal ? dir : nil, repo: repo, head: target.head(branch), title: answer.title,
+                        body: answer.body, base: answer.base, draft: answer.draft))
+                } catch {
+                    result = .failure(error)
+                }
+                RunningOperations.end()
+                switch result {
+                case let .success(url):
+                    sheet.discardDraft()
+                    let done = NSAlert()
+                    done.messageText = L("Pull Request Created")
+                    done.informativeText = url
+                    done.addButton(withTitle: L("Open in Browser"))
+                    done.addButton(withTitle: L("Close"))
+                    if await done.beginSheetModal(for: window) == .alertFirstButtonReturn, let link = URL(string: url) {
+                        NSWorkspace.shared.open(link)
                     }
-                    self.loadGitHub(force: true)
+                    loadGitHub(force: true)
+                    return
+                case let .failure(error):
+                    let alert = NSAlert()
+                    alert.messageText = L("Couldn’t Create the Pull Request")
+                    alert.informativeText = error.localizedDescription
+                    _ = await alert.beginSheetModal(for: window)
                 }
             }
+            if tried { loadGitHub(force: true) }
         }
     }
 

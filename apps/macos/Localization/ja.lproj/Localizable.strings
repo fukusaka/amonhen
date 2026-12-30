@@ -856,7 +856,6 @@
 /* GitHub.swift */
 "gh (GitHub CLI) wasn’t found. Install it with brew install gh, then sign in with gh auth login." = "gh（GitHub CLI）が見つかりません。brew install gh で入れ、gh auth login でログインしてください";
 "gh %@ failed." = "gh %@ が失敗しました";
-"From %@" = "%@ から";
 "Create" = "作成";
 "Title" = "タイトル";
 "Create as Draft" = "Draft として作る";
@@ -2577,3 +2576,42 @@
 "SSH Host" = "SSH 先";
 "Update" = "更新";
 "Continue" = "続ける";
+
+/* PullRequestSheet.swift */
+"From %@ into %@" = "%1$@ から %2$@ へ";
+"Template" = "テンプレート";
+"Write" = "編集";
+"Your draft was restored." = "下書きを戻しました。";
+"Start Over" = "作り直す";
+"Replace the draft with the title and body made from the commits and the template" = "下書きを捨てて、コミットとテンプレートからタイトルと本文を作り直す";
+"Commits in this pull request" = "このプルリクエストに入るコミット";
+"Message of the selected commit" = "選んだコミットのメッセージ";
+"Length of the title (yellow over 50, orange over 72)" = "タイトルの文字数（50 を超えると黄、72 を超えると橙）";
+"The branch this pull request merges into" = "このプルリクエストを取り込む先のブランチ";
+"Base branch" = "base のブランチ";
+"Description (Markdown)" = "説明（Markdown）";
+"Wait for the suggestion to finish, or stop it" = "提案が終わるのを待つか、止めてください";
+"Enter a title" = "タイトルを入れてください";
+"Choose a base branch" = "base のブランチを選んでください";
+"Create the pull request (⌘↩)" = "プルリクエストを作る（⌘↩）";
+"Suggest a title and body with AI" = "AI でタイトルと本文を提案";
+"Stop and go back to the text before" = "提案をやめて、前の文に戻す";
+"There are no commits to write the title and body from" = "タイトルと本文のもとにするコミットがありません";
+"AI: write the title and body from the commits, the diff and the template" = "AI: コミット・差分・テンプレートからタイトルと本文を書く";
+"default" = "既定";
+"this branch is stacked on it" = "このブランチを積んだ先";
+"Replace the body with this template?" = "本文をこのテンプレートで作り直しますか？";
+"The body is made again from the commits and the template, and what you wrote is replaced. You can undo this with ⌘Z." = "本文をコミットとテンプレートから作り直します。書いたものは置き換わります。⌘Z で戻せます。";
+"Change Template" = "テンプレートの変更";
+"The messages and the diff of %ld commits" = "%ld 個のコミットのメッセージと差分";
+"Couldn’t suggest a title and body" = "タイトルと本文を提案できませんでした";
+"Suggest Title and Body" = "タイトルと本文の提案";
+"Suggest Pull Request" = "プルリクエストの提案";
+"Suggest PR" = "PR の提案";
+"Commits (unknown: no remote for %@)" = "コミット（不明: %@ を指すリモートがない）";
+"No commits ahead of %@" = "%@ より先のコミットはありません";
+"Commits (%ld)" = "コミット（%ld）";
+"…and %ld older commits" = "…ほかに古いコミットが %ld 個";
+"No matching branches" = "一致するブランチはありません";
+"Find a branch" = "ブランチを探す";
+"Selected" = "選択中";

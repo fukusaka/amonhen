@@ -370,6 +370,38 @@
 			<string>%ld commits</string>
 		</dict>
 	</dict>
+	<key>The messages and the diff of %ld commits</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>The %#@n0@</string>
+		<key>n0</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>message and the diff of %ld commit</string>
+			<key>other</key>
+			<string>messages and the diff of %ld commits</string>
+		</dict>
+	</dict>
+	<key>…and %ld older commits</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>…and %#@n0@</string>
+		<key>n0</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%ld older commit</string>
+			<key>other</key>
+			<string>%ld older commits</string>
+		</dict>
+	</dict>
 	<key>The diff of %ld staged files</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

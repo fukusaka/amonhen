@@ -8,7 +8,7 @@ import CryptoKit
 
 /// AI に頼むこと。用途ごとにプロンプトを持ち、利用者が書き換えられる。
 enum AssistPurpose: String, CaseIterable, Identifiable {
-    case translate, explainCommit, explainHunk, suggestMessage, resolveConflict, explainConflict, ask
+    case translate, explainCommit, explainHunk, suggestMessage, suggestPullRequest, resolveConflict, explainConflict, ask
     var id: String { rawValue }
 
     var title: String {
@@ -17,6 +17,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .explainCommit: L("Explain Commit")
         case .explainHunk: L("Explain Hunk")
         case .suggestMessage: L("Suggest Commit Message")
+        case .suggestPullRequest: L("Suggest Pull Request")
         case .resolveConflict: L("Resolve Conflict")
         case .explainConflict: L("Explain Conflict")
         case .ask: L("Question")
@@ -30,6 +31,7 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .explainCommit: L("Explain Commit")
         case .explainHunk: L("Explain Hunk")
         case .suggestMessage: L("Suggest Message")
+        case .suggestPullRequest: L("Suggest PR")
         case .resolveConflict: L("Resolve Conflict")
         case .explainConflict: L("Explain Conflict")
         case .ask: L("Question")
@@ -43,6 +45,8 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .explainCommit: ["message", "diff", "files", "language"]
         case .explainHunk: ["path", "hunk", "message", "language"]
         case .suggestMessage: ["diff", "files", "recent_messages", "language"]
+        case .suggestPullRequest:
+            ["branch", "base", "commits", "files", "diff", "template", "recent_pull_requests", "language"]
         case .resolveConflict, .explainConflict: ["path", "ours", "theirs", "base", "language"]
         case .ask: ["question", "language"]
         }
@@ -66,6 +70,12 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
         case .explainCommit: ["message": message, "diff": diff, "files": "src/cache.rs"]
         case .explainHunk: ["path": "src/cache.rs", "hunk": diff, "message": message]
         case .suggestMessage: ["diff": diff, "files": "src/cache.rs", "recent_messages": "Add a size limit to the cache\n---\nFix eviction order"]
+        case .suggestPullRequest:
+            [
+                "branch": "cache-hit-rate", "base": "main", "commits": message, "files": "src/cache.rs", "diff": diff,
+                "template": "## Summary\n\n## Test plan\n",
+                "recent_pull_requests": "Add a size limit to the cache\n\n## Summary\nThe cache grew without bound.\n\n## Test plan\n- cargo test",
+            ]
         case .resolveConflict, .explainConflict:
             ["path": "src/cache.rs", "ours": "let limit = 100;", "theirs": "let limit = config.limit;", "base": "let limit = 64;"]
         case .ask: ["question": "What does Cache::get count, and where is the count read?"]
@@ -122,6 +132,32 @@ enum AssistPurpose: String, CaseIterable, Identifiable {
 
             # 最近のメッセージ
             {{recent_messages}}
+
+            # 変更ファイル
+            {{files}}
+
+            # 差分
+            {{diff}}
+            """
+        case .suggestPullRequest:
+            """
+            次のブランチのプルリクエストのタイトルと本文を書いてください。1 行目はタイトル（70 文字以内、末尾に句点を\
+            付けない）、空行のあと本文（Markdown）。本文には、何をなぜ変えたか、確かめたことを、コミットと差分から\
+            分かる範囲で書いてください（分からないことは書かない）。テンプレートがあれば、その見出しと順番を保って\
+            中身を埋め、埋められない項目はそのまま残してください。このリポジトリの最近のプルリクエストの書き方\
+            （言語・形式）に合わせてください。タイトルと本文だけを出力し、説明や囲みは付けないでください。
+
+            # ブランチ
+            {{branch}}（{{base}} へ取り込む）
+
+            # テンプレート（なければ空）
+            {{template}}
+
+            # 最近のプルリクエスト（なければ空）
+            {{recent_pull_requests}}
+
+            # コミット（古い順）
+            {{commits}}
 
             # 変更ファイル
             {{files}}
