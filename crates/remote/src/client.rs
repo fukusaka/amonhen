@@ -311,6 +311,8 @@ impl Connection {
     }
 
     pub fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
+        #[cfg(any(test, debug_assertions))]
+        crate::features::replies::check::<T>(request);
         let (_, rx) = self.send(request)?;
         loop {
             match rx.recv().map_err(|_| self.lost())? {
@@ -334,6 +336,8 @@ impl Connection {
         part: &mut dyn FnMut(Vec<u8>) -> Result<()>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<T> {
+        #[cfg(any(test, debug_assertions))]
+        crate::features::replies::check::<T>(request);
         let (id, rx) = self.send(request)?;
         loop {
             if cancelled() {
@@ -360,6 +364,8 @@ impl Connection {
         request: &Request,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<T> {
+        #[cfg(any(test, debug_assertions))]
+        crate::features::replies::check::<T>(request);
         let (id, rx) = self.send(request)?;
         loop {
             match rx.recv_timeout(Duration::from_millis(50)) {

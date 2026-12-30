@@ -1,0 +1,237 @@
+# 要求の形の記録。書き方と直し方は src/features/record.rs
+(notification)	@Notification
+@ApplyPatch	{index: bool, three_way: bool, check: bool}
+@Archive	{rev: string, format: string, prefix: string, paths: seq<string>}
+@Bundle	{refs: seq<string>, bases: seq<string>}
+@BundleInfo	{refs: seq<string>, head: bool, prerequisites: u64, prerequisite_ids: seq<string>}
+@BundlePreview	{commits: u64, contents: @ContentsToFetch, beyond_shallow: bool}
+@ChangeKind	enum [Added | Deleted | Modified | Renamed | Copied]
+@CloneRequest	{url: string, path: string, filter: option<string>, depth: option<u32>, sparse: bool, branch: option<string>, recurse_submodules: bool}
+@CommitExtras	{signature: option<@SignatureCheck>, notes: string, stats: seq<@FileStat>}
+@CommitTextWire	{raw: bytes, subject: (u32, u32), author_name: (u32, u32), author_email: (u32, u32), author_time: i64, signature: u8}
+@ConfigEntry	{scope: string, origin: string, key: string, value: string}
+@ContentsToFetch	{ids: seq<[u8; 20]>, more: bool}
+@Deepen	enum [Commits(u32) | Since(string) | All]
+@DelegateReply	{reply: bytes, region: option<string>, parts: seq<(u64, u64)>, inline: seq<bytes>}
+@DiffAttributes	{funcname: option<@FuncNameRule>, generated: option<bool>}
+@Directory	{path: string, home: option<string>, entries: seq<@DirectoryEntry>}
+@DirectoryEntry	{name: string, kind: string, link: bool, executable: bool, repository: bool}
+@Entry	{seq: u64, kind: string, repo: string, label: string, started: u64, duration: option<f64>, ok: option<bool>, error: option<string>, progress: option<string>, cancellable: bool, output: option<string>}
+@FileChange	{kind: @ChangeKind, path: string, old_path: option<string>, old_id: option<[u8; 20]>, new_id: option<[u8; 20]>, submodule: bool}
+@FileStat	{path: string, added: option<u32>, removed: option<u32>}
+@FormatPatch	{cover_letter: bool, reroll: option<u32>, single: bool}
+@FuncNameRule	{pattern: string, extended: bool}
+@GhOutput	{status: option<i32>, stdout: string, stderr: string}
+@GraphWire	{ids: bytes, commit_times: bytes, parent_offsets: bytes, parent_rows: bytes}
+@HeadState	{branch: option<string>, oid: option<[u8; 20]>}
+@Hello	{version: u32, build: string}
+@LogScope	{paths: seq<string>, after: option<i64>, before: option<i64>}
+@MachineGit	{chosen: option<string>, file: option<string>, program: string, source: string, problem: option<string>}
+@Mailmap	{enabled: bool, entries: seq<@MailmapEntry>}
+@MailmapEntry	{old_email: string, old_name: option<string>, new_name: option<string>, new_email: option<string>}
+@MergeMode	enum [git | fastForwardOnly | noFastForward | squash]
+@Notification	enum [Changed(u32)]
+@Outcome	enum [Done | Conflict | Stopped]
+@PartialClone	{remote: string, filter: option<string>}
+@PatchFile	{name: string, content: seq<u8>}
+@PreparedReply	{path: string, region: option<string>, parts: seq<(u64, u64)>, lane_count: u16}
+@Program	{path: string, version: option<string>}
+@PullMode	enum [git | merge | rebase | fastForwardOnly]
+@RangeCommit	{index: u32, oid: string}
+@RangePair	{status: @RangeStatus, old: option<@RangeCommit>, new: option<@RangeCommit>, subject: string, diff: seq<string>}
+@RangeStatus	enum [same | changed | removed | added]
+@RawCommit	{id: [u8; 20], commit_time: i64, parents: seq<[u8; 20]>}
+@RefEntry	{kind: @RefKind, name: string, target: option<[u8; 20]>, detail: option<string>, ahead: u32, behind: u32, gone: bool}
+@RefKind	enum [Local | Remote | Tag | Stash | Submodule]
+@RefUpdate	{name: string, value: option<[u8; 20]>, expected: option<[u8; 20]>}
+@ReflogEntry	{old: option<[u8; 20]>, new: [u8; 20], time: i64, message: string}
+@Refs	{head_branch: option<string>, head: option<[u8; 20]>, entries: seq<@RefEntry>}
+@RemoteChange	Add { name: String, url: String, }, Rename { from: String, to: String, }, SetUrl { name: String, url: String, }, Remove { name: String, }, Prune { name: String, }, SetPushUrl { name: String, url: Option<String>, },
+@RemoteCheck	{branches: u64, tags: u64, head: option<string>}
+@RemoteEntry	{name: string, fetchUrl: string, pushUrl: string}
+@RepoPaths	{git_dir: string, common_dir: string, workdir: option<string>}
+@RepositoryForm	{partial: option<@PartialClone>, sparse: option<@SparseCheckout>, maintenance: bool}
+@ResetMode	enum [Soft | Mixed | Hard | Keep]
+@Root	enum [Workdir | GitDir | CommonDir]
+@Sequence	enum [Rebase | Merge | CherryPick | Revert | Am | Squash]
+@SignatureCheck	{status: char, signer: string, key: string, fingerprint: string, trust: string, emails: seq<@SignerEmail>}
+@SignerEmail	{email: string, validity: char}
+@SigningKey	{id: string, label: string, emails: seq<string>}
+@SparseCheckout	{cone: bool, folders: seq<string>}
+@StashOptions	{message: option<string>, include_untracked: bool, keep_index: bool, staged: bool, paths: seq<string>}
+@Status	{branch: option<string>, upstream: option<string>, ahead: u32, behind: u32, entries: seq<@StatusEntry>}
+@StatusEntry	{kind: @StatusKind, path: string, orig_path: option<string>, index: u8, worktree: u8, head_id: option<[u8; 20]>, index_id: option<[u8; 20]>, index_mode: u32, submodule: bool}
+@StatusKind	enum [Changed | Renamed | Unmerged | Untracked]
+@SubmoduleChange	Add { url: String, path: String, branch: Option<String>, }, Remove { path: String, delete_git_dir: bool }, SetUrl { path: String, url: String }, SetBranch { path: String, branch: Option<String>, }, Sync { recursive: bool }, Absorb { paths: Vec<String> }, Foreach { command: String, recursive: bool },
+@SubmoduleState	{path: string, name: string, url: option<string>, branch: option<string>, initialized: bool, ownGitDir: bool, moved: bool, changed: bool, conflict: bool}
+@SubmoduleUpdate	{recursive: bool, remote: bool}
+@Subtree	{dir: string, squashed: bool, url: option<string>, ref: option<string>, pushRef: option<string>, squash: option<bool>}
+@SubtreeOp	Add { dir: String, url: String, #[cfg_attr(feature = "serde", serde(rename = "ref"))] ref_: String, squash: bool, }, Pull { dir: String, url: String, #[cfg_attr(feature = "serde", serde(rename = "ref"))] ref_: String, squash: bool, }, Push { dir: String, url: String, #[cfg_attr(feature = "serde", serde(rename = "ref"))] ref_: String, }, Split { dir: String, branch: String },
+@Subtrees	{available: bool, subtrees: seq<@Subtree>}
+@TextField	enum [Any | Author | Subject | Commit | Committer | Message]
+@TextTerm	{field: @TextField, needle: string}
+@TreeEntry	{name: string, kind: @TreeEntryKind, oid: [u8; 20]}
+@TreeEntryKind	enum [Folder | File | Executable | Link | Submodule]
+@WorktreeChange	enum [Add{path: string, start: option<string>, new_branch: option<string>} | Remove{path: string, force: bool} | Prune | Lock{path: string, reason: option<string>} | Unlock{path: string} | Move{path: string, to: string} | Repair{paths: seq<string>}]
+@WorktreeChanges	{path: string, count: option<u32>, stamp: u64}
+Blob	([u8; 20]) -> bytes
+BranchCreatedAt	(seq<string>) -> seq<option<[u8; 20]>>
+ChangesBetween	(option<[u8; 20]>, [u8; 20]) -> seq<@FileChange>
+Commit	{message: string, amend: bool} -> ()
+CommitChanges	([u8; 20]) -> seq<@FileChange>
+CommitExtras	([u8; 20]) -> @CommitExtras
+CommitGraph	{tips: seq<[u8; 20]>} -> @GraphWire
+CommitSummaries	(seq<[u8; 20]>) -> seq<@CommitTextWire>
+CommitTexts	(seq<[u8; 20]>) -> seq<@CommitTextWire>
+ContentsToFetch	{tips: seq<[u8; 20]>, scope: @LogScope, limit: u64} -> @ContentsToFetch
+Delegate	(bytes) -> @DelegateReply
+DelegateStream	(bytes) -> @DelegateReply
+DiffAttributes	(seq<string>) -> seq<@DiffAttributes>
+Environment	(string) -> ()
+FileMode	{root: @Root, path: string} -> option<u32>
+FileRead	{root: @Root, path: string} -> option<bytes>
+FileRemove	{root: @Root, path: string} -> ()
+FileSetMode	{root: @Root, path: string, mode: u32} -> ()
+FileWrite	{root: @Root, path: string, data: bytes} -> ()
+HasCommitGraph	-> bool
+Head	-> option<[u8; 20]>
+Hello	{version: u32, language: string, build: string} -> @Hello
+LineEndingRule	(string) -> string
+Mailmap	{known: option<u64>} -> option<@Mailmap>
+MissingBlobs	(seq<[u8; 20]>) -> seq<[u8; 20]>
+NewCommits	{tips: seq<[u8; 20]>, known_tips: seq<[u8; 20]>} -> seq<@RawCommit>
+Op	->
+Op.Abort	(@Sequence) -> ()
+Op.Activity	-> seq<@Entry>
+Op.Am	{mbox: bytes, three_way: option<bool>} -> @Outcome
+Op.AmThreeWay	-> @Outcome
+Op.ApplyPatch	{patch: bytes, options: @ApplyPatch} -> @Outcome
+Op.Archive	(@Archive) -> bytes
+Op.ArchiveContentsToFetch	(string, seq<string>, u64) -> @ContentsToFetch
+Op.Assistant	{program: string, args: seq<string>, input: string, stream: option<string>} -> option<@GhOutput>
+Op.AssistantCli	(string) -> option<(string, option<string>)>
+Op.AssistantOutput	(string, u64) -> (string, u64)
+Op.Blame	{path: string, rev: option<[u8; 20]>} -> bytes
+Op.BranchTracking	-> seq<(string, u32, u32, bool)>
+Op.Bundle	(@Bundle) -> bytes
+Op.BundleFile	(string) -> option<@BundleInfo>
+Op.BundlePreview	(@Bundle, u64) -> @BundlePreview
+Op.CancelActivity	(u64) -> bool
+Op.ChangeRemote	(json @RemoteChange) -> ()
+Op.ChangeSubmodule	(json @SubmoduleChange) -> ()
+Op.ChangeWorktree	(@WorktreeChange) -> ()
+Op.CheckBranchName	(string) -> option<string>
+Op.CheckRemote	(string) -> @RemoteCheck
+Op.CherryPick	{oids: seq<[u8; 20]>, is_merge: bool} -> @Outcome
+Op.CloneRepository	(@CloneRequest) -> string
+Op.ConfigKeys	-> seq<string>
+Op.ConfigList	-> seq<@ConfigEntry>
+Op.ConfigSet	(string, option<string>) -> ()
+Op.ConfigSetAll	(string, seq<string>, bool) -> ()
+Op.ConfigSetGlobal	(string, option<string>) -> ()
+Op.ConflictStages	(string) -> (option<[u8; 20]>, option<[u8; 20]>, option<[u8; 20]>)
+Op.ContinueSequence	(@Sequence) -> @Outcome
+Op.CountApart	{left: string, right: string} -> (u32, u32)
+Op.CreateBranch	{name: string, start: string, checkout: bool} -> ()
+Op.CreateTag	{name: string, target: string, message: option<string>} -> ()
+Op.Deepen	(@Deepen) -> ()
+Op.DeleteBranch	{name: string, force: bool} -> ()
+Op.DeleteIgnored	(seq<string>) -> ()
+Op.DeleteRemoteBranch	{remote: string, branch: string, expect: option<[u8; 20]>} -> ()
+Op.DeleteTag	(string) -> ()
+Op.ExcludesFile	-> (string, option<string>)
+Op.Fetch	(option<string>) -> ()
+Op.FetchAllContents	(string) -> ()
+Op.FetchBundle	(bytes, string) -> seq<string>
+Op.FileLog	{path: string, limit: option<u64>, merges: bool} -> bytes
+Op.FormatPatch	{commits: seq<[u8; 20]>, options: @FormatPatch} -> seq<@PatchFile>
+Op.Gh	(seq<string>) -> option<@GhOutput>
+Op.GitVersion	-> option<(u32, u32, u32)>
+Op.HeadState	-> @HeadState
+Op.IgnoreMatches	(seq<string>, u64) -> seq<(seq<string>, u64)>
+Op.IgnoredFiles	-> seq<string>
+Op.IsAncestor	{ancestor: string, descendant: string} -> bool
+Op.LfsFileCount	-> option<u64>
+Op.LfsTrack	(string, bool) -> ()
+Op.ListDirectory	(string) -> @Directory
+Op.LogMatching	{tips: seq<[u8; 20]>, path: option<string>, contents: option<string>} -> seq<[u8; 20]>
+Op.LogMatchingCommits	{commits: seq<[u8; 20]>, paths: seq<string>, contents: string} -> seq<[u8; 20]>
+Op.MachineGit	-> @MachineGit
+Op.Maintenance	(bool) -> ()
+Op.Merge	(seq<string>, @MergeMode) -> @Outcome
+Op.MissingCommits	(seq<string>) -> seq<string>
+Op.OrphanBranch	(string, bool) -> ()
+Op.PredictMerge	{ours: string, theirs: seq<string>} -> option<seq<seq<string>>>
+Op.PredictReplay	{onto: string, picks: seq<string>} -> option<seq<seq<string>>>
+Op.ProcessEnvironment	-> seq<(string, string)>
+Op.Programs	(string) -> seq<@Program>
+Op.Pull	(@PullMode) -> @Outcome
+Op.Push	{remote: string, branch: string, remote_branch: string, force: bool, expect: option<[u8; 20]>, set_upstream: bool} -> ()
+Op.PushTags	{remote: string, names: seq<string>, force: bool, delete: bool} -> ()
+Op.RangeDiff	(seq<string>, option<u32>) -> seq<@RangePair>
+Op.ReadBlob	([u8; 20]) -> bytes
+Op.Rebase	{onto: string, update_refs: option<bool>} -> @Outcome
+Op.RebaseProgress	-> option<(u32, u32)>
+Op.RebaseTodo	{base: option<[u8; 20]>, todo: string, message: option<string>, rebase_merges: bool, update_refs: option<bool>} -> @Outcome
+Op.RemoteTags	(string) -> seq<(string, [u8; 20])>
+Op.Remotes	-> seq<@RemoteEntry>
+Op.RenameBranch	{from: string, to: string} -> ()
+Op.RepositoryForm	-> @RepositoryForm
+Op.RerereForget	(string) -> ()
+Op.RerereForgetAll	-> u64
+Op.Reset	{mode: @ResetMode, oid: [u8; 20]} -> ()
+Op.Resolve	(string) -> [u8; 20]
+Op.ResolveRefs	(seq<string>) -> seq<(string, option<[u8; 20]>)>
+Op.RestoreFrom	(string, seq<string>, bool) -> ()
+Op.RestoreWorktree	(seq<string>) -> ()
+Op.Revert	{oids: seq<[u8; 20]>, is_merge: bool} -> @Outcome
+Op.SaveExcludesFile	(string) -> ()
+Op.SequenceInProgress	-> option<@Sequence>
+Op.SetMachineGit	(option<string>) -> ()
+Op.SigningKeys	(string) -> seq<@SigningKey>
+Op.SkipSequence	(@Sequence) -> @Outcome
+Op.SparseCheckout	(option<seq<string>>) -> ()
+Op.StashApply	{name: string, pop: bool} -> @Outcome
+Op.StashBranch	{branch: string, name: string} -> @Outcome
+Op.StashDrop	(string) -> ()
+Op.StashPush	{message: option<string>, include_untracked: bool} -> ()
+Op.StashPushWith	(@StashOptions) -> ()
+Op.StashStore	{oid: [u8; 20], message: string} -> ()
+Op.Submodules	-> seq<@SubmoduleState>
+Op.Subtree	(json @SubtreeOp) -> @Outcome
+Op.Subtrees	-> @Subtrees
+Op.SwitchBranch	(string) -> ()
+Op.SwitchTo	(@HeadState) -> ()
+Op.TakeSide	{path: string, ours: bool} -> ()
+Op.TrackBranch	(string) -> ()
+Op.TreeFolders	(string, string) -> seq<string>
+Op.UpdateRef	{name: string, value: option<[u8; 20]>, expected: option<[u8; 20]>} -> ()
+Op.UpdateRefs	(seq<@RefUpdate>) -> ()
+Op.UpdateSubmodules	(seq<string>, @SubmoduleUpdate) -> ()
+Op.WorkingStats	-> seq<@FileStat>
+Op.WorkingStatsSplit	-> (seq<@FileStat>, seq<@FileStat>)
+Op.WorktreeChanges	(seq<string>, bool) -> seq<@WorktreeChanges>
+Op.WorktreeList	-> bytes
+Op.WriteBlob	(bytes) -> [u8; 20]
+Paths	-> @RepoPaths
+PrefetchBlobs	(seq<[u8; 20]>) -> ()
+PreparedHistory	-> option<@PreparedReply>
+Reflog	{name: string, limit: u64} -> seq<@ReflogEntry>
+Refs	-> @Refs
+RemoteEngine	-> option<string>
+SearchTexts	{tips: seq<[u8; 20]>, terms: seq<@TextTerm>, mailmap: bool} -> seq<seq<[u8; 20]>>
+SetIndexContent	{path: string, mode: u32, content: bytes} -> ()
+Shallow	-> seq<[u8; 20]>
+Stage	(seq<string>) -> ()
+StashChanges	([u8; 20]) -> seq<@FileChange>
+Status	-> @Status
+TagObjects	(seq<[u8; 20]>) -> seq<option<bytes>>
+Tips	-> seq<[u8; 20]>
+ToWorktreeForm	{path: string, content: bytes} -> bytes
+TreeEntries	([u8; 20], string) -> seq<@TreeEntry>
+TreePaths	([u8; 20]) -> seq<@TreeEntry>
+Unstage	(seq<string>) -> ()
+VerifySignatures	(seq<[u8; 20]>) -> seq<@SignatureCheck>
+VerifyTags	(seq<([u8; 20], bytes)>) -> seq<@SignatureCheck>
+WorktreeFile	(string) -> bytes
+WriteCommitGraph	{split: bool} -> ()

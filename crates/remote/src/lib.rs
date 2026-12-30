@@ -5,6 +5,7 @@
 mod client;
 pub mod endpoint;
 pub mod engines;
+pub mod features;
 pub mod frame;
 mod guard;
 pub mod local;
