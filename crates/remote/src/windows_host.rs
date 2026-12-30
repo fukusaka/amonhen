@@ -83,6 +83,9 @@ pub fn ps_quote(s: &str) -> String {
 /// `windows <CPU>`、エンジンの置き場所、PATH の amonhen、その版、`DefaultShell`、置いてあるエンジン（`<ハッシュ> <ビルド>`）。
 /// このビルドのエンジンには使った印を付け、`keep_days` 日使われていないもの（動いていて消せないものは除く）と、
 /// 1 日たった書きかけを消す。
+///
+/// 最後の `exit 0` は、初めての SSH 先のため。置き場所がまだないと一覧の失敗が終了コード 1 になり、調べが失敗したと
+/// 扱われる。
 pub fn probe_script(build: &str, build_file: &str, features_file: &str, keep_days: u32) -> String {
     format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
@@ -108,7 +111,8 @@ foreach ($e in Get-ChildItem $d -Directory) {{
   Get-ChildItem $e.FullName -Filter 'amonhen.tmp.*' | Where-Object LastWriteTime -lt (Get-Date).AddDays(-1) | Remove-Item -Force
   $f = "$(Get-Content (Join-Path $e.FullName '{features_file}') -Raw)".Trim()
   if (Test-Path $x) {{ $e.Name + ' ' + $b + ' ' + $f }}
-}}"#,
+}}
+exit 0"#,
         build = ps_quote(build),
     )
 }
@@ -223,6 +227,23 @@ mod tests {
         );
         assert!(Shell::Cmd.command(exe, &["C:/100%"]).is_err());
         assert!(Shell::PowerShell.command(exe, &["C:/100%"]).is_ok());
+    }
+
+    /// 初めての SSH 先（エンジンの置き場所がまだない）でも、調べは成功する。
+    #[cfg(windows)]
+    #[test]
+    fn probes_a_host_without_an_engine_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let script = encoded(&probe_script("0123", "build", "features", 30));
+        let mut words = script.split(' ');
+        let out = amonhen_model::process::command(words.next().unwrap())
+            .args(words)
+            .env("LOCALAPPDATA", home.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.starts_with("windows "), "{text}");
     }
 
     #[test]

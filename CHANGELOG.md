@@ -16,6 +16,7 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- A Windows SSH host that has never had an engine can be opened: looking for one there no longer counts as an error.
 - iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
 - iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
 
