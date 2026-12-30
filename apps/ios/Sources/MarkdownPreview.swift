@@ -102,7 +102,7 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
 
     private func block(_ block: MarkdownBlock, depth: Int, removed: Bool) -> [UIView] {
         switch block {
-        case let .heading(level, runs, align):
+        case let .heading(level, runs, align, _):
             let sizes: [CGFloat] = [28, 23, 19, 17, 16, 15]
             let view = text(attributed(runs, size: sizes[min(max(level, 1), 6) - 1], bold: true, removed: removed), align: align)
             guard level <= 2 else { return [view] }

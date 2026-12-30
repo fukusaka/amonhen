@@ -1165,6 +1165,7 @@ final class CommitFilesBrowser: NSView, NSOutlineViewDataSource, NSOutlineViewDe
                 guard request == self.request else { return }
                 let view = MarkdownView(blocks: blocks, path: path) { [weak self] link in self?.image(link, from: path) }
                 view.onOpenPath = { [weak self] target in self?.open(path: target, line: nil) }
+                view.offersOutline = true
                 markdownView = view
                 addSubview(view, positioned: .below, relativeTo: pathBar)
                 needsLayout = true

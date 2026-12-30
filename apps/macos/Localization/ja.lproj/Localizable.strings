@@ -2176,6 +2176,14 @@
 "What %@ reports" = "%@ の報告";
 "Preview" = "プレビュー";
 "Show the Markdown formatted" = "Markdown を整形して見せる";
+"Table of Contents" = "目次";
+"Markdown Table of Contents" = "Markdown の目次";
+"Pin" = "固定";
+"Keep the table of contents open" = "目次を固定";
+"Pinned" = "固定中";
+"Don't Pin" = "固定しない";
+"Pin over the Text" = "本文に重ねて固定";
+"Pin beside the Text" = "本文の横に固定";
 "Show the Markdown source" = "Markdown のソースを見る";
 /* Markdown の GitHub の囲みの見出し（「Tip」はブランチの先端の訳と分けるため前置きを付ける）。 */
 "GitHub alert: Note" = "注記";

@@ -178,6 +178,11 @@ struct SyntaxThemeSection: View {
             }
             Note(L("Formulas past the limit show their TeX."))
         }
+        // Markdown の目次
+        Section(L("Markdown Table of Contents")) {
+            Percent(L("Transparency"), value: $model.outlineTransparency, in: 0...0.9)
+            Percent(L("Blur"), value: $model.outlineBlur, in: 0...1)
+        }
     }
 
     /// 本文の字に対する倍率（`1.21` → 「121%」）。既定には KaTeX と添える。
