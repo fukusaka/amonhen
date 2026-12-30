@@ -63,6 +63,7 @@ extension Settings {
     /// 右の列（窓にいつも置き、隠すときはたたむ）と、その中身の入れ物。
     private var columnItem: NSSplitViewItem?
     private let columnHost = NSViewController()
+    private var columnCollapse: NSKeyValueObservation?
     /// 浮くカードと、たたんだ札（どちらも窓の子の窓）。
     private var card: AssistantFloatWindow?
     private var pill: AssistantFloatWindow?
@@ -108,12 +109,20 @@ extension Settings {
             let item = NSSplitViewItem(inspectorWithViewController: columnHost)
             item.minimumThickness = 280
             item.maximumThickness = 640
-            item.canCollapse = true
             item.isCollapsed = true
             // 窓の大きさを変えたとき、列の幅は保ち、中身の側を伸び縮みさせる。
             item.holdingPriority = .init(260)
             split.addSplitViewItem(item)
             columnItem = item
+            // たたんでいる間は、利用者の操作で開けないようにする。開けると、窓の右端にマウスを置いただけで、OS が中身の空の
+            // 列をのぞかせる。
+            item.canCollapse = false
+            columnCollapse = item.observe(\.isCollapsed) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let item = self?.columnItem else { return }
+                    item.canCollapse = !item.isCollapsed
+                }
+            }
         }
         if let window {
             NotificationCenter.default.addObserver(

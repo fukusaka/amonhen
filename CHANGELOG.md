@@ -17,6 +17,7 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- macOS: Resting the pointer at the window's right edge no longer opens an empty AI column.
 - macOS: Settings > Git > Programs is no longer cut off at the left and right of the window.
 - macOS: Settings > Git is always tall enough to show its whole list of pages, down to iPhone & iPad.
 - macOS: Confirmations say whether you can Undo, their buttons repeat the title, and buttons that open a sheet end in
