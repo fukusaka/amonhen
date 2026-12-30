@@ -130,7 +130,7 @@ impl Remote {
             amonhen_remote::local::canonical_path(location)
                 .map_err(|e| tr!("Can’t open {location}: {e}", location = location, e = e))?
         };
-        let stream = amonhen_remote::local::stream(daemon)?;
+        let stream = amonhen_remote::local::stream(daemon)?.duplex;
         let mut writer = std::io::BufWriter::new(stream.writer);
         amonhen_remote::local::write_preamble(
             &mut writer,
@@ -189,7 +189,8 @@ impl Remote {
             "op": "hello",
             "language": amonhen_model::i18n::current().code(),
         }))?;
-        if hello.json["version"] != crate::VERSION {
+        let features = hello.json["features"].as_array();
+        if !features.is_some_and(|f| f.iter().any(|f| *f == crate::feature())) {
             return Err(tr!(
                 "The daemon’s front-end interface version differs: {version}",
                 version = hello.json["version"]

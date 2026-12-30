@@ -199,6 +199,7 @@ impl Session {
                 let paths = repo.paths();
                 Reply::json(json!({
                     "version": crate::VERSION,
+                    "features": amonhen_remote::features::SHARED,
                     "workdir": paths.workdir.map(|p| p.display().to_string()),
                     "gitDir": paths.git_dir.display().to_string(),
                 }))

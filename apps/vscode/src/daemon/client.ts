@@ -109,15 +109,16 @@ export class DaemonClient {
    * daemon が動いていなければ起動する
    */
   static async open(daemon: string, location: string): Promise<DaemonClient> {
-    const path = await socketPath(daemon);
-    const socket = await connectOrLaunch(daemon, path);
+    const socket = await connectOrLaunch(daemon);
     const name = Buffer.from(`\u0001${location}\u0000${frontEnv()}`, 'utf8');
     const head = Buffer.alloc(4);
     head.writeUInt32LE(name.length, 0);
     socket.write(Buffer.concat([head, name]));
     const client = new DaemonClient(socket);
     const hello = await client.call({ op: 'hello', language });
-    if (hello.json['version'] !== FRONT_VERSION) {
+    // 新しい版の daemon は、この拡張の版の取り決めも使えるなら、features に挙げる
+    const features = hello.json['features'];
+    if (!Array.isArray(features) || !features.includes(`Front.${FRONT_VERSION}`)) {
       client.dispose();
       throw new DaemonError(`The daemon speaks a different protocol version: ${String(hello.json['version'])}`);
     }
@@ -238,10 +239,13 @@ export class DaemonClient {
   }
 }
 
-/** daemon のソケットの場所（amonhend 自身に聞く。通信の形の版が名前に入っている） */
-function socketPath(daemon: string): Promise<string> {
+/**
+ * daemon のソケットの場所（エンジンに聞く。どの版の daemon を使えるかはエンジンが決める）。takeOver なら、古い版の
+ * daemon は交代させる
+ */
+function socketPath(daemon: string, takeOver: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(daemon, ['--socket'], { windowsHide: true }, (err, stdout) => {
+    execFile(daemon, takeOver ? ['--socket', '--take-over'] : ['--socket'], { windowsHide: true }, (err, stdout) => {
       if (err) {
         reject(new DaemonError(`Can’t start ${daemon}: ${err.message}`));
       } else {
@@ -275,7 +279,8 @@ export function daemonLanguage(): string {
 }
 
 /** つなぐ。daemon がいなければ、拡張と切り離して起動し、つながるまで待つ */
-async function connectOrLaunch(daemon: string, path: string): Promise<Socket> {
+async function connectOrLaunch(daemon: string): Promise<Socket> {
+  let path = await socketPath(daemon, true);
   const first = await tryConnect(path);
   if (first) {
     return first;
@@ -288,8 +293,14 @@ async function connectOrLaunch(daemon: string, path: string): Promise<Socket> {
     env: { ...process.env, AMONHEN_LANG: language },
   }).unref();
   const started = Date.now();
+  let asked = started;
   while (Date.now() - started < CONNECT_TIMEOUT) {
     await new Promise((r) => setTimeout(r, 20));
+    // 頼んだ場所で待てずに、別の場所で待っていることがある（Windows で、交代した daemon に相手が残っている間）
+    if (Date.now() - asked > 250) {
+      path = await socketPath(daemon, true);
+      asked = Date.now();
+    }
     const socket = await tryConnect(path);
     if (socket) {
       return socket;
@@ -348,12 +359,12 @@ export function clientEnv(env: NodeJS.ProcessEnv = process.env, windows = proces
 
 /** daemon を起動して、つながるまで待つ（もう動いていれば何もしない） */
 export async function startDaemon(daemon: string): Promise<void> {
-  (await connectOrLaunch(daemon, await socketPath(daemon))).destroy();
+  (await connectOrLaunch(daemon)).destroy();
 }
 
 /** daemon への指示（`status` なら様子の JSON、`stop` で止める）。動いていなければ undefined */
 export async function controlDaemon(daemon: string, command: 'status' | 'stop'): Promise<string | undefined> {
-  const socket = await tryConnect(await socketPath(daemon));
+  const socket = await tryConnect(await socketPath(daemon, false));
   if (!socket) {
     return undefined;
   }

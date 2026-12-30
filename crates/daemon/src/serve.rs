@@ -16,8 +16,8 @@ use amonhen_model::tr;
 use std::collections::HashMap;
 use std::io::{BufReader, BufWriter};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use amonhen_backend_gix::GixBackend;
@@ -71,12 +71,49 @@ struct State {
     /// 待っている通り道（Unix はソケットのパス、Windows は名前付きパイプ）。
     socket: String,
     started: Instant,
+    /// 新しい版の daemon に交代する（新しい相手は受けない）。
+    retiring: AtomicBool,
+    /// 待つところを片付けた。
+    closed: (Mutex<bool>, Condvar),
+}
+
+impl State {
+    /// 待つところを片付ける。交代した後は、同じ場所で新しい daemon が待っているので、触らない。
+    fn remove_socket(&self) {
+        if !self.retiring.load(Ordering::SeqCst) {
+            amonhen_remote::endpoint::remove(&self.socket);
+        }
+    }
+
+    /// 新しい相手を受けるのをやめ、待つところが空くまで待つ。
+    fn retire(&self) {
+        if self.retiring.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // 受けるのを待っているスレッドは、つながれば気づく。ソケットは、つないでから消す（消した後はつなげない）。
+        let wake = amonhen_remote::endpoint::connect(&self.socket);
+        amonhen_remote::endpoint::remove(&self.socket);
+        let closed = self.closed.0.lock().unwrap();
+        let _closed = self
+            .closed
+            .1
+            .wait_timeout_while(closed, Duration::from_secs(2), |closed| !*closed);
+        drop(wake);
+    }
 }
 
 pub fn run(endpoint: Option<String>) -> Result<()> {
-    let socket = endpoint.unwrap_or_else(amonhen_remote::endpoint::endpoint);
+    use amonhen_remote::endpoint::{self, Endpoints, Listener};
+    let mut socket = endpoint.unwrap_or_else(|| local::endpoint(true));
+    let mut listener = Listener::bind(&socket)?;
+    // Windows では、交代した daemon に相手が残っている間、共通のパイプを作り直せない。その間は、ビルドごとのもので待つ。
+    let at = Endpoints::current();
+    if listener.is_none() && socket == at.common && endpoint::connect(&socket).is_err() {
+        socket = at.own;
+        listener = Listener::bind(&socket)?;
+    }
     // もう動いている daemon があれば、それに任せて終わる。
-    let Some(listener) = amonhen_remote::endpoint::Listener::bind(&socket)? else {
+    let Some(listener) = listener else {
         return Ok(());
     };
     let state = Arc::new(State {
@@ -86,13 +123,16 @@ pub fn run(endpoint: Option<String>) -> Result<()> {
         last_left: Mutex::default(),
         socket: socket.clone(),
         started: Instant::now(),
+        retiring: AtomicBool::new(false),
+        closed: Default::default(),
     });
     *state.last_left.lock().unwrap() = Some(Instant::now());
-    watch_idle(state.clone(), socket.clone());
+    watch_idle(state.clone());
     loop {
         let Ok(stream) = listener.accept() else {
             continue;
         };
+        let retiring = state.retiring.load(Ordering::SeqCst);
         let state = state.clone();
         state.connections.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(move || {
@@ -101,13 +141,26 @@ pub fn run(endpoint: Option<String>) -> Result<()> {
             }
             if state.connections.fetch_sub(1, Ordering::SeqCst) == 1 {
                 *state.last_left.lock().unwrap() = Some(Instant::now());
+                if state.retiring.load(Ordering::SeqCst) {
+                    std::process::exit(0);
+                }
             }
         });
+        if retiring {
+            break;
+        }
+    }
+    drop(listener);
+    *state.closed.0.lock().unwrap() = true;
+    state.closed.1.notify_all();
+    // 今の相手が離れたら、そのスレッドがプロセスを終える。
+    loop {
+        std::thread::park();
     }
 }
 
 /// だれもつないでいない状態が続いたら、ソケットを消して終わる。
-fn watch_idle(state: Arc<State>, socket: String) {
+fn watch_idle(state: Arc<State>) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(5));
@@ -122,7 +175,7 @@ fn watch_idle(state: Arc<State>, socket: String) {
                     .unwrap()
                     .is_some_and(|t| t.elapsed() > IDLE);
             if idle {
-                amonhen_remote::endpoint::remove(&socket);
+                state.remove_socket();
                 std::process::exit(0);
             }
         }
@@ -134,23 +187,26 @@ type Writer = BufWriter<Box<dyn std::io::Write + Send>>;
 
 fn serve_connection(state: &State, stream: amonhen_remote::endpoint::Duplex) -> Result<()> {
     let mut reader = BufReader::new(stream.reader);
-    let opening = match local::read_preamble(&mut reader) {
-        Ok(p) => p,
-        // 動いているかを確かめるだけでつないで閉じた（別の daemon の起動など）。
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
-        Err(e) => return Err(e.into()),
+    let mut writer = BufWriter::new(stream.writer);
+    let agree = format!("{}{}", local::CONTROL, local::AGREE);
+    let opening = loop {
+        match local::read_preamble(&mut reader) {
+            // 版と Feature リストを答え、つなぐ側が使うと決めたら、続けて最初の文を受ける。
+            Ok(p) if p == agree => {
+                let own = serde_json::to_vec(&local::Greeting::own())?;
+                let ok = amonhen_remote::frame::Kind::Ok;
+                amonhen_remote::frame::write_with(&mut writer, ok, 0, &own, false)?;
+            }
+            Ok(p) => break p,
+            // 動いているかを確かめるだけでつないで閉じた（別の daemon の起動など）。
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
     };
     // つないだ FE の環境。このつながりで動かす git・ssh（開くときの ssh も）に渡す。
     let (path, env, options) = local::split_opening(&opening);
     amonhen_model::process::with_client_env(&env.clone(), || {
-        serve_opened(
-            state,
-            path,
-            env,
-            &options,
-            reader,
-            BufWriter::new(stream.writer),
-        )
+        serve_opened(state, path, env, &options, reader, writer)
     })
 }
 
@@ -174,6 +230,10 @@ fn serve_opened(
         let (kind, reply) = amonhen_model::i18n::with(lang, || match command {
             "status" => (Kind::Ok, status(state).to_string()),
             "stop" => (Kind::Ok, "stopping".to_owned()),
+            local::RETIRE => {
+                state.retire();
+                (Kind::Ok, "retiring".to_owned())
+            }
             other => (
                 Kind::Err,
                 tr!("Unknown command: {command}", command = other),
@@ -181,7 +241,7 @@ fn serve_opened(
         });
         frame::write_with(&mut writer, kind, 0, reply.as_bytes(), false)?;
         if command == "stop" {
-            amonhen_remote::endpoint::remove(&state.socket);
+            state.remove_socket();
             std::process::exit(0);
         }
         return Ok(());
@@ -236,7 +296,6 @@ fn serve_front(
     writer: Writer,
 ) -> Result<()> {
     use amonhen_remote::frame::{self, Kind};
-    use std::sync::atomic::AtomicBool;
     let opened =
         open(state, location, options).and_then(|shared| Ok((core(&shared)?.clone(), shared)));
     let (repo, shared) = match opened {

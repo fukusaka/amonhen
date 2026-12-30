@@ -1,0 +1,568 @@
+# Delegate.1 Front.6
+postcard	Request	Request.Command(String); Request.ChangeDiffs(Vec<FileChange>); Request.StreamDiffs(Vec<FileChange>); Request.Commit { message: String, amend: bool }; Request.RestoreFile; Request.RestoreFile.path: String; Request.RestoreFile.#[serde(with = "serde_bytes")] content: Vec<u8>; Request.RebuildHistory; Request.SetHistoryOrder(String)
+postcard	Reply	Reply.Command(String); Reply.ChangeDiffs(Vec<DiffMeta>); Reply.FileDiffs(Vec<(u32, DiffMeta)>); Reply.Done
+postcard	DiffMeta	DiffMeta.headers: String; DiffMeta.lines: Vec<(u8, u32, u32, u8, u32, u32)>; DiffMeta.binary: bool; DiffMeta.added: u32; DiffMeta.removed: u32; DiffMeta.generated: Option<bool>; DiffMeta.#[serde(default)] missing: Vec<amonhen_model::Oid>
+postcard	FileChange	FileChange.pub kind: ChangeKind; FileChange.pub path: String; FileChange.pub old_path: Option<String>; FileChange.pub old_id: Option<Oid>; FileChange.pub new_id: Option<Oid>; FileChange.pub submodule: bool
+postcard	ChangeKind	ChangeKind.Added = 0; ChangeKind.Deleted = 1; ChangeKind.Modified = 2; ChangeKind.Renamed = 3; ChangeKind.Copied = 4
+json	Command.Checkout
+json	Command.Checkout.branch: String
+json	Command.Track
+json	Command.Track.remote_branch: String
+json	Command.Detach
+json	Command.Detach.oid: String
+json	Command.Reset
+json	Command.Reset.oid: String
+json	Command.Reset.mode: ResetKind
+json	Command.CreateBranch
+json	Command.CreateBranch.name: String
+json	Command.CreateBranch.start: String
+json	Command.CreateBranch.checkout: bool
+json	Command.DeleteBranch
+json	Command.DeleteBranch.name: String
+json	Command.DeleteBranch.force: bool
+json	Command.CreateOrphanBranch
+json	Command.CreateOrphanBranch.name: String
+json	Command.CreateOrphanBranch.#[serde(default)] keep_files: bool
+json	Command.ForgetResolution
+json	Command.ForgetResolution.path: String
+json	Command.ForgetAllResolutions
+json	Command.IgnoredFiles
+json	Command.DeleteIgnored
+json	Command.DeleteIgnored.paths: Vec<String>
+json	Command.RenameBranch
+json	Command.RenameBranch.from: String
+json	Command.RenameBranch.to: String
+json	Command.BranchCleanup
+json	Command.BranchCleanup.#[serde(default)] pull_requests: Vec<MergedPullRequest>
+json	Command.DeleteBranches
+json	Command.DeleteBranches.branches: Vec<BranchToDelete>
+json	Command.CreateTag
+json	Command.CreateTag.name: String
+json	Command.CreateTag.target: String
+json	Command.CreateTag.message: Option<String>
+json	Command.DeleteTag
+json	Command.DeleteTag.name: String
+json	Command.PushTags
+json	Command.PushTags.remote: String
+json	Command.PushTags.names: Vec<String>
+json	Command.PushTags.#[serde(default)] force: bool
+json	Command.PushTags.#[serde(default)] delete: bool
+json	Command.DeleteRemoteBranch
+json	Command.DeleteRemoteBranch.remote: String
+json	Command.DeleteRemoteBranch.branch: String
+json	Command.DeleteRemoteBranch.#[serde(default)] expect: Option<String>
+json	Command.TagRemotes
+json	Command.Merge
+json	Command.Merge.rev: Revs
+json	Command.Merge.#[serde(default)] one_by_one: bool
+json	Command.Merge.#[serde(default)] mode: amonhen_model::MergeMode
+json	Command.MergeInto
+json	Command.MergeInto.target: String
+json	Command.MergeInto.rev: Revs
+json	Command.MergeInto.#[serde(default)] one_by_one: bool
+json	Command.MergeInto.#[serde(default)] mode: amonhen_model::MergeMode
+json	Command.Rebase
+json	Command.Rebase.onto: String
+json	Command.Rebase.#[serde(default)] update_refs: Option<bool>
+json	Command.CherryPick
+json	Command.CherryPick.#[serde(default)] oid: String
+json	Command.CherryPick.#[serde(default)] oids: Vec<String>
+json	Command.CherryPick.#[serde(default)] is_merge: bool
+json	Command.Revert
+json	Command.Revert.#[serde(default)] oid: String
+json	Command.Revert.#[serde(default)] oids: Vec<String>
+json	Command.Revert.#[serde(default)] is_merge: bool
+json	Command.FormatPatch
+json	Command.FormatPatch.oids: Vec<String>
+json	Command.FormatPatch.dir: Option<String>
+json	Command.FormatPatch.file: Option<String>
+json	Command.FormatPatch.#[serde(default)] cover_letter: bool
+json	Command.FormatPatch.reroll: Option<u32>
+json	Command.Archive
+json	Command.Archive.rev: String
+json	Command.Archive.format: String
+json	Command.Archive.#[serde(default)] prefix: String
+json	Command.Archive.#[serde(default)] paths: Vec<String>
+json	Command.Archive.file: String
+json	Command.ArchiveContents
+json	Command.ArchiveContents.rev: String
+json	Command.ArchiveContents.#[serde(default)] paths: Vec<String>
+json	Command.Bundle
+json	Command.Bundle.#[serde(default)] refs: Vec<String>
+json	Command.Bundle.#[serde(default)] bases: Vec<String>
+json	Command.Bundle.file: String
+json	Command.BundlePreview
+json	Command.BundlePreview.#[serde(default)] refs: Vec<String>
+json	Command.BundlePreview.#[serde(default)] bases: Vec<String>
+json	Command.BundleCheck
+json	Command.BundleCheck.file: String
+json	Command.FetchBundle
+json	Command.FetchBundle.file: String
+json	Command.FetchBundle.name: String
+json	Command.ReadPatch
+json	Command.ReadPatch.paths: Vec<String>
+json	Command.Am
+json	Command.Am.paths: Vec<String>
+json	Command.Am.three_way: Option<bool>
+json	Command.AmThreeWay
+json	Command.ApplyPatch
+json	Command.ApplyPatch.paths: Vec<String>
+json	Command.ApplyPatch.#[serde(default)] index: bool
+json	Command.ApplyPatch.#[serde(default)] three_way: bool
+json	Command.Abort
+json	Command.Continue
+json	Command.Skip
+json	Command.Fetch
+json	Command.Fetch.#[serde(default)] remote: Option<String>
+json	Command.Deepen
+json	Command.Deepen.commits: Option<u32>
+json	Command.Deepen.since: Option<String>
+json	Command.Unshallow
+json	Command.FetchAllContents
+json	Command.FetchContents
+json	Command.FetchContents.ids: Vec<String>
+json	Command.Pull
+json	Command.Pull.#[serde(default)] mode: PullMode
+json	Command.FastForward
+json	Command.FastForward.branch: String
+json	Command.Push
+json	Command.Push.remote: String
+json	Command.Push.branch: String
+json	Command.Push.remote_branch: String
+json	Command.Push.force: bool
+json	Command.Push.#[serde(default)] expect: Option<String>
+json	Command.Push.set_upstream: bool
+json	Command.Discard
+json	Command.Discard.paths: Vec<String>
+json	Command.RestoreFiles
+json	Command.RestoreFiles.rev: String
+json	Command.RestoreFiles.paths: Vec<String>
+json	Command.RestoreFiles.#[serde(default)] staged: bool
+json	Command.StashPush
+json	Command.StashPush.message: Option<String>
+json	Command.StashPush.include_untracked: bool
+json	Command.StashPush.#[serde(default)] keep_index: bool
+json	Command.StashPush.#[serde(default)] staged: bool
+json	Command.StashPush.#[serde(default)] paths: Vec<String>
+json	Command.StashApply
+json	Command.StashApply.name: String
+json	Command.StashApply.pop: bool
+json	Command.StashDrop
+json	Command.StashDrop.name: String
+json	Command.StashBranch
+json	Command.StashBranch.name: String
+json	Command.StashBranch.branch: String
+json	Command.StashBases
+json	Command.FoldState
+json	Command.TuiState
+json	Command.SetTuiState
+json	Command.SetTuiState.state: serde_json::Value
+json	Command.SetFoldState
+json	Command.SetFoldState.#[serde(default)] folded: bool
+json	Command.SetFoldState.#[serde(default)] except: Vec<String>
+json	Command.Reflog
+json	Command.Reflog.name: Option<String>
+json	Command.Reflog.limit: Option<usize>
+json	Command.RangeDiff
+json	Command.RangeDiff.ranges: Vec<String>
+json	Command.RangeDiff.creation_factor: Option<u32>
+json	Command.PreviousVersion
+json	Command.PreviousVersion.branch: Option<String>
+json	Command.UpdateSubmodules
+json	Command.UpdateSubmodules.paths: Vec<String>
+json	Command.UpdateSubmodules.#[serde(default)] recursive: bool
+json	Command.UpdateSubmodules.#[serde(default)] remote: bool
+json	Command.Submodules
+json	Command.ChangeSubmodule
+json	Command.ChangeSubmodule.change: amonhen_model::SubmoduleChange
+json	Command.Subtrees
+json	Command.Subtree
+json	Command.Subtree.action: amonhen_model::SubtreeOp
+json	Command.Undo
+json	Command.UndoPeek
+json	Command.UndoLog
+json	Command.Rewrite
+json	Command.Rewrite.label: String
+json	Command.Rewrite.edit: HistoryEdit
+json	Command.Rewrite.#[serde(default)] update_refs: Option<bool>
+json	Command.RewritePreview
+json	Command.RewritePreview.#[serde(default)] edit: Option<HistoryEdit>
+json	Command.RewritePreview.#[serde(default)] onto: Option<String>
+json	Command.RewritePreview.#[serde(default)] update_refs: Option<bool>
+json	Command.CommitMessage
+json	Command.CommitMessage.oid: String
+json	Command.Sequence
+json	Command.EditableCommits
+json	Command.EditableCommits.#[serde(default)] through_merges: bool
+json	Command.BranchGroups
+json	Command.BranchGroups.#[serde(default)] pull_requests: Vec<MergedPullRequest>
+json	Command.SquashMessage
+json	Command.SquashMessage.oid: String
+json	Command.SquashRangeMessage
+json	Command.SquashRangeMessage.oids: Vec<String>
+json	Command.MagicMergeFile
+json	Command.MagicMergeFile.path: String
+json	Command.ResolveConflict
+json	Command.ResolveConflict.path: String
+json	Command.ResolveConflict.index: usize
+json	Command.ResolveConflict.choice: crate::conflict::Choice
+json	Command.CommitInfo
+json	Command.CommitInfo.oid: String
+json	Command.CommitExtras
+json	Command.CommitExtras.oid: String
+json	Command.VerifySignatures
+json	Command.VerifySignatures.oids: Vec<String>
+json	Command.ForgetSignatures
+json	Command.TagSignatures
+json	Command.TagSignatures.names: Vec<String>
+json	Command.ResolveCommit
+json	Command.ResolveCommit.rev: String
+json	Command.TakeSide
+json	Command.TakeSide.path: String
+json	Command.TakeSide.ours: bool
+json	Command.MergeSides
+json	Command.MergeSides.path: String
+json	Command.ResolveText
+json	Command.ResolveText.text: String
+json	Command.ResolveText.index: usize
+json	Command.ResolveText.choice: crate::conflict::Choice
+json	Command.MagicMerge
+json	Command.MagicMerge.text: String
+json	Command.MagicMerge.#[serde(default)] safe: bool
+json	Command.MagicMerge.index: Option<usize>
+json	Command.ConflictRegions
+json	Command.ConflictRegions.text: String
+json	Command.ConflictRegions.originals: Option<Vec<(String, String)>>
+json	Command.Blame
+json	Command.Blame.path: String
+json	Command.Blame.rev: Option<String>
+json	Command.FileHistory
+json	Command.FileHistory.path: String
+json	Command.FileHistory.limit: Option<usize>
+json	Command.FileHistory.#[serde(default)] merges: bool
+json	Command.Between
+json	Command.Between.base: String
+json	Command.Between.tip: String
+json	Command.Between.limit: Option<usize>
+json	Command.MovePreview
+json	Command.MovePreview.from: String
+json	Command.MovePreview.to: String
+json	Command.MovePreview.#[serde(default)] branch: Option<String>
+json	Command.MergePreview
+json	Command.MergePreview.theirs: String
+json	Command.MergePreview.#[serde(default)] ours: Option<String>
+json	Command.MergePreview.#[serde(default)] ff_setting: Option<String>
+json	Command.OctopusPreview
+json	Command.OctopusPreview.theirs: Vec<String>
+json	Command.PickPreview
+json	Command.PickPreview.#[serde(default)] oids: Vec<String>
+json	Command.PickPreview.#[serde(default)] revert: bool
+json	Command.PickPreview.#[serde(default)] subjects: Vec<String>
+json	Command.DeletePreview
+json	Command.DeletePreview.branch: String
+json	Command.DeletePreview.against: String
+json	Command.PredictMerge
+json	Command.PredictMerge.ours: Option<String>
+json	Command.PredictMerge.theirs: Revs
+json	Command.DeleteUntracked
+json	Command.DeleteUntracked.paths: Vec<String>
+json	Command.ConflictCount
+json	Command.ConflictCount.path: String
+json	Command.ConflictFiles
+json	Command.SaveMerge
+json	Command.SaveMerge.path: String
+json	Command.SaveMerge.text: String
+json	Command.SaveMerge.stage: bool
+json	Command.ConfigList
+json	Command.ConfigKeys
+json	Command.SigningKeys
+json	Command.SigningKeys.format: String
+json	Command.Programs
+json	Command.Programs.name: String
+json	Command.ListDirectory
+json	Command.ListDirectory.path: String
+json	Command.Gh
+json	Command.Gh.args: Vec<String>
+json	Command.Assistant
+json	Command.Assistant.program: String
+json	Command.Assistant.#[serde(default)] args: Vec<String>
+json	Command.Assistant.#[serde(default)] input: String
+json	Command.Assistant.#[serde(default)] stream: Option<String>
+json	Command.AssistantOutput
+json	Command.AssistantOutput.stream: String
+json	Command.AssistantOutput.#[serde(default)] from: u64
+json	Command.AssistantCli
+json	Command.AssistantCli.program: String
+json	Command.CloneRepository
+json	Command.CloneRepository.url: String
+json	Command.CloneRepository.path: String
+json	Command.CloneRepository.#[serde(default)] filter: Option<String>
+json	Command.CloneRepository.#[serde(default)] depth: Option<u32>
+json	Command.CloneRepository.#[serde(default)] sparse: bool
+json	Command.CloneRepository.#[serde(default)] branch: Option<String>
+json	Command.CloneRepository.#[serde(default)] recurse_submodules: bool
+json	Command.BundleFile
+json	Command.BundleFile.path: String
+json	Command.ConfigSet
+json	Command.ConfigSet.key: String
+json	Command.ConfigSet.value: Option<String>
+json	Command.ConfigSet.#[serde(default)] scope: Option<String>
+json	Command.ConfigSet.#[serde(default)] values: Option<Vec<String>>
+json	Command.MachineGit
+json	Command.SetMachineGit
+json	Command.SetMachineGit.#[serde(default)] git: Option<String>
+json	Command.GitVersion
+json	Command.RepositoryForm
+json	Command.SparseCheckout
+json	Command.SparseCheckout.folders: Vec<String>
+json	Command.DisableSparseCheckout
+json	Command.TreeFolders
+json	Command.TreeFolders.path: String
+json	Command.TreeFolders.rev: Option<String>
+json	Command.TreeEntries
+json	Command.TreeEntries.oid: String
+json	Command.TreeEntries.#[serde(default)] path: String
+json	Command.TreePaths
+json	Command.TreePaths.oid: String
+json	Command.FileContentsMissing
+json	Command.FileContentsMissing.oid: String
+json	Command.FileContentsMissing.path: String
+json	Command.MarkdownBlocks
+json	Command.MarkdownBlocks.oid: String
+json	Command.MarkdownBlocks.path: String
+json	Command.MarkdownBlocks.#[serde(default)] github: Option<String>
+json	Command.MarkdownDiff
+json	Command.MarkdownDiff.#[serde(default)] before: String
+json	Command.MarkdownDiff.#[serde(default)] after: String
+json	Command.MarkdownDiff.#[serde(default)] github: Option<String>
+json	Command.Maintenance
+json	Command.Maintenance.on: bool
+json	Command.SyncDefaults
+json	Command.Remotes
+json	Command.WorkingStats
+json	Command.WorkingStatsSplit
+json	Command.IgnoreMatches
+json	Command.IgnoreMatches.text: String
+json	Command.HooksAndLfs
+json	Command.RemoteActivity
+json	Command.HistoryCache
+json	Command.CancelActivity
+json	Command.CancelActivity.seq: u64
+json	Command.CancelActivity.#[serde(default)] remote: bool
+json	Command.ChangeRemote
+json	Command.ChangeRemote.change: amonhen_model::RemoteChange
+json	Command.CheckRemote
+json	Command.CheckRemote.url: String
+json	Command.Worktrees
+json	Command.WorktreeChanges
+json	Command.WorktreeChanges.paths: Vec<String>
+json	Command.WorktreeChanges.#[serde(default)] fresh: bool
+json	Command.WorktreeAdd
+json	Command.WorktreeAdd.path: String
+json	Command.WorktreeAdd.start: Option<String>
+json	Command.WorktreeAdd.new_branch: Option<String>
+json	Command.WorktreeRemove
+json	Command.WorktreeRemove.path: String
+json	Command.WorktreeRemove.#[serde(default)] force: bool
+json	Command.WorktreePrune
+json	Command.WorktreeLock
+json	Command.WorktreeLock.path: String
+json	Command.WorktreeLock.reason: Option<String>
+json	Command.WorktreeUnlock
+json	Command.WorktreeUnlock.path: String
+json	Command.WorktreeMove
+json	Command.WorktreeMove.path: String
+json	Command.WorktreeMove.to: String
+json	Command.WorktreeRepair
+json	Command.WorktreeRepair.#[serde(default)] paths: Vec<String>
+json	Command.IgnoreFiles
+json	Command.SetHookEnabled
+json	Command.SetHookEnabled.name: String
+json	Command.SetHookEnabled.enabled: bool
+json	Command.Hook
+json	Command.Hook.name: String
+json	Command.CreateHook
+json	Command.CreateHook.name: String
+json	Command.SaveHook
+json	Command.SaveHook.name: String
+json	Command.SaveHook.text: String
+json	Command.LfsTrack
+json	Command.LfsTrack.pattern: String
+json	Command.LfsTrack.track: bool
+json	Command.ExcludesFile
+json	Command.SaveExcludesFile
+json	Command.SaveExcludesFile.text: String
+json	Command.ProcessEnvironment
+json	Command.SaveIgnoreFiles
+json	Command.SaveIgnoreFiles.gitignore: String
+json	Command.SaveIgnoreFiles.exclude: String
+json	Command.CommitTemplate
+json	Command.SaveCommitTemplate
+json	Command.SaveCommitTemplate.text: String
+json	Command.CommitDraft
+json	Command.SaveCommitDraft
+json	Command.SaveCommitDraft.text: String
+json	ResetKind.Soft
+json	ResetKind.Mixed
+json	ResetKind.Hard
+json	Revs.One(String)
+json	Revs.Many(Vec<String>)
+json	MergedPullRequest.pub number: u64
+json	MergedPullRequest.pub branch: String
+json	MergedPullRequest.pub oid: String
+json	BranchToDelete.pub name: String
+json	BranchToDelete.#[serde(default)] pub force: bool
+json	Response.pub ok: bool
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub outcome: Option<&'static str>
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub label: Option<String>
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub text: Option<String>
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub info: Option<serde_json::Value>
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub error: Option<String>
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub error_kind: Option<&'static str>
+json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub error_path: Option<String>
+front	argument amend
+front	argument buckets
+front	argument collapsed
+front	argument command
+front	argument context
+front	argument contexts
+front	argument count
+front	argument diff
+front	argument end
+front	argument fold
+front	argument history
+front	argument id
+front	argument language
+front	argument local
+front	argument message
+front	argument metrics
+front	argument mode
+front	argument oid
+front	argument op
+front	argument open
+front	argument order
+front	argument pair
+front	argument path
+front	argument paths
+front	argument plain
+front	argument query
+front	argument rebuild
+front	argument recorded
+front	argument row
+front	argument rows
+front	argument stage
+front	argument start
+front	argument stash
+front	argument text
+front	argument tips
+front	argument view
+front	argument whitespace
+front	op activity
+front	op all
+front	op combined
+front	op commit
+front	op commitDiff
+front	op conflict
+front	op connection
+front	op diffSyntax
+front	op discardRows
+front	op hello
+front	op history
+front	op historyContentsToFetch
+front	op historyDensity
+front	op historyGraph
+front	op historyLanes
+front	op historyLineage
+front	op historyMatching
+front	op historyOrder
+front	op historyRelease
+front	op historyRowOf
+front	op historyRows
+front	op historySearch
+front	op historySearchPartial
+front	op refs
+front	op run
+front	op setSignatureCheck
+front	op stage
+front	op stageRows
+front	op staged
+front	op status
+front	op textSyntax
+front	op treeFile
+front	op unstage
+front	op unstaged
+front	op workingDiff
+front	reply added
+front	reply ahead
+front	reply base
+front	reply behind
+front	reply binary
+front	reply boundaryRows
+front	reply branch
+front	reply buckets
+front	reply changed
+front	reply changes
+front	reply checkout
+front	reply closed
+front	reply count
+front	reply detail
+front	reply diff
+front	reply done
+front	reply edges
+front	reply email
+front	reply engine
+front	reply entries
+front	reply features
+front	reply files
+front	reply folded
+front	reply from
+front	reply generated
+front	reply generation
+front	reply gitDir
+front	reply gone
+front	reply head
+front	reply headBranch
+front	reply headRow
+front	reply history
+front	reply ids
+front	reply index
+front	reply kind
+front	reply lineEndings
+front	reply missing
+front	reply mode
+front	reply more
+front	reply name
+front	reply newId
+front	reply notable
+front	reply oldId
+front	reply oldPath
+front	reply op
+front	reply order
+front	reply origPath
+front	reply output
+front	reply path
+front	reply received
+front	reply recorded
+front	reply records
+front	reply remote
+front	reply removed
+front	reply row
+front	reply rows
+front	reply rule
+front	reply selection
+front	reply sent
+front	reply shallow
+front	reply spans
+front	reply staged
+front	reply submodule
+front	reply target
+front	reply tip
+front	reply to
+front	reply unstaged
+front	reply upstream
+front	reply version
+front	reply view
+front	reply warning
+front	reply width
+front	reply workdir
+front	reply worktree

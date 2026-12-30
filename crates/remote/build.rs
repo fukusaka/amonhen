@@ -8,7 +8,13 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "../core/build/format.rs"]
+mod format;
+
 fn main() {
+    println!("cargo:rerun-if-changed=../core/build/format.rs");
+    let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    format::emit(here.parent().unwrap());
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.ancestors().nth(2).unwrap().to_path_buf();
     let mut files = vec![root.join("Cargo.toml"), root.join("Cargo.lock")];

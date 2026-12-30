@@ -108,6 +108,35 @@ pub fn own() -> &'static [String] {
     })
 }
 
+/// 手元の共有の daemon に要るもの（要求の名前のほかに）。
+///
+/// つなぐ側の版が daemon より新しいことはない（新しいほうが交代させる。`crate::local`）ので、足すだけの変更なら
+/// 名前はそのままでよい（前の版が、新しい daemon をそのまま使える）。前の形で読めなくする変更なら、番号を上げて前の名前を
+/// 除く。形は `crates/front/tests/shared.rs` が記録と比べる。
+/// - `Delegate`: daemon のコアに任せる処理（`amonhen_core` の `delegate`）と、その命令の JSON（`command`）
+/// - `Front`: FE 向けの窓口（`amonhen-front`。番号は `amonhen_front::VERSION`）
+pub const SHARED: &[&str] = &["Delegate.1", "Front.6"];
+
+/// 手元の共有の daemon の Feature リスト。
+pub fn shared() -> Vec<String> {
+    let mut all = own().to_vec();
+    all.extend(SHARED.iter().map(|s| (*s).to_owned()));
+    all.push(history());
+    all
+}
+
+/// daemon が用意した History を、そのまま mmap して読める（形式の指紋が同じ）ことを表す名前。なければ、History は
+/// つないだ側で作る。
+pub(crate) fn history() -> String {
+    format!("History.{}", env!("AMONHEN_CACHE_FORMAT"))
+}
+
+/// 手元の共有の daemon の Feature リスト `features` が、このビルドに足りるか。`needs` は、番号の付いた取り決めの
+/// うち要るもの（ふつうは `SHARED` のそれぞれ）。
+pub(crate) fn shareable(features: &[String], needs: &[&str]) -> bool {
+    missing_required(features).is_empty() && needs.iter().all(|n| features.iter().any(|f| f == n))
+}
+
 /// 版と Feature リストを 1 行にしたもの（`amonhen --features`。エンジンの隣にも置く: `ssh::FEATURES_FILE`）。
 pub fn line() -> String {
     format!("{} {}", crate::VERSION, own().join(" "))
@@ -213,6 +242,14 @@ mod record;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_format_of_the_history_cache() {
+        assert_eq!(
+            history(),
+            format!("History.{}", amonhen_core::cache::FORMAT)
+        );
+    }
     use crate::wire::Bytes;
 
     fn body(request: &Request) -> Vec<u8> {

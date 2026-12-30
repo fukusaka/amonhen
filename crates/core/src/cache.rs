@@ -29,7 +29,7 @@ use memmap2::Mmap;
 const MAGIC: [u8; 8] = *b"AMONHIS3";
 /// 形式の指紋（キャッシュに書くものを決めるソースのハッシュ。`build.rs`）。フォルダの名前と `state` に入れ、違う
 /// 形式のものは読まない（作り直す）。並んで動く別の形式のビルドとは、別のフォルダを使う。
-const FORMAT: &str = env!("AMONHEN_CACHE_FORMAT");
+pub const FORMAT: &str = env!("AMONHEN_CACHE_FORMAT");
 
 /// ほかの形式の同じリポジトリのキャッシュを、使われなくなってから消すまでの日数（並んで動く別のビルドが、まだ
 /// 使っているかもしれない）。

@@ -25,6 +25,10 @@ pub const VERSION: &str = match option_env!("AMONHEN_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
+/// 配る版か（開発中のビルドではないか）。開発中のビルドは、手元の共有の daemon をほかのビルドと分け、交代もさせない
+/// （試しているものが、使っているアプリの daemon を止めたり、代わりをしたりしないように）。
+pub const RELEASED: bool = option_env!("AMONHEN_VERSION").is_some();
+
 /// エンジンの実行ファイルに埋め込む印（`BUILD_ID`）。SSH 先へ送る前に、送るエンジンがこのビルドのものかを中身で
 /// 確かめる（違うものを送って、つないでから断られないように）。
 pub const BUILD_MARK: &str = concat!("amonhen-build=", env!("AMONHEN_BUILD_ID"), ";");

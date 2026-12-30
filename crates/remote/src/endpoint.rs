@@ -1,7 +1,7 @@
 //! 手元の共有の daemon の通り道。Unix は Unix ドメインソケット、Windows は名前付きパイプ（git の fsmonitor・
 //! VSCode と同じ使い分け）。どちらもバイトの流れで、その上の取り決め（最初に送る場所・フレーム）は同じ。
 //!
-//! Windows では、パイプの名前に利用者（SID のハッシュ）と通信の形の版を入れ、権限は自分の SID だけにする（何も
+//! Windows では、パイプの名前に利用者（SID のハッシュ）を入れ、権限は自分の SID だけにする（何も
 //! 指定しないと Everyone に読み取りが付く）。最初の作成は `FILE_FLAG_FIRST_PIPE_INSTANCE`（`interprocess` が付ける）
 //! で、ほかの利用者が先に同じ名前で待ち構えることを防ぐ。読み書きは重ねた I/O で、読む側と書く側を分けて同時に
 //! 使える（同期式のハンドル 1 つでは、読み取りの待ちが書き込みを止める）。
@@ -14,9 +14,22 @@ pub struct Duplex {
     pub writer: Box<dyn Write + Send>,
 }
 
-/// 共有の daemon の通り道の名前（Unix はソケットのパス、Windows は `\\.\pipe\...`）。`amonhen --socket` が出す。
-pub fn endpoint() -> String {
-    imp::endpoint()
+/// 共有の daemon の通り道の名前（Unix はソケットのパス、Windows は `\\.\pipe\...`）。
+#[derive(Clone, Debug)]
+pub struct Endpoints {
+    /// どの版も先に見る、共通のもの。
+    pub common: String,
+    /// このビルドだけのもの（共通のものを使えないとき）。
+    pub own: String,
+}
+
+impl Endpoints {
+    pub fn current() -> Self {
+        Self {
+            common: imp::endpoint(None),
+            own: imp::endpoint(Some(crate::BUILD_ID)),
+        }
+    }
 }
 
 /// `endpoint` につなぐ。
@@ -50,8 +63,8 @@ mod imp {
     use std::io;
     use std::os::unix::net::{UnixListener, UnixStream};
 
-    pub fn endpoint() -> String {
-        crate::local::socket_path().display().to_string()
+    pub fn endpoint(build: Option<&str>) -> String {
+        crate::local::socket_path(build).display().to_string()
     }
 
     /// Unix ソケットのパスは `sun_path`（macOS は 104 バイト、Linux は 108 バイト。最後の NUL を除く）に収まらないと
@@ -137,9 +150,9 @@ mod imp {
 
     const PIPE_PREFIX: &str = r"\\.\pipe\";
 
-    /// パイプの名前（`\\.\pipe\` を除いた部分）: `amonhen-<SID のハッシュ>-<ビルドの指紋>`。`AMONHEN_DAEMON_DIR` が
-    /// あれば、それも混ぜる（試験で手元の daemon と分ける）。
-    fn pipe_name() -> String {
+    /// パイプの名前（`\\.\pipe\` を除いた部分）: `amonhen-<SID のハッシュ>`、ビルドごとのものは後ろに `-<ビルドの指紋>`。
+    /// `AMONHEN_DAEMON_DIR` があれば、それも混ぜる（試験で手元の daemon と分ける）。
+    fn pipe_name(build: Option<&str>) -> String {
         let mut key =
             sid::current().unwrap_or_else(|_| std::env::var("USERNAME").unwrap_or_default());
         if let Some(dir) = std::env::var_os("AMONHEN_DAEMON_DIR") {
@@ -147,11 +160,29 @@ mod imp {
             key.push_str(&dir.to_string_lossy());
         }
         let hash = sha1_smol::Sha1::from(key.as_bytes()).digest().to_string();
-        format!("amonhen-{}-{}", &hash[..16], crate::BUILD_ID)
+        match build {
+            Some(build) => format!("amonhen-{}-{build}", &hash[..16]),
+            None => format!("amonhen-{}", &hash[..16]),
+        }
     }
 
-    pub fn endpoint() -> String {
-        format!("{PIPE_PREFIX}{}", pipe_name())
+    pub fn endpoint(build: Option<&str>) -> String {
+        format!("{PIPE_PREFIX}{}", pipe_name(build))
+    }
+
+    /// 空いているパイプを待つ長さ（ミリ秒）。ふつうの daemon は、相手を受けるとすぐ次のパイプを作る。
+    const FREE_WITHIN: u32 = 200;
+
+    /// つなげるパイプがあるか。交代して新しい相手を受けない daemon の、使用中のパイプだけが残っていると、`interprocess`
+    /// は空くまでいつまでも待つので、つなぐ前に確かめる。
+    fn free(endpoint: &str) -> io::Result<()> {
+        use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+        let wide = widestring::U16CString::from_str(endpoint).map_err(io::Error::other)?;
+        // SAFETY: NUL で終わる名前を渡して待つだけ。
+        if unsafe { WaitNamedPipeW(wide.as_ptr(), FREE_WITHIN) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     fn name(endpoint: &str) -> io::Result<interprocess::local_socket::Name<'static>> {
@@ -193,6 +224,7 @@ mod imp {
     }
 
     pub fn connect(endpoint: &str) -> io::Result<Duplex> {
+        free(endpoint)?;
         Ok(duplex(Stream::connect(name(endpoint)?)?))
     }
 
@@ -201,7 +233,7 @@ mod imp {
     impl Listener {
         pub fn bind(endpoint: &str) -> io::Result<Option<Self>> {
             // もう動いている daemon があれば、それに任せる。
-            if Stream::connect(name(endpoint)?).is_ok() {
+            if connect(endpoint).is_ok() {
                 return Ok(None);
             }
             // 自分の SID だけに全権を与え、ほかは何も許さない（P: 継承しない）。
@@ -283,7 +315,7 @@ mod imp {
     use super::Duplex;
     use std::io;
 
-    pub fn endpoint() -> String {
+    pub fn endpoint(_build: Option<&str>) -> String {
         String::new()
     }
 
