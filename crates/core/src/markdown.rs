@@ -8,6 +8,7 @@ use pulldown_cmark::{
 };
 use serde::Serialize;
 
+pub mod anchors;
 pub mod diff;
 mod dollars;
 mod entities;
@@ -150,6 +151,10 @@ pub enum Block {
         runs: Vec<Run>,
         #[serde(skip_serializing_if = "Align::is_none")]
         align: Align,
+        /// リンクの先としての名前（`#install` の install）。`anchors::assign` が付けるまで None（前後のブロックを
+        /// 比べるときに、番号のずれを変更と見ないよう、比べた後に付ける）。
+        #[serde(skip_serializing_if = "Option::is_none")]
+        anchor: Option<String>,
     },
     /// 段落。`align` は HTML の `align`（`<p align="center">` など）。
     Paragraph {
@@ -928,6 +933,7 @@ impl Builder {
                 level,
                 runs,
                 align: Align::None,
+                anchor: None,
             },
             None => Block::Paragraph {
                 runs,
@@ -1638,6 +1644,7 @@ fn parse_blocks(
                                 level,
                                 runs,
                                 align: Align::None,
+                                anchor: None,
                             });
                         }
                     }
@@ -1859,8 +1866,9 @@ pub fn parse_json_with_images(
     zone: Option<std::sync::Arc<dyn crate::diagram::TimeZone>>,
     images: Option<crate::diagram::ImageSource>,
 ) -> String {
-    serde_json::to_string(&parse_with_images(text, github, zone, images))
-        .unwrap_or_else(|_| "[]".to_owned())
+    let mut blocks = parse_with_images(text, github, zone, images);
+    anchors::assign(&mut blocks);
+    serde_json::to_string(&blocks).unwrap_or_else(|_| "[]".to_owned())
 }
 
 /// `before` から `after` への整形した差分（`diff::diff`）の JSON（FE 向け。Working Copy の差分のプレビュー）。
@@ -1874,7 +1882,9 @@ pub fn diff_json_with_images(
 ) -> String {
     let old = parse_with_images(before, github, zone.clone(), images.clone());
     let new = parse_with_images(after, github, zone, images);
-    serde_json::to_string(&diff::diff(old, new)).unwrap_or_else(|_| "[]".to_owned())
+    let mut marked = diff::diff(old, new);
+    anchors::assign_marked(&mut marked);
+    serde_json::to_string(&marked).unwrap_or_else(|_| "[]".to_owned())
 }
 
 fn linkify_block(block: &mut Block, github: Option<&str>) {
@@ -2472,7 +2482,7 @@ mod tests {
         assert_eq!(badges.len(), 3, "{badges:?}");
         assert_eq!(badges[1].text, " ");
         assert!(
-            matches!(&blocks[2], Block::Heading { level: 1, align: Align::Right, runs } if text(runs) == "Title")
+            matches!(&blocks[2], Block::Heading { level: 1, align: Align::Right, runs, .. } if text(runs) == "Title")
         );
         assert!(matches!(
             &blocks[3],

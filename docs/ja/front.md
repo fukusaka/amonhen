@@ -84,7 +84,7 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 `workingDiff` の lineEndings（stage 済みの差分・サブモジュール・消したファイルでは null）: index・worktree・checkout は、それぞれ git に入っている形・作業ツリーのファイル・checkout したときの形の改行で、`none`・`lf`・`crlf`・`mixed` のどれか。rule はかかっている変換で、`git check-attr` と同じ書き方（`text=auto eol=crlf`・`-text`・`core.autocrlf=true`。ない・見せないときは空）。notable は、作業ツリーと git で改行が違うか、warning のとき true。warning は、改行が混ざっているか、作業ツリーが CRLF なのに checkout すると LF になるとき true。差分は両側を git に入れる形で比べるので、こうした違いは変わった行として出ない。FE は notable のとき差分のそばに見せる。
 
-`run` の `markdownDiff`（before?・after?: Markdown のファイルの 2 つの中身。足したファイルの before と消したファイルの after は空。github? は `markdownBlocks` と同じ）は info.blocks を返す: 新しい版の一番外のブロックに `same`・`added`・`changed`（前のブロックを before に）の印を付け、消したブロックは消した場所に `removed` の印で残したもの。Working Copy と History の変更が差分のプレビューに使う。2 つの中身は FE が読んで渡す。
+`run` の `markdownDiff`（before?・after?: Markdown のファイルの 2 つの中身。足したファイルの before と消したファイルの after は空。github? は `markdownBlocks` と同じ）は info.blocks を返す: 新しい版の一番外のブロックに `same`・`added`・`changed`（前のブロックを before に）の印を付け、消したブロックは消した場所に `removed` の印で残したもの。どちらも、見出しの `anchor` はリンクの先としての名前で、GitHub と同じ決め方（消した見出しにはない）。Working Copy と History の変更が差分のプレビューに使う。2 つの中身は FE が読んで渡す。
 
 ## 絵の手伝い（`amonhen-render`）
 

@@ -1463,7 +1463,9 @@ impl<'a> Builder<'a> {
     fn block(&self, block: &Block, ctx: &Ctx) {
         self.margin.set(ctx.margin);
         match block {
-            Block::Heading { level, runs, align } => {
+            Block::Heading {
+                level, runs, align, ..
+            } => {
                 let start = self.offset();
                 let hanging = self.marker(ctx);
                 let size = HEADINGS[(*level).clamp(1, 6) as usize - 1];

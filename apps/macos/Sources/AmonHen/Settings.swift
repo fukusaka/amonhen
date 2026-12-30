@@ -370,6 +370,27 @@ enum Settings {
         }
     }
 
+    /// 本文に重ねた Markdown の目次の、後ろのぼかしの強さ（0...1）。変えたら `outlineLookChanged` を知らせる。
+    static var outlineBlur: Double {
+        get { UserDefaults.standard.object(forKey: "outlineBlur") == nil ? 0.4 : UserDefaults.standard.double(forKey: "outlineBlur") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "outlineBlur")
+            NotificationCenter.default.post(name: .outlineLookChanged, object: nil)
+        }
+    }
+
+    /// 本文に重ねた Markdown の目次の地の透過率（0...0.9）。変えたら `outlineLookChanged` を知らせる。
+    static var outlineTransparency: Double {
+        get {
+            UserDefaults.standard.object(forKey: "outlineTransparency") == nil
+                ? 0.25 : UserDefaults.standard.double(forKey: "outlineTransparency")
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "outlineTransparency")
+            NotificationCenter.default.post(name: .outlineLookChanged, object: nil)
+        }
+    }
+
     /// Markdown の数式の大きさ（本文の字に対する倍率）。変えたら `mathSettingsChanged` を知らせる。
     static var mathScale: Double {
         get {
@@ -620,6 +641,10 @@ final class SettingsModel {
     var diffStandardColors = Settings.diffStandardColors { didSet { Settings.diffStandardColors = diffStandardColors } }
     var diagramColors = Settings.diagramColors { didSet { Settings.diagramColors = diagramColors } }
     var ganttTimeZone = Settings.ganttTimeZone { didSet { Settings.ganttTimeZone = ganttTimeZone } }
+    var outlineTransparency = Settings.outlineTransparency {
+        didSet { if outlineTransparency != oldValue { Settings.outlineTransparency = outlineTransparency } }
+    }
+    var outlineBlur = Settings.outlineBlur { didSet { if outlineBlur != oldValue { Settings.outlineBlur = outlineBlur } } }
     var mathScale = Settings.mathScale { didSet { if mathScale != oldValue { Settings.mathScale = mathScale } } }
     var mathTimeLimit = Settings.mathTimeLimit {
         didSet { if mathTimeLimit != oldValue { Settings.mathTimeLimit = mathTimeLimit } }

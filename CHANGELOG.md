@@ -9,6 +9,12 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- macOS: A Markdown preview has a table of contents: a strip at its top right marks the heading being read, and
+  pointing at it lists the headings to go to. Pin keeps the list open, over the text (Settings > Theme
+  has its transparency and blur) or beside it. Links to a heading in the same file (`#install`) work too.
+
 #### Changed
 
 - macOS: Create Pull Request… is a resizable sheet that lists the commits, starts the title and body from them and the
@@ -17,8 +23,11 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- macOS: Resting the pointer at the window's right edge no longer opens an empty AI column.
 - macOS: Settings > Git > Programs is no longer cut off at the left and right of the window.
 - macOS: Settings > Git is always tall enough to show its whole list of pages, down to iPhone & iPad.
+- macOS: On History, the files below a Markdown preview are no longer drawn over it until you scroll.
+- macOS: On History, opening a `<details>` in a Markdown preview makes the preview taller instead of cutting it off.
 - macOS: Confirmations say whether you can Undo, their buttons repeat the title, and buttons that open a sheet end in
   "…". Removing a paired device and replacing a finished conflict resolution are marked as irreversible.
 - macOS: Adding an SSH host and running a command in each submodule wait until the required field is filled in.
