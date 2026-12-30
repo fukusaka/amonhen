@@ -66,6 +66,8 @@ struct State {
     /// 開いているリポジトリと、最後に使われた時刻。
     repos: Mutex<HashMap<String, (Arc<Shared>, Instant)>>,
     connections: AtomicUsize,
+    /// そのうち、リポジトリを開いた（開いている）もの。場所を確かめるだけの接続や、指示の接続は入らない。
+    clients: AtomicUsize,
     next: AtomicU64,
     last_left: Mutex<Option<Instant>>,
     /// 待っている通り道（Unix はソケットのパス、Windows は名前付きパイプ）。
@@ -119,6 +121,7 @@ pub fn run(endpoint: Option<String>) -> Result<()> {
     let state = Arc::new(State {
         repos: Mutex::default(),
         connections: AtomicUsize::new(0),
+        clients: AtomicUsize::new(0),
         next: AtomicU64::new(0),
         last_left: Mutex::default(),
         socket: socket.clone(),
@@ -185,6 +188,22 @@ fn watch_idle(state: Arc<State>) {
 type Reader = BufReader<Box<dyn std::io::Read + Send>>;
 type Writer = BufWriter<Box<dyn std::io::Write + Send>>;
 
+/// リポジトリを開いている相手 1 つ（`State::clients` に数える間）。
+struct Client<'a>(&'a AtomicUsize);
+
+impl<'a> Client<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+
+impl Drop for Client<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn serve_connection(state: &State, stream: amonhen_remote::endpoint::Duplex) -> Result<()> {
     let mut reader = BufReader::new(stream.reader);
     let mut writer = BufWriter::new(stream.writer);
@@ -246,6 +265,7 @@ fn serve_opened(
         }
         return Ok(());
     }
+    let _client = Client::new(&state.clients);
     // FE 向けの窓口（`amonhen-front`）: コアはこの daemon で動き、相手は JSON とレコードを受け取る。
     if let Some(location) = path.strip_prefix(amonhen_front::PREAMBLE) {
         return serve_front(state, location, env, options, reader, writer);
@@ -600,8 +620,8 @@ fn status(state: &State) -> serde_json::Value {
         "build": amonhen_remote::BUILD_ID,
         "socket": state.socket,
         "uptimeMs": state.started.elapsed().as_millis() as u64,
-        // この問い合わせのつながりは数えない。
-        "connections": state.connections.load(Ordering::SeqCst).saturating_sub(1),
+        // つなぐ側は、開く前に別の接続で場所を確かめることがある。切れたのにまだ気づいていないそれを数えない。
+        "connections": state.clients.load(Ordering::SeqCst),
         "idleExitMs": IDLE.as_millis() as u64,
         "repos": repos,
     })

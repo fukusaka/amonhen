@@ -585,6 +585,16 @@ fn retires_when_asked_and_keeps_serving_its_clients() {
     wait("the daemon starts", &mut || {
         endpoint::connect(&socket).is_ok()
     });
+    // 場所を確かめるだけの接続は、様子の数に入らない。
+    let probe = endpoint::connect(&socket).unwrap();
+    let mut asked = endpoint::connect(&socket).unwrap();
+    ask(&mut asked, local::AGREE);
+    let connections = || {
+        let status = ask(&mut endpoint::connect(&socket).unwrap(), "status");
+        serde_json::from_str::<serde_json::Value>(&status).unwrap()["connections"].clone()
+    };
+    assert_eq!(connections(), 0);
+    drop((probe, asked));
     // 版と Feature リストを聞いたつながりで、そのままリポジトリを開ける。
     let mut duplex = endpoint::connect(&socket).unwrap();
     let greeting: local::Greeting = serde_json::from_str(&ask(&mut duplex, local::AGREE)).unwrap();
