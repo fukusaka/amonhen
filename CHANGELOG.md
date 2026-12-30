@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Changed
+
+- SSH hosts and paired Macs: an engine of another version is used as long as it can do the work, so an update no longer
+  sends a new engine to every host. Engines up to 0.5.0 are replaced once.
+
 #### Fixed
 
 - iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
