@@ -13,6 +13,8 @@ becomes the GitHub Release notes.
 
 - SSH hosts and paired Macs: an engine of another version is used as long as it can do the work, so an update no longer
   sends a new engine to every host. Engines up to 0.5.0 are replaced once.
+- The app, the CLI and the VSCode extension share one daemon even when their versions differ, and after an update a newer
+  daemon takes over without closing the windows that are open.
 
 #### Fixed
 
