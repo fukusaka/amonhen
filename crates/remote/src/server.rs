@@ -260,16 +260,11 @@ pub fn refuse(
             continue;
         }
         let body = &f.payload[usize::from(f.kind == Kind::LangRequest).min(f.payload.len())..];
-        let (lang, other) = match postcard::from_bytes(body) {
-            Ok(Request::Hello {
-                language, build, ..
-            }) => (Lang::parse(&language), (build != BUILD_ID).then_some(build)),
-            _ => (i18n::current(), None),
+        let lang = match postcard::from_bytes(body) {
+            Ok(Request::Hello { language, .. }) => Lang::parse(&language),
+            _ => i18n::current(),
         };
-        let message = i18n::with(lang, || match other {
-            Some(build) => other_build(&build, BUILD_ID),
-            None => reason().to_string(),
-        });
+        let message = i18n::with(lang, || reason().to_string());
         frame::write_with(&mut output, Kind::Err, f.id, message.as_bytes(), true)?;
         return output.flush();
     }
@@ -352,15 +347,6 @@ fn commits_from(
     Ok(ids)
 }
 
-/// 相手のエンジンが別のビルドだった（つなぐ側は、自分と同じビルドのエンジンを選ぶので、ふつうは起きない）。
-pub(crate) fn other_build(local: &str, daemon: &str) -> String {
-    tr!(
-        "The engine is a different build of Amon Hen (here {local}, engine {daemon})",
-        local = local,
-        daemon = daemon
-    )
-}
-
 fn handle(
     backend: &dyn GitBackend,
     search: &SearchCache,
@@ -369,15 +355,12 @@ fn handle(
 ) -> Result<Vec<u8>> {
     let files = || backend.files();
     match request {
-        Request::Hello { build, .. } => {
-            if build != BUILD_ID {
-                return Err(other_build(&build, BUILD_ID).into());
-            }
-            encode(&Hello {
-                version: HELLO_VERSION,
-                build: BUILD_ID.to_owned(),
-            })
-        }
+        // つなげるかは、答えのリストを見てつなぐ側が決める（要求を相手の番号に直すのも、つなぐ側）。
+        Request::Hello { .. } => encode(&Hello {
+            version: HELLO_VERSION,
+            build: BUILD_ID.to_owned(),
+            features: crate::features::own().to_vec(),
+        }),
         Request::PreparedHistory => encode(&Option::<String>::None),
         Request::RemoteEngine => encode(&Option::<String>::None),
         // `Server::run` が受け取る（ここには来ない）。

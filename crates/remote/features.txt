@@ -24,7 +24,7 @@
 @GhOutput	{status: option<i32>, stdout: string, stderr: string}
 @GraphWire	{ids: bytes, commit_times: bytes, parent_offsets: bytes, parent_rows: bytes}
 @HeadState	{branch: option<string>, oid: option<[u8; 20]>}
-@Hello	{version: u32, build: string}
+@Hello	{version: u32, build: string, features: seq<string>}
 @LogScope	{paths: seq<string>, after: option<i64>, before: option<i64>}
 @MachineGit	{chosen: option<string>, file: option<string>, program: string, source: string, problem: option<string>}
 @Mailmap	{enabled: bool, entries: seq<@MailmapEntry>}

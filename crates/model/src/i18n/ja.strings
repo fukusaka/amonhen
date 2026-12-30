@@ -137,7 +137,8 @@
 "Shared memory range is outside the region" = "共有メモリの範囲が領域の外";
 "Can’t read the request: {e}" = "要求を読めません: {e}";
 "This daemon doesn’t take delegated work" = "この daemon は処理を任されません";
-"The engine is a different build of Amon Hen (here {local}, engine {daemon})" = "エンジンが Amon Hen の別のビルドです（こちら {local}、エンジン {daemon}）";
+"The engine is another version of Amon Hen and can’t do this ({name}). Update it to use this" = "エンジンが別の版の Amon Hen で、この操作（{name}）に対応していません。使うにはエンジンを更新してください";
+"The engine on {host} is another version of Amon Hen and can’t do this ({name}). Update it to use this" = "{host} のエンジンが別の版の Amon Hen で、この操作（{name}）に対応していません。使うにはエンジンを更新してください";
 "The daemon didn’t answer" = "daemon が答えませんでした";
 "The daemon closed without answering" = "daemon が答えずに閉じた";
 "The repository path is too long" = "リポジトリのパスが長すぎる";
