@@ -58,6 +58,27 @@ pub fn has_build_mark(data: &[u8]) -> bool {
     data.windows(mark.len()).any(|w| w == mark)
 }
 
+/// 版の大小。`0.1.0` < `0.1.1-snapshot.3` < `0.1.1-snapshot.12` < `0.1.1`（`+` の後ろは見ない）。
+pub fn version_key(version: &str) -> (Vec<u64>, u8, u64) {
+    let version = version.split('+').next().unwrap_or_default();
+    let (core, pre) = match version.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (version, None),
+    };
+    let numbers = core.split('.').map(|n| n.parse().unwrap_or(0)).collect();
+    match pre {
+        None => (numbers, 1, 0),
+        Some(p) => (
+            numbers,
+            0,
+            p.rsplit('.')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

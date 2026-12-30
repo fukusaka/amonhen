@@ -22,6 +22,10 @@ mod shape;
 /// `Op` の項目の名前に付ける印。
 const OP: &str = "Op.";
 
+/// SSH 越しに起動するエンジンの命令（`--stdio`・`relay`・`find-repositories`・`places`・`devices`）の引数と出力の形。
+/// 前の形で頼む相手が困る変更をしたら、番号を上げる。
+const CLI: &str = "Cli.1";
+
 /// これがない相手とは、つないでも画面を出せない（リポジトリを開く・History・差分・Working Copy）。ほかは、ないものだけを
 /// 使えないことにする。直しを必ず行き渡らせたいときは、名前を変えたうえでここに入れる。
 pub const REQUIRED: &[&str] = &[
@@ -56,6 +60,7 @@ pub const REQUIRED: &[&str] = &[
     "Op.Resolve",
     "Op.ConfigList",
     "Op.GitVersion",
+    CLI,
 ];
 
 /// enum の項目の名前を、番号の順に取り出すだけの読み手（値は作らない）。
@@ -97,8 +102,22 @@ pub fn own() -> &'static [String] {
     OWN.get_or_init(|| {
         let requests = variants::<Request>().iter().map(|n| (*n).to_owned());
         let ops = variants::<Op>().iter().map(|n| format!("{OP}{n}"));
-        requests.chain(ops).collect()
+        let cli = std::iter::once(CLI.to_owned());
+        // `CLI` は要求ではない。要求の番号をずらさないよう、最後に置く。
+        requests.chain(ops).chain(cli).collect()
     })
+}
+
+/// 版と Feature リストを 1 行にしたもの（`amonhen --features`。エンジンの隣にも置く: `ssh::FEATURES_FILE`）。
+pub fn line() -> String {
+    format!("{} {}", crate::VERSION, own().join(" "))
+}
+
+/// `line` の 1 行を（版, Feature リスト）に。
+pub fn parse_line(line: &str) -> Option<(String, Vec<String>)> {
+    let mut words = line.split_whitespace().map(str::to_owned);
+    let version = words.next()?;
+    Some((version, words.collect()))
 }
 
 /// `features` に欠けている、必須の名前。

@@ -133,7 +133,8 @@ fn a_changed_shape_gets_a_new_name() {
         "足した・消した要求が記録と違う。直し方は {} の先頭",
         file!()
     );
-    assert_eq!(own().len() + 1, requests(&current).len());
+    // 記録には知らせの形があり、`Cli.1` がない。
+    assert_eq!(own().len(), requests(&current).len());
 }
 
 /// 引数の型の奥の変更も、それを使う要求の変更として見つける。

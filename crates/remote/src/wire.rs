@@ -17,6 +17,14 @@ use serde::{Deserialize, Serialize};
 /// Feature リスト（`crate::features`）で使える要求を決める。手元の共有の daemon のソケットの名前・`--version` にも入れる。
 pub const BUILD_ID: &str = env!("AMONHEN_BUILD_ID");
 
+/// 配る版（`0.1.1-snapshot.5+abc1234` など）。配るエンジンを作るとき（`scripts/build-engine.sh`）に
+/// `AMONHEN_VERSION` で埋め込む。なければ（開発中のビルド）Cargo.toml の版。`amonhen install` と、SSH 先で使う
+/// エンジンの選択は、これで新旧を決める。
+pub const VERSION: &str = match option_env!("AMONHEN_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// エンジンの実行ファイルに埋め込む印（`BUILD_ID`）。SSH 先へ送る前に、送るエンジンがこのビルドのものかを中身で
 /// 確かめる（違うものを送って、つないでから断られないように）。
 pub const BUILD_MARK: &str = concat!("amonhen-build=", env!("AMONHEN_BUILD_ID"), ";");

@@ -21,4 +21,4 @@ pub mod wire;
 pub use client::{Connection, RemoteBackend};
 pub use guard::Guard;
 pub use server::{Host, SearchCache, Server, refuse};
-pub use wire::{BUILD_ID, BUILD_MARK, Notification};
+pub use wire::{BUILD_ID, BUILD_MARK, Notification, VERSION};

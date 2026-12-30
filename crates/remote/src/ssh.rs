@@ -628,6 +628,10 @@ const ENGINE_DIR: &str = "${XDG_DATA_HOME:-$HOME/.local/share}/amonhen/engine";
 /// エンジンのフォルダに置く、そのエンジンのビルドの指紋（`amonhen install` も置く）。
 pub const BUILD_FILE: &str = "build";
 
+/// エンジンのフォルダに置く、そのエンジンの版と Feature リスト（`features::line`。`amonhen install` も置く）。別の
+/// ビルドのエンジンを使えるかを、起動する前に決める。
+pub const FEATURES_FILE: &str = "features";
+
 /// 使わなくなったエンジンを片付けるまでの日数。
 const KEEP_DAYS: u32 = 30;
 
@@ -641,11 +645,26 @@ pub struct RemoteEngine {
     pub source: &'static str,
     /// 送ったときの大きさ（バイト）。
     pub pushed_bytes: Option<u64>,
+    /// 別のビルドのものなら、その版。
+    pub version: Option<String>,
     /// Windows の SSH 先なら、その既定のシェル（エンジンを起動するコマンドの書き方）。
     pub(crate) windows: Option<Shell>,
+    /// ビルドの指紋と Feature リストをまだ記録していない（前の版が置いた、このビルドのもの）。
+    unrecorded: bool,
 }
 
 impl RemoteEngine {
+    pub(crate) fn new(path: String, source: &'static str, windows: Option<Shell>) -> Self {
+        Self {
+            path,
+            source,
+            pushed_bytes: None,
+            version: None,
+            windows,
+            unrecorded: false,
+        }
+    }
+
     pub fn describe(&self) -> String {
         let how = match self.source {
             "configured" => tr!("specified"),
@@ -653,6 +672,10 @@ impl RemoteEngine {
             "present" => tr!("sent earlier"),
             "paired" => tr!("from the paired machine"),
             _ => tr!("sent now"),
+        };
+        let how = match &self.version {
+            Some(version) => tr!("{how}, version {version}", how = how, version = version),
+            None => how,
         };
         match self.pushed_bytes {
             Some(n) => tr!(
@@ -761,7 +784,7 @@ impl<'a> Relay<'a> {
         daemons: &Daemons,
         options: &HostOptions,
     ) -> Result<Self> {
-        let engine = prepare(inner, via, daemons, options)?;
+        let engine = prepare(inner, via, daemons, options, false)?;
         if engine.windows.is_some() {
             return Err(tr!(
                 "{host} is a Windows host, which can’t relay connections to other SSH hosts",
@@ -902,18 +925,13 @@ pub fn connect_with(
         }
         conn.set_ssh_engine(
             target.authority(),
-            RemoteEngine {
-                path: "amonhen".into(),
-                source: "paired",
-                pushed_bytes: None,
-                windows: None,
-            },
+            RemoteEngine::new("amonhen".into(), "paired", None),
         );
         return Ok(conn);
     }
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
-    let engine = prepare(ssh, target, daemons, options)?;
+    let engine = prepare(ssh, target, daemons, options, false)?;
     // 使い回しの接続に載せられるのは、接続先ごとに `SHARED_ENGINES` 個まで。
     let slot = SharedSlot::take(&destination_key(target));
     let command = match engine.windows {
@@ -986,7 +1004,7 @@ pub fn find_repositories_with(
     }
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
-    let engine = prepare(ssh, target, daemons, options)?;
+    let engine = prepare(ssh, target, daemons, options, false)?;
     let out = match engine.windows {
         Some(shell) => {
             let depth = depth.to_string();
@@ -1092,7 +1110,7 @@ fn places_command_with(
     }
     let mut relay = None;
     let ssh = relayed(ssh, &mut relay, target, daemons, options)?;
-    let engine = prepare(ssh, target, daemons, options)?;
+    let engine = prepare(ssh, target, daemons, options, false)?;
     let mut all = vec!["places"];
     all.extend_from_slice(args);
     match engine.windows {
@@ -1143,12 +1161,52 @@ fn through_login_shell(options: &HostOptions, command: &str) -> String {
     )
 }
 
-/// SSH 先で使うエンジンを決め、なければ送り込む。
+/// 調べた SSH 先のエンジン 1 つ。
+struct Candidate {
+    path: String,
+    source: &'static str,
+    /// 置いたものなら、中身のハッシュの名前。
+    hash: Option<String>,
+    build: String,
+    /// 版と Feature リスト（前の版のエンジンにはない）。
+    features: Option<(String, Vec<String>)>,
+}
+
+/// 使うものを選ぶ: このビルドのもの（先に挙げたものから）、なければ、要る Feature がそろう中でいちばん新しいもの
+/// （同じ版なら、このビルドにある Feature の欠けが少ないもの）。`exact` なら、このビルドのものだけ。
+fn choose(candidates: &[Candidate], exact: bool) -> Option<&Candidate> {
+    if let Some(same) = candidates.iter().find(|c| c.build == crate::BUILD_ID) {
+        return Some(same);
+    }
+    let rank = |c: &Candidate| {
+        let (version, features) = c.features.as_ref()?;
+        if !crate::features::missing_required(features).is_empty() {
+            return None;
+        }
+        let lacks = crate::features::own()
+            .iter()
+            .filter(|f| !features.contains(f))
+            .count();
+        Some((
+            crate::engines::version_key(version),
+            std::cmp::Reverse(lacks),
+        ))
+    };
+    candidates
+        .iter()
+        .filter(|_| !exact)
+        .filter_map(|c| rank(c).map(|r| (r, c)))
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, c)| c)
+}
+
+/// SSH 先で使うエンジンを決め、なければ送り込む。`exact` なら、このビルドのものだけを使う（別の版で代わりにしない）。
 fn prepare(
     ssh: &dyn Transport,
     target: &Target,
     daemons: &Daemons,
     options: &HostOptions,
+    exact: bool,
 ) -> Result<RemoteEngine> {
     // 環境変数が先、次に SSH 先ごとの選択。
     let chosen = options.engine.as_deref().filter(|e| !e.is_empty());
@@ -1162,10 +1220,11 @@ fn prepare(
         Some("sent") => (false, true),
         _ => (false, false),
     };
+    let wanted = format!("(build {})", crate::BUILD_ID);
     // None なら、送る前に聞く。
     let push = daemons.push.or(options.push);
-    // OS と CPU、置き場所、PATH の amonhen の版、置いてあるエンジン（ハッシュの名前と、記録したビルドの指紋）を
-    // 1 回で調べる。
+    // OS と CPU、置き場所、PATH の amonhen の版、置いてあるエンジン（ハッシュの名前と、記録したビルドの指紋・Feature
+    // リスト）を 1 回で調べる。PATH のものが別のビルドなら、版の行のタブの後ろに Feature リストを添える。
     // ログインシェル経由なら、PATH の amonhen もログインシェルの PATH で探す。
     // sh で調べられなければ Windows かもしれない（PowerShell で調べる）。Windows だった接続先は、先に PowerShell で。
     let key = destination_key(target);
@@ -1176,6 +1235,7 @@ fn prepare(
             &windows_host::encoded(&windows_host::probe_script(
                 crate::BUILD_ID,
                 BUILD_FILE,
+                FEATURES_FILE,
                 KEEP_DAYS,
             )),
             None,
@@ -1191,7 +1251,7 @@ fn prepare(
             &in_sh(&through_login_shell(
                 options,
                 &format!(
-                    r#"uname -sm; D="{ENGINE_DIR}"; echo "$D"; a=$(command -v amonhen 2>/dev/null); if [ -n "$a" ]; then echo "$a"; "$a" --version 2>/dev/null | head -1; else echo; echo; fi; for e in "$D"/*/; do [ -x "${{e}}amonhen" ] || continue; e=${{e%/}}; echo "${{e##*/}} $(cat "$e/{BUILD_FILE}" 2>/dev/null)"; done; true"#
+                    r#"uname -sm; D="{ENGINE_DIR}"; echo "$D"; a=$(command -v amonhen 2>/dev/null); if [ -n "$a" ]; then echo "$a"; v=$("$a" --version 2>/dev/null | head -1); case "$v" in *"{wanted}") echo "$v";; *) printf '%s\t%s\n' "$v" "$("$a" --features 2>/dev/null | head -1)";; esac; else echo; echo; fi; for e in "$D"/*/; do [ -x "${{e}}amonhen" ] || continue; e=${{e%/}}; echo "${{e##*/}} $(cat "$e/{BUILD_FILE}" 2>/dev/null) $(cat "$e/{FEATURES_FILE}" 2>/dev/null)"; done; true"#
                 ),
             )),
             None,
@@ -1215,31 +1275,55 @@ fn prepare(
     let installed = lines.next().unwrap_or_default().to_owned();
     let installed_version = lines.next().unwrap_or_default().to_owned();
     let shell = windows.then(|| Shell::from_default_shell(lines.next().unwrap_or_default()));
-    // （ハッシュの名前, ビルドの指紋。前の版が置いたものは記録がなく空）
-    let present: Vec<(&str, &str)> = lines
-        .filter_map(|line| line.split_once(' '))
-        .map(|(hash, build)| (hash, build.trim()))
-        .collect();
-    let wanted = format!("(build {})", crate::BUILD_ID);
+    let (installed_version, installed_features) = installed_version
+        .split_once('\t')
+        .unwrap_or((&installed_version, ""));
     // 置いたエンジンのパス。
     let engine_at = |hash: &str| match shell {
         Some(_) => format!("{}\\amonhen.exe", windows_host::engine_dir(&dir, hash)),
         None => format!("{dir}/{hash}/amonhen"),
     };
+    // 置いてあるもの（前の版が置いたものは、ビルドの指紋や Feature リストの記録がなく空）。
+    let present: Vec<Candidate> = lines
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, ' ');
+            let hash = parts.next().filter(|h| !h.is_empty())?;
+            let build = parts.next()?;
+            Some(Candidate {
+                path: engine_at(hash),
+                source: "present",
+                hash: Some(hash.to_owned()),
+                build: build.trim().to_owned(),
+                features: crate::features::parse_line(parts.next().unwrap_or_default()),
+            })
+        })
+        .collect();
+    let has_present = !present.is_empty();
+    let mut candidates = Vec::new();
+    if !skip_installed && !installed.is_empty() {
+        let same = installed_version.ends_with(&wanted);
+        candidates.push(Candidate {
+            path: installed.clone(),
+            source: "installed",
+            hash: None,
+            build: if same { crate::BUILD_ID } else { "" }.to_owned(),
+            features: crate::features::parse_line(installed_features),
+        });
+    }
+    if !only_installed {
+        candidates.extend(present);
+    }
 
     let engine = if let Some(path) = configured {
+        RemoteEngine::new(path, "configured", shell)
+    } else if let Some(c) = choose(&candidates, exact) {
+        // このビルドのもの（ほかの機械・VSCode 拡張が置いたものも）か、別のビルドでも使えるもの。
+        let other = c.build != crate::BUILD_ID;
         RemoteEngine {
-            path,
-            source: "configured",
-            pushed_bytes: None,
-            windows: shell,
-        }
-    } else if !skip_installed && !installed.is_empty() && installed_version.ends_with(&wanted) {
-        RemoteEngine {
-            path: installed,
-            source: "installed",
-            pushed_bytes: None,
-            windows: shell,
+            version: other
+                .then(|| c.features.as_ref().map(|(v, _)| v.clone()))
+                .flatten(),
+            ..RemoteEngine::new(c.path.clone(), c.source, shell)
         }
     } else if only_installed {
         // PATH のものを使うと決めたのに、ないか、このビルドではない。
@@ -1256,25 +1340,16 @@ fn prepare(
             )
         }
         .into());
-    } else if let Some((hash, _)) = present.iter().find(|(_, b)| *b == crate::BUILD_ID) {
-        // このビルドのものがもう置いてある（ほかの機械・VSCode 拡張が置いた）。手元のエンジンは読まなくてよい。
-        RemoteEngine {
-            path: engine_at(hash),
-            source: "present",
-            pushed_bytes: None,
-            windows: shell,
-        }
     } else {
         let (local, data) = daemons.for_platform(&uname)?;
         let digest = sha1_smol::Sha1::from(&data).digest().to_string();
         let hash = &digest[..16];
         let path = engine_at(hash);
-        if present.iter().any(|(h, _)| *h == hash) {
+        if candidates.iter().any(|c| c.hash.as_deref() == Some(hash)) {
+            // このビルドのものなのに、記録がない。
             RemoteEngine {
-                path,
-                source: "present",
-                pushed_bytes: None,
-                windows: shell,
+                unrecorded: true,
+                ..RemoteEngine::new(path, "present", shell)
             }
         } else if push.is_none() && options.send_engine.as_deref() != Some(hash) {
             // 初めて送るときも、版が変わって送り直すときも、利用者に聞く。
@@ -1283,7 +1358,7 @@ fn prepare(
                 platform: uname.trim().to_owned(),
                 size: data.len() as u64,
                 hash: hash.to_owned(),
-                update: !present.is_empty(),
+                update: has_present,
             }
             .into());
         } else if push == Some(false) {
@@ -1301,10 +1376,8 @@ fn prepare(
                 &digest,
             )?;
             RemoteEngine {
-                path,
-                source: "pushed",
                 pushed_bytes: Some(data.len() as u64),
-                windows: shell,
+                ..RemoteEngine::new(path, "pushed", shell)
             }
         } else {
             // 書きかけを使わないよう、一時的な名前で書いてから置き換える。置いたら中身のハッシュを確かめる。
@@ -1326,10 +1399,9 @@ fn prepare(
                 .into());
             }
             RemoteEngine {
-                path,
-                source: "pushed",
                 pushed_bytes: Some(data.len() as u64),
-                windows: None,
+                unrecorded: true,
+                ..RemoteEngine::new(path, "pushed", None)
             }
         }
     };
@@ -1363,6 +1435,7 @@ fn push_windows(
             &tmp,
             crate::BUILD_ID,
             BUILD_FILE,
+            FEATURES_FILE,
         )),
         None,
         Some(SHORT_COMMAND_LIMIT),
@@ -1419,12 +1492,16 @@ fn scp_program(ssh: &str) -> String {
 /// 書きかけの一時ファイルも、1 日たったものだけ消す。
 fn cleanup_script(engine: &RemoteEngine) -> String {
     let mark = if matches!(engine.source, "present" | "pushed") {
-        // 前の版が置いた（指紋の記録がない）このビルドのものにも、指紋を記録する。
         let dir = shell_quote(engine.path.trim_end_matches("/amonhen"));
-        format!(
-            "touch {dir}/used 2>/dev/null; [ -f {dir}/{BUILD_FILE} ] || printf '%s' {} > {dir}/{BUILD_FILE} 2>/dev/null; ",
-            crate::BUILD_ID
-        )
+        let mut mark = format!("touch {dir}/used 2>/dev/null; ");
+        // 送ったばかりか、前の版が置いた（指紋の記録がない）このビルドのもの。Feature リストはエンジン自身に聞く。
+        if engine.unrecorded {
+            mark.push_str(&format!(
+                "[ -f {dir}/{BUILD_FILE} ] || printf '%s' {} > {dir}/{BUILD_FILE} 2>/dev/null; {dir}/amonhen --features > {dir}/{FEATURES_FILE}.tmp.$$ 2>/dev/null && mv {dir}/{FEATURES_FILE}.tmp.$$ {dir}/{FEATURES_FILE}; ",
+                crate::BUILD_ID
+            ));
+        }
+        mark
     } else {
         String::new()
     };
@@ -1444,7 +1521,37 @@ pub fn local_platform() -> String {
 
 #[cfg(test)]
 mod host_options_tests {
-    use super::HostOptions;
+    use super::{Candidate, HostOptions, choose};
+
+    #[test]
+    fn chooses_this_build_then_the_newest_usable_engine() {
+        let all = crate::features::own().to_vec();
+        let without =
+            |name: &str| -> Vec<String> { all.iter().filter(|f| *f != name).cloned().collect() };
+        let engine = |path: &str, build: &str, version: &str, features: &[String]| Candidate {
+            path: path.into(),
+            source: "present",
+            hash: None,
+            build: build.into(),
+            features: (!version.is_empty()).then(|| (version.into(), features.to_vec())),
+        };
+        let mut engines = vec![
+            engine("no-list", "a", "", &[]),
+            engine("old", "b", "0.5.1", &all),
+            engine("unusable", "c", "0.9.0", &without("Refs")),
+            engine("new-but-lacking", "d", "0.5.10", &without("Op.Gh")),
+            engine("new", "e", "0.5.10", &all),
+            engine("snapshot", "f", "0.5.10-snapshot.3", &all),
+        ];
+        let path = |engines: &[Candidate], exact| choose(engines, exact).map(|c| c.path.clone());
+        assert_eq!(path(&engines, false).as_deref(), Some("new"));
+        assert_eq!(path(&engines[..1], false), None);
+        // 別の版で代わりにしないとき。
+        assert_eq!(path(&engines, true), None);
+        engines.push(engine("same", crate::BUILD_ID, "", &[]));
+        assert_eq!(path(&engines, false).as_deref(), Some("same"));
+        assert_eq!(path(&engines, true).as_deref(), Some("same"));
+    }
 
     #[test]
     fn host_options_round_trip_through_json() {

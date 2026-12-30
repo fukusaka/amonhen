@@ -1577,12 +1577,7 @@ mod tests {
         assert_eq!(target.authority(), "me@dev:2222");
         conn.set_ssh_engine(
             target.authority(),
-            crate::ssh::RemoteEngine {
-                path: "amonhen".into(),
-                source: "installed",
-                pushed_bytes: None,
-                windows: None,
-            },
+            crate::ssh::RemoteEngine::new("amonhen".into(), "installed", None),
         );
         conn.stderr
             .lock()
