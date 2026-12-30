@@ -1869,6 +1869,11 @@ First release.
 
 ### Unreleased
 
+#### Changed
+
+- The extension shares one daemon with the Amon Hen app and the CLI even when their versions differ, instead of running
+  its own.
+
 #### Fixed
 
 - A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with
