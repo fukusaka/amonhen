@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.5.0] - 2026-12-30
+
+On macOS, a Markdown preview has a table of contents you can keep open, and Create Pull Request… is a larger sheet that
+lists the commits, previews the Markdown and keeps a draft. Many small display problems on macOS are fixed, and Markdown
+previews on Linux fit a narrow pane.
 
 #### Added
 
