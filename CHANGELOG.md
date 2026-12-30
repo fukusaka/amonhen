@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
+- iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
+
 ### [0.5.0] - 2026-12-30
 
 On macOS, a Markdown preview has a table of contents you can keep open, and Create Pull Request… is a larger sheet that
