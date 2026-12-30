@@ -35,6 +35,7 @@ becomes the GitHub Release notes.
 - macOS, Linux: Forget Per-Repository Permissions in Settings > AI says when it is done.
 - macOS, Linux, Windows: A submodule's menu says Update with Options… instead of a second Update.
 - macOS, Linux, Windows: Editing commits on History, Apply Changes can't be pressed while there is nothing to change.
+- iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
 - Linux: On History, a Markdown preview with diagrams or images no longer leaves a large empty space below it.
 - Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
   colors, in light and dark.

@@ -20,11 +20,20 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
     private let image: ((String) -> Data?)?
     /// Markdown のファイルのパス（画像の相対パスの起点）。
     private let path: String
-    private var imageCache: [String: UIImage] = [:]
+    /// 読んだ画像（読めなかったものは nil。描き直すたびに読みに行かない）。
+    private var imageCache: [String: UIImage?] = [:]
+    private let entries: [Entry]
+    /// 並べた中身を作ったときの明暗と、その明暗で色や画像を決めた絵があるか。
+    private var builtDark = false
+    private var hasColoredPictures = false
+    /// 押して開閉した `<details>`（並び順の番号）。描き直しても開閉を保つ。
+    private var toggledDetails: [Int: Bool] = [:]
+    private var detailsCount = 0
     private let bodySize: CGFloat = 16
 
     /// `top` は上に重なるもの（表の見出し）の高さ。
     init(entries: [Entry], path: String, top: CGFloat = 0, image: ((String) -> Data?)?) {
+        self.entries = entries
         self.image = image
         self.path = path
         super.init(frame: .zero)
@@ -47,6 +56,17 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
             stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -20),
         ])
+        fill()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// 中身を並べる。
+    private func fill() {
+        builtDark = traitCollection.userInterfaceStyle == .dark
+        hasColoredPictures = false
+        detailsCount = 0
         if entries.isEmpty { stack.addArrangedSubview(note("Empty file")) }
         for entry in entries {
             var views = build([entry.block], depth: 0, removed: entry.change == .removed)
@@ -63,8 +83,33 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
         }
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        recolor()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { recolor() }
+    }
+
+    /// 図・数式の色と `<picture>` の画像は作るときの明暗で決まるので、明暗が変わったら作り直す（文字の色は UIKit が
+    /// 替える）。見ている位置・`<details>` の開閉・探している一致は保つ。
+    private func recolor() {
+        guard hasColoredPictures, builtDark != (traitCollection.userInterfaceStyle == .dark) else { return }
+        let (current, offset) = (findCurrent, scroll.contentOffset)
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        unpainted = [:]
+        fill()
+        if !findQuery.isEmpty {
+            find(findQuery, scroll: false)
+            findCurrent = current.flatMap { $0 < matches.count ? $0 : nil }
+            paint()
+        }
+        // 中身がいったん短くなると先頭へ寄せられるので、高さが決まってから戻す。
+        layoutIfNeeded()
+        scroll.contentOffset = offset
+    }
 
     /// 変わったブロックの枠（左に色の帯、薄い地の色）。
     private func marked(_ views: [UIView], change: MarkdownDiffEntry.Change) -> UIView {
@@ -212,13 +257,17 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
             content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 0)
             return [vertical([title, content], spacing: 2)]
         case let .details(summary, open, inner):
+            let index = detailsCount
+            detailsCount += 1
+            let open = toggledDetails[index] ?? open
             let content = vertical(build(inner, depth: depth, removed: removed), spacing: 10)
             content.isHidden = !open
             let header = DetailsHeader(
                 title: summary.isEmpty ? NSAttributedString(string: L("Details"), attributes: [.font: UIFont.systemFont(ofSize: bodySize)])
                     : attributed(summary, size: bodySize, removed: removed),
                 open: open)
-            header.onToggle = { [weak content] isOpen in
+            header.onToggle = { [weak self, weak content] isOpen in
+                self?.toggledDetails[index] = isOpen
                 UIView.animate(withDuration: 0.2) { content?.isHidden = !isOpen }
             }
             return [vertical([header, content], spacing: 8)]
@@ -371,6 +420,7 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
                 continue
             }
             if let src = run.image(dark: dark) {
+                if run.imageDark != nil || run.imageLight != nil { hasColoredPictures = true }
                 if let picture = loadImage(src) {
                     let attachment = NSTextAttachment(image: picture)
                     var bounds = CGSize(width: picture.size.width, height: picture.size.height)
@@ -449,9 +499,9 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
     /// Markdown の中の画像（Markdown のファイルからの相対パス）。外の URL は読まない。
     private func loadImage(_ link: String) -> UIImage? {
         if let hit = imageCache[link] { return hit }
-        guard let image, !link.contains("://"), let resolved = Self.resolve(link, from: path), let data = image(resolved) else { return nil }
-        let picture = SVGPicture.isSVG(resolved) ? SVGPicture.image(data) : UIImage(data: data)
-        imageCache[link] = picture
+        guard let image, !link.contains("://"), let resolved = Self.resolve(link, from: path) else { return nil }
+        let picture = image(resolved).flatMap { SVGPicture.isSVG(resolved) ? SVGPicture.image($0) : UIImage(data: $0) }
+        imageCache[link] = .some(picture)
         return picture
     }
 
@@ -477,11 +527,13 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
     // MARK: - Pictures
 
     private func diagram(_ svg: String, own: MermaidThemeConfig?) -> UIImage? {
+        hasColoredPictures = true
         let dark = traitCollection.userInterfaceStyle == .dark
         return MarkdownBlock.colorizeDiagram(svg, scheme: "pele", dark: dark, theme: [:], own: own).flatMap { SVGPicture.image($0) }
     }
 
     private func formulaImage(_ formula: MarkdownBlock.Formula, fontSize: CGFloat) -> UIImage? {
+        hasColoredPictures = true
         let em = fontSize * CGFloat(MarkdownBlock.Formula.fontScale)
         let size = CGSize(width: formula.width * em, height: (formula.height + formula.depth) * em)
         return MarkdownBlock.colorizeMath(formula.svg, foreground: Self.hex(.label, traitCollection))
@@ -525,10 +577,12 @@ final class MarkdownPreviewView: UIView, UITextViewDelegate {
     /// 色を付ける前の文字（戻すため）。
     private var unpainted: [ObjectIdentifier: (view: UITextView, text: NSAttributedString)] = [:]
     private(set) var findCurrent: Int?
+    private var findQuery = ""
     var findCount: Int { matches.count }
 
     /// `query` を探して色を付ける。`scroll` なら見えている所から最初の一致へ送る。
     func find(_ query: String, scroll reveals: Bool) {
+        findQuery = query
         restore()
         matches = []
         findCurrent = nil
