@@ -759,6 +759,13 @@ pub enum Command {
         #[serde(default)]
         git: Option<String>,
     },
+    /// リポジトリ自身の設定とフックが git に動かさせるプログラム（`info`: programs（name・hook・command・file・
+    /// submodule・when）・allowed・held（今は止めている））。
+    RepositoryPrograms,
+    /// それらを動かしてよいか（git を動かす機械で覚える。リポジトリには書かない）。
+    AllowRepositoryPrograms {
+        allow: bool,
+    },
     /// このリポジトリを扱う git の版（`info.version`、読めなければ null）と、rebase で積み重ねたブランチを
     /// 一緒に動かせるか（`info.updateRefs`。git 2.38 から。版が読めなければ true）、`rr-cache` があるか
     /// （`info.rerereCache`。git は `rerere.enabled` が書かれていなければ、これがあるとき rerere を使う）。
@@ -5395,11 +5402,14 @@ impl Repository {
                     Some("global") => true,
                     Some(other) => return Err(tr!("Unknown scope: {scope}", scope = other).into()),
                 };
-                match (values, global) {
-                    (Some(values), _) => ops.config_set_all(&key, &values, global)?,
-                    (None, false) => ops.config_set(&key, value.as_deref())?,
-                    (None, true) => ops.config_set_global(&key, value.as_deref())?,
-                }
+                keeping_programs_allowed(ops, || {
+                    match (values, global) {
+                        (Some(values), _) => ops.config_set_all(&key, &values, global)?,
+                        (None, false) => ops.config_set(&key, value.as_deref())?,
+                        (None, true) => ops.config_set_global(&key, value.as_deref())?,
+                    }
+                    Ok(())
+                })?;
                 // 検証の設定（`gpg.ssh.allowedSignersFile`・`gpg.minTrustLevel` など）を変えたら、覚えていた
                 // 検証の結果を捨てる（次に頼まれたら検証し直す）。
                 if key.to_ascii_lowercase().starts_with("gpg.") {
@@ -5486,6 +5496,16 @@ impl Repository {
                     ok: true,
                     ..Default::default()
                 })
+            }
+            Command::RepositoryPrograms => Ok(Response {
+                ok: true,
+                info: Some(serde_json::to_value(ops.repository_programs()?)?),
+                ..Default::default()
+            }),
+            Command::AllowRepositoryPrograms { allow } => {
+                ops.allow_repository_programs(allow)?;
+                self.forget_signatures();
+                ok()
             }
             Command::GitVersion => {
                 let version = ops.git_version()?;
@@ -5663,11 +5683,13 @@ impl Repository {
                 else {
                     return Err(tr!("There is no hook named {name}", name = name).into());
                 };
-                files.set_mode(
-                    root,
-                    &path,
-                    if enabled { mode | 0o111 } else { mode & !0o111 },
-                )?;
+                keeping_programs_allowed(ops, || {
+                    files.set_mode(
+                        root,
+                        &path,
+                        if enabled { mode | 0o111 } else { mode & !0o111 },
+                    )
+                })?;
                 ok()
             }
             Command::Hook { name } => {
@@ -5699,8 +5721,10 @@ impl Repository {
                 if files.mode(root, &path)?.is_some() {
                     return Err(tr!("There is already a hook named {name}", name = name).into());
                 }
-                files.write(root, &path, b"#!/bin/sh\n\n")?;
-                files.set_mode(root, &path, 0o755)?;
+                keeping_programs_allowed(ops, || {
+                    files.write(root, &path, b"#!/bin/sh\n\n")?;
+                    files.set_mode(root, &path, 0o755)
+                })?;
                 ok()
             }
             Command::SaveHook { name, text } => {
@@ -6168,6 +6192,23 @@ fn hooks_location(config: &[amonhen_model::ConfigEntry]) -> (Root, String) {
         Some(_) => (Root::GitDir, String::new()),
         None => (Root::GitDir, "hooks".to_owned()),
     }
+}
+
+/// 利用者が Amon Hen の中でフックや設定を足す `change` を行う。それまで動くものがなかったリポジトリなら、足した
+/// ものは利用者自身のものなので、許可したことにする（自分で足したすぐ後に尋ねない）。
+fn keeping_programs_allowed(
+    ops: &dyn amonhen_model::Operations,
+    change: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if !amonhen_model::repo_programs::asks() {
+        return change();
+    }
+    let before = ops.repository_programs()?;
+    change()?;
+    if before.programs.is_empty() && !before.allowed && ops.repository_programs()?.held {
+        ops.allow_repository_programs(true)?;
+    }
+    Ok(())
 }
 
 const HOOK_NAMES: &[&str] = &[

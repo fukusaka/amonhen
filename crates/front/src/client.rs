@@ -188,6 +188,7 @@ impl Remote {
         let hello = remote.call(serde_json::json!({
             "op": "hello",
             "language": amonhen_model::i18n::current().code(),
+            "asksPrograms": amonhen_model::repo_programs::asks(),
         }))?;
         let features = hello.json["features"].as_array();
         if !features.is_some_and(|f| f.iter().any(|f| *f == crate::feature())) {

@@ -29,6 +29,9 @@ pub struct Session {
     views: Mutex<Kept<Arc<DiffView>>>,
     /// 相手が `hello` で伝えた言語（`Lang` の値）。答えのエラーの文に使う。伝えなければプロセスの既定。
     language: AtomicU8,
+    /// 相手が `hello` の `asksPrograms` で、リポジトリのプログラムを動かす前に利用者に確かめると伝えたか。伝えなければ
+    /// プロセスの既定（`repo_programs::asks`）。
+    asks: std::sync::OnceLock<bool>,
     /// 最後に始めた `historySearch` の途中の答え（History の番号・問い合わせ・分かった行・探し終えた割合）。
     search: Mutex<SearchPartial>,
 }
@@ -133,6 +136,7 @@ impl Session {
             diffs: Mutex::new(Kept::new()),
             views: Mutex::new(Kept::new()),
             language: AtomicU8::new(i18n::current() as u8),
+            asks: Default::default(),
             search: Mutex::new(SearchPartial::default()),
         }
     }
@@ -179,12 +183,22 @@ impl Session {
             self.language
                 .store(Lang::parse(language) as u8, Ordering::Relaxed);
         }
+        if request["op"] == "hello"
+            && let Some(asks) = request["asksPrograms"].as_bool()
+        {
+            let _ = self.asks.set(asks);
+        }
         let lang = if self.language.load(Ordering::Relaxed) == Lang::Ja as u8 {
             Lang::Ja
         } else {
             Lang::En
         };
-        i18n::with(lang, || self.handle_in_language(request, cancelled))
+        i18n::with(lang, || match self.asks.get() {
+            Some(asks) => amonhen_model::repo_programs::with_asks(*asks, || {
+                self.handle_in_language(request, cancelled)
+            }),
+            None => self.handle_in_language(request, cancelled),
+        })
     }
 
     fn handle_in_language(

@@ -36,11 +36,17 @@ pub const LOCKED: &str = "locked";
 pub const NO_UPSTREAM: &str = "noUpstream";
 /// partial clone で、読もうとした中身が手元にない（取りに行かずに断った。`info.missing` を取れば読める）。
 pub const MISSING_CONTENTS: &str = "missingContents";
+/// リポジトリ自身の設定やフックのプログラムを、まだ許可していない（`repositoryPrograms` を見せて許可されたら、
+/// `allowRepositoryPrograms` のあとやり直せる）。
+pub const PROGRAMS_HELD: &str = "programsHeld";
 /// いくつものブランチを 1 つのコミットにまとめる merge（octopus）が、最後のもの以外でコンフリクトして断った。
 pub const OCTOPUS: &str = "octopus";
 
 /// `message` の失敗の種類。
 pub fn classify(message: &str) -> Option<Failure> {
+    if amonhen_model::ProgramsHeld::is(message) {
+        return Some(Failure::new(PROGRAMS_HELD));
+    }
     let has = |s: &str| message.contains(s);
     if let Some(path) = quoted_after(message, "is already used by worktree at ")
         .or_else(|| quoted_after(message, "is already checked out at "))
