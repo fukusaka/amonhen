@@ -39,65 +39,94 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
  During a merge, rebase or cherry-pick, a row in the status bar at the bottom of the window: "Rebase 3/7 · 2 conflicts  [Continue] [Skip] [Abort]"
 ```
 
-- Conflicts appears in the sidebar only when there are conflicts, with a count.
-- A filter field at the top of the sidebar (Navigate > Filter Branches…, ⌥⌘F) narrows Branches, Remotes and Tags to
-  the names containing every word typed; matches are listed flat with their full names. Esc clears it.
-- Several branches or tags can be selected (⌘-click, ⇧-click). History then shows the commits reachable from any
-  of them, and the context menu offers Copy Names and, for local branches, Favorites, Archive and Delete together (Delete asks
-  first and lists the names), and for tags, the tag items below together.
-- Unlike branches, tags have no remote copies in the repository (fetched tags join your own `refs/tags`), so which
-  remote has which tag cannot be told from local refs. Each Fetch (automatic ones too) also reads every remote's tags
-  (`git ls-remote --tags`) into `<common git dir>/amonhen/remote-tags.json`; pushing or deleting tags updates it at
-  once. Tags are compared by the object their refs point to, so an annotated tag made again on the same commit is a
-  different tag (Push would be refused). A tag row then shows a mark at its right when no remote has the tag (☁ with
-  a slash) or when a remote has a different tag with the name (orange). Its tooltip lists every remote (has it, a
-  different tag, doesn't have it, not checked yet), and clicking the mark opens a popover with the same, when each
-  remote was read, and Push to / Replace on.
-- A signed tag's row also shows its signature's mark (the icons and colors of commit signatures, before the mark for
-  remotes, with the wording in the tooltip). Only visible tags are checked, after scrolling stops.
-- A branch's, a remote branch's and a tag's context menus have the same shape, in the order copy, move, rewrite,
-  sync, create, export, manage, delete, with section headers and submenus so they are not one long list; an item is
-  missing only where git can't do it. Copy the name. Checkout (a remote branch whose local branch exists checks out
-  that one, a tag checks out detached, a branch checked out in another worktree opens it). Under "Current Branch
-  (<name>)": Merge <ref> into <current>…, Rebase <current> onto <ref>… and Reset <current> to <ref>…. For a local
-  branch, a "Rewrite <branch>" submenu has the other direction (Merge <current> into <branch>…, Rebase <branch> onto
-  <current>…, as dragging does). Under "Upstream" (local branches): Pull <branch> from <upstream>… when it is
-  behind, Push… when it is ahead (Publish… without an upstream), Set Upstream of <branch>…, and the pull request. A
-  "New" submenu (branch, tag, worktree) and an "Export" one (archive, bundle). Then Compare with Previous Version,
-  Favorites, Archive, Rename…, and Delete last. A remote branch ends with Delete <branch> from <remote>…, which asks
-  first, can't be undone, and deletes only while the remote branch is still where it was shown
-  (`--force-with-lease`). Several selected branches that are only ahead can be pushed at once (Push N Branches…, one
-  confirmation listing each branch, its upstream and the number of commits).
-- The other rows: a worktree has Copy Path, Switch to This Worktree, Open in New Window, Finder, Terminal and Editor,
-  Lock…/Unlock, Move… and Remove Worktree…; Working Copy has Copy Path, Finder, Terminal, Editor, Stash Changes…, New
-  Worktree… and Prune Worktrees; a remote has Copy URL, Fetch <remote>, Edit…, Prune… and Remove…; a subtree and a
-  submodule have Copy Path and Copy URL first. The headings: Branches has New Branch… and Clean Up Branches…, Remotes
-  Fetch All Remotes and Add Remote…, Tags New Tag…, Pull Requests Reload and Open in Browser; a folder of branches has
-  Expand All and Collapse All. Remove (a remote, a submodule, a worktree, a
-  paired device, an SSH host) is never translated as Delete.
-- A tag's context menu follows what is known: Push <tag> to <remote>… for remotes that lack it, Replace <tag> on
-  <remote>… (a forced push) where the remote has a different tag with the name, Delete…, which deletes your own copy only and can
-  be undone (an annotated tag comes back with its message), and Delete <tag> from <remote>… for remotes that have it,
-  which removes it for everyone and cannot be undone. A remote not read yet gets Push and Delete from, and the sheet
-  says it was not checked. Pushing, deleting and replacing ask first, naming the tags.
-- Workspace holds the rows that switch the main view. Stashes, after History (and Conflicts), appears only when there
-  are stashes, with a count, and opens the Stashes view (section 5a); the stashes themselves are listed there, not in
-  the sidebar. Range Diff appears after it only while a range diff is open (section 5d). Reflog opens the Reflog view (section 5b).
-  Pull Requests comes next, only while there are open pull requests, as a row that opens to list them, and Settings is
-  always last.
-- After Workspace, the groups are Tags, Branches, Remotes, Subtrees and Submodules, in that order.
-- Pull Requests and Worktrees appear only when there is something to show.
+### The sidebar
+
+- **Workspace** switches the main view. Its rows, from the top:
+  - Working Copy and History.
+  - Conflicts, only while there are conflicts, with a count.
+  - Stashes, only while there are stashes, with a count. It opens the Stashes view (5a), which lists them.
+  - Range Diff, only while one is open (5d).
+  - Reflog (5b).
+  - Pull Requests, only while some are open. The row unfolds to list them.
+  - Settings, always last.
+- **The groups below** are Tags, Branches, Remotes, Subtrees and Submodules, in that order. Worktrees appear only when there are some.
+- **The filter field** at the top (Navigate > Filter Branches…, ⌥⌘F) keeps the branches, remotes and tags whose names contain every word typed. Matches are listed flat with their full names. Esc clears it.
+- **Several branches or tags** can be selected (⌘-click, ⇧-click). History then shows the commits reachable from any of them. The context menu works on all of them:
+  - Copy Names.
+  - For local branches: Favorites, Archive, and Delete, which asks first and lists the names.
+  - For tags: the tag items below.
+
+### Which remote has a tag
+
+git keeps no record of it: fetched tags join your own `refs/tags`. So Amon Hen reads it.
+
+- **When**: each Fetch, automatic ones too, also runs `git ls-remote --tags` and keeps the result in `<common git dir>/amonhen/remote-tags.json`. Pushing or deleting a tag updates it at once.
+- **How tags are compared**: by the object their refs point to. An annotated tag made again on the same commit is a different tag, and its push would be refused.
+- **A mark at the right of the row**: a cloud with a slash when no remote has the tag, an orange one when a remote has a different tag with the name.
+- **The tooltip** lists every remote: has it, a different tag, doesn't have it, not checked yet. Clicking the mark shows the same with the time each remote was read, and Push to / Replace on.
+- **Signed tags** also show their signature's mark, as commits do. Only visible tags are checked, after scrolling stops.
+
+### Context menus in the sidebar
+
+Branches, remote branches and tags have menus of the same shape: copy, move, rewrite, sync, create, export, manage, delete. Section headers and submenus keep them short. An item is missing only where git can't do it.
+
+- **Copy** the name.
+- **Checkout.** A remote branch whose local branch exists checks out that one. A tag checks out detached. A branch checked out in another worktree opens that worktree.
+- **Current Branch (<name>)**: Merge <ref> into <current>…, Rebase <current> onto <ref>… and Reset <current> to <ref>….
+- **Rewrite <branch>** (local branches): the other direction, as dragging does. Merge <current> into <branch>… and Rebase <branch> onto <current>….
+- **Upstream** (local branches): Pull when it is behind, Push when it is ahead (Publish without an upstream), Set Upstream of <branch>…, and the pull request.
+- **New** (branch, tag, worktree) and **Export** (archive, bundle).
+- **Manage**: Compare with Previous Version, Favorites, Archive and Rename….
+- **Delete**, always last. On a remote branch it is Delete <branch> from <remote>…. It asks first and can't be undone, and deletes only while the remote branch is where it was shown (`--force-with-lease`).
+
+Several branches that are only ahead can be pushed at once (Push N Branches…). One confirmation lists each branch, its upstream and the number of commits.
+
+A tag's menu follows what is known about the remotes:
+
+- **Push <tag> to <remote>…** for remotes that lack it.
+- **Replace <tag> on <remote>…**, a forced push, where the remote has a different tag with the name.
+- **Delete…** removes your own copy only and can be undone. An annotated tag comes back with its message.
+- **Delete <tag> from <remote>…** for remotes that have it. It is gone for everyone and can't be undone.
+- A remote not read yet gets Push and Delete from, and the sheet says it wasn't checked. All of these ask first, naming the tags.
+
+The other rows:
+
+- **A worktree**: Copy Path, Switch to This Worktree, Open in New Window, Finder, Terminal, Editor, Lock… or Unlock, Move… and Remove Worktree….
+- **Working Copy**: Copy Path, Finder, Terminal, Editor, Stash Changes…, New Worktree… and Prune Worktrees.
+- **A remote**: Copy URL, Fetch <remote>, Edit…, Prune… and Remove….
+- **A subtree or submodule**: Copy Path and Copy URL first.
+- **Headings**:
+  - Branches: New Branch… and Clean Up Branches….
+  - Remotes: Fetch All Remotes and Add Remote….
+  - Tags: New Tag….
+  - Pull Requests: Reload and Open in Browser.
+- **A folder of branches**: Expand All and Collapse All.
+
+Remove (a remote, a submodule, a worktree, a paired device, an SSH host) is never translated as Delete.
 
 ## 1. Multiple repositories: tabs and separate windows
 
 Reference: Fork (a tab per repository), Tower (window tabs).
 
-- Use standard macOS window tabs with `NSWindow.tabbingMode = .preferred`. Dragging a tab makes it a separate window, and "Merge All Windows" in the Window menu works out of the box. No custom tab bar.
-- ⌘T and the tab bar's "+": a new tab of the front window showing the repository page (chapter 2); the repository chosen there opens in a new tab beside it, and the page stays. ⌘N does the same in a new window, and Quick Open (⌘⇧O) finds a repository by name. Repositories opened with Open… or from the list also go into a tab of the front window. Switch tabs with ⌃Tab / ⌃⇧Tab and ⌘⇧] ⌘⇧[.
-- **At launch**, reopen the windows and tabs that were open when the app quit, in the same order. A repository given as an argument or opened from the Finder or `amonhen` opens after them, in a tab of the front window. Windows closed before quitting are not reopened (the usual macOS behavior), so quitting with nothing open shows the repository page next time. Repositories whose folder is gone are left out.
-- **Clicking the Dock icon** with no window showing brings back the minimized windows if there are any, and otherwise shows the repository page in a new window (the app keeps running after its last window closes; ⌘Q quits).
-- **Repositories that need connecting** (on an SSH host, or through the daemon): opening one puts its tab in place at once (where the repository goes: a tab of the front window, a new window, or the tab it replaces), showing that it is connecting, with Cancel. When connected, the repository takes that tab's place, and comes to the front only if the tab was in front (a tab that finishes in the background does not take the focus). If connecting fails, the tab stays and shows the error with Try Again and Close Tab, instead of an alert. Restoring at launch, opening from the list and Reconnect all work this way, so the order of tabs and windows does not depend on which connects first, and a repository that could not connect is still reopened at the next launch until its tab is closed. A local repository that fails to open at launch also keeps its tab, with the error.
-- Background tabs keep their memory down: keep only the History chunks near what is visible (using the existing mechanism), and keep watching files but delay recomputing status until the tab comes to the front. The tab title shows whether there are uncommitted changes (●) and ahead/behind.
+- **Standard macOS window tabs** (`NSWindow.tabbingMode = .preferred`), with no tab bar of our own. Dragging a tab out makes a window, and Merge All Windows works.
+- **A new tab** (⌘T or "+") shows the repository page (chapter 2). A repository chosen there opens in a tab beside it, and the page stays. ⌘N does the same in a new window.
+- **Other ways to open**: Quick Open (⌘⇧O) finds a repository by name. Open… and the list also use a tab of the front window.
+- **Switching tabs**: ⌃Tab and ⌃⇧Tab, ⌘⇧] and ⌘⇧[.
+- **At launch**, the windows and tabs that were open at quitting come back in the same order.
+  - A repository given as an argument, or opened from the Finder or `amonhen`, opens after them, in a tab of the front window.
+  - Windows closed before quitting stay closed, so quitting with nothing open shows the repository page next time.
+  - Repositories whose folder is gone are left out.
+- **The Dock icon**, with no window showing, brings back minimized windows. With none, it shows the repository page in a new window. The app keeps running after its last window closes; ⌘Q quits.
+- **Background tabs** keep only the History chunks near what is visible. Files are still watched, but status waits until the tab comes to the front. The title shows uncommitted changes (●) and ahead/behind.
+
+### Repositories that need connecting
+
+For a repository on an SSH host or through the daemon, the tab appears at once where the repository will go, says it is connecting, and has Cancel.
+
+- **Connected**: the repository takes the tab's place. It comes to the front only if the tab was there.
+- **Failed**: the tab stays and shows the error, with Try Again and Close Tab. A local repository that fails to open at launch does the same.
+
+Restoring at launch, opening from the list and Reconnect all work this way. So the order of tabs doesn't depend on which connects first, and one that couldn't connect is tried again at the next launch until its tab is closed.
 
 ## 2. Bookmarks (the repository list)
 
@@ -113,62 +142,125 @@ Extend today's "Repositories…" (a list in the order opened) into the equivalen
 | Operations | Open (⏎ in a new tab beside the page, ⌘⏎ in a new window), Show in Finder, Open in Terminal, Open in Editor, Fetch (all selected ones at once) |
 | Quick Open | ⌘⇧O opens a panel (Spotlight-style) that fuzzy-searches all bookmarks |
 
-The list appears in two places, with the same contents and operations (`RepositoryBrowser`):
+The list appears in two places, with the same contents and operations (`RepositoryBrowser`): the repository page, and the repository name in the toolbar.
 
-- **The repository page**, a tab with no repository open (`RepositoryHome.swift`). ⌘T, ⌘N, ⌘O and ⌘⇧R show it, and so
-  does launching with nothing open, or clicking the Dock icon with no window showing. On the left are categories: All, Favorites, Places
-  (This Mac and one entry per SSH host) and the manual groups (shown once one exists), each with a count. Under each place are its folders to
-  scan (🔍; only these are searched, on that machine: SSH hosts are searched by the engine there with
-  `amonhen find-repositories`) and the folders of the other repositories (opened or added by hand), as a tree of the
-  folders that hold repositories (folders with a single child and no repository of their own are folded into one,
-  like `~/prj/oss`); choosing a folder lists the repositories under it (folders under a place hold only repositories
-  outside its 🔍 folders, so nothing is counted twice; a shortened name shows the full path as a tooltip). Things are added from the "+" under the left
-  side or by right-clicking: Places adds a local repository, an SSH connection, a folder to scan on this Mac or one on an SSH host (any host, not only ones already listed), This Mac a local repository or a
-  folder to scan, a host a repository or a folder to scan on that host, Groups a group (for an SSH host the dialog suggests
-  hosts from `~/.ssh/config` and `~/.ssh/known_hosts`, and lists the folders on the host to pick from: double-click to go
-  in, repositories in green; hosts that ask for a password can't be listed, so the path is typed); a 🔍 folder sets its depth,
-  rescans or stops scanning. On the right,
-  the repositories in the chosen category appear once each, in five sortable columns: name and path, branch, status
-  ("changes n", ahead/behind ↑↓, ✓ when clean, explained in the column header's tooltip; "SSH" for remote
-  ones, which are read only when opened), the last commit (when and its
-  subject) and when it was last opened (the default order; — if never). Dragging rows onto Favorites or a group puts them there.
-  Choosing a repository (double-click or ⏎) turns this tab into that repository (⌘⏎ for a new window). The right side
-  is just the filter and the list; there are no buttons under it. A person takes in about five or six things at once, so each part of the page stays within that. The page has
-  the same toolbar as a repository tab (the repository actions are disabled), so the tab bar does not move when
-  switching between them. There is no separate window.
-- **Repositories** at the left of the toolbar switches to the repository page (⌘⇧R).
-- **The repository name next to it** (like GitHub Desktop). It opens the list in a popover with names
-  and status only, favorites first and then by when they were last opened; choosing one switches the current tab to it.
+### The repository page
 
-Saved not in UserDefaults but in `bookmarks.json` in the folder of Amon Hen's settings on this Mac, `~/.config/amonhen/` (structured, and editable by hand); the GTK4 app and the TUI read the same file. When only the old place, `~/Library/Application Support/Amon Hen/bookmarks.json`, has it, the app copies it there once and leaves the old file. Scan results are not saved; they are collected again in the background at launch. Recently opened repositories (File > Open Recent, the Opened column) sit beside it in `recent.json`, newest first with when each was last opened, shared the same way; the app copies its old list from UserDefaults there once.
+A tab with no repository open (`RepositoryHome.swift`). ⌘T, ⌘N, ⌘O and ⌘⇧R show it, and so do Repositories at the left of the toolbar, launching with nothing open, and the Dock icon with no window showing. It isn't a window of its own.
+
+**On the left, the categories**, each with a count: All, Favorites, Places (This Mac and each SSH host), and the manual groups once there is one. Under each place are:
+
+- **Its folders to scan** (🔍). Only these are searched, on that machine: on an SSH host, the engine there runs `amonhen find-repositories`.
+- **The folders of its other repositories**, opened or added by hand, as a tree. Folders with a single child and no repository are folded into one, like `~/prj/oss`, with the full path in the tooltip. Nothing under a 🔍 folder is listed here, so nothing is counted twice.
+
+**Adding things**, from the "+" below or by right-clicking:
+
+- Places: a local repository, an SSH connection, or a folder to scan on this Mac or any SSH host.
+- This Mac or a host: a repository or a folder to scan there.
+- Groups: a group.
+- A 🔍 folder: set its depth, rescan, or stop scanning.
+
+For an SSH host, the dialog suggests hosts from `~/.ssh/config` and `~/.ssh/known_hosts`, and lists the folders there. Double-click goes in, and repositories are green. A host that asks for a password can't be listed, so its path is typed.
+
+**On the right, the repositories** of the category, once each, in five sortable columns:
+
+- Name and path.
+- Branch.
+- Status: "changes n", ↑↓ for ahead and behind, ✓ when clean. Remote ones say "SSH", as they are read only when opened.
+- The last commit: when, and its subject.
+- When it was last opened. This is the order at first.
+
+Dragging rows onto Favorites or a group puts them there. Double-click or ⏎ turns this tab into the repository, and ⌘⏎ opens a new window.
+
+The right side is only the filter and the list, with no buttons. A person takes in about five or six things at once, so each part stays within that. The toolbar is the same as a repository's, with its actions disabled, so the tab bar doesn't move when switching.
+
+### The repository name in the toolbar
+
+As in GitHub Desktop, it opens the list in a popover with names and status only: favorites first, then by when they were last opened. Choosing one switches the current tab to it.
+
+### Where it is saved
+
+In `~/.config/amonhen/`, with Amon Hen's other settings, so it can be edited by hand. The GTK4 app and the TUI read the same files.
+
+- **`bookmarks.json`**: the bookmarks. If only the old place has it (`~/Library/Application Support/Amon Hen/`), the app copies it once and leaves the old file.
+- **`recent.json`**: recently opened repositories, newest first with the time, for Open Recent and the Opened column. The app copies its old list from UserDefaults once.
+- Scan results aren't saved. They are collected again in the background at launch.
 
 ### Settings per SSH host
 
-An SSH host's settings are on Settings… > Git (chapter 3), under the host in its list of machines: the hosts with + / −, and for each its connection, engine, signature verification, folders to scan and git settings for every repository there. The host's entry in Places opens that tab with the host selected (Settings… on its context menu), and the line under a repository's Settings list (`git 2.34 · build-1`) opens it at the host's Programs page. The folders to scan under a host in Places and those on the tab are one setting.
+They are in Settings… > Git, under the host ([Git: machines](#git-machines)). Two places lead there: Settings… on the host's context menu in Places, and the line under a repository's Settings list (`git 2.34 · build-1`), which opens the host's Programs page. The folders to scan there and under the host in Places are one setting.
 
 ## 3. Settings (Settings…, ⌘,)
 
-The standard macOS layout with a row of tabs with icons at the top (`NSTabViewController` with the `.toolbar` style, contents in SwiftUI `Form`). As in the system's settings windows, the height follows the selected tab's content, growing or shrinking when the tab or its content changes, and can't be dragged; content taller than the screen scrolls inside, and a page of tables, whose height its content doesn't decide, is 560 points. The width can be changed, 960 points at least. (Each `Form` reports its content height with `onScrollGeometryChange`, macOS 15 and later; on macOS 14 the window is resizable and keeps its size.)
+Settings… holds what Amon Hen itself decides, and each machine's git settings (the Git tab). git's settings for one repository are on that repository's page (chapter 4). The Git tab is the "all repositories" level of those rows.
 
-Settings… holds what Amon Hen itself decides, and the git settings of each machine (the Git tab). git's settings for one repository are on that repository's page (chapter 4); the Git tab is the "all repositories" level of those rows, for this Mac and for each SSH host. Rules for every tab: it fits on one screen without scrolling; nothing folds away (no Details); help only where the question can't stand alone, a few words, the rest behind ⓘ; no editor is embedded (a template's text opens in a sheet; the AI prompts are the one exception, edited in place on the AI tab); a program is chosen like the others, never typed.
+Rules for every tab:
 
-| Tab | Items |
-| --- | --- |
-| General | Bookmark repositories you open; Fetch automatically (Never, or every 5, 15, 30 or 60 minutes; one interval for every open repository); External Editor (Automatic, the first code editor installed or else the default text editor; the editors installed; Other… for any application; Open in Editor and Edit in … use it, and an editor that can't open folders is named instead of handed one) |
-| Git | The machines' git settings, in three columns: the machines (Local, this Mac, first; then the SSH hosts with + / −, which act on hosts only), the selected machine's pages, and the page; see "Git: machines" below. Local is the Repository Settings screen (chapter 4) opened at the "all repositories" level, so it has the same list of pages and the same rows, and writes `--global` on that machine. Pages: Author and Signing; Commits (the template choice, and under it the shared template library: the names with + / − and Edit… for the text in a sheet); Operations; Working Copy (Ignore everywhere, `core.excludesFile`, in place of the repository's exclude); Programs (git, gpg, ssh-keygen and gpgsm, each chosen the same way: Automatic, the first on the PATH, shown with where it comes from and its version; the ones found, as Homebrew 2.56.0 or Apple 2.54.0; Other… for a path. git is kept in the machine's Amon Hen settings, `~/.config/amonhen/settings.json`, which the CLI, the shared daemon and the VSCode extension there follow too, and a chosen git that isn't there is shown under the row and stops what runs git rather than another git running; an SSH host's Programs page writes the host's own file; the others go to `gpg.program`, `gpg.ssh.program` and `gpg.x509.program`); Environment Variables (this Mac's, for git and ssh: whether to use the login shell's, read as a terminal opens one, with when it was read, Read Again and whether the SSH agent is there; a table of the variables with their values, where those git and ssh always use are checked and locked, others can be checked to pass them too (`AMONHEN_PASS_ENV`), and those that can't be passed say why; under it the selected value in full, PATH-like ones place by place with the git in use. The value of a variable whose name looks secret is masked, in the table and below it until Show, and search looks only at its name: the name is split into words at anything but letters and digits, and a word that contains TOKEN, SECRET, PASSWORD, PASSWD, CREDENTIAL or PRIVATE, is AUTH or PASS, or ends in KEY (APIKEY too) makes it secret, except `SSH_AUTH_SOCK` and `AMONHEN_PASS_ENV`. A change applies at once, to the shared daemon too. Amon Hen's own setting, not git's); Keys and Values. Pages that only a repository has (Branches, Remotes, Hooks · LFS) are not listed. Each row's source reads git's default or all repositories, with ↩︎ and ⓘ as on a repository's page. Under the hood the level holds an empty repository of the app's own and ignores its local values |
-| Accounts | GitHub: CI status and avatars in History, the branches and commits to read, and reading avatar URLs once. Later, accounts for GitHub, GitLab and others (see below), tokens in the keychain |
-| Appearance | Commit Details: Show the message in a monospaced font, Show avatars, Stack the diffs of all files, Show changed files as a tree left of the diff. File History: Show merge commits. History's order, one-line rows, ancestor emphasis and row items are set from the display button above History (and the View menu) only |
-| Theme | Window Transparency: See through in (Nowhere (Standard) / Sidebar and Toolbar / Whole Window), with Transparency and Blur. Background Image: an image (Choose…, Remove) with its Position and Transparency. Toolbar: Tint the toolbar, with its color and tint. Syntax Colors: a theme for the light appearance and one for the dark, with a preview, and Import VSCode Theme…. A repository can have a background of its own: Window Background… on its context menu in the repository list ("Use a different background for …"; otherwise the window follows this tab) |
-| Diff & Merge | Merge Editor: Resolve unambiguous conflicts when the merge editor opens |
-| Commit | Subject length guide (50 / 72), add Sign-off, Conventional Commits completion, push after commit. Not shown until it has rows; the message template library is on Git > Commits |
-| AI | AI to use (Don't Use / Apple Intelligence (On-Device) / Claude Code / Codex; by default Apple Intelligence where it is available, otherwise Don't Use; a CLI is never chosen on its own), for a CLI its path and version (or Not found, with what to install), Model (CLI default, the models listed, Other…). Translation: Translate messages with (Apple Translation, the default, on macOS 15 and later / The AI Above; when the chosen one can't be used, the other one is), Language for translations and explanations (Apple Translation reads it as a language name or code, otherwise the app's language). Prompts by Purpose (chapter 9), and Forget Per-Repository Permissions |
-| Performance | Write commit-graph automatically (not in repositories registered with git maintenance, which writes it every hour), Speed up status with fsmonitor, Open repositories through the shared daemon (SSH hosts too), and Caches: History and AI Results, each with its size and Clear |
+- It fits on one screen without scrolling, and nothing folds away.
+- Help appears only where the question can't stand alone, in a few words. The rest is behind ⓘ.
+- No editor is embedded: a template's text opens in a sheet. The AI prompts are the one exception.
+- A program is chosen from a list, never typed.
 
-There is no Advanced tab: its items are in Performance (the daemon) and Git (the shell's environment variables) and the Git tab's SSH hosts (signature verification, per host). Two rows of the first Git tab go rather than move: the pull default (the Pull sheet always preselects Follow git's settings; how to pull is git's setting on the repository's Operations page, for this repository or for all) and the user-wide `rebase.updateRefs` (the same row on Operations, set for all repositories).
+The window is the standard macOS one, with a row of icons at the top (`NSTabViewController`, `.toolbar` style, SwiftUI `Form` inside).
+
+- **Height** follows the selected tab and can't be dragged. Content taller than the screen scrolls inside. A page of tables is 560 points.
+- **Width** can be changed, from 960 points.
+- On macOS 14 the window is resizable and keeps its size, as `Form` can't report its content's height there (`onScrollGeometryChange` needs macOS 15).
+
+### General
+
+- **Bookmark repositories you open.**
+- **Fetch automatically**: never, or every 5, 15, 30 or 60 minutes. One interval for every open repository.
+- **External Editor**: Automatic, one of the editors installed, or Other… for any app. Automatic is the first code editor installed, or else the default text editor. Open in Editor and Edit in … use it. An editor that can't open folders is named instead of handed one.
+
+### Accounts
+
+- **GitHub**: CI status and avatars in History, which branches and commits to read, and reading avatar URLs once.
+- Later: accounts for GitHub, GitLab and others, with tokens in the keychain.
+
+### Appearance
+
+- **Commit Details**: Show the message in a monospaced font, Show avatars, Stack the diffs of all files, Show changed files as a tree left of the diff.
+- **File History**: Show merge commits.
+- How History looks (order, one-line rows, ancestor emphasis, row items) is set only from the display button above it and the View menu.
+
+### Theme
+
+- **Window Transparency**: where to see through (Nowhere, Sidebar and Toolbar, or Whole Window), Transparency and Blur.
+- **Background Image**: the image, its position and transparency.
+- **Toolbar**: a tint, with its color and strength.
+- **Syntax Colors**: a theme for the light appearance and one for the dark, with a preview, and Import VSCode Theme….
+
+A repository can have a background of its own, with Window Background… on its context menu in the repository list.
+
+### Diff & Merge
+
+- **Resolve unambiguous conflicts when the merge editor opens.**
+
+### AI
+
+- **AI to use**: Don't Use, Apple Intelligence (On-Device), Claude Code or Codex. At first it is Apple Intelligence where available, otherwise Don't Use. A CLI is never chosen on its own.
+- **For a CLI**: its path and version, or what to install, and the model (the CLI's default, the ones listed, or Other…).
+- **Translate messages with**: Apple Translation (the default, from macOS 15) or the AI above. When the chosen one can't be used, the other is.
+- **Language for translations and explanations**: a name or a code for Apple Translation, otherwise the app's language.
+- **Prompts by Purpose** (chapter 9), and Forget Per-Repository Permissions.
+
+### Performance
+
+- **Write commit-graph automatically.** Not in repositories registered with `git maintenance`, which writes it every hour.
+- **Speed up status with fsmonitor.**
+- **Open repositories through the shared daemon**, SSH hosts too.
+- **Caches**: History and AI Results, each with its size and Clear.
+
+### What has no tab
+
+- **Commit** comes when it has rows: the subject length guide, Sign-off, Conventional Commits completion, push after commit. The message templates are on Git > Commits.
+- **Advanced** doesn't exist. Its items are in Performance, and in Git (the environment variables, and signature verification per SSH host).
+- **The pull default** went away. The Pull sheet starts from Follow git's settings, and how to pull is git's setting on Operations. So did a separate switch for `rebase.updateRefs`: it is the same row on Operations.
 
 ### Git: machines
 
-One tab for the git settings of every machine: Local (this Mac) first, then the SSH hosts. One place for everything about an SSH host. A host is a machine, so what is decided here applies to every repository on it; nothing of this is on a repository's page (chapter 4). Three columns: the machines, the selected machine's pages, and the selected page, so that each page holds as much as a page of Settings… > Git and nothing is cramped:
+One tab for the git settings of every machine: Local (this Mac) first, then the SSH hosts. It has three columns: the machines, the selected machine's pages, and the page.
 
 ```
 Settings… > Git                                (960 wide: 150 / 170 / 640)
@@ -194,33 +286,113 @@ Settings… > Git                                (960 wide: 150 / 170 / 640)
 └───────────┴──────────────┴──────────────────────────────────────────────┘
 ```
 
-- **The machines** (left). Local first: this Mac, whose pages are the git pages without Connection (the Git tab's pages before the hosts joined it); it can't be removed. Then every host Amon Hen knows: those in Places on the Repositories screen (a repository or a folder to scan there) and those a repository was opened on. + adds a host, choosing from `~/.ssh/config` and known_hosts or typing a name; − forgets one, which also removes its folders to scan and the bookmarks of its repositories, after a confirmation. A host that cannot be reached stays in the list, dimmed, with "unreachable" after its name.
-- **The pages** (middle). For a host, Connection first, then the same pages as for Local: Author and Signing, Commits, Operations, Working Copy, Programs, Environment Variables, Keys and Values. Under the list, the git of this host (`git 2.34 · build-1`), as under a repository's Settings list.
-- **Connection.** The host as ssh knows it, whether Amon Hen can reach it, and what it found there (the engine and the git). Check Connection tries again and reports what failed (ssh, the engine, git). Engine: which `amonhen` to run there (Automatic, the one on the host's PATH if it is this build, else one sent earlier, else send one; the one on the host's PATH only; the one Amon Hen sends; or a path on the host), what to do when none fits (ask before sending one, the default, which asks again for each new version; send one without asking; or don't send one), and the one in use with how it was prepared. `AMONHEN_REMOTE_ENGINE` and `AMONHEN_PUSH` in the environment still decide over these, and the page says so when they are set. Before sending an engine (the first time, and again when a new version replaces it) Amon Hen asks: Send, with "Send without asking to this host from now on", or Don't Send, which sets the host to "Don't send one" so the repository can't be opened until it is changed here. A change reconnects the tab; repositories already open on the host keep their engine until they are opened again. Signature verification: with this Mac's keys (the default; this replaces the one switch for every host that Settings… had) or with the host's git and keys. Folders to scan: the same list as under the host in Places; the two are one setting.
-- **The git pages.** The pages of Settings… > Git, opened for this host: the same rows, reading and writing the host's `--global`; a line at the top says so ("Applies to every repository on build-1 (its ~/.gitconfig). git in a terminal there follows these too."). The user's name, email, signing and key, with the keys collected on the host; the template file; pull, fetch, rebase and merge; line endings, the executable bit and the global excludes; the programs on the host; Keys and Values. This needs the engine to run on the host without a repository, so that Settings… reaches the host as soon as it opens, with no repository of the host open; until then the pages say which repository they are reading through.
-- **Programs on a host.** git is chosen the same way as on this Mac (Automatic, the ones found on the host with their versions, Other… for a file chosen on the host, see Paths on a host); it is written to the host's Amon Hen settings (`~/.config/amonhen/settings.json` there), which the host's engine, CLI and VSCode extension follow, and applies from the next operation without reconnecting. A chosen git that isn't there is shown under the row, and on the Connection page with Use the git on the PATH. A git chosen for the host by an earlier build, which the app kept, is moved to the host's file when Settings > Git connects to the host, unless the file already has one. gpg, ssh-keygen and gpgsm write the host's `gpg.*.program`.
-- **Paths on a host.** Wherever a path on the host is asked for (Other… for a program or the engine, + for a folder to scan, Choose… when adding a repository over SSH), a sheet shows the host's folders in columns, like the Finder's column view, from `/` to the current folder (the current value, else the home folder), with git repositories marked in green. The keys are the Finder's: ↑↓ move in a column, → goes into the selected folder, ← back to the column above, typing a name selects it, and ⏎ chooses (or goes into a folder when a program is asked for); while the path field is being typed in, the keys stay there. On a Windows host the columns start at the drive (`C:\`, or `\\server\share\`) and paths use `\`; another drive is reached by typing it. The path field above it takes a typed path (`~` is the host's home), hidden files show with a switch (⇧⌘.), and what can't be chosen (a file when a folder is asked for, a file that isn't executable when a program is) is dimmed. The engine on the host reads the folders (`listDirectory`), so the sheet connects to the host first when nothing is connected yet; if it can't connect, a typed path can still be chosen. Adding a folder to scan from Places also lets the host be chosen in the sheet. For a program, a menu beside the home button goes to the folders programs usually are in (`/usr/local/bin`, `~/.local/bin` and the like).
-- **Paths on this Mac.** The same sheet chooses paths on this Mac, in place of the standard Open panel, which hid folders like `/usr/local/bin` and didn't tell repositories apart: Other… for a program (the menu beside the home button has `/opt/homebrew/bin`, `/usr/local/bin` and the like) or the external editor (apps with their icons), + > Local Repository… in the repository list (repositories are chosen without opening them, several with ⌘-click; the menu has the folders to scan), + > Folder to Scan…, the clone location (with New Folder…), and a message template file (on the host, for a repository on an SSH host). The core reads this Mac's folders the same way the engine reads a host's.
-- **Environment Variables on a host.** The engine there is started by a command over ssh, which runs in a shell that is not a login shell, so the PATH and `GIT_*` set in `~/.profile` and the like may be missing, as they are for an app opened from the Finder on this Mac. Use the login shell's environment variables (per host, off by default) starts the engine with the environment of the host's login shell (tcsh, csh and fish included, reading the files their login shells read), and looks for the amonhen on the PATH in that PATH too; what the profile prints cannot break the connection. Below it, the engine's environment read from the host, which git there gets as it is (no column to choose what to pass), with the selected value in full and PATH place by place, marking the git in use; values are masked as on this Mac's page. Changing the switch reconnects.
-- **From elsewhere.** The host's entry in Places (Settings… on its context menu) opens this tab with the host selected, and the line under a repository's Settings list (`git 2.34 · build-1`) opens it at the host's Programs page; they are shortcuts, not other screens. This Mac's entry in Places has Settings… too, which opens Settings… > Git.
+- **It is about a machine.** What is decided here applies to every repository on it, and nothing of it is on a repository's page.
+- **The machines** (left). Local comes first and can't be removed. Then every host Amon Hen knows, from Places and from repositories opened.
+  - \+ adds a host, from `~/.ssh/config` and known_hosts or by name.
+  - − forgets one, with its folders to scan and bookmarks, after asking.
+  - A host that can't be reached stays, dimmed, with "unreachable".
+- **The pages** (middle) are those of a repository (4.5) at the "all repositories" level, writing that machine's `--global`. The rows, sources, ↩︎ and ⓘ are the same. Branches, Remotes and Hooks · LFS belong to a repository only and are not listed. A host has Connection first. Programs and Environment Variables are only here.
+- **Under the list**: the machine's git, such as `git 2.34 · build-1`.
+- **How it works inside**: the level is an empty repository of the app's own whose local values are ignored. On a host, the engine runs without a repository.
+
+#### Commits and Working Copy
+
+- **Commits** also has the library of shared templates under the choice: the names with + and −, and Edit… for the text in a sheet.
+- **Working Copy** has Ignore everywhere (`core.excludesFile`) in place of the repository's exclude.
+
+#### Programs
+
+git, gpg, ssh-keygen and gpgsm are chosen the same way:
+
+- Automatic: the first on the `PATH`, with where it comes from and its version.
+- The ones found, such as Homebrew 2.56.0 or Apple 2.54.0.
+- Other… for a file.
+
+Where the choice is kept:
+
+- **git**: the machine's `~/.config/amonhen/settings.json`. The CLI, the shared daemon and the VSCode extension there follow it too. It applies from the next operation, without reconnecting.
+- **The others**: `gpg.program`, `gpg.ssh.program` and `gpg.x509.program`.
+
+If the chosen git isn't there, the row says so, and what needs git stops. Another git never runs in its place. On a host, Connection also offers Use the git on the PATH. A git that an earlier version of the app kept for a host moves to the host's file on connecting, unless the file already has one.
+
+#### Environment Variables on this Mac
+
+What git and ssh are given. It is Amon Hen's setting, not git's, and a change applies at once, to the shared daemon too.
+
+- **Use the login shell's**, read as a terminal opens one, with when it was read, Read Again, and whether the SSH agent is there.
+- **A table of the variables.** The ones git and ssh always use are checked and locked. Others can be checked to pass them too (`AMONHEN_PASS_ENV`). Those that can't be passed say why.
+- **Below it**, the selected value in full. PATH-like ones are listed place by place, with the git in use.
+- **Secrets are masked** until Show, and search looks only at their names. A name is split into words at anything but letters and digits. It counts as secret when a word:
+  - contains TOKEN, SECRET, PASSWORD, PASSWD, CREDENTIAL or PRIVATE
+  - is AUTH or PASS
+  - ends in KEY
+
+  `SSH_AUTH_SOCK` and `AMONHEN_PASS_ENV` are never secret.
+
+#### Connection (hosts)
+
+- **State**: the host as ssh knows it, whether it can be reached, and the engine and git found there. Check Connection tries again and says what failed.
+- **Engine**: which `amonhen` runs there.
+  - Automatic: the first that fits ([the order](design.md#where-the-engine-is-and-which-one-an-ssh-host-runs)).
+  - The one on the host's `PATH` only, the one Amon Hen sends, or a path on the host.
+- **When none fits**: ask before sending one (the default, and again for each new version), send without asking, or don't send.
+  - The question offers Send, with "Send without asking to this host from now on", and Don't Send.
+  - Don't Send sets the host to "Don't send one". Its repositories can't be opened until this is changed.
+- **In use**: the engine and how it was prepared. `AMONHEN_REMOTE_ENGINE` and `AMONHEN_PUSH` win over these settings, and the page says so when they are set.
+- **Signature verification**: with this Mac's keys (the default), or the host's git and keys.
+- **Folders to scan**: the same list as under the host in Places.
+
+A change reconnects this tab. Repositories already open on the host keep their engine until they are opened again.
+
+#### The git pages on a host
+
+They read and write the host's `--global`, and a line at the top says so: "Applies to every repository on build-1 (its ~/.gitconfig). git in a terminal there follows these too." Keys are collected on the host.
+
+#### Environment Variables on a host
+
+The engine is started over ssh, in a shell that isn't a login shell. So the `PATH` and `GIT_*` set in `~/.profile` may be missing, as they are for an app opened from the Finder.
+
+- **Use the login shell's environment variables** (per host, off by default) starts the engine with them, and looks for `amonhen` on that `PATH` too. tcsh, csh and fish work as well. What the profile prints can't break the connection. Changing it reconnects.
+- **Below it**, the engine's environment as read from the host, which git there gets as it is. There is no column to choose what to pass. Values are masked as on this Mac.
+
+#### Choosing a path
+
+One sheet chooses paths, on a host and on this Mac. It shows folders in columns, like the Finder's, down to the current value or the home folder, with repositories in green.
+
+- **Keys** are the Finder's: ↑↓ move, → goes in, ← goes back, typing selects a name, and ⏎ chooses. ⏎ on a folder goes in when a program is asked for.
+- **The path field** above takes a typed path (`~` is the home there).
+- **Hidden files** show with a switch (⇧⌘.). What can't be chosen is dimmed.
+- **For a program**, a menu beside the home button goes to the usual folders, such as `/opt/homebrew/bin` and `/usr/local/bin`.
+- **On a host**, the engine reads the folders (`listDirectory`), so the sheet connects first. If it can't, a typed path can still be chosen. For a folder to scan added from Places, the host is chosen in the sheet too.
+- **On a Windows host**, the columns start at the drive and paths use `\`. Another drive is reached by typing it.
+
+On this Mac it takes the place of the standard Open panel, which hid folders like `/usr/local/bin` and didn't tell repositories apart. It chooses programs, the external editor (apps with their icons), local repositories (several with ⌘-click), folders to scan, the clone location (with New Folder…) and a template file.
+
+#### From elsewhere
+
+Settings… on a machine's context menu in Places opens this tab at that machine. The line under a repository's Settings list opens it at the machine's Programs page. They are shortcuts, not other screens.
 
 ## 4. Repository settings (Settings in the sidebar's Workspace, ⌘;)
 
-A page for one repository, the last row of the sidebar's Workspace (Repository > Repository Settings, ⌘;, opens it). It holds only what belongs to this repository and is a setting: git's own settings for the repository, and the few things Amon Hen keeps per repository. Nothing on it reaches other repositories, and nothing on it is really a file of the repository or an attribute of the repository list; those live where they belong (4.7).
+A page for one repository, the last row of the sidebar's Workspace (Repository > Repository Settings, ⌘;, opens it). It holds only what belongs to this repository and is a setting: git's own settings for the repository, and the few things Amon Hen keeps per repository.
+
+Nothing on it reaches other repositories, and nothing on it is really a file of the repository or an attribute of the repository list; those live where they belong (4.7).
 
 The first version (a sheet with tabs, U11) showed git's configuration as git stores it. The second (the first page) kept too much of that shape: rows under a "More" fold, a chevron that had to be hit exactly, settings that only a terminal honors, and attributes of the list. This design starts from the person using it and from what each row does.
 
 ### 4.1 Principles
 
-1. **Ask in terms of what happens.** A row is a question in plain words ("When pulling, how are the changes brought in?") and its answers are plain words ("Merge", "Rebase", "Fast-forward"). git's key and raw value are shown only on request (ⓘ) and in All settings.
+1. **Ask in terms of what happens.** A row is a question in plain words ("When pulling, how are the changes brought in?") and its answers are plain words ("Merge", "Rebase", "Fast-forward"). git's key and raw value are shown only on request (ⓘ) and in Keys and Values.
 2. **Always show what happens now, as one value.** The control shows the value in effect. When nothing is set anywhere, it shows git's default behavior, not "Not set". Its source is written next to it (git's default, all repositories, this repository).
 3. **Changing and reverting are two different things.** Picking a value writes it for this repository. ↩︎, shown only while this repository overrides, removes the override. There is no "Inherited" entry in a menu.
 4. **One choice per decision.** When two git keys make one decision (sign or not and in which format; the pull method), the row is one choice and writes both keys.
 5. **Choose, don't type.** When the answers can be listed (signing keys, templates, git executables, remotes), the row lists them; typing is the "Other…" entry, not the row.
-6. **Only what Amon Hen follows.** A git setting that Amon Hen's own operations ignore (because they pass an explicit flag) is not on the page; it stays in All settings. Where Amon Hen's behavior differs from a terminal's with the same value, the help says so.
-7. **Shared things are shared.** What applies to every repository on a machine (the user's name, email and signing key, the git executable, the gpg programs, the global excludes) is set for that machine: Settings… > Git, under Local for this Mac and under the host for a host; what applies to the app (auto-fetch) is in Settings… > General, and the template library is on Settings… > Git > Commits. This page shows "all repositories" as the source when such a value is in effect, and writes only this repository's own values.
+6. **Only what Amon Hen follows.** A git setting that Amon Hen's own operations ignore (because they pass an explicit flag) is not on the page; it stays in Keys and Values. Where Amon Hen's behavior differs from a terminal's with the same value, the help says so.
+7. **Shared things are shared.** What applies to every repository on a machine (the user's name, email and signing key, the git executable, the gpg programs, the global excludes) is set for that machine in Settings… > Git. What applies to the app (auto-fetch) is in Settings… > General, and the template library is on Settings… > Git > Commits.
+
+   This page shows "all repositories" as the source when such a value is in effect, and writes only this repository's own values.
 8. **No "More".** A row is either worth a place on the page or it is not. Nothing is folded away.
-9. **What is not a setting does not look like one.** The git in use, the default branch, hooks, LFS and the worktrees are information with actions, on About this repository. Files of the repository (`.gitignore`) are edited as files, in Working Copy.
+9. **What is not a setting does not look like one.** The git in use, the default branch, hooks, LFS and the worktrees are information with actions, on pages of their own or under the list. Files of the repository (`.gitignore`) are edited as files, in Working Copy.
 10. **Help is readable.** One sentence under each question, in body size and secondary color, set in from the question. Nothing in caption size.
 11. **One language.** Every label is in the UI language, including page names. Keys, values and file names stay as git spells them.
 
@@ -292,23 +464,120 @@ For a repository on an SSH host, "all repositories" means those of the user on t
 - Choosing a value writes it to this repository at once (`git config --local`), with no confirmation. ↩︎ is the way back, and the source changes as soon as the write lands.
 - Every change on these pages can be undone and redone with Edit > Undo (⌘Z) and Redo (⇧⌘Z), any number of steps while the page is shown (Settings… > Git too). Undo puts back the previous value (↩︎ instead takes the value of the level above). It is a record of its own, apart from the repository's Undo (⌥⌘Z, the core's operation log): neither undoes the other.
 - A failed write shows its error under the row, in red, and the control goes back to the previous value.
-- Nothing on this page writes `--global`. A value for every repository on a machine is set in Settings… > Git (under Local for this Mac, or under that host), and both say that git in a terminal follows those settings too. Here the source only says when such a value is in effect, and git config's Levels view shows the all-repositories column read-only. (Set for All Repositories on a row, and editing that column here, were tried and dropped: they put the same thing in a second place, and a context menu on a settings row is not something anyone looks for.)
+- Nothing on this page writes `--global`. A value for every repository on a machine is set in Settings… > Git (under Local for this Mac, or under that host), and both say that git in a terminal follows those settings too.
+  - Here the source only says when such a value is in effect, and the all-repositories column in Keys and Values is read-only.
+  - Set for All Repositories on a row, and editing that column here, were tried and dropped. They put the same thing in a second place, and nobody looks for a context menu on a settings row.
 
 ### 4.5 Pages
 
-A list on the left and the chosen page on the right, like System Settings. The list has no groups: the pages people change often come first, the two they look at now and then last, and under the list one small line says which git runs this repository (`git 2.54.0 · This Mac`, or `git 2.34 · build-1`); clicking it opens that machine's Programs page (Settings… > Git > Local or the host > Programs; chapter 3). Under it, a repository that isn't an ordinary clone lists what it is in short items, each opening Fetching and Folders: shallow clone, Contents fetched when asked (blob:none) for a partial clone, Some folders only for a sparse checkout, and maintenance when it is registered with `git maintenance` (its path is in the user's `maintenance.repo`). Pages are named by their contents; no page is called "about" or "all", because every page here is a setting of this repository.
+A list on the left and the chosen page on the right, like System Settings.
 
-| Page | Rows |
-| --- | --- |
-| Author and signing | **Name**, **Email** (`user.name`, `user.email`; typed, since they are not a list). **Signing**: one choice, No signing / OpenPGP / SSH / X.509 (writes `commit.gpgsign` and `gpg.format` together). **Key**: a list collected for the chosen format (OpenPGP: `gpg --list-secret-keys`, the keys for the email first; SSH: `~/.ssh/*.pub` and `ssh-add -L`; X.509: `gpgsm --list-secret-keys`), plus Other… for a value not in the list; collected by the core, so on the SSH host for a repository there (`user.signingkey`). **Allowed signers**: the public keys trusted to verify SSH signatures, shown whatever the format since it verifies others' signatures too (`gpg.ssh.allowedSignersFile`: None / the file / A file…, chosen on the SSH host for a repository there; when that host's signatures are verified with this Mac's keys, the row notes that it isn't used there and offers Open Git Settings for the Host). Name, Email, Signing and Key have the same rows for all repositories in Settings… > Git, where the gpg / ssh-keygen / gpgsm programs are also found and can be overridden. **mailmap**: **Use the mailmap** (`log.mailmap`, on by default; History, the details, File History and search show people by the mailmap's names and emails, as `git log` does, and Blame always does) and **Mailmap file** (`mailmap.file`, read after the repository's `.mailmap`: None / the file / A file…, chosen on the SSH host for a repository there), at both levels. Amon Hen keeps no setting of its own for it, so a terminal's `git log` shows the same names. |
-| Commits | **Message template**: None (start empty) / a shared template from the library on Settings… > Git > Commits / This repository's own / A file… (git's `commit.template`, with a file chooser). Under the row: a shared template is shown read-only with Edit Shared Template… (opens Settings… > Git > Commits) and Edit for This Repository (copies it as the repository's own and edits it in place); the repository's own is edited there (Save); a file is previewed. The repository's own lives in `<git dir>/amonhen/commit-template` with `commit.template` pointing at it, so git in a terminal uses it too; a shared one is Amon Hen's (`amonhen.commitTemplate`). When a shared template and a file are set at different levels, the one set closer to the repository wins (a file chosen for this repository over a shared template chosen for all repositories); at the same level, the shared one. None for a repository cancels a shared template chosen for all repositories (it writes an empty `amonhen.commitTemplate` there); it can't cancel a `commit.template` file chosen for all repositories, since git stops committing with an empty one. The commit box takes the template as written; there are no placeholders. Nothing else: `commit.cleanup` stays in All settings. |
-| Branches | **Default branch**: the one detected (`origin/HEAD`, then `main`, `master`), or a local branch chosen here for repositories without one. Amon Hen's own key, `amonhen.defaultBranch` in `.git/config`, so the CLI and the extension see it too; it decides "merged" and the trunk in Branches. The source reads "detected" while nothing is chosen. |
-| Operations | **Pull**: When pulling, how are the changes brought in? (Merge / Rebase / Fast-forward; `pull.rebase`, and `pull.ff=only` with `pull.rebase=false` for the last). **Fetch**: Remove remote-tracking branches deleted on the remote (`fetch.prune`; Amon Hen's Fetch passes `--prune` only when it is on, as `git fetch` does, so the switch needs no explanation). **Rebase**: Stash changes before rebasing (`rebase.autoStash`; History edits always stash); Move stacked branches along when rebasing or editing History (`rebase.updateRefs`; disabled below git 2.38 with the version found). **Merge**: How conflicts are written in files (Both sides / Both sides and the base / Both sides and the base, shortened; `merge.conflictStyle`; the help says the merge editor works with all three, and that with the base it resolves one-sided and word-level conflicts by itself, so zdiff3 is what Amon Hen recommends); Reuse how conflicts were resolved before (`rerere.enabled`; unset, it shows on when the repository has `rr-cache`, as git then uses rerere); Stage files resolved that way (`rerere.autoUpdate`). While rerere has recorded resolutions, Forget All Recorded Resolutions… removes them (`rr-cache`; can't be undone); one wrong resolution is forgotten from the merge editor's note instead (Forget This Resolution, which brings the conflict back; Undo brings the file back). No Push rows: Amon Hen's Push sends the branch to the target chosen in its sheet with an explicit refspec and `--set-upstream`, so `push.default` and `push.autoSetupRemote` only affect a terminal (All settings); Publish starts from `branch.<name>.pushRemote` and `remote.pushDefault`, as git does. |
-| Working Copy | **Line endings** (`core.autocrlf`: Keep as committed / CRLF in the working tree, LF in commits / LF in commits). **Track changes to the executable bit** (`core.fileMode`). **Ignore in this repository only**: an editor for `.git/info/exclude` that fills the window's height. Not `status.showUntrackedFiles` (Amon Hen's status always lists every untracked file) and not `.gitignore`, which is a file of the repository (4.7). |
-| Fetching and Folders | Only the sections the repository needs. **History** (a shallow clone): older history isn't fetched, with the same Fetch More and Fetch All as the band at the end of History (7b). **Contents** (a partial clone): file contents are fetched when needed, with the filter (`blob:none`), and Fetch All Contents…, which asks first since it can be large, removes the filter (`remote.<name>.partialclonefilter`) and runs `git fetch --refetch <remote>` like Fetch, putting the filter back if that fails; disabled below git 2.36. **Folders** (a repository with a working tree): in a sparse checkout (cone mode), the folders checked out, − on each, + to add one, and Check Out All Folders… (`git sparse-checkout disable`, asked first); otherwise Check Out Only Some Folders…. Folders are picked from HEAD's tree (folders not checked out are there too) with the column picker used for paths, where a path can also be typed; the change is `git sparse-checkout set --cone` (`init --cone` first below git 2.35); disabled below git 2.25. A change that would leave out a folder with uncommitted changes is refused with their paths. Patterns not in cone mode are listed but not changed (deprecated since git 2.37). **Maintenance** (always, last): one switch, Keep this repository maintained in the background, whose help says that git then prefetches and writes the commit-graph every hour and that it is set in the global git config and launchd (on an SSH host, its scheduler). On runs `git maintenance start` (registering the repository and making the schedule if there is none), off runs `git maintenance unregister` (the schedule stays for other registered repositories) and removes `maintenance.auto=false`, so git's automatic maintenance after commands runs again; disabled below git 2.31. |
-| Remotes | A table of the remotes (name, fetch URL, push URL when different, whether it is on GitHub or similar). Add, Edit and Remove open one sheet: name, fetch URL, push URL (empty means the same), what the URL points to (GitHub, GitLab, a path, an SSH host) and a connection check (`git ls-remote`) before saving. Prune per remote. The same actions are in the sidebar: Add Remote… on the Remotes group's context menu; Edit…, Prune… and Remove… on a remote's, as on the page's rows (Prune asks first, since it talks to the remote). Repository > Add Remote… opens the same sheet, and removing a remote asks the same question wherever it starts. |
-| Hooks · LFS | At the top, **Run the programs this repository sets**: the switch for the choice made in the review sheet ("Programs a repository sets" in [design.md](design.md)). **Hooks**: a table with each hook's name, when git runs it (before a commit, before a push, …), and an Enabled switch (the executable bit); the selected hook's script is shown under the table with syntax colors (the language from its `#!` line, the diff's colors), with Edit in <editor> (the external editor from Settings > General) and a menu of the other installed editors, and the same on the row's context menu with Reveal in Finder; Create Hook… picks one of the hooks git knows that isn't there yet and puts a `#!/bin/sh` skeleton in place; where they live when `core.hooksPath` is set. **LFS**: whether git-lfs is installed (with how to install it if not), the tracked patterns from `.gitattributes` with Track Pattern… (`git lfs track`) and Remove, and how many files are in LFS. Named by its contents: no single word covers both, and the worktrees are already listed under Working Copy in the sidebar. |
-| Keys and Values | git's settings as keys and values, for what the other pages don't ask about. A table like Xcode's Build Settings: Key, Value in effect, then one column per source (system-wide, all repositories, this repository, this worktree) with the value set there. The value in effect is bold. Rows are grouped by the key's dots as Xcode groups build settings: a section (`core`, `remote`, …) and, under it, a subsection (`remote.origin`), each a bold header with a disclosure triangle, every group open at first; a key reads as its last part under its group, and the full key is in its tooltip. Keys are spelled as git documents them (`core.fileMode`). The column that can be written (this repository; all repositories in Settings… > Git; the value in effect in Combined) shows plain text with a field outline on hover (and for the one selected row), and one click on it edits; emptying it removes the key there; the other columns are read-only. "+" adds a row for a key and its value (left without both, the row goes away); "−" and ⌫ remove the selected keys. Every change made from the table (edit, add, remove) can be undone and redone with ⌘Z / ⇧⌘Z, any number of steps while the page is open; the last removal also shows in a line under the table with Restore, which is one ⌘Z. Search by key or value, sorting by any column, ⌘C copies the selected rows as `key = value`. Above the table, Xcode's two switches with Xcode's words, not translated, remembered app-wide, Customized and Levels at first: the rows (Basic: the keys the pages here ask about, set or not; Customized: the keys set at this level; All: every variable git knows, from `git help --config-for-completion`, a blank value and "git's default" for one set nowhere, without the `remote.<name>.…` forms) and the columns (Combined: the value in effect and its source; Levels: a column per source). |
+- **The list** has no groups. Pages people change often come first, and the two they look at now and then last.
+- **Names** say what is on the page. None is called "about" or "all", as every page is a setting of this repository.
+- **Under the list**, one small line says which git runs this repository (`git 2.54.0 · This Mac`, `git 2.34 · build-1`). It opens that machine's Programs page.
+- **Under that**, a repository that isn't an ordinary clone says what it is, each opening Fetching and Folders: shallow clone, Contents fetched when asked (blob:none), Some folders only, or maintenance.
+
+#### Author and Signing
+
+- **Name** and **Email** (`user.name`, `user.email`) are typed.
+- **Signing**: No signing, OpenPGP, SSH or X.509. It writes `commit.gpgsign` and `gpg.format` together.
+- **Key** (`user.signingkey`): the keys found for the chosen format, plus Other….
+  - OpenPGP: `gpg --list-secret-keys`, the ones for the email first.
+  - SSH: `~/.ssh/*.pub` and `ssh-add -L`.
+  - X.509: `gpgsm --list-secret-keys`.
+  - The core collects them, so on the SSH host for a repository there.
+- **Allowed signers** (`gpg.ssh.allowedSignersFile`): the public keys trusted when verifying SSH signatures. None, the file, or A file….
+  - It is shown whatever the format, since it verifies other people's signatures too.
+  - When the host's signatures are verified with this Mac's keys, the row says it isn't used there and offers Open Git Settings for the Host.
+- **Use the mailmap** (`log.mailmap`, on by default): History, the details, File History and search show the mailmap's names and emails, as `git log` does. Blame always does.
+- **Mailmap file** (`mailmap.file`), read after the repository's `.mailmap`. Amon Hen has no setting of its own for this, so a terminal shows the same names.
+
+The same rows for all repositories, and the gpg programs, are in Settings… > Git.
+
+#### Commits
+
+**Message template** is the only row. `commit.cleanup` stays in Keys and Values. The choices, and what shows under the row:
+
+- **None**: start empty.
+- **A shared template** from Settings… > Git > Commits (`amonhen.commitTemplate`). It is shown read-only, with Edit Shared Template… and Edit for This Repository, which copies it.
+- **This repository's own**, edited in place. It is kept in `<git dir>/amonhen/commit-template` with `commit.template` pointing there, so git in a terminal uses it too.
+- **A file…** (`commit.template`), with a preview.
+
+When a shared template and a file are both set:
+
+- The one set closer to the repository wins. At the same level, the shared one.
+- None here cancels a shared template chosen for all repositories, by writing an empty `amonhen.commitTemplate`. It can't cancel a `commit.template` file, as git refuses to commit with an empty one.
+
+The commit box takes the template as written. There are no placeholders ([why](journal/2026-10-25-template-placeholders.md)).
+
+#### Branches
+
+**Default branch**: the one detected (`origin/HEAD`, then `main` or `master`), or a local branch chosen here. It decides what counts as merged, and the trunk. The key is Amon Hen's own (`amonhen.defaultBranch` in `.git/config`), so the CLI and the extension see it too. The source reads "detected" while nothing is chosen.
+
+#### Operations
+
+- **When pulling, how are the changes brought in?** Merge, Rebase or Fast-forward. It writes `pull.rebase`, and for Fast-forward `pull.ff=only` with `pull.rebase=false`.
+- **Remove remote-tracking branches deleted on the remote** (`fetch.prune`). Fetch passes `--prune` only when it is on, as git does.
+- **Stash changes before rebasing** (`rebase.autoStash`). History edits always stash.
+- **Move stacked branches along** when rebasing or editing History (`rebase.updateRefs`, git 2.38).
+- **How conflicts are written in files** (`merge.conflictStyle`): both sides, both sides and the base, or the shortened form of that. Amon Hen recommends the last, zdiff3. With the base, the merge editor resolves one-sided and word-level conflicts by itself.
+- **Reuse how conflicts were resolved before** (`rerere.enabled`). Unset, it shows on when `rr-cache` exists, as git then uses it.
+- **Stage files resolved that way** (`rerere.autoUpdate`).
+- **Forget All Recorded Resolutions…**, while there are some. It can't be undone. A single wrong one is forgotten in the merge editor, which brings the conflict back.
+
+There are no Push rows. Amon Hen's Push names its target and passes `--set-upstream`, so `push.default` and `push.autoSetupRemote` only affect a terminal. Publish starts from `branch.<name>.pushRemote` and `remote.pushDefault`, as git does.
+
+#### Working Copy
+
+- **Line endings** (`core.autocrlf`): keep as committed; CRLF in the working tree and LF in commits; or LF in commits.
+- **Track changes to the executable bit** (`core.fileMode`).
+- **Ignore in this repository only**: an editor for `.git/info/exclude` that fills the window's height.
+
+`status.showUntrackedFiles` isn't here, as Amon Hen always lists every untracked file. Nor is `.gitignore`, a file of the repository (4.7).
+
+#### Fetching and Folders
+
+Only the sections this repository needs. A switch or button that needs a newer git is disabled.
+
+- **History** (a shallow clone): Fetch More and Fetch All, as at the end of History (7b).
+- **Contents** (a partial clone, git 2.36): the filter, and Fetch All Contents…, which asks first as it can be large. It removes the filter and runs `git fetch --refetch <remote>`. If that fails, the filter comes back.
+- **Folders** (git 2.25):
+  - In a sparse checkout, the folders checked out, with − on each and +, and Check Out All Folders…, which asks first. Otherwise, Check Out Only Some Folders….
+  - Folders are picked in columns from HEAD's tree, or typed.
+  - A change that would leave out uncommitted changes is refused with their paths.
+  - Patterns that aren't in cone mode are listed but not changed. git deprecated them in 2.37.
+- **Maintenance** (always, git 2.31): Keep this repository maintained in the background. The help says what git then does every hour, and that it is set in the global config and in launchd, or the host's scheduler.
+
+Which git commands these run is in [design.md](design.md#shallow-partial-and-sparse-repositories).
+
+#### Remotes
+
+A table: name, fetch URL, push URL when different, and whether it is on GitHub or the like.
+
+- **Add and Edit** open one sheet: the name, both URLs (an empty push URL means the same), what the URL points to, and a connection check (`git ls-remote`) before saving.
+- **Prune** asks first, as it talks to the remote. **Remove** asks the same question wherever it starts.
+- The same actions are on the sidebar's context menus, and Repository > Add Remote… opens the same sheet.
+
+#### Hooks · LFS
+
+- **Run the programs this repository sets**, at the top: the switch for the choice made in the review sheet ([Programs a repository sets](design.md#programs-a-repository-sets)).
+- **Hooks**: a table with each name, when git runs it, and Enabled (the executable bit). When `core.hooksPath` is set, it says where they are.
+  - The selected hook's script is shown below in syntax colors, with Edit in <editor> and a menu of the other editors. The row's context menu has the same, and Reveal in Finder.
+  - Create Hook… offers the hooks that aren't there yet, and starts one with `#!/bin/sh`.
+- **LFS**: whether git-lfs is installed, or how to install it. The patterns tracked in `.gitattributes`, with Track Pattern… and Remove. How many files are in LFS.
+
+#### Keys and Values
+
+git's settings as keys and values, for what the other pages don't ask. The table works like Xcode's Build Settings.
+
+- **Columns**: the key, the value in effect in bold, then one per source with the value set there.
+- **Groups** follow the key's dots: a section (`core`), then a subsection (`remote.origin`). All are open at first. A key shows its last part, spelled as git documents it (`core.fileMode`), with the whole in the tooltip.
+- **Editing**: only the column of this level can be written (this repository; all repositories in Settings… > Git). One click edits, and emptying a value removes the key there. "+" adds a row, "−" and ⌫ remove the selected ones.
+- **Undo**: ⌘Z and ⇧⌘Z, any number of steps while the page is open. The last removal also shows under the table with Restore.
+- **Finding and copying**: search by key or value, sort by any column, and ⌘C copies the rows as `key = value`.
+- **Two switches above it**, with Xcode's words untranslated, remembered for the whole app:
+  - Basic, Customized or All: the keys the pages here ask about, the ones set at this level (at first), or every variable git knows (`git help --config-for-completion`).
+  - Combined or Levels: the value in effect with its source, or a column per source (at first).
 
 ### 4.6 Older git and SSH hosts
 
@@ -322,24 +591,12 @@ A list on the left and the chosen page on the right, like System Settings. The l
 | Display name, color label | The Repositories screen (rename and Color Label on a repository's context menu) | Attributes of the list, already there |
 | Fetch automatically | Settings… > General, one interval for all open repositories | Shared |
 | gpg program and the like | Settings… > Git (the machine), found by Amon Hen, overridable | Shared |
-| Message cleanup (`commit.cleanup`) | All settings | Not a decision anyone needs to make from here |
-| `push.default`, `push.autoSetupRemote`, `status.showUntrackedFiles` | All settings | Amon Hen's own operations pass explicit flags, so they only affect a terminal |
+| Message cleanup (`commit.cleanup`) | Keys and Values | Not a decision anyone needs to make from here |
+| `push.default`, `push.autoSetupRemote`, `status.showUntrackedFiles` | Keys and Values | Amon Hen's own operations pass explicit flags, so they only affect a terminal |
 | `.gitignore` | Working Copy, opened as a file; Add to .gitignore on an ignored file's context menu | A file of the repository, shared through commits |
 | Global excludes (`core.excludesFile`) | Settings… > Git (the machine) | Shared |
 | The git version | The line under the list, which opens the Programs page of that machine's settings | It belongs to the machine (this Mac, or the SSH host), not to the repository; it is the same for every repository there |
 | Worktrees | The sidebar, under Working Copy | Already listed there |
-
-### 4.8 Stages
-
-Each stage is its own pull request after the page's framework (the list, the rows, the source and ↩︎, Pull and Fetch following git's settings):
-
-1. Author and signing as one choice, and the key collected by the core.
-2. The template library in Settings… (on Git > Commits after U21), and the Commits page choosing from it or making the repository's own.
-3. Operations as one page; Working Copy with the exclude editor; `.gitignore` out of the page, with Add to .gitignore in Working Copy.
-4. Remotes: the sheet with the connection check, and the sidebar's context menus.
-5. Hooks · LFS as tables with actions.
-6. Keys and Values, git config as the Xcode-style table.
-7. The SSH hosts' settings: Settings… > SSH Hosts (chapter 3, U22; now the hosts in Settings… > Git), after the engine can run on a host without a repository. This Mac's settings are done (Settings… > Git).
 
 ## 5. Toolbar
 
