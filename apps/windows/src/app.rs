@@ -899,6 +899,8 @@ struct Root {
     working_file: Option<String>,
     /// 見る側（Unstaged・Staged・All。Working Copy で 1 つで、ファイルを替えても保つ。macOS 版・GTK4 版と同じ）。
     working_side: crate::data::WorkingSide,
+    /// すべてのファイルで、変えたファイルの差分で見る側。変更の一覧の側（`working_side`）とは別に持ち、初めは All。
+    working_tree_side: crate::data::WorkingSide,
     /// 差分の代わりに出している一言（その側に変更がない・All で出せない）。
     working_note: Option<String>,
     /// Working Copy の一覧で 2 つ以上選んでいるファイル（パス、一覧の順。差分を並べる）。1 つなら空。
@@ -2237,6 +2239,7 @@ impl Component for Root {
             search_opened: 0,
             working_file: None,
             working_side: Default::default(),
+            working_tree_side: crate::data::WorkingSide::All,
             working_note: None,
             working_files: Vec::new(),
             working_tags: Vec::new(),
@@ -9725,10 +9728,15 @@ impl Root {
                 else {
                     return;
                 };
-                if side == self.working_side {
+                let shown = if self.working_browser.is_some() {
+                    &mut self.working_tree_side
+                } else {
+                    &mut self.working_side
+                };
+                if side == *shown {
                     return;
                 }
-                self.working_side = side;
+                *shown = side;
                 self.load_working_diff();
             }
             Message::LinesDiscarded(failed) => {
@@ -19571,13 +19579,19 @@ impl Root {
             self.with_history(|h| {
                 let data = &mut h.session.data;
                 match open.as_deref().map(|p| (p, find(p))) {
-                    // 変えたファイルは畳まない（側は All、表せなければ変更のある側。GTK4 版と同じ）。
+                    // 変えたファイルは畳まない。All で片側にしか変更がなければ、その側の差分（同じ中身で、バイナリや
+                    // 空白を無視しているときも出せる。GTK4 版と同じ）。
                     Some((_, Some(entry))) => {
                         use crate::data::WorkingSide;
-                        let side = match (entry.is_staged(), entry.is_unstaged()) {
-                            (true, true) => WorkingSide::All,
-                            (true, false) => WorkingSide::Staged,
-                            _ => WorkingSide::Unstaged,
+                        let side = match (
+                            self.working_tree_side,
+                            entry.is_staged(),
+                            entry.is_unstaged(),
+                        ) {
+                            (WorkingSide::All, true, true) => WorkingSide::All,
+                            (WorkingSide::All, true, false) => WorkingSide::Staged,
+                            (WorkingSide::All, ..) => WorkingSide::Unstaged,
+                            (side, ..) => side,
                         };
                         data.want_working(Some(entry), side, true);
                     }
@@ -19841,11 +19855,23 @@ impl Root {
         }
         // 差分の帯: 左にファイルのパス、右に空白・折り返し・検索、見る側（Unstaged・Staged・All。Working Copy で
         // 1 つ）、Discard File（macOS 版・GTK4 版と同じ並び）。
-        // すべてのファイルで開いたファイルは見る側を選ばない（ファイル全体の差分。GTK4 版は隠す）。
-        let all_files = self.working_browser.is_some();
+        // すべてのファイルでは、変えたファイルを開いたときだけ選べる（側は「変更」とは別に持つ）。
+        let (chosen, enabled) = match &self.working_browser {
+            Some(browser) => {
+                let changed = browser.open.as_ref().is_some_and(|path| {
+                    self.status.as_ref().is_some_and(|s| {
+                        s.status.entries.iter().any(|e| {
+                            &e.path == path && e.kind != amonhen_model::StatusKind::Unmerged
+                        })
+                    })
+                });
+                (changed.then_some(self.working_tree_side), changed)
+            }
+            None => (Some(self.working_side), true),
+        };
         let side_button = |side: crate::data::WorkingSide, index: usize| -> View {
-            crate::small::toggle(side.title(), self.working_side == side && !all_files, |b| {
-                b.is_enabled(!all_files)
+            crate::small::toggle(side.title(), chosen == Some(side), |b| {
+                b.is_enabled(enabled)
                     .on_click(context.callback(move |()| Message::WorkingSide(Some(index))))
             })
         };
