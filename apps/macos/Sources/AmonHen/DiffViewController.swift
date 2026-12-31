@@ -2984,6 +2984,16 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         let whole = ClosureMenuItem(title: L("Show Whole File")) { [weak self] in self?.toggleWholeFile(file) }
         whole.state = wholeFiles.contains(file) ? .on : .off
         menu.addItem(whole)
+        // テキストで見ている Markdown・SVG・VectorDrawable は、プレビューに戻せる（帯の切り替えと同じ設定）。
+        if let kind = FilePreview.kind(path), FilePreview.wantsText(kind) {
+            menu.addItem(ClosureMenuItem(title: kind == .markdown ? L("Show Preview") : L("Show Picture")) { [weak self] in
+                guard let self else { return }
+                FilePreview.showPreview(kind)
+                previewFailed.remove(file)
+                openFiles.insert(file)
+                reshowStacked(keepScroll: true)
+            })
+        }
         if commitHex != nil, changes.map({ file < $0.items.count && $0.items[file].kind != .deleted }) ?? false {
             menu.addItem(ClosureMenuItem(title: L("Open File at This Commit")) { [weak self] in self?.openAtCommit(file: file, line: nil) })
         }
@@ -3848,6 +3858,10 @@ extension CommitDetailViewController {
         let hidden = tree?.hidden ?? []
         // 中身が手元にない画像は、絵の欄を作らない（帯で取ってくるまで）。
         let panelFiles = openFiles.intersection(images.union(previews)).subtracting(hidden).subtracting(missingFiles)
+        // テキストで見ている Markdown・SVG・VectorDrawable は、差分の上に切り替えだけの帯を出す（プレビューに戻せる）。
+        let textBars = Set(openFiles.filter { file in
+            FilePreview.kind(path(of: file)).map(FilePreview.wantsText) ?? false
+        }).subtracting(previewFailed).subtracting(hidden).subtracting(missingFiles)
         collapsed = (0..<stacked.count).map { !openFiles.contains($0) || panelFiles.contains($0) || hidden.contains($0) }
         diffView.openOverride = panelFiles
         diffView.show(stacked.view(collapsed: collapsed), keepScroll: keepScroll)
@@ -3865,17 +3879,25 @@ extension CommitDetailViewController {
         var deferred: [Int: CGFloat] = [:]
         for file in panelFiles {
             let preview = previews.contains(file)
-            if let cached = panelCache[file], (cached is PreviewPanel) == preview {
+            if let cached = panelCache[file], (cached is PreviewPanel) == preview, (cached as? PreviewPanel)?.textOnly != true {
                 panels[file] = cached
             } else {
                 deferred[file] = preview ? PreviewPanel.initialHeight : Self.imagePanelHeight
+            }
+        }
+        for file in textBars {
+            if let cached = panelCache[file] as? PreviewPanel, cached.textOnly {
+                panels[file] = cached
+            } else {
+                deferred[file] = PreviewPanel.textOnlyHeight
             }
         }
         // 畳んだ・テキストにしたファイルの欄は捨てる（次に開いたら、今の選びで作り直す）。
         panelCache = panels
         diffView.makePanel = { [weak self] file in
             guard let self, self.stacked === stacked else { return nil }
-            let panel = previews.contains(file) ? makePreviewPanel(file) : makeImagePanel(file)
+            let panel = textBars.contains(file) ? makeTextBar(file)
+                : previews.contains(file) ? makePreviewPanel(file) : makeImagePanel(file)
             panelCache[file] = panel
             return panel
         }
@@ -3988,6 +4010,14 @@ extension CommitDetailViewController {
             before: fileBlob(file, after: false), after: fileBlob(file, after: true), svg: false, mode: imageMode, position: 0.5)
         panel.frame.size.height = Self.imagePanelHeight
         panel.onModeChange = { [weak self] mode in self?.imageMode = mode }
+        return panel
+    }
+
+    /// テキストで見ている Markdown・SVG・VectorDrawable の、差分の上の切り替えだけの帯。
+    fileprivate func makeTextBar(_ file: Int) -> NSView? {
+        guard let stacked, file < stacked.count, let kind = FilePreview.kind(path(of: file)) else { return nil }
+        let panel = PreviewPanel(kind: kind, textOnly: true)
+        panel.preview.onChange = { [weak self] in self?.reshowStacked(keepScroll: true) }
         return panel
     }
 

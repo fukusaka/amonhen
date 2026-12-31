@@ -110,6 +110,16 @@ final class FilePreview {
         }
     }
 
+    /// `kind` の選びをプレビュー（絵）にする（History の Changes の見出しのメニュー）。
+    static func showPreview(_ kind: Kind) {
+        let defaults = UserDefaults.standard
+        switch kind {
+        case .markdown: defaults.set("preview", forKey: markdownKey)
+        case .drawable: defaults.set("picture", forKey: drawableKey)
+        case .svg: defaults.set("picture", forKey: svgKey)
+        }
+    }
+
     /// 今の選びでは、プレビューでなくテキスト（差分・中身）を見せるか。
     var wantsText: Bool {
         switch kind {
@@ -307,19 +317,25 @@ final class PreviewPanel: NSView {
     private static let pictureHeight: CGFloat = 300
     /// 読み終える前の高さ（帯と「差分を読んでいます…」）。
     static let initialHeight: CGFloat = barHeight + 60
+    /// 切り替えだけの帯の高さ（テキストで見ているときに差分の上に出す）。
+    static let textOnlyHeight: CGFloat = barHeight
     /// 高さが変わった（差分の行の位置を直す）。
     var onHeightChange: (() -> Void)?
+    /// 切り替えだけの帯（中身はテキストの差分で、この欄の下に続く）。
+    let textOnly: Bool
     override var isFlipped: Bool { true }
 
-    init(kind: FilePreview.Kind) {
-        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.initialHeight))
+    init(kind: FilePreview.Kind, textOnly: Bool = false) {
+        self.textOnly = textOnly
+        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: textOnly ? Self.textOnlyHeight : Self.initialHeight))
         preview.configure(kind, changed: true)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         for v in [spacer, preview.control] { bar.addArrangedSubview(v) }
         bar.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
         loading.textColor = .secondaryLabelColor
-        for v in [bar, loading] as [NSView] { addSubview(v) }
+        addSubview(bar)
+        if !textOnly { addSubview(loading) }
     }
 
     @available(*, unavailable)
