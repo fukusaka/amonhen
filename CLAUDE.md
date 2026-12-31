@@ -63,10 +63,14 @@ Amon Hen（リポジトリは fukusaka/amonhen。もとの名前は amonhen-stan
 
 ## 進捗
 
-`docs/design.md` の「Implementation order」を参照（VSCode 拡張は `docs/vscode.md` も）。完了したステップはそこのチェックボックスを更新すること。
+`docs/design.md` の「Implementation order」を参照（VSCode 拡張は `docs/vscode.md` も）。完了したステップはそこのチェックボックスを更新すること。各ステップは 1 行に保ち、作ったものの詳細（「Done: …」の列挙）を書き足さない。未完のステップには、残りの作業だけを短く書く。
+
+経緯を残す価値のある決定（選んだもの・採用しなかったもの・入れたけれど外したもの・保留）は、`docs/journal/` に 1 件 1 ファイル（`YYYY-MM-DD-<topic>.md`、日本語版は `docs/ja/journal/`）で書く。作業のたびに書くものではない。形は `docs/journal/README.md`。決定が変わったら、前の件を書き直さずに新しい件を書いてリンクする。
 
 ## 文書
 
 文書は英語が正（`README.md`・`docs/*.md`）で、日本語版を `README.ja.md`・`docs/ja/` に置く（`apps/vscode` は README だけで、`README.ja.md` を並べる）。文書を変えるときは、日本語版も同じように直す（チェックボックスも両方）。
+
+文書は拾い読みできる形に保つ。1 つの段落・箇条・表のセルに詰め込まず（目安は英語 400 字・日本語 250 字）、長くなったら小見出しや箇条に分ける。設計の文書には今の形と理由を書き、そこに至る経緯はジャーナルに書く。
 
 利用者から見える変更を加えたら、ルートの `CHANGELOG.md`（英語だけ）の該当する節（App and engine か VSCode extension）の `Unreleased` に追記する（コミット単位ではなく、リリース単位でまとめる）。版を出すときは `Unreleased` を `### [x.y.z] - YYYY-MM-DD` に改め、そのすぐ下に版をひとことで表す短い要約の段落を書く。要約は GitHub の Release の説明になり（`scripts/changelog-notes.sh`）、なければリリースが止まる。
