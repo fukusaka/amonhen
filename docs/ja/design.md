@@ -32,7 +32,7 @@ VSCode 拡張の Amon Hen と同じ操作感を、VSCode の UI 部品の制約�
 
 ### 非目標
 
-- macOS 以外の FE（コアと抽象化は最初から対応させ、全ターゲットのビルドを CI で通すが、FE は当面作らない）。その後、GTK4 のアプリ（`apps/gtk4`。Linux・BSD が本命）と VSCode 拡張（`apps/vscode`）は作った。iOS・Android・Windows のネイティブの FE はまだ作っていない
+- macOS 以外の FE（コアと抽象化は最初から対応させ、全ターゲットのビルドを CI で通すが、FE は当面作らない）。その後、GTK4 のアプリ（`apps/gtk4`。Linux・BSD が本命）と VSCode 拡張（`apps/vscode`）を作り、続いて Windows のネイティブのアプリ（`apps/windows`。まだ配っていない）と iOS のアプリ（`apps/ios`。試作）も作った。Android の FE はない
 - Qt・Electron・Tauri・Flutter による実装（検討の上で外した）
 - 全画面を Metal で描くこと（入力欄・設定・ダイアログは標準部品）
 
@@ -42,7 +42,7 @@ VSCode 拡張の Amon Hen と同じ操作感を、VSCode の UI 部品の制約�
 | --- | --- | --- |
 | コア | Rust | GC 停止がなく、メモリ配置を制御できる |
 | git の読み取り | gix（gitoxide）を同一プロセスで | spawn のコスト（1 回 約 6 ms）とパイプのコピーをなくす。commit-graph を直接読める |
-| git の書き込み | デスクトップは `git` を spawn、iOS / Android は gix と libgit2 | rebase・merge・push などは本家に任せて正しさと互換性を保つ。モバイルでは git を起動できない。`GitBackend` で差し替える。git は 2.23 以降（`git switch`）。より新しい git の機能は、あるときだけ使い、なければ古いやり方に戻す（`amonhen-backend-cli` の `MIN_GIT_VERSION`・`git_version`） |
+| git の書き込み | リポジトリのあるマシンで `git` を spawn | rebase・merge・push などは本家に任せて正しさと互換性を保つ。iOS では git を起動できないので、iOS のアプリは SSH 先かペアリングした Mac のエンジンに任せる。git は 2.23 以降（`git switch`）。より新しい git の機能は、あるときだけ使い、なければ古いやり方に戻す（`amonhen-backend-cli` の `MIN_GIT_VERSION`・`git_version`） |
 | 非同期 | 案: tokio（I/O・プロセス）＋ rayon（CPU）。作ったもの: 裏の処理とプロセスはふつうのスレッド（`std::thread`）、rayon はコミットを並列に読む `backend-gix` だけ（tokio は使っていない） | 古い要求は即キャンセルする（検索は `Repository::search_history_until`、daemon への要求は番号で） |
 | 差分 | imara-diff、色付けは tree-sitter | 色付けは後追いで、まず色なしで即表示 |
 | 橋渡し | C ABI（`crates/ffi-c`。ヘッダー `include/amonhen.h` は cbindgen で生成）。操作は JSON の命令としてここを通す（`amonhen_command`）。GTK4 は Rust からコアを直接使い、CLI と VSCode 拡張は FE 向けの窓口（`crates/front`）を使う。（作らなかった: UniFFI） | 行データはゼロコピーで、命令はどの FE でも同じ形 |
@@ -72,7 +72,7 @@ VSCode 拡張の Amon Hen と同じ操作感を、VSCode の UI 部品の制約�
 │ model      内部モデル（FE を知らない。UTF-8、展開済みバッファへの参照）       │
 │ core       状態・スナップショット・Intent の処理（一方向のデータの流れ）       │
 │ projection FE ごとの形への変換（変わったチャンクだけ・1 回だけ）              │
-│ backend    GitBackend: gix / git CLI / libgit2                               │
+│ backend    GitBackend: gix / git CLI / remote                                │
 │ platform   Platform: 起こし方・認証情報・SSH・保存先（FE から注入）          │
 │ index   コミット情報の永続キャッシュ（列ごと、古い方から、足していく）        │
 │ graph   レーンの順次計算・差分だけの再計算                                   │
@@ -139,7 +139,7 @@ apps/
   gtk4/              GTK4 のアプリ（gtk4-rs。Cargo の workspace は別）
   vscode/            VSCode 拡張（TypeScript）
 ```
-後で足すもの: `backend-git2/`（モバイル向け）、Swift / Kotlin 向けのバインディング（作らなかった: C ABI と JSON の命令で済ませている）。
+最初に計画して作らなかったもの: `backend-git2/`（モバイルでの書き込み。iOS のアプリは、つないだ先のマシンに git を任せる）、Swift / Kotlin 向けのバインディング（C ABI と JSON の命令で済ませている）。
 
 画面に描く機能は、アプリと VSCode の手伝い `amonhen-render` に置き、エンジンには入れない。Mermaid・DOT の図・数式・Android の VectorDrawable の絵・SVG のモバイル向けの確認は、アプリ（コアの `diagrams`・`math` のフィーチャー。C ABI 越しと GTK4）と、`crates/render`（VSCode 拡張がエンジンの隣に同梱し、見せるファイルごとに起動する別の実行ファイル。取り決めは [front.md](front.md#絵の手伝いamonhen-render)）に入れる。エンジン（`amonhen`: CLI・共有の daemon・SSH 先の `--stdio`）は Markdown をブロックに読むなど、リポジトリを読み書きすることだけを持ち、SSH 先に送るものを小さく保つ。
 ## データ設計
@@ -328,18 +328,22 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
 
 ### GitBackend
 
-iOS / Android では `git` を起動できないので、git の操作をトレイトで抽象化して差し替える。
+git の操作はトレイトの裏に置き、FE が手元のリポジトリもほかのマシンのリポジトリも使えるようにする。iOS では `git` を起動できないので、iOS のアプリはほかのマシンのリポジトリだけを、そこのエンジンを通して開く。
 
 | 実装 | 用途 |
 | --- | --- |
-| `GixBackend` | 読み取りは全 OS。書き込みも gix が対応した操作から順に移す |
-| `CliBackend` | デスクトップでの書き込み（rebase・merge・push）。正しさを優先 |
-| `Git2Backend`（libgit2） | モバイルで gix が未対応の書き込み（merge・push など）を補う |
-| `RemoteBackend` | 共有の daemon 越し・SSH 先（`crates/remote/src/client.rs`）。向こうに頼み、向こうは自分のバックエンドで動かす |
+| `GixBackend`（`crates/backend-gix`） | 読み取り |
+| `Git`（`crates/backend-cli`） | 書き込み・ネットワークなど git が要るもの。`git` を spawn する。正しさを優先 |
+| `RemoteBackend`・`RemoteOperations` | その両方を、共有の daemon 越し・SSH 先（`crates/remote/src/client.rs`）。向こうに頼み、向こうは自分のバックエンドで動かす |
 
-作ったものでは、読み取りと書き込みは別のトレイトにした。`GitBackend`（`crates/model/src/backend.rs`）は読み取りで、`GixBackend`（`crates/backend-gix`）と `RemoteBackend` が実装する。書き込み・ネットワークなど git が要るものは `Operations`（`crates/model/src/ops.rs`）で、`git` を spawn する `amonhen_backend_cli::Git`（`CliBackend` の役目。その名前のものはない）と、daemon 越しの `RemoteOperations` が実装する。`Git2Backend` は作らなかった。
+読み取りとそれ以外は、別のトレイトにしている。
 
-非対話 rebase も、デスクトップは `GIT_SEQUENCE_EDITOR` で todo を差し込む方式、モバイルは gix / libgit2 でコミットを積み直す方式と、バックエンドごとに実装する。
+- `GitBackend`（`crates/model/src/backend.rs`）は読み取り。`GixBackend` と `RemoteBackend` が実装する。
+- `Operations`（`crates/model/src/ops.rs`）は残り。`Git` と `RemoteOperations` が実装する。
+
+非対話 rebase は、`GIT_SEQUENCE_EDITOR` で todo を差し込む。
+
+最初の計画には、モバイルで書き込むための libgit2 のバックエンド（`Git2Backend`）もあった。作らなかった経緯は[読み取りは gix、書き込みは git](journal/2026-10-15-gix-reads-git-writes.md)にある。
 
 ### Platform
 
@@ -813,7 +817,6 @@ linux（148 万コミット）では、1 行を横切る線が中央値で 365 �
 | 自前の差分表示で日本語入力・選択・アクセシビリティの作り込みが重い | 入力欄は標準の `NSTextView`。差分表示は読み取り専用にして、`NSAccessibility` は行単位で提供する |
 | UniFFI と C ABI の二本立てで境界が複雑になる | 行データ以外は UniFFI に寄せ、C ABI は History・差分・status の行取得だけにする。（UniFFI は使わなかった: 行データ以外は JSON の命令として C ABI を通す） |
 | プロジェクションの形式が増えるとテストの組み合わせが増える | 形式ごとに「内部モデルから変換 → 元に戻して比較」するテストを用意する。試作では macOS の形式だけ実装する |
-| モバイルで gix・libgit2 の書き込みが git と食い違う | 同じ操作を git CLI（`amonhen_backend_cli::Git`）と比べるテストを用意する。未対応の操作はモバイルでは出さない |
 | 共有メモリ・リングバッファでのメモリ安全性（リングは作らなかった） | Swift 側は範囲を限定した API で包み、Rust 側は Miri と AddressSanitizer で境界をテストする |
 | macOS 14.4 未満の端末 | 対象外とする |
 

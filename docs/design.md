@@ -32,7 +32,7 @@ Inherit all of the extension's requirements ("Overview" in vscode-amonhen's `doc
 
 ### Non-goals
 
-- FEs other than macOS (the core and abstractions support them from the start, and CI builds all targets, but no FE for now). Since then a GTK4 app (`apps/gtk4`, aimed at Linux and the BSDs) and the VSCode extension (`apps/vscode`) were built; iOS, Android and a native Windows FE are still not made
+- FEs other than macOS (the core and abstractions support them from the start, and CI builds all targets, but no FE for now). Since then a GTK4 app (`apps/gtk4`, aimed at Linux and the BSDs) and the VSCode extension (`apps/vscode`) were built, then a native Windows app (`apps/windows`, not released yet) and an iOS app (`apps/ios`, a prototype). There is no Android FE
 - Implementing with Qt, Electron, Tauri or Flutter (considered and ruled out)
 - Drawing the whole screen with Metal (input fields, settings and dialogs use standard components)
 
@@ -42,7 +42,7 @@ Inherit all of the extension's requirements ("Overview" in vscode-amonhen's `doc
 | --- | --- | --- |
 | Core | Rust | No GC pauses, and memory layout can be controlled |
 | Reading git | gix (gitoxide) in the same process | Removes the spawn cost (about 6 ms each) and pipe copies. Can read commit-graph directly |
-| Writing git | Spawn `git` on desktop, gix and libgit2 on iOS / Android | Leave rebase, merge, push etc. to upstream git to keep correctness and compatibility. git cannot be launched on mobile. Swapped via `GitBackend`. Needs git 2.23 or later (`git switch`); features of newer git are used only when present, with a fallback (`MIN_GIT_VERSION`, `git_version` in `amonhen-backend-cli`) |
+| Writing git | Spawn `git`, on the machine that has the repository | Leave rebase, merge, push etc. to upstream git to keep correctness and compatibility. git cannot be launched on iOS, so the iOS app has the engine on an SSH host or a paired Mac run it. Needs git 2.23 or later (`git switch`); features of newer git are used only when present, with a fallback (`MIN_GIT_VERSION`, `git_version` in `amonhen-backend-cli`) |
 | Async | Planned: tokio (I/O, processes) + rayon (CPU). Built: plain threads (`std::thread`) for background work and processes, and rayon only in `backend-gix` to read commits in parallel (tokio is not used) | Stale requests are cancelled immediately (searches with `Repository::search_history_until`, numbered requests to the daemon) |
 | Diff | imara-diff, highlighting with tree-sitter | Highlighting comes later; show without colors first, immediately |
 | Bridge | A C ABI (`crates/ffi-c`, header `include/amonhen.h` generated with cbindgen); operations go through it as JSON commands (`amonhen_command`). GTK4 uses the core directly from Rust; the CLI and the VSCode extension use the front API (`crates/front`). (Not built: UniFFI.) | Zero-copy for row data; commands stay one shape for every FE |
@@ -72,7 +72,7 @@ Inherit all of the extension's requirements ("Overview" in vscode-amonhen's `doc
 │ model      Internal model (knows no FE. UTF-8, references into decoded buffers) │
 │ core       State, snapshots, Intent handling (one-way data flow)              │
 │ projection Conversion to each FE's shape (only changed chunks, only once)     │
-│ backend    GitBackend: gix / git CLI / libgit2                               │
+│ backend    GitBackend: gix / git CLI / remote                                │
 │ platform   Platform: waking, credentials, SSH, storage (injected from the FE) │
 │ index   Persistent cache of commit info (columns, oldest first, appended)     │
 │ graph   Incremental lane computation, recomputing only the difference        │
@@ -139,7 +139,7 @@ apps/
   gtk4/              GTK4 app (gtk4-rs, a Cargo workspace of its own)
   vscode/            VSCode extension (TypeScript)
 ```
-To add later: `backend-git2/` (for mobile), bindings for Swift / Kotlin (not built: the C ABI and JSON commands are used instead).
+Planned at first but not built: `backend-git2/` (writing on mobile; the iOS app leaves git to the machine it connects to) and bindings for Swift / Kotlin (the C ABI and JSON commands are used instead).
 
 UI drawing features live in the apps and in the VSCode helper `amonhen-render`, not in the engine. Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG mobile check are built into the apps (the core's `diagrams` and `math` features, through the C ABI and in GTK4) and into `crates/render`, a separate executable the VSCode extension bundles next to the engine and starts for each file it shows (the contract is in [front.md](front.md#the-drawing-helper-amonhen-render)). The engine (`amonhen`: the CLI, the shared daemon and the SSH host's `--stdio`) keeps only what reads and writes repositories, such as parsing Markdown into blocks, so what is pushed to SSH hosts stays small.
 ## Data design
@@ -328,18 +328,22 @@ Windows' OpenSSH server runs the command it is sent with the shell in `HKLM\SOFT
 
 ### GitBackend
 
-`git` cannot be launched on iOS / Android, so git operations are abstracted behind a trait and swapped.
+Git operations are behind traits, so a front end can use a repository on this machine or on another one. `git` cannot be launched on iOS, so the iOS app only opens repositories elsewhere, through the engine there.
 
 | Implementation | Use |
 | --- | --- |
-| `GixBackend` | Reading on all OSes. Writing is also moved over, starting with the operations gix supports |
-| `CliBackend` | Writing on desktop (rebase, merge, push). Correctness first |
-| `Git2Backend` (libgit2) | Fills in the writes gix does not yet support on mobile (merge, push, etc.) |
-| `RemoteBackend` | Through the shared daemon or on an SSH host (`crates/remote/src/client.rs`): asks the other side, which runs its own backends |
+| `GixBackend` (`crates/backend-gix`) | Reading |
+| `Git` (`crates/backend-cli`) | Writing, the network and whatever else needs git, by spawning `git`. Correctness first |
+| `RemoteBackend`, `RemoteOperations` | Both, through the shared daemon or on an SSH host (`crates/remote/src/client.rs`): asks the other side, which runs its own backends |
 
-As built, reading and writing are two traits. `GitBackend` (`crates/model/src/backend.rs`) reads and is implemented by `GixBackend` (`crates/backend-gix`) and `RemoteBackend`. Writing, the network and what else needs git are `Operations` (`crates/model/src/ops.rs`), implemented by `amonhen_backend_cli::Git`, which spawns `git` (the role planned for `CliBackend`, which does not exist under that name), and by `RemoteOperations` through a daemon. `Git2Backend` was not built.
+Reading and writing are two traits:
 
-Non-interactive rebase is also implemented per backend: on desktop by injecting the todo through `GIT_SEQUENCE_EDITOR`, on mobile by re-stacking commits with gix / libgit2.
+- `GitBackend` (`crates/model/src/backend.rs`) reads. `GixBackend` and `RemoteBackend` implement it.
+- `Operations` (`crates/model/src/ops.rs`) is the rest. `Git` and `RemoteOperations` implement it.
+
+Non-interactive rebase injects the todo through `GIT_SEQUENCE_EDITOR`.
+
+The first plan also had a libgit2 backend (`Git2Backend`) for writing on mobile. It was not built: see [gix for reading, git for writing](journal/2026-10-15-gix-reads-git-writes.md).
 
 ### Platform
 
@@ -943,7 +947,6 @@ The app checks for, downloads and installs its own updates with [Sparkle 2](http
 | Building Japanese input, selection and accessibility into a custom diff view is heavy | Input fields use the standard `NSTextView`. The diff view is read-only, and `NSAccessibility` is provided per line |
 | Having both UniFFI and the C ABI makes the boundary complex | Move everything but row data to UniFFI; the C ABI is only for fetching History, diff and status rows. (UniFFI was not adopted: everything but row data goes through the C ABI as JSON commands) |
 | More projection formats mean more test combinations | Prepare a test per format that "converts from the internal model → converts back and compares". The prototype implements only the macOS format |
-| On mobile, writes with gix and libgit2 diverge from git | Prepare tests comparing the same operations against the git CLI (`amonhen_backend_cli::Git`). Unsupported operations are not offered on mobile |
 | Memory safety with shared memory and ring buffers (the rings were not built) | Wrap the Swift side in APIs with limited ranges, and test the boundaries on the Rust side with Miri and AddressSanitizer |
 | Machines older than macOS 14.4 | Out of scope |
 
