@@ -14,26 +14,21 @@
 ## アプリ（macOS）
 
 1. `Amon-Hen-<版>.zip`（snapshot は `Amon-Hen-Snapshot-<版>.zip`）を取ってきます。
-2. 展開して、`Amon Hen.app` を `/Applications` に移します。snapshot は `Amon Hen Snapshot.app` という名前なので、
-   正式版と両方置いておけます。
+2. 展開して、`Amon Hen.app` を `/Applications` に移します。snapshot は `Amon Hen Snapshot.app` という名前なので、正式版と両方置いておけます。
 3. 開きます。
 
 初めて開いたときに、コマンドの `amonhen` も使えるようになります（`~/.local/bin` に入ります）。
 
 ## GTK4 のアプリ（Linux、作り始め）
 
-Linux のネイティブのアプリです。まだ作り始めで、History・Working Copy・マージエディタ・Blame・File History が
-使えます（共有の daemon 越しや SSH 先のリポジトリも）。`amonhen-gtk-<版>-linux-<CPU>.deb`（Ubuntu・Debian）か
-`.rpm`（Fedora など）を取ってきて、入れます。
+Linux のネイティブのアプリです。まだ作り始めで、History・Working Copy・マージエディタ・Blame・File History が使えます（共有の daemon 越しや SSH 先のリポジトリも）。`amonhen-gtk-<版>-linux-<CPU>.deb`（Ubuntu・Debian）か `.rpm`（Fedora など）を取ってきて、入れます。
 
 ```sh
 sudo apt install ./amonhen-gtk-<版>-linux-x86_64.deb
 sudo dnf install ./amonhen-gtk-<版>-linux-x86_64.rpm
 ```
 
-GTK・libadwaita・git がなければ、それも入ります。コマンド（`~/.local/bin` の `amonhen`）は、アプリを初めて開いた
-ときに使えるようになります。更新は、新しいパッケージを同じように入れます。パッケージには署名がありません。この
-リポジトリの CI が作ったものかは `gh attestation verify <ファイル> --repo fukusaka/amonhen` で確かめられます。
+GTK・libadwaita・git がなければ、それも入ります。コマンド（`~/.local/bin` の `amonhen`）は、アプリを初めて開いたときに使えるようになります。更新は、新しいパッケージを同じように入れます。パッケージには署名がありません。このリポジトリの CI が作ったものかは `gh attestation verify <ファイル> --repo fukusaka/amonhen` で確かめられます。
 
 root がなければ、代わりに `amonhen-gtk-<版>-linux-<CPU>.tar.gz` を取ってきて、次を実行します。
 
@@ -42,13 +37,11 @@ tar xzf amonhen-gtk-<版>-linux-x86_64.tar.gz
 amonhen-gtk-linux-x86_64/install.sh
 ```
 
-`~/.local` に置き、デスクトップのアプリの一覧に出し、コマンドも使えるようにします。GTK と libadwaita は
-入っていないので、なければ入れてください（Ubuntu なら `sudo apt install libgtk-4-1 libadwaita-1-0`）。
+`~/.local` に置き、デスクトップのアプリの一覧に出し、コマンドも使えるようにします。GTK と libadwaita は入っていないので、なければ入れてください（Ubuntu なら `sudo apt install libgtk-4-1 libadwaita-1-0`）。
 
 ## コマンドだけ
 
-Linux・Windows、またはアプリを入れない Mac で使うときです。コマンドは、アプリと VSCode 拡張が使っているのと同じ
-プログラム（エンジン）です。
+Linux・Windows、またはアプリを入れない Mac で使うときです。コマンドは、アプリと VSCode 拡張が使っているのと同じプログラム（エンジン）です。
 
 macOS・Linux では、`amonhen-<版>-<OS>-<CPU>.tar.gz` を取ってきて、次を実行します。
 
@@ -63,8 +56,7 @@ Windows では、`amonhen-<版>-windows-<CPU>.zip` を取ってきて展開し�
 .\amonhen.exe install    # %LOCALAPPDATA%\amonhen に置きます
 ```
 
-そのあと、`%LOCALAPPDATA%\amonhen\bin` を `PATH` に足してください。下の PowerShell のスクリプトを使えば、`PATH` の
-ほかはまとめて行えます。
+そのあと、`%LOCALAPPDATA%\amonhen\bin` を `PATH` に足してください。下の PowerShell のスクリプトを使えば、`PATH` のほかはまとめて行えます。
 
 ## VSCode 拡張
 
@@ -77,13 +69,11 @@ Windows では、`amonhen-<版>-windows-<CPU>.zip` を取ってきて展開し�
 
 3. VSCode のウィンドウを再読み込みします。
 
-拡張にはエンジンが入っているので、ほかに入れるものはありません。Remote-SSH で別のマシンにつないで使うときは、その
-ウィンドウのターミナルで実行すると、つないだ先のマシンに入ります。
+拡張にはエンジンが入っているので、ほかに入れるものはありません。Remote-SSH で別のマシンにつないで使うときは、そのウィンドウのターミナルで実行すると、つないだ先のマシンに入ります。
 
 ## 1 行で入れる・新しくする
 
-次のスクリプトは、最新のリリースを探して取ってきて、入れる（入っていれば入れ替える）ところまでを 1 回で行います。
-`curl` があれば使えます。
+次のスクリプトは、最新のリリースを探して取ってきて、入れる（入っていれば入れ替える）ところまでを 1 回で行います。`curl` があれば使えます。
 
 ```sh
 # アプリ（macOS）
@@ -103,25 +93,17 @@ irm https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-engi
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/fukusaka/amonhen/main/scripts/install-engine.ps1))) snapshot
 ```
 
-マシンの CPU に合う zip を選び、[GitHub CLI](https://cli.github.com/) が入っていてログインしていればビルドの由来の
-証明を確かめ（必ず確かめるなら `-Verify require`、確かめないなら `-Verify skip`）、`amonhen.exe install` を実行します。
-こうして取ってきたファイルには（ブラウザーが付ける）Mark of the Web が付かないので、SmartScreen に止められません。
+マシンの CPU に合う zip を選び、[GitHub CLI](https://cli.github.com/) が入っていてログインしていればビルドの由来の証明を確かめ（必ず確かめるなら `-Verify require`、確かめないなら `-Verify skip`）、`amonhen.exe install` を実行します。こうして取ってきたファイルには（ブラウザーが付ける）Mark of the Web が付かないので、SmartScreen に止められません。
 
-開発中の最新版を入れるときは、`stable` を `snapshot` にします。同じ行をもう一度実行すると、新しい版に入れ替わります。
-アプリを開いたまま入れ替えたときはスクリプトがそう知らせるので、アプリを開き直すと新しい版になります。
+開発中の最新版を入れるときは、`stable` を `snapshot` にします。同じ行をもう一度実行すると、新しい版に入れ替わります。アプリを開いたまま入れ替えたときはスクリプトがそう知らせるので、アプリを開き直すと新しい版になります。
 
-アプリは `/Applications` に入ります。`--user` を付けると（`sh -s -- --user stable`）ユーザーのアプリフォルダ
-（`~/Applications`）に、`--system` を付けると `/Applications` に、`--dir <フォルダ>` を付けるとそのフォルダ（なければ
-作ります）に入れます。どれも付けなければ、今入っているところで
-入れ替えます。
+アプリは `/Applications` に入ります。`--user` を付けると（`sh -s -- --user stable`）ユーザーのアプリフォルダ（`~/Applications`）に、`--system` を付けると `/Applications` に、`--dir <フォルダ>` を付けるとそのフォルダ（なければ作ります）に入れます。どれも付けなければ、今入っているところで入れ替えます。
 
-リポジトリを clone した手元では、`scripts/install-app.sh`・`scripts/install-engine.sh`・`scripts/install-vscode.sh`・
-`scripts\install-engine.ps1` をそのまま実行します。
+リポジトリを clone した手元では、`scripts/install-app.sh`・`scripts/install-engine.sh`・`scripts/install-vscode.sh`・`scripts\install-engine.ps1` をそのまま実行します。
 
 ## 取ってきたファイルを確かめる
 
-Release のどのファイルにも、ビルドの由来の証明が付いています。このリポジトリの CI が、どのコミットから作ったかの
-証明です。[GitHub CLI](https://cli.github.com/) で確かめられます。
+Release のどのファイルにも、ビルドの由来の証明が付いています。このリポジトリの CI が、どのコミットから作ったかの証明です。[GitHub CLI](https://cli.github.com/) で確かめられます。
 
 ```sh
 gh attestation verify <ファイル> --repo fukusaka/amonhen
@@ -131,9 +113,7 @@ gh attestation verify <ファイル> --repo fukusaka/amonhen
 
 - **アプリ**: macOS 14.4 以降、Apple シリコンの Mac。
 - **GTK4 のアプリ**: Linux（x86_64・arm64）で GTK 4.14 以降（Ubuntu 24.04・Debian 13・Fedora 40 以降）。
-- **コマンドと VSCode 拡張**: Apple シリコンの macOS、Linux（x86_64・arm64、ディストリビューションは問いません）、
-  Windows（x86_64・arm64）。拡張には VSCode 1.120 以降が要ります。
-- `git` 2.23 以降が入っている必要があります（Mac でも SSH 先でも）。通常のサポートが続いている Ubuntu・Debian・RHEL
-  と、Xcode の git はどれも満たします（Ubuntu Pro のサポートが続く Ubuntu 18.04 は 2.17）。より新しい git の機能（commit-graph の変更のあったパスの Bloom フィルタなど）は、
-  そこの git にあれば使い、なければ古いやり方で行います。git の操作が失敗したとき、git が 2.23 より古ければ、
-  エラーにそう添えます。
+- **コマンドと VSCode 拡張**: Apple シリコンの macOS、Linux（x86_64・arm64、ディストリビューションは問いません）、Windows（x86_64・arm64）。拡張には VSCode 1.120 以降が要ります。
+- `git` 2.23 以降が入っている必要があります。Mac でも SSH 先でも同じです。git の命令が失敗し、git がそれより古ければ、エラーにそう出ます。
+  - Xcode の git と、通常のサポートが続いている Ubuntu・Debian・RHEL の git はすべて満たします。Ubuntu Pro でまだサポートされている Ubuntu 18.04 は 2.17 です。
+  - 新しい git の機能（commit-graph の変更パスの Bloom フィルタなど）は、そこの git にあれば使い、なければ前からのやり方で動きます。

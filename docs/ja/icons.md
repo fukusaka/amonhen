@@ -32,7 +32,10 @@
 1. 最初にツールバーの 19 種を描き、16・20・48 の大きさで明るい背景と暗い背景に並べた。16 では最初の Merge が人の形に見え、Rebase の点線が消えたので描き直した。Pull と Push は矢印を小さくし、間を空けた。
 2. それでも意味が伝わらない 5 つ（Merge はよくある図案、Rebase は動いたことしか言えない、Stash と Pop はダウンロードとアップロードに見える、Repositories はケーキやトレーに見える）に、3〜4 個ずつ別の案を描いた。
 3. 選んだ案: Merge は C（Branch の裏返しで、Branch と対になる）、Rebase は B（前の根元を点で残す）、Stash と Pop は B（引き出し）、Repositories は B（本棚）。
-4. アプリに入れると、各土台の標準のアイコンの中で浮いて見えた。撮った画面で測ると、太さ 1.5 の線は macOS の SF Symbols（1.7pt と 1.4pt）、Windows の Segoe Fluent Icons（1.9px と 1px）、VSCode の codicon（1.5 と 1）より太く、GTK4 の Adwaita（1.5px と 2px）より細かった。100% の画面では画素の間にかかってにじんでいた。直し方を 2 つ見本にした。FE ごとに土台の太さにするか、全 FE で 1 つの太さ（1.25）にするか。前者を選び、縦・横の線を画素に乗せた。
+4. アプリに入れると、各土台の標準のアイコンの中で浮いて見えた。100% の画面では、太さ 1.5 の線が画素の間にかかって、にじんでもいた。撮った画面で、土台のものと太さを比べた。
+   - 太い: macOS の SF Symbols（1.7pt と 1.4pt）、Windows の Segoe Fluent Icons（1.9px と 1px）、VSCode の codicon（1.5 と 1）
+   - 細い: GTK4 の Adwaita（1.5px と 2px）
+   - 直し方を 2 つ見本にした。FE ごとに土台の太さにするか、全 FE で 1 つの太さ（1.25）にするか。前者を選び、縦・横の線を画素に乗せた。
 5. 残りの 72 種（サイドバーの節、ブランチと worktree の状態、道具、設定の画面、署名、取得のしかた、CI、AI、画像の比べ）も同じように描いた。最初の形で読みにくい 31 種には 3 つ以上の別案を描き、それでも決まらないものはさらに足した（メインの worktree は 16 案）。Pull request の形は、あとで 4 案から選んだ。
 
 ![描いた案と選んだ案](../images/icons/alternatives.ja.png)
@@ -45,14 +48,56 @@
 
 ## 作り
 
-`amonhen-icons`（`crates/icons`）が、ビルドのときに `svg/*.svg` を読み、各アイコンを線として持つ。線は SVG のパス（円と四角はパスに直す）と、あれば破線の長さ、それに同じ線を移動・直線・3 次ベジェ・閉じるの列（弧はベジェで近づける）にしたもの。自分で描いたファイルが使う要素と属性（`path`・`circle`・`rect`、`d`・`cx`・`cy`・`r`・`x`・`y`・`width`・`height`・`rx`・`stroke-dasharray`）だけを読み、ほかがあればビルドを止める。
+`amonhen-icons`（`crates/icons`）が、ビルドのときに `svg/*.svg` を読み、各アイコンを線として持つ。
 
-FE は `Icon::strokes(size, pixel_scale, stroke)` を描く。描く大きさ・FE の太さの形で、縦・横の線を画素に乗せてある（太さが奇数の画素なら画素の中心、偶数なら画素の境目）。縦・横の線が使う座標はどこでも同じだけ動かし、縦・横の線を持たない部分（矢じり・丸）は、つながる点と同じだけ（なければ真ん中を合わせて）丸ごと動かすので、形の左右はそろったまま。線は丸い端と角で引く。長さ 0 の破線と丸い端で点になる。
+- **線**は、SVG のパスと、あれば破線の長さ。円と四角はパスに直す。同じ線を、移動・直線・3 次ベジェ・閉じるの列にしたものも持ち、弧はベジェで近づける。
+- **読むのは、自分で描いたファイルが使うものだけ。** ほかがあれば、ビルドを止める。
+  - 要素: `path`・`circle`・`rect`
+  - 属性: `d`・`cx`・`cy`・`r`・`x`・`y`・`width`・`height`・`rx`・`stroke-dasharray`
 
-- GTK4: 16px で 2px（Adwaita の記号のアイコン）、色は文字の色そのまま（前からのアイコンは 70% の濃さ）。`apps/gtk4/src/icon.rs` が名前・大きさ・画面の倍率ごとに GSK のパスを作る。
-- macOS: 18pt で 1.4pt（ツールバーの SF Symbols の regular）、ほかの大きさでは同じ割合で、描く画面に合わせて画素に乗せる。C ABI（`amonhen_icon_strokes`）で線を渡し、AmonhenKit の `SharedIcons` が `CGPath` にし、アプリの `AppIcons` が線を引いてテンプレート画像にする。ツールバーとサイドバーが SF Symbols と同じように色を付ける。今の macOS の `NSImage` は SVG を読めるが、対応する最も古い 14.4 で読めるかは確かめていないので、それには頼らない。ツールバーのサイドバーの切り替えと検索欄は AppKit の部品なのでシステムの見た目のまま、Finder は Finder のフォルダのまま。
-- Windows: 20px で 1px（Segoe Fluent Icons）、窓の倍率に合わせて画素に乗せる。WinUI のアイコンの部品（`PathIcon`・`FontIcon`）は塗るだけなので、ツールバーとそのカスタマイズのパレットでは、形ごとに XAML の図形の `Path` で線を引く（破線は太さを 1 とした長さ、色はテーマの文字の色）。windows-reactor に `Path` がなかったので、vendor の写しに足した（`Shape` と `Path` のバインディングは、Windows App SDK の winmd から windows-bindgen で作った）。Files は Segoe Fluent Icons の Explorer のフォルダのまま。
-- VSCode: 16px で 1px（codicon）。サイドバーの見出しのボタン（Fetch・Pull・Push / Publish・Undo・Select Repository・Refresh・Switch Branch・New Branch・Stash）とブランチの行。VSCode は拡張の SVG を画像として描き、テーマの色を受け継げない（`currentColor` は黒になる）ので、形はアイコンのフォント `media/amonhen-icons.ttf` の字にし、`package.json` の `contributes.icons` に `amonhen-<名前>` で登録して codicon と同じように描かせる。テーマのアイコンの色・ハイコントラスト・選んだ行の色に従い、状態の色はテーマの色（ほかの worktree が checkout しているブランチは `charts.green`）。字は、100% の画面に合わせて画素に乗せた太さ 1px の線を輪郭に直したもので、1em は 16px（200% でもそのまま画素に乗る）。フォントと `contributes.icons` は `cargo run -p amonhen-icons --example vscode`（`crates/icons/tools/vscode_font.rs`）で作り、形と合わなくなればテストが落ちる。字の番号は名前ごとに `crates/icons/tools/vscode-codepoints.tsv` で決めておく。足した形には最後の番号の次を振り、使わなくなった名前の行も残すので、形を足してもほかの字の番号は動かない。形ごとにライトとダークの SVG を置くやり方と、VSCode の明るい・暗い・ハイコントラストのテーマで比べて選んだ（形と鮮明さは同じで、テーマに従うのはフォントだけだった）。メインビューのタブはアクティビティバーの印を SVG のまま使う（Webview のパネルには画像しか渡せない）。
+FE は `Icon::strokes(size, pixel_scale, stroke)` を描く。描く大きさ・FE の太さの形になっている。
+
+- **縦・横の線は、画素に乗せてある。** 太さが奇数の画素なら画素の中心、偶数なら画素の境目。縦・横の線が使う座標は、どこでも同じだけ動かす。
+- **縦・横の線を持たない部分**（矢じり・丸）は、つながる点と同じだけ、なければ真ん中を合わせて、丸ごと動かす。形の左右はそろったまま。
+- **端と角**は丸い。長さ 0 の破線と丸い端で、点になる。
+
+| FE | 太さ | 合わせた相手 |
+| --- | --- | --- |
+| GTK4 | 16px で 2px | Adwaita の記号のアイコン |
+| macOS | 18pt で 1.4pt。ほかの大きさでは同じ割合 | ツールバーの SF Symbols の regular |
+| Windows | 20px で 1px | Segoe Fluent Icons |
+| VSCode | 16px で 1px | codicon |
+
+### GTK4
+
+`apps/gtk4/src/icon.rs` が、名前・大きさ・画面の倍率ごとに GSK のパスを作る。色は文字の色そのまま。前からのアイコンは 70% の濃さ。
+
+### macOS
+
+- **描き方**: C ABI（`amonhen_icon_strokes`）で線を渡す。AmonhenKit の `SharedIcons` が `CGPath` にし、アプリの `AppIcons` が、画面に合わせて画素に乗せた線を引いて、テンプレート画像にする。ツールバーとサイドバーが、SF Symbols と同じように色を付ける。
+- **SVG にしない理由**: 今の macOS の `NSImage` は SVG を読める。対応する最も古い 14.4 で読めるかは確かめていないので、それには頼らない。
+- **システムの見た目のままのもの**: ツールバーのサイドバーの切り替えと検索欄（AppKit の部品）と、Finder のフォルダ。
+
+### Windows
+
+- **描き方**: WinUI のアイコンの部品（`PathIcon`・`FontIcon`）は塗るだけ。そこで、ツールバーとそのカスタマイズのパレットでは、XAML の図形の `Path` で、窓の倍率に合わせて線を引く。破線は太さを 1 とした長さで、色はテーマの文字の色。
+- **windows-reactor に `Path` がなかった**ので、vendor の写しに足した。`Shape` と `Path` のバインディングは、Windows App SDK の winmd から windows-bindgen で作った。
+- **システムの見た目のままのもの**: Files は、Segoe Fluent Icons の Explorer のフォルダ。
+
+### VSCode
+
+使うのは、ブランチの行と、サイドバーの見出しのボタン。Fetch・Pull・Push / Publish・Undo・Select Repository・Refresh・Switch Branch・New Branch・Stash。
+
+- **アイコンのフォント**: 形は `media/amonhen-icons.ttf` の字にし、`package.json` の `contributes.icons` に `amonhen-<名前>` で登録して、codicon と同じように描かせる。
+  - VSCode は拡張の SVG を画像として描くので、テーマの色を受け継げない。`currentColor` は黒になる。
+- **色**: テーマのアイコンの色・ハイコントラスト・選んだ行の色に従う。状態の色は、テーマの色を使う。ほかの worktree が checkout しているブランチは `charts.green`。
+- **字**は、太さ 1px の線を輪郭に直したもので、1em は 16px。100% の画面に合わせて画素に乗せてあり、200% でもそのまま乗る。
+- **作り方**: `cargo run -p amonhen-icons --example vscode`（`crates/icons/tools/vscode_font.rs`）が、フォントと `contributes.icons` を作る。形と合わなくなれば、テストが落ちる。
+- **字の番号**は、名前ごとに `crates/icons/tools/vscode-codepoints.tsv` で決めておく。足した形には最後の番号の次を振り、使わなくなった名前の行も残す。形を足しても、ほかの字の番号は動かない。
+- **比べたもの**: 形ごとにライトとダークの SVG を置くやり方。VSCode の明るい・暗い・ハイコントラストのテーマで比べると、形と鮮明さは同じで、テーマに従うのはフォントだけだった。
+- **メインビューのタブ**は、アクティビティバーの印を SVG のまま使う。Webview のパネルには、画像しか渡せない。
+
+### このページの図
 
 このページの図は `crates/icons/tools/figures.swift`（macOS で）と、その横のデータから作る。描いた案は `crates/icons/tools/alternatives` に残す。
 
@@ -70,9 +115,21 @@ swift figures.swift alternatives alternatives-rest.ja.tsv alternatives ../../../
 
 - Unicode の東アジアの幅が N か Na の文字だけにし、どの言語の設定でも 1 マスに収める。● ↑ ★ ▸ のような曖昧幅の文字は、日本語の設定の GNOME 端末では 2 マスで描かれるが、`unicode-width` は 1 マスと数える。
 - 絵文字の性質を持つ文字は使わない。Windows Terminal はフォントにない字を色つきの絵文字で描くことがある（✔ と ⏲ がそうだった）。
-- 3 つの端末の既定のフォントで確かめた。GNOME 端末（Ubuntu Sans Mono、日本語の設定）、macOS の Terminal（SF Mono）、Windows Terminal（Cascadia Mono）。ほとんどの文字はこれらのフォントになく、ほかのフォントで補われる。macOS の Terminal は字形をマスに縮め、GNOME 端末は隣のマスへはみ出させ、Windows Terminal は Segoe UI Symbol から取る。どれかではみ出した文字は替えたので、丸い形（円の矢印・歯車・丸で囲んだ星）はほとんど使えない。
-- できるところは共通の形に合わせる。リモートは上の横線（`⊤`、リモートに同じ名前の別のタグがあるときは `⍡`）、詳細を広げるは斜めの両向きの矢印（`⤢`）、広げた詳細を戻すはもう一方の斜め（`⤡`。内向きの矢印の字はない）、枠に合わせるは枠（`⬚`）、確かめられないは丸に「!」と同じ `!`。
-- 同じ意味の名前は同じ文字にする（失敗と CI 失敗は `✗`、取り消しと CI 取り消しは `⊘`、2 つの新しいブランチは `⁺`、書き込む先の worktree と Working Copy は同じ形なので `✎`）。署名が不正も `✗` を使う（署名の中にしか出ない）。意味が違えば文字も分ける。変更なし `=`・署名あり `ʃ`・CI 成功 `✓`、確かめられない `!`（丸に「!」）と種類の分からないもの `?`（紙に「?」）。
+- 3 つの端末の既定のフォントで確かめた。ほとんどの文字はこれらのフォントになく、ほかのフォントで補われる。どれかではみ出した文字は替えたので、丸い形（円の矢印・歯車・丸で囲んだ星）はほとんど使えない。
+  - GNOME 端末（Ubuntu Sans Mono、日本語の設定）は、隣のマスへはみ出させる。
+  - macOS の Terminal（SF Mono）は、字形をマスに縮める。
+  - Windows Terminal（Cascadia Mono）は、Segoe UI Symbol から取る。
+- できるところは共通の形に合わせる。
+  - リモートは上の横線: `⊤`。リモートに同じ名前の別のタグがあるときは `⍡`
+  - 詳細を広げるは斜めの両向きの矢印（`⤢`）、戻すはもう一方の斜め（`⤡`）。内向きの矢印の字はない
+  - 枠に合わせるは枠（`⬚`）、確かめられないは、丸に「!」と同じ `!`
+- 同じ意味の名前は同じ文字にする。
+  - 失敗と CI 失敗は `✗`。署名が不正も、署名の中にしか出ないので同じ
+  - 取り消しと CI 取り消しは `⊘`、2 つの新しいブランチは `⁺`
+  - 書き込む先の worktree と Working Copy は、同じ形なので `✎`
+- 意味が違えば文字も分ける。
+  - 変更なし `=`・署名あり `ʃ`・CI 成功 `✓`
+  - 確かめられない `!`（丸に「!」）と、種類の分からないもの `?`（紙に「?」）
 - CI 実行中の `⣾` は点字の回る印の 1 こまなので、⣾⣽⣻⢿⡿⣟⣯⣷ を順に出せる。更新の `⤸` は macOS の Terminal では小さく描かれる。読みやすい円の矢印は GNOME 端末ではみ出す。
 
 | 名前 | 意味 | 文字 | 符号位置 |
