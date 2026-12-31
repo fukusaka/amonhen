@@ -43,7 +43,7 @@ VSCode 拡張の Amon Hen と同じ操作感を、VSCode の UI 部品の制約�
 | コア | Rust | GC 停止がなく、メモリ配置を制御できる |
 | git の読み取り | gix（gitoxide）を同一プロセスで | spawn のコスト（1 回 約 6 ms）とパイプのコピーをなくす。commit-graph を直接読める |
 | git の書き込み | リポジトリのあるマシンで `git` を spawn | rebase・merge・push などは本家に任せて正しさと互換性を保つ。iOS では git を起動できないので、iOS のアプリは SSH 先かペアリングした Mac のエンジンに任せる。git は 2.23 以降（`git switch`）。より新しい git の機能は、あるときだけ使い、なければ古いやり方に戻す（`amonhen-backend-cli` の `MIN_GIT_VERSION`・`git_version`） |
-| 非同期 | 案: tokio（I/O・プロセス）＋ rayon（CPU）。作ったもの: 裏の処理とプロセスはふつうのスレッド（`std::thread`）、rayon はコミットを並列に読む `backend-gix` だけ（tokio は使っていない） | 古い要求は即キャンセルする（検索は `Repository::search_history_until`、daemon への要求は番号で） |
+| 非同期 | 案: tokio（I/O・プロセス）＋ rayon（CPU）。作ったもの: 裏の処理とプロセスはふつうのスレッド（`std::thread`）、rayon はコミットを並列に読む `backend-gix` だけ（tokio は、russh が要る `ssh` だけ） | 古い要求は即キャンセルする（検索は `Repository::search_history_until`、daemon への要求は番号で） |
 | 差分 | imara-diff、色付けは tree-sitter | 色付けは後追いで、まず色なしで即表示 |
 | 橋渡し | C ABI（`crates/ffi-c`。ヘッダー `include/amonhen.h` は cbindgen で生成）。操作は JSON の命令としてここを通す（`amonhen_command`）。GTK4 は Rust からコアを直接使い、CLI と VSCode 拡張は FE 向けの窓口（`crates/front`）を使う。（作らなかった: UniFFI） | 行データはゼロコピーで、命令はどの FE でも同じ形 |
 | OS の機能 | 案: `Platform` トレイトで FE から注入（その形では作らなかった。「Platform」）。ファイル監視は notify（`crates/watch`） | メインスレッドの起こし方・認証情報・SSH・保存先を OS ごとに差し替える |
@@ -143,7 +143,7 @@ History の右の列の上の欄（コミットの詳細）は、メタ情報、
 - URL・コミット ID・`#123` はリンク。`#123` は、origin が GitHub・GitLab なら issue へ。
 - 作者を押すとその人のコミットに、ref やブランチを押すとその履歴に絞り込む。検索しているときは、件名と本文の一致を強調する。
 - 右クリックで、ID・件名・メッセージ・`git show` をコピーする。⌥⌘↓ と ⌥⌘↑ で、最初の親と最初の子へ移る。
-- 「メッセージを書き直す…」で、HEAD に含まれる merge でないコミットを書き直す。push 済みなら確かめる。Undo で戻せる。
+- 「メッセージを編集…」で、HEAD に含まれる merge でないコミットを書き直す。push 済みなら確かめる。Undo で戻せる。
 
 UI と操作の見直し（タブ、ブックマーク、設定、ツールバー、Working Copy・History・マージエディタの作り込み、Activity、GitHub・AI との連携）は `docs/ux.md` にまとめた。
 
@@ -162,12 +162,18 @@ crates/
   backend-cli/       git CLI（書き込み・ネットワーク・署名の検証）
   watch/             リポジトリの変化の検知（notify）
   syntax/            tree-sitter による色付け
+  icons/             FE に共通のアイコン（docs/icons.md）
+  pele/              Mermaid の図
+  dot/               Graphviz の DOT の図
+  math/              数式（TeX）
   remote/            daemon との通信（フレーム・要求の形）、RemoteBackend、Server、共有の daemon につなぐ・
                      共有メモリ（local・shm）、SSH で送り込む（ssh）
+  ssh/               プロセスの中の SSH。iOS 用（russh）
   daemon/            daemon（エンジン amonhen の --stdio: SSH 先、--serve: 手元の共有の daemon）
   front/             FE 向けの窓口（命令と答えは JSON、大きなデータはレコード。docs/front.md）。同じプロセスでも daemon 越しでも
   ffi-c/             C ABI ＋ cbindgen のヘッダー
   cli/               CLI（amonhen）
+  tui/               端末の FE
   commands/          FE に共通の操作の表（メニュー・ツールバー・ショートカット）
   assist/            手元の CLI（Claude Code・Codex）による AI の呼び出し、プロンプト、結果のキャッシュ
   render/            VSCode 拡張の絵の手伝い（amonhen-render: 図・数式・VectorDrawable・SVG のモバイル向けの確認）
@@ -217,9 +223,9 @@ apps/
 
 - **コミットは 1 回だけ読む**（`model::topo`）。同じ深さのコミットを並列に読み、メモリの上で並べ替える。commit-graph があればそれを使う。起点が動いたら、持っているコミットで走査を止め、新しい分だけを足す（`model::topo::extend`）。動いていなければ走査しない。
 - **行の文字**（件名・作者・日時）は、256 行ずつ裏で読む。持つのは、見えている行に近い 24 個のチャンクだけ。チャンクはコミットのオブジェクトを抱えるので、linux の全部では数 GB になる。
-- **commit-graph** は、リポジトリを開いたときと、fetch・pull の後に、裏で書く。
+- **commit-graph** は、設定の `writeCommitGraph` を入れたときだけ書く。`.git` に書き込むので、既定は切。リポジトリを開いたときと、fetch・pull の後に、裏で書く（Windows では開いたときだけ）。`git maintenance` に登録したリポジトリには書かない。
   - すでにあれば、足りないコミットを新しい層として書き足す（`--split`。git 2.23 から）。書き足さないと、git の gc までオブジェクトから読むことになる。
-  - なければ、設定の `writeCommitGraph` を入れたときだけ書く。`.git` に書き込むので、既定は切。`git maintenance` に登録したリポジトリには書かない。
+  - なければ、全体を書く。
   - どちらも、File History を速くするパスの Bloom フィルタも書く（`--changed-paths`。git 2.27 から）。
 - **shallow clone** の境界のコミット（`.git/shallow`）は、git と同じく、親のないコミットとして読む。
   - 境界は History とそのキャッシュに持つ。変わったら History を最初から読む。前の境界のコミットに親ができているため。
@@ -231,7 +237,7 @@ apps/
 **キャッシュの書き込みは、記録する変化より大きくしない。** 最初の形式は大きかった。コミットの表とレイアウトを 1 つのファイルに入れ、行を新しい方から数えていた。コミットが増えるとすべての行番号がずれるので、起点か HEAD が変わるたびに全体を書き直した。
 
 - linux（1,485,025 コミット）では、1 回 117 MB。
-- このリポジトリの reflog では、ref の変化はふつうの日で 40〜150 回、多い日は 520 回ある。linux の大きさなら、1 日 6〜61 GB を SSD に書くことになる。
+- このリポジトリの reflog では、ref の変化はふつうの日で 40〜150 回、多い日は 520 回ある。linux の大きさなら、1 日 5〜61 GB を SSD に書くことになる。
 
 決まり:
 
@@ -306,7 +312,7 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）。前
 - **index をロックしない**: ふだんの status はロックを取らず、利用者の git の邪魔をしない。キャッシュを書き残すのは、初回と、その後は 60 秒に 1 回まで。
 - **fsmonitor**: 既定で使い、設定で切れる。
   - macOS と Windows: `git fsmonitor--daemon`。リポジトリごとに 1 つ。
-  - Linux と BSD: 入っていれば Watchman。その 1 回の起動にだけ、エンジンを `core.fsmonitor` として渡す（`amonhen fsmonitor-watchman`、hook の取り決めの版 2）。リポジトリの設定には書かない。Linux の git にも 2.55 から自前のものがあるが、まだ使わない。
+  - Linux と BSD: 入っていれば Watchman。git 2.26 以降で使う。その 1 回の起動にだけ、エンジンを `core.fsmonitor` として渡す（`amonhen fsmonitor-watchman`、hook の取り決めの版 2）。リポジトリの設定には書かない。Linux の git にも 2.55 から自前のものがあるが、まだ使わない。
 - **読み直しを重ねない**: 途中で変化に気づいたら、終わってから 1 回だけ読み直す。
 
 ### shallow・partial・sparse のリポジトリ
@@ -377,7 +383,7 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）。前
 - **ほかは手元のコアで行う**（`crates/remote` の `RemoteBackend`）。レイアウト・永続キャッシュ・差分・色付け。C ABI と FE はそのまま使え、通信に乗るのは git に触れる所だけ。
 - **History** は、永続キャッシュを手元に持つ。つなぎ直したら、前回の起点からの新しいコミットだけを受け取る。エンジンが `git rev-list` で求める。
 - **要求**には番号を振って並行に送る。パスと内容の検索は取り消せる。
-- **パスなしなら**、SSH 先のデータの置き場所の空のリポジトリを開き、その機械の設定だけを扱う。Settings > SSH Hosts のため。
+- **パスなしなら**、SSH 先のデータの置き場所の空のリポジトリを開き、その機械の設定だけを扱う。Settings > Git の、その SSH 先のページのため。
 
 ### エンジンの置き場所と、SSH 先で動かすもの
 
@@ -387,7 +393,7 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）。前
 
 - `engine/<中身のハッシュ>/amonhen`: 版ごとに並べる。隣に、ビルド（`build`）と、版と Feature（`features`）を書いておく。
 - `current`: いちばん新しいものを指す。`~/.local/bin/amonhen` は `current/amonhen` を指す。
-- `engines`: SSH 先に送る、ほかの OS と CPU 向けのもの。
+- `engine/<中身のハッシュ>/engines`: SSH 先に送る、ほかの OS と CPU 向けのもの。
 
 **手元**では、`amonhen install` がエンジンを置き、`current` が新しくなければ向け直す（`0.1.0` < `0.1.1-snapshot.N` < `0.1.1`）。アプリは起動のたびに裏で行う。`scripts/install-app.sh` と、tar.gz を展開した人も同じ。開発中のアプリからは置かない。
 
@@ -400,8 +406,9 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）。前
 3. SSH 先の置き場所にある同じビルドのもの。誰が置いたものでもよい
 4. 別のビルドで、要る Feature がそろう、いちばん新しいもの
 5. 前に送った、中身が同じもの
-6. 今から送るもの。`AMONHEN_PUSH=0` なら送らない
+6. 今から送るもの。送る前に聞く。SSH 先の設定か `AMONHEN_PUSH` で、聞かずに送るか、送らないようにできる
 
+- SSH 先の設定で、エンジンの場所を決めることや、`PATH` のものだけ・送ったものだけを使うこともできる。
 - 送るのは、いつもこのビルドのもの。SSH 先の OS と CPU 向けに同梱したものか、SSH 先が手元と同じ種類なら動いているもの。送ったら、`sha1sum` か `shasum` で中身を確かめる。
 - ほかの版は消さないので、違う版の Amon Hen が同じ SSH 先を使える。使うたびに `used` の印を新しくし、30 日使われていないものだけを消す。
 - 使っているエンジンと、用意のしかたは、`amonhen daemon status` と Activity に出す。
@@ -464,7 +471,7 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
   - `ssh://host/~/src/repo` は、展開する `$HOME` がないので、エンジンに `~/src/repo` のまま渡す。エンジンは `--stdio` と `find-repositories` でも、`listDirectory` と同じく `~` をホームとして読む。
   - `find-repositories` は区切りを `/` で返す。そのため、返す場所は `ssh://host/C:/…` の形のまま。
   - `RepositoryLocation.ssh` は、選んだ `C:\src\repo` を `ssh://host/C:/src/repo` にする。
-- **Settings > SSH ホスト。**
+- **SSH 先ごとの設定（Settings > Git）。**
   - エンジンのパスに Windows のパス（`C:\…\amonhen.exe`）も入れられる。
   - ログインシェルのスイッチは Windows の SSH 先には当てはまらないので、出さない。
   - 「接続を確認」は、sh で `git --version; command -v amonhen` を動かすのをやめ、エンジンに聞く。
@@ -485,7 +492,7 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
 
 **結果**（`git log --format=%G?` の 1 文字）は git に頼む。gpg を 1 件ずつ起動するので、1 件 15 ms ほどかかる。
 
-- **SSH の署名は git 2.34 から**。古い git に頼むと `BUG:` で止まり、一緒に頼んだコミットの結果も返らない。そこでコミットを先に読み（`git cat-file --batch`）、SSH の署名のものは git に渡さない。結果は V（Amon Hen の独自の 1 文字）にする。
+- **SSH の署名は git 2.34 から**。古い git に頼むと `BUG:` で止まり、一緒に頼んだコミットの結果も返らない。そこで古い git では、コミットを先に読み（`git cat-file --batch`）、SSH の署名のものは git に渡さない。結果は V（Amon Hen の独自の 1 文字）にする。
 - **gpg に鍵を取りに行かせない**。`auto-key-retrieve` が有効だと、裏で何百も検証する間に鍵サーバーや WKD に問い合わせ、利用者の鍵束を勝手に増やす。
   - git は、gpg に引数を足す設定を持たない。そこで、設定どおりの gpg を `--no-auto-key-retrieve` を付けて呼ぶスクリプトを一時フォルダに置き、検証のときだけ `-c gpg.program=` で指す。
   - 知らない鍵の署名は「No key」になる。
@@ -493,7 +500,7 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
 **いつ検証するか:**
 
 - **History**: 見えている署名つきの行だけを、スクロールが止まって 0.15 秒たってから、8 件ずつ 1 回の git で（`git log --no-walk=unsorted --format=%H%x00%G?%x00%GS%x00%GK%x00%GF%x00%GT --stdin`）。正しい署名には、コミッターのメールを添えて返す。
-- **描画**は覚えた結果を読むだけで、gpg を待たない。アイコンは SF Symbols を Metal の文字のアトラスに入れて描き、終わった分から替える。
+- **描画**は覚えた結果を読むだけで、gpg を待たない。アイコンは FE に共通のもの（[icons.md](icons.md)）を SF Symbols の名前で引き、Metal の文字のアトラスから描く。終わった分から替える。
 - **詳細の欄**: 署名者・鍵・信用度を、ヘッダーを出した後に裏で読む（`commitExtras`）。
 
 **どこで検証するか:**
@@ -510,7 +517,7 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
 
 **見せ方**（`SignatureStatus`）は、`%G?` と、信用度（`%GT`）と、署名者のメールアドレスがコミッターと一致するかで決める。言葉は GitHub に合わせて英語。`%GT` は git 2.26 から。古い git では、メールアドレスと一緒に gpg で読む、署名した鍵の有効性を信用度にする。
 
-| 状態 | アイコン（SF Symbols） | 色 | 言葉 | 信用度の目盛り |
+| 状態 | アイコン（SF Symbols の名前） | 色 | 言葉 | 信用度の目盛り |
 | --- | --- | --- | --- | --- |
 | G・信用 ultimate・full（SSH は allowed signers にあれば） | checkmark.seal.fill | 緑 | Verified | 3 |
 | G・信用 marginal | checkmark.seal | 緑 | Verified | 2 |
@@ -523,7 +530,7 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
 | V（git 2.34 より前、SSH の署名） | exclamationmark.circle | 灰 | Can’t verify | — |
 | 検証中 | seal | 薄い灰 | Checking… | — |
 
-- **History の行**はアイコンだけ。信用度は、その形で分かる。
+- **History の行**はアイコンだけ。信用が full でも marginal でも同じに見え、違いは詳細の欄の目盛りで分かる。
 - **詳細の欄の Signature の行**は、アイコン・言葉・目盛り・方式・署名者。かざすと短い説明を出す。
 - **押すと**、吹き出しを出す。説明、署名者、コミッターとの一致、方式、鍵 ID、4 文字ずつ区切った指紋、信用度、検証した場所。
 
@@ -782,7 +789,7 @@ macOS のアプリの窓全体の見た目は設定にする（Settings > Theme�
   - 中身はツールバーの下まで広げ（`fullSizeContentView`）、ページは上にその高さを空ける（safe area）。リポジトリの名前はツールバーにあるので、窓のタイトルは出さない。
   - 面のスクロール・表・文字の欄は背景を描かない。差分の Metal の層は、地の色か透明で消す。
 - **サイドバー**: なし（標準）はガラスの項目を使う。`sidebarTrackingSeparator` で前の 2 つのボタンを上に置くので、幅は 240 pt 以上。透かす型では、ふつうの分割の項目にする。macOS 26 のガラスのサイドバーは、窓の後ろを透かさないため。
-- **ほかの窓**も同じ形にし、タブを切り替えても見た目が変わらないようにする（`BackdropTab`）。
+- **ほかの窓**も同じ形にし、タブを切り替えても見た目が変わらないようにする。タブは `BackdropTab`、マージエディタの窓は自分の `BackdropHostController` を使う。
   - マージエディタ・Blame・File History は、開いたリポジトリの窓に合わせる。
   - つないでいる間のタブはそのリポジトリの設定に、リポジトリのページはアプリの設定に合わせる。
 
@@ -818,8 +825,8 @@ macOS のアプリの窓全体の見た目は設定にする（Settings > Theme�
 同じ設定を同じ鍵で持ち（`gtk.ini` と、ブックマークの `backdrop`）、CSS で当てる。窓そのものに地を描き、見出しの帯・タブの帯・サイドバー・ページを、型に合わせて透明か不透明にする。なし（標準）ではページだけを変え、`@view_bg_color` にそろえる。
 
 - **見出しは GNOME の流儀で分け**、macOS 版と同じくサイドバーを上端まで伸ばす。
-  - サイドバーの上: 窓のボタン、Repository のメニュー、サイドバーの境目より前の項目（既定は Sidebar と Repositories）。サイドバーの幅と色（`@sidebar_bg_color`）に合わせる。
-  - 中身の上: 残りの項目と、その下のタブの帯。サイドバーを隠すと、タブの帯は窓の幅いっぱいになる。
+  - サイドバーの上: 左側の窓のボタン、Repository のメニュー、サイドバーの境目より前の項目（既定は Sidebar と Repositories）。サイドバーの幅と色（`@sidebar_bg_color`）に合わせる。
+  - 中身の上: 残りの項目と右側の窓のボタン（GNOME の既定では「閉じる」）と、その下のタブの帯。サイドバーを隠すと、タブの帯は窓の幅いっぱいになる。
   - サイドバーの境目は、macOS 版の `sidebarTrackingSeparator` と同じく、ツールバーの並びの 1 つ。ツールバーのカスタマイズで、項目を向こうへ動かせる。サイドバーの幅は 240 px 以上。
 - **背景画像**は、窓の中身の上に重ねた `GtkPicture`（`backdrop::host`）。前のタブの見出しの帯は、タイトルバーにせず中身の上端に置くので、macOS 版と同じく画像がかかる。
 - **窓は、前のタブのリポジトリの背景**になる。マージエディタの窓は、開いた窓に合わせる。
@@ -842,7 +849,7 @@ rebase と History の編集（reword・squash・fixup・drop・edit・split・m
   - コンフリクトの予測（`predictMerge`。rebase では目安）
 
   作業ツリー・index・ref には触らない。CLI でも同じものを出す（`--json` も）。
-- **確認のシート。** コミットを書き換えるので、rebase（メニュー・サイドバーの右クリック・ドラッグのどれからでも）と History の編集の前に、必ず出す。前と後のコミットを、History と同じ描き方（レーン・点・札・件名）で左右に並べる。
+- **確認のシート。** コミットを書き換えるので、rebase（メニュー・サイドバーの右クリック・ドラッグのどれからでも）と、History の編集モードの Apply Changes の前に出す。merge を越える編集は描けないので、出さずに進む。詳細の欄でのメッセージの編集は push 済みのときだけ確かめ、Split… は絵なしで確かめる。シートでは、前と後のコミットを、History と同じ描き方（レーン・点・札・件名）で左右に並べる。
   - 書き換わるコミットは、前では薄く、後では強調して描き、A → A′ と追えるようにする
   - 一緒に動くブランチの札は、動いていく様子を描く
   - 取り残されるブランチの札は、古いコミットに残したまま描き、理由を添える

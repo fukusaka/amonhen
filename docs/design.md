@@ -43,7 +43,7 @@ Inherit all of the extension's requirements ("Overview" in vscode-amonhen's `doc
 | Core | Rust | No GC pauses, and memory layout can be controlled |
 | Reading git | gix (gitoxide) in the same process | Removes the spawn cost (about 6 ms each) and pipe copies. Can read commit-graph directly |
 | Writing git | Spawn `git`, on the machine that has the repository | Rebase, merge, push etc. are left to upstream git, for correctness and compatibility. iOS can't launch git, so the engine on an SSH host or a paired Mac runs it. Needs git 2.23 or later (`git switch`). Newer features are used only when present, with a fallback (`MIN_GIT_VERSION`, `git_version` in `amonhen-backend-cli`) |
-| Async | Planned: tokio (I/O, processes) + rayon (CPU). Built: plain threads (`std::thread`) for background work and processes, and rayon only in `backend-gix` to read commits in parallel (tokio is not used) | Stale requests are cancelled immediately (searches with `Repository::search_history_until`, numbered requests to the daemon) |
+| Async | Planned: tokio (I/O, processes) + rayon (CPU). Built: plain threads (`std::thread`) for background work and processes, and rayon only in `backend-gix` to read commits in parallel (tokio only in `ssh`, which russh needs) | Stale requests are cancelled immediately (searches with `Repository::search_history_until`, numbered requests to the daemon) |
 | Diff | imara-diff, highlighting with tree-sitter | Highlighting comes later; show without colors first, immediately |
 | Bridge | A C ABI (`crates/ffi-c`, header `include/amonhen.h` generated with cbindgen); operations go through it as JSON commands (`amonhen_command`). GTK4 uses the core directly from Rust; the CLI and the VSCode extension use the front API (`crates/front`). (Not built: UniFFI.) | Zero-copy for row data; commands stay one shape for every FE |
 | OS features | Planned: injected from the FE via the `Platform` trait (not built as such; see "Platform"). File watching with notify (`crates/watch`) | Swap how the main thread is woken, credentials, SSH and storage locations per OS |
@@ -143,7 +143,7 @@ In every presentation:
 - URLs, commit IDs and `#123` are links (to the issue when origin is GitHub or GitLab).
 - Clicking the author filters to that person's commits, and a ref or branch to its history. While searching, matches in the subject and body are highlighted.
 - Right-click copies the ID, subject, message or `git show`. ⌥⌘↓ and ⌥⌘↑ move to the first parent and the first child.
-- Reword Message… rewrites a non-merge commit contained in HEAD. It asks when the commit is already pushed, and Undo brings it back.
+- Edit Message… rewrites a non-merge commit contained in HEAD. It asks when the commit is already pushed, and Undo brings it back.
 
 The review of UI and operations (tabs, bookmarks, settings, toolbar, refining Working Copy, History and the merge editor, Activity, integration with GitHub and AI) is collected in `docs/ux.md`.
 
@@ -162,12 +162,18 @@ crates/
   backend-cli/       git CLI (writing, network, signature verification)
   watch/             Detecting repository changes (notify)
   syntax/            Highlighting with tree-sitter
+  icons/             The icons the FEs share (docs/icons.md)
+  pele/              Mermaid diagrams
+  dot/               Graphviz DOT diagrams
+  math/              TeX math
   remote/            Communication with the daemon (frames, request shapes), RemoteBackend, Server, connecting to the shared daemon,
                      shared memory (local, shm), pushing over SSH (ssh)
+  ssh/               SSH inside the process, for iOS (russh)
   daemon/            daemon (engine amonhen's --stdio: SSH host, --serve: local shared daemon)
   front/             The FE API (JSON commands, records for large data; docs/front.md), in the same process or through the daemon
   ffi-c/             C ABI + cbindgen header
   cli/               CLI (amonhen)
+  tui/               The terminal front end
   commands/          The command table shared by the FEs (menus, toolbar, shortcuts)
   assist/            AI calls through a local CLI (Claude Code, Codex), prompts and the result cache
   render/            The VSCode extension's drawing helper (amonhen-render: diagrams, math, VectorDrawables, SVG mobile check)
@@ -217,9 +223,9 @@ Planned at first but not built:
 
 - **One read per commit** (`model::topo`). Commits at the same depth are read in parallel, from the commit-graph when there is one, and sorted in memory. When the starting points move, the walk stops at commits it already has and adds only the new ones (`model::topo::extend`). When they haven't moved, it doesn't run.
 - **Row text** (subject, author, date) is read 256 rows at a time, in the background. Only the 24 chunks nearest the visible rows are kept, as a chunk holds on to its commit objects: all of linux would be several GB.
-- **commit-graph.** Two cases, both in the background, when a repository is opened and after a fetch or pull:
+- **commit-graph** is written only when the setting `writeCommitGraph` is on. It is off by default, as this writes into `.git`. It is done in the background, when a repository is opened and after a fetch or pull (on Windows, only when opened). Repositories registered with `git maintenance` are left alone.
   - The repository has one: commits it lacks are added as a new layer (`--split`, known since git 2.23). Without that they are read from their objects until git's own gc.
-  - It has none: one is written only when the setting `writeCommitGraph` is on. It is off by default, as this writes into `.git`. Repositories registered with `git maintenance` are left alone.
+  - It has none: a whole one is written.
   - Both write the changed-path Bloom filters (`--changed-paths`, from git 2.27), which speed up File History.
 - **Shallow clones.** The boundary commits (`.git/shallow`) are read as having no parents, as git does.
   - The boundary is kept with History and its cache. When it changes, History is read from scratch, as the old boundary commits now have parents.
@@ -231,7 +237,7 @@ Planned at first but not built:
 **The cache must not cost more than the change it records.** The first version did: it held the commit table and the layout in one file, with rows numbered from the newest. A new commit moved every row number, so each change of the starting points or HEAD rewrote the whole file.
 
 - On linux (1,485,025 commits) that is 117 MB per change.
-- This repository's reflogs show 40–150 ref changes on a typical day, and up to 520. At linux's size, that is 6–61 GB a day written to the SSD.
+- This repository's reflogs show 40–150 ref changes on a typical day, and up to 520. At linux's size, that is 5–61 GB a day written to the SSD.
 
 Rules:
 
@@ -306,7 +312,7 @@ Most of the time goes to finding untracked files, so git's own caches are used.
 - **No index lock.** A normal status doesn't take it, so it never gets in the way of the user's git. The cache is written back the first time, and then at most once every 60 seconds.
 - **fsmonitor**, on by default and switched in the settings:
   - macOS and Windows: `git fsmonitor--daemon`, one per repository.
-  - Linux and the BSDs: Watchman, when installed. The engine is passed as `core.fsmonitor` for that one run (`amonhen fsmonitor-watchman`, hook protocol version 2), and never written to the repository's config. git's own daemon came to Linux in 2.55 and isn't used yet.
+  - Linux and the BSDs: Watchman, when installed, with git 2.26 or later. The engine is passed as `core.fsmonitor` for that one run (`amonhen fsmonitor-watchman`, hook protocol version 2), and never written to the repository's config. git's own daemon came to Linux in 2.55 and isn't used yet.
 - **Reloads never overlap.** A change noticed during one causes a single reload after it.
 
 ### Shallow, partial and sparse repositories
@@ -377,7 +383,7 @@ In every mode, the UI reads only local memory. Communication is used only for ba
 - **The rest is done in the local core** (`RemoteBackend` in `crates/remote`): layout, the persistent cache, diffs and highlighting. The C ABI and FEs are used as they are, and only the parts that touch git go over the wire.
 - **History** keeps its persistent cache locally. After reconnecting, it receives only the new commits since the previous starting points, which the engine finds with `git rev-list`.
 - **Requests** are numbered and sent concurrently. Path and content searches can be cancelled.
-- **With no path**, it opens an empty repository under the host's data directory and serves only that machine's settings, for Settings > SSH Hosts.
+- **With no path**, it opens an empty repository under the host's data directory and serves only that machine's settings, for that host's pages in Settings > Git.
 
 ### Where the engine is, and which one an SSH host runs
 
@@ -387,7 +393,7 @@ Every machine keeps it in the same shape, under `${XDG_DATA_HOME:-~/.local/share
 
 - `engine/<content hash>/amonhen`: versions sit side by side. Next to each are its build (`build`) and its version and features (`features`).
 - `current`: points to the newest one. `~/.local/bin/amonhen` points to `current/amonhen`.
-- `engines`: the ones for other OSes and CPUs, to send to SSH hosts.
+- `engine/<content hash>/engines`: the ones for other OSes and CPUs, to send to SSH hosts.
 
 **On this machine**, `amonhen install` puts an engine there and moves `current`, unless `current` is newer (`0.1.0` < `0.1.1-snapshot.N` < `0.1.1`). The app does this in the background at every launch, and so do `scripts/install-app.sh` and people who unpack the tar.gz. Development builds of the app don't.
 
@@ -400,8 +406,9 @@ The shared daemon is started from what `amonhen engine` prints: `current` when i
 3. one of the same build in the host's folder, whoever put it there
 4. the newest engine of another build that has the features needed
 5. one sent earlier with the same contents
-6. one sent now, unless `AMONHEN_PUSH=0`
+6. one sent now, after asking. The host's setting or `AMONHEN_PUSH` can send without asking, or never
 
+- The host's setting can also name the engine, or allow only the one on the `PATH` or one that was sent.
 - What is sent is always this build: the bundled engine for the host's OS and CPU, or the running one when the host is of the same kind. Its contents are checked there with `sha1sum` or `shasum`.
 - Other versions are left alone, so two versions of Amon Hen can use the same host. Each use refreshes a `used` mark, and only engines unused for 30 days are removed.
 - `amonhen daemon status` and Activity show which engine is in use and how it got there.
@@ -464,7 +471,7 @@ The engine itself is the same, and only the way it is reached differs. The VSCod
   - `ssh://host/~/src/repo` is passed to the engine as `~/src/repo`, since there is no `$HOME` to expand. The engine reads `~` as the home folder in `--stdio` and `find-repositories`, as `listDirectory` already does.
   - `find-repositories` prints `/` separators, so the locations it returns stay `ssh://host/C:/…`.
   - `RepositoryLocation.ssh` turns a chosen `C:\src\repo` into `ssh://host/C:/src/repo`.
-- **Settings > SSH Hosts.**
+- **A host's settings, in Settings > Git.**
   - An engine path may be a Windows path (`C:\…\amonhen.exe`).
   - The login shell switch does not apply to a Windows host, so it is hidden there.
   - Check Connection asks the engine, instead of running `git --version; command -v amonhen` in sh.
@@ -485,7 +492,7 @@ The engine itself is the same, and only the way it is reached differs. The VSCod
 
 **The result** (the single character of `git log --format=%G?`) is left to git. It launches gpg once per commit, so each takes about 15 ms.
 
-- **SSH signatures need git 2.34.** Older git stops with `BUG:` when asked for one, and the other commits asked with it get no result. So commits are read first (`git cat-file --batch`), and SSH-signed ones aren't passed to git. Their result is V, Amon Hen's own character.
+- **SSH signatures need git 2.34.** Older git stops with `BUG:` when asked for one, and the other commits asked with it get no result. So with an older git, commits are read first (`git cat-file --batch`), and SSH-signed ones aren't passed to git. Their result is V, Amon Hen's own character.
 - **gpg must not fetch keys.** With its `auto-key-retrieve` on, verifying hundreds in the background would go out to key servers and WKD, and grow the user's keyring without asking.
   - git has no setting to add arguments to gpg. So a script in a temporary folder calls the configured gpg with `--no-auto-key-retrieve`, and `-c gpg.program=` points to it, only for verification.
   - Signatures from unknown keys become "No key".
@@ -493,7 +500,7 @@ The engine itself is the same, and only the way it is reached differs. The VSCod
 **When it is verified:**
 
 - **History**: only visible signed rows, 0.15 seconds after scrolling stops, 8 at a time in one git call (`git log --no-walk=unsorted --format=%H%x00%G?%x00%GS%x00%GK%x00%GF%x00%GT --stdin`). Valid ones are returned with the committer's email.
-- **Drawing** only reads remembered results and never waits for gpg. Icons are SF Symbols in Metal's text atlas, replaced as results come in.
+- **Drawing** only reads remembered results and never waits for gpg. Icons are the shared ones ([icons.md](icons.md)), looked up by SF Symbols names and drawn from Metal's text atlas. They are replaced as results come in.
 - **The details pane**: the signer, key and trust level are read in the background, after the header is shown (`commitExtras`).
 
 **Where it is verified:**
@@ -510,7 +517,7 @@ The engine itself is the same, and only the way it is reached differs. The VSCod
 
 **How it is shown** (`SignatureStatus`) is decided from `%G?`, the trust level (`%GT`), and whether the signer's email address matches the committer. The wording is English, matching GitHub. `%GT` is from git 2.26. With older git, the trust level is the signing key's validity, read with gpg along with its email addresses.
 
-| State | Icon (SF Symbols) | Color | Wording | Trust scale |
+| State | Icon (SF Symbols name) | Color | Wording | Trust scale |
 | --- | --- | --- | --- | --- |
 | G, trust ultimate / full (for SSH, if in allowed signers) | checkmark.seal.fill | Green | Verified | 3 |
 | G, trust marginal | checkmark.seal | Green | Verified | 2 |
@@ -523,7 +530,7 @@ The engine itself is the same, and only the way it is reached differs. The VSCod
 | V (git older than 2.34, SSH signature) | exclamationmark.circle | Gray | Can’t verify | — |
 | Verifying | seal | Light gray | Checking… | — |
 
-- **History rows** show only the icon, whose shape tells the trust level.
+- **History rows** show only the icon. Full and marginal trust look the same there, and the scale in the details pane tells them apart.
 - **The details pane's Signature line** shows the icon, wording, scale, method and signer. Hovering shows a short explanation.
 - **Clicking it** shows a popover: the explanation, signer, match with the committer, method, key ID, fingerprint in groups of 4 characters, trust level, and where it was verified.
 
@@ -784,7 +791,7 @@ What is behind the window, a background image and a toolbar tint are different t
   - The content extends under the toolbar (`fullSizeContentView`), and pages leave its height at their top (the safe area). The window title is hidden, as the toolbar has the repository's name.
   - The panes' scroll views, tables and text views stop drawing their backgrounds. The diff's Metal layer clears to the layer's color, or to transparent.
 - **The sidebar**: Nowhere keeps the glass sidebar item. `sidebarTrackingSeparator` puts the first two buttons over it, so it is at least 240 pt wide. The see-through styles use a plain split item, because the macOS 26 glass sidebar does not show what is behind the window.
-- **Other windows** take the same shape, so switching tabs does not change the look (`BackdropTab`).
+- **Other windows** take the same shape, so switching tabs does not change the look. The tabs use `BackdropTab`, and the merge editor's window its own `BackdropHostController`.
   - The merge editor, Blame and File History follow the repository window they were opened from.
   - A tab being connected follows its repository's setting, and Repositories the app's.
 
@@ -820,8 +827,8 @@ Seeing through already exceeds the 8.3 ms frame, and blur adds about 3 ms. So No
 The same settings are kept under the same keys (`gtk.ini`, and the bookmark's `backdrop`), and applied with CSS. The window itself draws the layer. The header bar, tab bar, sidebar and pages are transparent or opaque by style. In Nowhere only the pages change: they share `@view_bg_color`.
 
 - **The header is split the GNOME way**, so the sidebar runs to the top as on macOS.
-  - Over the sidebar: the window controls, the Repository menu, and the toolbar items before the sidebar edge (Sidebar and Repositories by default). It follows the sidebar's width and color (`@sidebar_bg_color`).
-  - Over the content: the rest, with the tab bar under it. With the sidebar hidden, the tab bar spans the window.
+  - Over the sidebar: the window controls on the left, the Repository menu, and the toolbar items before the sidebar edge (Sidebar and Repositories by default). It follows the sidebar's width and color (`@sidebar_bg_color`).
+  - Over the content: the rest and the window controls on the right (GNOME's Close is there by default), with the tab bar under it. With the sidebar hidden, the tab bar spans the window.
   - The sidebar edge is an entry in the toolbar order, as `sidebarTrackingSeparator` is on macOS. Customize Toolbar moves items across it. The sidebar is at least 240 px wide.
 - **The image** is a `GtkPicture` laid over the window's content (`backdrop::host`). The front tab's header bar sits at the top of that content instead of being the titlebar, so the image covers it too, as on macOS.
 - **A window shows the background** of its front tab's repository. The merge editor's window follows the one it was opened from.
@@ -853,8 +860,10 @@ or split history in ways that are hard to see afterwards.
   - the conflict forecast (`predictMerge`; for a rebase, an estimate).
 
   It does not touch the worktree, the index or any ref. The CLI shows the same (`--json` too).
-- **Confirmation sheet.** Always shown before a rebase (from the menu, the sidebar's context menu or a drag) and before
-  a History edit, since they rewrite commits. It draws the commits before and after side by side, with History's own
+- **Confirmation sheet.** Shown before a rebase (from the menu, the sidebar's context menu or a drag) and before
+  Apply Changes in History's editing mode, since they rewrite commits. An edit that crosses a merge can't be drawn, and
+  goes on without it. Editing a message in the details pane asks only when the commit is pushed, and Split… asks
+  without a drawing. The sheet draws the commits before and after side by side, with History's own
   graph drawing (lanes, dots, labels, subjects):
   - rewritten commits are dimmed before and highlighted after, so A → A′ can be followed;
   - the labels of the branches that move are drawn moving;

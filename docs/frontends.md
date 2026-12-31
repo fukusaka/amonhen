@@ -184,14 +184,15 @@ The GTK4 app aims to behave like the macOS app. It differs only where the platfo
 
 - **The main view** shows sheets as the app does. When it is closed, the same choices are dialogs and pick lists.
 - **Left to VSCode**: settings, keybindings, themes, the merge editor and the output channel.
-- **GitHub and AI** are left out.
+- **GitHub and AI** are left out. Only merged pull requests are read, with `gh`, to mark and clean up branches.
 - **Without the engine**, the extension runs git itself and has less:
-  - **Pages**: no Repository Settings, Reflog, Range Diff or All Files.
-  - **Branches**: in folders only, and no Clean Up Branches.
+  - **Pages**: no Repository Settings, Reflog, Blame, File History or All Files.
+  - **Branches**: in folders only, with no favorites, archive or orphan branches, and no Clean Up Branches.
+  - **Tags, remotes, worktrees and subtrees**: they are listed and new tags can be made, but the ones there can't be changed. Submodules can only be updated and opened.
   - **Working Copy**: always the Staged and Unstaged sections, each with its own diff. No line counts or Add to .gitignore.
   - **History**: no search, folding, highlighted ancestors, signature marks or selection of several commits.
   - **Diffs**: no folding or widening, ignored whitespace, stacked files, Markdown previews or syntax colors.
-  - **Operations**: no Reset, Restore, archives or bundles. Commits are edited one at a time, up to the first merge.
+  - **Operations**: no Reset, Restore, archives or bundles, except cloning from a bundle. Commits are edited one at a time, up to the first merge.
 
 ### TUI
 
@@ -203,7 +204,7 @@ The GTK4 app aims to behave like the macOS app. It differs only where the platfo
 
 ### iOS
 
-The iOS app aims to do what the macOS app does, for repositories on SSH hosts only.
+The iOS app aims to do what the macOS app does, for repositories on SSH hosts only, a paired Mac included.
 
 - **No repositories on the device**, so nothing about local repositories, the shared daemon, Finder, a terminal or an editor.
 - **SSH runs inside the app** (`crates/ssh`), with the app's own keys and known hosts.
@@ -305,6 +306,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 **Worktrees under Working Copy with change counts**
 
 - VSCode: A branch another worktree uses has Open Worktree in place of Checkout.
+- CLI: `worktree list --changes`.
 - TUI: △ Folder, branch and change count, in a section of their own.
 
 ## 1. Tabs and windows
@@ -364,6 +366,10 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 - macOS, GTK4, Windows, TUI: △ The folders left out are a fixed list.
 - Windows, TUI: Watched only while the repository page is open.
+
+**Folders to scan on SSH hosts**
+
+- CLI: `find-repositories` finds them for the apps.
 
 **Manual groups; rows dragged onto Favorites or a group**
 
@@ -512,6 +518,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 **Performance: persistent cache location, size, clearing**
 
 - Windows: History only, as there is no AI.
+- CLI: `log --rebuild` and `daemon rebuild` make it again.
 
 **Undo / Redo of settings changes**
 
@@ -574,6 +581,10 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 **Keys and Values**
 
 - iOS: Levels are lines under a key, not columns.
+
+**Repository's form on the git line**
+
+- CLI: `status` says when a repository is shallow, partial or sparse.
 
 **Fetching and Folders: folders of a sparse checkout picked from HEAD's tree**
 
@@ -778,9 +789,13 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 **Conflicted files open the merge editor**
 
-- macOS, GTK4, iOS: Files that aren't UTF-8 don't open; take one side.
+- macOS, GTK4, Windows, iOS: Files that aren't UTF-8 don't open; take one side.
 - VSCode: Opens VSCode's merge editor.
 - TUI: The diff shows the markers, resolved by keys.
+
+**Note above the list when only some folders are checked out**
+
+- CLI: `status` says so.
 
 ## History
 
@@ -819,7 +834,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 **Display: order, one line, row items, fold merged, highlight ancestors**
 
 - CLI: △ Order and folding only.
-- TUI: △ Always one line; order and row items last only for the run.
+- TUI: △ Always one line.
 
 **Avatars**
 
@@ -847,7 +862,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 **Rewrite preview**
 
-- iOS: Edits started from History don't estimate conflicts.
+- iOS: Edit Message, Squash and Drop don't estimate conflicts; Interactive Rebase does.
 
 **Shortcuts: Edit Message…, Squash into Previous…, Drop…, Combine N…, drag a commit**
 
@@ -911,7 +926,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 **Previews in a commit's diff**
 
-- iOS: Opens on a page of its own; none for Range Diff.
+- iOS: Opens on a page of its own.
 
 **All Files: the tree at the commit and a file's contents with the commit's lines marked**
 
@@ -935,9 +950,13 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 - iOS: No Open, as the files are on the SSH host.
 
+**Diff of a selection**
+
+- CLI: `diff <rev> <rev>`.
+
 **Actions on a selection**
 
-- TUI, iOS: No merge of the selection in this menu.
+- TUI: No merge of the selected commits; mark refs in the sidebar instead.
 
 **Signature popover**
 
@@ -1004,7 +1023,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 **Sides taken with round buttons or by dragging, without markers**
 
-- GTK4, Windows, iOS: The earlier form: Accept Current, Incoming or Both, as buttons or a menu. On iOS, Result shows the conflict markers.
+- GTK4, Windows, iOS: The earlier form: Accept Current, Incoming or Both, as buttons or a menu. Result shows the conflict markers.
 
 **Show Base**
 
@@ -1128,7 +1147,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 **Keyboard shortcuts**
 
 - GTK4: Show Sidebar is F9. Filter Branches, Go to Parent / Child and New Tag have none. The merge editor's previous and next are Alt+Up and Alt+Down.
-- VSCode: Only Alt+Z; bind the others in VSCode.
+- VSCode: Only Alt+Z, and Go to Parent and Go to Child (Ctrl+Alt+↓ ↑, ⌘⌥↓ ↑ on macOS). Bind the others in VSCode.
 - TUI: Single keys of its own.
 - iOS: iPad with a hardware keyboard.
 
