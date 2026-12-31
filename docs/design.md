@@ -42,7 +42,7 @@ Inherit all of the extension's requirements ("Overview" in vscode-amonhen's `doc
 | --- | --- | --- |
 | Core | Rust | No GC pauses, and memory layout can be controlled |
 | Reading git | gix (gitoxide) in the same process | Removes the spawn cost (about 6 ms each) and pipe copies. Can read commit-graph directly |
-| Writing git | Spawn `git`, on the machine that has the repository | Leave rebase, merge, push etc. to upstream git to keep correctness and compatibility. git cannot be launched on iOS, so the iOS app has the engine on an SSH host or a paired Mac run it. Needs git 2.23 or later (`git switch`); features of newer git are used only when present, with a fallback (`MIN_GIT_VERSION`, `git_version` in `amonhen-backend-cli`) |
+| Writing git | Spawn `git`, on the machine that has the repository | Rebase, merge, push etc. are left to upstream git, for correctness and compatibility. iOS can't launch git, so the engine on an SSH host or a paired Mac runs it. Needs git 2.23 or later (`git switch`). Newer features are used only when present, with a fallback (`MIN_GIT_VERSION`, `git_version` in `amonhen-backend-cli`) |
 | Async | Planned: tokio (I/O, processes) + rayon (CPU). Built: plain threads (`std::thread`) for background work and processes, and rayon only in `backend-gix` to read commits in parallel (tokio is not used) | Stale requests are cancelled immediately (searches with `Repository::search_history_until`, numbered requests to the daemon) |
 | Diff | imara-diff, highlighting with tree-sitter | Highlighting comes later; show without colors first, immediately |
 | Bridge | A C ABI (`crates/ffi-c`, header `include/amonhen.h` generated with cbindgen); operations go through it as JSON commands (`amonhen_command`). GTK4 uses the core directly from Rust; the CLI and the VSCode extension use the front API (`crates/front`). (Not built: UniFFI.) | Zero-copy for row data; commands stay one shape for every FE |
@@ -756,84 +756,78 @@ enough to run some. So the macOS app and the CLI hold them until the user allows
 
 ## Window background and themes
 
-The macOS app's look of the window as a whole is a setting (Settings > Theme), with a per-repository override kept in the
-bookmark (the repository list's context menu, Window Background…).
+The macOS app's look of the window as a whole is a setting (Settings > Theme). A per-repository override is kept in the bookmark (the repository list's context menu, Window Background…).
 
-- **Three independent choices.** Showing what is behind the window, a background image and a toolbar tint are set
-  separately, since each is a different thing to the user. An earlier version split the setting into "where the
-  background shows" and "what it is" (behind the window or an image), which was hard to follow.
-  - **Window Transparency.** See through in (`style`): Nowhere (Standard), Sidebar and Toolbar, or Whole Window, with
-    Transparency (`transparency`, 10–90%) and Blur (`blur`, 0–100%). The place applies only to this.
-  - **Background Image** (`image`): Position (fill, or a corner) and Transparency (`imageTransparency`, 50–95%).
-  - **Toolbar**: a tint color and its strength. On macOS 26 the toolbar's glass buttons don't take the band's color
-    and look dark on it, so there each item also gets the color through its own glass (`style` prominent with
-    `backgroundTintColor`, the same color and strength). macOS 27 shows the band through the glass, so it is left as it
-    is.
-- **Where.** Nowhere (Standard) is macOS's standard window: the glass sidebar runs to the top of the window with the
-  Sidebar and Repositories buttons over it, the toolbar sits over the content in the content's color, and the lists,
-  diffs and commit form share one opaque color (`textBackgroundColor`). Before, each pane kept its own color, and the
-  window color (tinted by the wallpaper when that setting in Appearance is on) sat next to the neutral diff, so four greys stood side by side.
-  Sidebar and Toolbar lets what is behind the window show through the sidebar and toolbar only, and gives the lists and
-  diffs one opaque color, so reading areas never show through. Whole Window lays one layer under everything and has the
-  panes paint nothing. The layer is `textBackgroundColor` at 1 − Transparency. In every case, the colors of changed
-  lines and selections stay opaque, and the layout is the same as Nowhere's.
-- **Blur.** WindowServer blurs the window through the private `CGSSetWindowBackgroundBlurRadius` (radius = Blur × 50),
-  the way terminal emulators do it. It has no tint, so Transparency is exactly how much shows through. Both functions
-  are looked up at run time (present on macOS 26 and 27); if they are missing, the window shows through without blur.
-  `NSVisualEffectView` was tried first, but its materials are tinted and nearly opaque, so 90% hardly looked
-  transparent, and fading the material weakened the blur.
-- **Structure.** `BackdropHostController` holds the window's content: under it the layer, over it the image and a band
-  at the toolbar's height for its tint. The content extends under the toolbar (`fullSizeContentView`) in every style,
-  the window title is hidden (the repository's name is in the toolbar), and the panes' scroll views, tables and text
-  views stop drawing their backgrounds (remembered, and put back for the sidebar in Nowhere). Nowhere keeps the glass
-  sidebar item; the toolbar's `sidebarTrackingSeparator` puts the first two buttons over the sidebar, so it is at least
-  240 pt wide. The see-through styles use a plain split item instead, because the macOS 26 glass sidebar does not show
-  what is behind the window. The pages leave the toolbar's height at their top (the safe area, which also follows the
-  tab bar). The diff's Metal layer clears to the layer's color, or to transparent for one layer. The merge editor's own
-  window takes the background of the repository window it was opened from. The other windows in the repository tabs'
-  group (Blame and File History, a repository being connected, and Repositories) take the same shape through
-  `BackdropTab`, so switching tabs does not change the look: Blame and File History follow the repository window they
-  were opened from, a connecting tab its repository's setting, and Repositories the app's setting. They keep their
-  window titles.
-- **Image.** It is laid thinly over the whole window, on top of the lists and diffs, and never takes clicks. It fills
-  the window (cropped to keep its aspect) or sits at its natural size in a corner, shrunk to fit.
-- **Cost.** A see-through window is composited by WindowServer with what is behind it. From a scroll step to the frame
-  being presented (p50 / p95, `--measure-scroll`, release build on macOS 26): Nowhere 2.9 / 14.7 ms, see-through
-  without blur 9.9 / 13.8 ms, Blur 40% 12.9 / 18.5 ms, Blur 100% 13.2 / 18.5 ms. Seeing through already exceeds the
-  8.3 ms frame and blur adds about 3 ms, so Nowhere is the default and the cost is paid only by choosing it.
-- **Syntax colors.** A theme is chosen for the light and the dark appearance separately: System (the system colors
-  used so far), seven built-in themes (Solarized, Gruvbox, Tomorrow, Nord) or a VSCode color theme. A VSCode theme is
-  read from its JSON (JSONC comments and trailing commas, `include` merged up to 4 levels); each of the core's 14 kinds
-  takes the color of the most specific TextMate scope in its list (for example `keyword.control`, then `keyword`), so
-  the colors are close but not exact. Imported themes are kept in the app's settings.
-- **Diff colors.** The same theme (Settings > Theme > Color Theme) also carries the diff's colors: the added and
-  removed lines and words, the hunk header, and a conflict's Current, Incoming, Base and marker lines. The merge
-  editor takes its hues from the conflict colors. They sit in the theme's `colors` next to the syntax kinds, as
-  `#rrggbbaa` under `diffAdded`, `diffRemoved`, `diffAddedWord`, `diffRemovedWord`, `diffHunk`, `conflictCurrent`,
-  `conflictIncoming`, `conflictBase` and `conflictMarker`. The built-in themes give each its own green, red, blue,
-  gray and orange at the standard colors' opacity. A VSCode theme gives `diffEditor.inserted*` / `removed*`
-  (`LineBackground`, falling back to `TextBackground` as VSCode does) and `merge.*ContentBackground`. A color a theme
-  lacks keeps the standard one, and Use standard colors for diffs keeps them all standard while syntax colors still
-  follow the theme.
-- **GTK4.** The same settings under the same keys (`gtk.ini`, and the bookmark's `backdrop`), applied with CSS: each
-  window gets a class of its own, the window itself draws the layer, and the header bar, tab bar, sidebar and pages are
-  made transparent or opaque by style. In Nowhere only the pages change: they share `@view_bg_color`. The header is
-  split the GNOME way, so the sidebar runs to the top as on macOS: a header bar over the sidebar (window controls on
-  the left, the Repository menu, and the toolbar items before the sidebar edge, Sidebar and Repositories by default)
-  and one over the content, with the tab bar under the content's header only. The part over the sidebar follows the
-  sidebar's width and color (`@sidebar_bg_color`); with the sidebar hidden it is only as wide as its buttons and the
-  tab bar spans the window. The sidebar edge is an entry in the toolbar order (macOS's `sidebarTrackingSeparator`),
-  added after Sidebar and Repositories to orders saved before it, and Customize Toolbar moves items across it. The
-  sidebar is at least 240 px wide, as on macOS. The image is a `GtkPicture` laid over the
-  window's content (`backdrop::host`, which takes no clicks; cover, or its natural size in a corner, shrunk to fit).
-  The front tab's header bar sits at the top of that content instead of being the window's titlebar, so the image
-  covers it too, as it covers the toolbar on macOS.
-  A window shows the background of its front tab's repository; the merge editor's own window follows the window it was
-  opened from. A see-through window needs a compositor (`gdk::Display::is_composited`; without one it stays opaque).
-  GNOME cannot blur what is behind, so Blur is kept only to share the record with the macOS app and is not shown in
-  Settings. On GNOME's Wayland session the presentation time did not change with any combination (`--measure-scroll`,
-  3000 commits: p50 33.3 ms, two frames, for Nowhere, see-through in either place, the image, and both; the main
-  thread 1.4–1.6 ms per frame), since the compositor composites every window either way.
+### Three independent choices
+
+What is behind the window, a background image and a toolbar tint are different things to the user, so they are set separately. An earlier version split the setting into "where the background shows" and "what it is", which was hard to follow.
+
+| Choice | Settings |
+| --- | --- |
+| Window Transparency | See through in (`style`): Nowhere (Standard), Sidebar and Toolbar, or Whole Window. Transparency (`transparency`, 10–90%) and Blur (`blur`, 0–100%). The place applies only to this |
+| Background Image (`image`) | Position (fill, or a corner) and Transparency (`imageTransparency`, 50–95%) |
+| Toolbar | A tint color and its strength |
+
+- **Nowhere (Standard)** is macOS's standard window. The glass sidebar runs to the top, with the Sidebar and Repositories buttons over it. The toolbar, lists, diffs and commit form share one opaque color (`textBackgroundColor`). Before, each pane kept its own, so four greys stood side by side.
+- **Sidebar and Toolbar** lets what is behind the window show through those two only. Lists and diffs have one opaque color, so reading areas never show through.
+- **Whole Window** lays one layer under everything, `textBackgroundColor` at 1 − Transparency, and has the panes paint nothing.
+- **In every case**, the colors of changed lines and selections stay opaque, and the layout is the same.
+- **The image** is laid thinly over the whole window, on top of the lists and diffs, and never takes clicks. It fills the window, cropped to keep its aspect, or sits in a corner at its natural size, shrunk to fit.
+- **The tint on macOS 26** is also given to each toolbar item's own glass (`style` prominent with `backgroundTintColor`), as its glass buttons don't take the band's color and look dark on it. macOS 27 shows the band through the glass.
+
+### How it is built on macOS
+
+- **Blur**: WindowServer blurs the window through the private `CGSSetWindowBackgroundBlurRadius` (radius = Blur × 50), as terminal emulators do. It has no tint, so Transparency is exactly how much shows through.
+  - The functions are looked up at run time (present on macOS 26 and 27). Without them, the window shows through without blur.
+  - `NSVisualEffectView` was tried first. Its materials are tinted and nearly opaque, so 90% hardly looked transparent, and fading the material weakened the blur.
+- **`BackdropHostController`** holds the window's content: the layer under it, and over it the image and a band at the toolbar's height for the tint.
+  - The content extends under the toolbar (`fullSizeContentView`), and pages leave its height at their top (the safe area). The window title is hidden, as the toolbar has the repository's name.
+  - The panes' scroll views, tables and text views stop drawing their backgrounds. The diff's Metal layer clears to the layer's color, or to transparent.
+- **The sidebar**: Nowhere keeps the glass sidebar item. `sidebarTrackingSeparator` puts the first two buttons over it, so it is at least 240 pt wide. The see-through styles use a plain split item, because the macOS 26 glass sidebar does not show what is behind the window.
+- **Other windows** take the same shape, so switching tabs does not change the look (`BackdropTab`).
+  - The merge editor, Blame and File History follow the repository window they were opened from.
+  - A tab being connected follows its repository's setting, and Repositories the app's.
+
+A see-through window is composited by WindowServer with what is behind it. From a scroll step to the frame being presented (`--measure-scroll`, release build on macOS 26):
+
+| Setting | p50 | p95 |
+| --- | --- | --- |
+| Nowhere | 2.9 ms | 14.7 ms |
+| See-through, no blur | 9.9 ms | 13.8 ms |
+| Blur 40% | 12.9 ms | 18.5 ms |
+| Blur 100% | 13.2 ms | 18.5 ms |
+
+Seeing through already exceeds the 8.3 ms frame, and blur adds about 3 ms. So Nowhere is the default, and the cost is paid only by choosing it.
+
+### Color themes
+
+**Syntax colors.** A theme is chosen for the light and the dark appearance separately: System (the system colors), seven built-in themes (Solarized, Gruvbox, Tomorrow, Nord) or a VSCode color theme.
+
+- A VSCode theme is read from its JSON, with JSONC comments, trailing commas, and `include` merged up to 4 levels. It is kept in the app's settings.
+- Each of the core's 14 kinds takes the color of the most specific TextMate scope in its list, for example `keyword.control`, then `keyword`. So the colors are close but not exact.
+
+**Diff colors** are in the same theme: the added and removed lines and words, the hunk header, and a conflict's Current, Incoming, Base and marker lines. The merge editor takes its hues from the conflict colors.
+
+- They sit in the theme's `colors` next to the syntax kinds, as `#rrggbbaa`.
+  - `diffAdded`, `diffRemoved`, `diffAddedWord`, `diffRemovedWord`, `diffHunk`
+  - `conflictCurrent`, `conflictIncoming`, `conflictBase`, `conflictMarker`
+- The built-in themes give each their own green, red, blue, gray and orange, at the standard colors' opacity.
+- A VSCode theme gives `diffEditor.inserted*` / `removed*` (`LineBackground`, falling back to `TextBackground` as VSCode does) and `merge.*ContentBackground`.
+- A color a theme lacks keeps the standard one. Use standard colors for diffs keeps them all standard, while syntax colors still follow the theme.
+
+### On GTK4
+
+The same settings are kept under the same keys (`gtk.ini`, and the bookmark's `backdrop`), and applied with CSS. The window itself draws the layer. The header bar, tab bar, sidebar and pages are transparent or opaque by style. In Nowhere only the pages change: they share `@view_bg_color`.
+
+- **The header is split the GNOME way**, so the sidebar runs to the top as on macOS.
+  - Over the sidebar: the window controls, the Repository menu, and the toolbar items before the sidebar edge (Sidebar and Repositories by default). It follows the sidebar's width and color (`@sidebar_bg_color`).
+  - Over the content: the rest, with the tab bar under it. With the sidebar hidden, the tab bar spans the window.
+  - The sidebar edge is an entry in the toolbar order, as `sidebarTrackingSeparator` is on macOS. Customize Toolbar moves items across it. The sidebar is at least 240 px wide.
+- **The image** is a `GtkPicture` laid over the window's content (`backdrop::host`). The front tab's header bar sits at the top of that content instead of being the titlebar, so the image covers it too, as on macOS.
+- **A window shows the background** of its front tab's repository. The merge editor's window follows the one it was opened from.
+- **Seeing through needs a compositor** (`gdk::Display::is_composited`). Without one, the window stays opaque.
+- **Blur** is kept only to share the record with the macOS app, and is not shown, as GNOME cannot blur what is behind.
+- **The cost**: on GNOME's Wayland session, the presentation time did not change with any combination, as every window is composited either way. It was p50 33.3 ms (two frames), with 1.4–1.6 ms a frame on the main thread (`--measure-scroll`, 3000 commits).
 
 ## Rewriting operations and stacked branches
 
@@ -921,59 +915,44 @@ Left out are the current branch, favorites, the default branch, branches checked
 
 ## Previewing graph changes
 
-Every operation that changes the commit graph shows, in its confirmation sheet, the graph before and after side by
-side, drawn as the rebase sheet draws it (History's lanes, dots, labels and subjects). Commit, Amend and Fetch are left
-out: they have no confirmation, and adding one only for a drawing would slow them down.
+Every operation that changes the commit graph shows, in its confirmation sheet, the graph before and after side by side. It is drawn as the rebase sheet draws it, with History's lanes, dots, labels and subjects. Commit, Amend and Fetch are left out: they have no confirmation, and adding one only for a drawing would slow them down.
 
-- **Moving a ref.** Push, Force Push and Reset move one ref from one commit to another. A core command
-  (`movePreview`, with `from`, `to` and optionally the branch) returns the commits only `to` reaches (gained), the
-  commits only `from` reaches (taken off), where they part, the branches on them, the number of files that differ, and
-  how many of the taken-off commits the branch's upstream already has. It reads only the History. The CLI has it too
-  (`amonhen run`).
-- **Drawing.** Gained commits are on the left lane and taken-off ones on the right, joining where they part; with only
-  one kind there is one lane. The moving ref's label is filled, at its commit now and at the destination after. After
-  the move, gained commits are highlighted and taken-off ones are hollow, with a note: red "removed from
-  `origin/<branch>`" for a push that replaces commits, grey "taken off" for Reset (they stay in Reflog).
-- **Long runs and old forks.** A run longer than six commits shows its newest three and its oldest two, with "and N
-  more" between them, and the lane is dashed across what is left out, so the commits just after the fork still show.
-  When both sides have commits, the fork point says how long ago they split off ("split off 3 mo. ago"). The rebase
-  drawing does the same for the commits it moves and for those on the new base.
-- **Push and Force Push.** The drawing sits at the top of the Push sheet, above the commit list. `origin/<branch>`
-  moves to the local tip.
-- **Reset.** Under the drawing, Soft, Mixed and Hard say where the difference from now goes (staged, in the working
-  tree, or gone with Undo to bring it back). When the upstream has commits the reset takes off, the sheet says that
-  pushing afterwards needs Force Push.
-- **Merge and Pull.** A core command (`mergePreview`, with `theirs`, optionally `ours` and the fast-forward setting:
-  `merge.ff`, or `pull.ff` for Pull) answers that there is nothing to merge, that it is a fast-forward (with the
-  `movePreview` answer, drawn as a move), or gives both sides since the fork, the fork point and git's subject for the
-  merge commit. The drawing puts the current branch on the left lane and the other side on the right; after, a merge
-  commit drawn as a dashed dot sits on top, joined to both tips, and the branch's label moves to it. Pull draws the mode
-  chosen in its sheet (a merge, a rebase with the rebase drawing, or a fast-forward), keeping the sheet's height when
-  the mode changes; a mode that can't run draws nothing.
-- **Cherry-pick and Revert.** A core command (`pickPreview`, with `oids` and `revert`) gives the current tip and its
-  parent, and the subjects of the commits it will make. After, those commits are dashed dots above the tip (with ′ for
-  a cherry-pick, `Revert "…"` for a revert), and the branch's label moves to the top one.
-- **Fast-forward, delete, Undo and patches.** Fast-forwarding a branch that isn't checked out is a move to its
-  upstream. Deleting a branch with commits nowhere else uses `deletePreview` (`branch`, `against`: the current branch or
-  the upstream it was compared with), a move to where they part: those commits are hollow red "goes with the branch",
-  and the branch's label is gone after. Undo draws the move of the current branch (or the first branch it moves) from
-  `undoPeek`'s `moves`; a destination that no ref reaches any more is followed through its parents until it joins the
-  History, and those commits are drawn hollow "only in Reflog" before. Applying patches with `git am` draws the
-  patches' subjects as new commits above the tip (`pickPreview` with `subjects`).
-- **Showing the sheet.** The sheet is shown once the drawing is ready, not grown afterwards (on GNOME, a sheet that
-  grows while it opens is left enlarged).
-- **Octopus merge.** A core command (`octopusPreview`, with `theirs`) gives the current branch's commits since all of
-  them part, and for each one merged its tip and how many more commits only it has. The drawing gives each one a lane
-  of its own in the sheet's order (up to four, then "and n more branches"), with its tip and its count elided; after,
-  the dashed merge commit on top joins every tip. Reordering the list reorders the lanes.
-- **History edits.** Apply Changes first shows a confirmation with the drawing (`rewritePreview` with an edit gives
-  `editDrawing`: the commits rewritten and the commits that result, both newest first and elided when long, and the
-  commit below that stays). Before, dropped commits are hollow red "dropped", and combined, reworded and stopping
-  commits say so; after, the resulting commits have ′, a combined one is a single row saying how many it holds, and a
-  reworded one shows its new subject. An edit across merges can't be drawn and applies without the confirmation, as
-  before.
-- **Not drawn.** Subtree pull and split: the commits a pull brings aren't known before it fetches, and split makes a
-  new history only when it runs.
+**How a move is drawn:**
+
+- **Two lanes**: gained commits on the left and taken-off ones on the right, joining where they part. With only one kind there is one lane.
+- **The moving ref's label** is filled, at its commit now and at the destination after.
+- **After**, gained commits are highlighted and taken-off ones are hollow, with a note: red "removed from `origin/<branch>`" for a push that replaces commits, grey "taken off" for Reset, as they stay in Reflog.
+- **A run longer than six commits** shows its newest three and oldest two, with "and N more" between them and a dashed lane. So the commits just after the fork still show. The rebase drawing does the same.
+- **When both sides have commits**, the fork point says how long ago they split off ("split off 3 mo. ago").
+- **The sheet is shown once the drawing is ready**, not grown afterwards. On GNOME, a sheet that grows while it opens is left enlarged.
+
+**What the core answers.** They only read, and the CLI has them too (`amonhen run`):
+
+| Command | Used for | What it takes and gives |
+| --- | --- | --- |
+| `movePreview` | Push, Force Push, Reset, fast-forward | `from`, `to` and a branch. The commits gained and taken off, where they part, the branches on them, the number of files that differ, and how many of the taken-off ones the upstream has |
+| `mergePreview` | Merge, Pull | `theirs`, optionally `ours`, and `merge.ff` or `pull.ff`. Nothing to merge, a fast-forward (with `movePreview`'s answer), or both sides since the fork, with git's subject for the merge |
+| `octopusPreview` | Octopus merge | `theirs`. The current branch's commits since all of them part, and each one's tip and how many more only it has |
+| `pickPreview` | Cherry-pick, Revert, patches | `oids` and `revert`, or a patch's `subjects`. The current tip and its parent, and the subjects of the commits to be made |
+| `deletePreview` | Deleting a branch | `branch` and `against`: the current branch, or the upstream it was compared with |
+| `rewritePreview` | Rebase, History edits | With an edit, `editDrawing`: the commits rewritten and those that result, newest first, and the one below that stays |
+
+**Each operation:**
+
+- **Push and Force Push**: the drawing is at the top of the sheet, above the commit list. `origin/<branch>` moves to the local tip.
+- **Reset**: under the drawing, Soft, Mixed and Hard say where the difference goes: staged, in the working tree, or gone with Undo to bring it back. When the upstream has commits the reset takes off, the sheet says that pushing afterwards needs Force Push.
+- **Merge**: the current branch is on the left lane and the other side on the right. After, a merge commit drawn as a dashed dot joins both tips, and the branch's label moves to it.
+- **Pull** draws the mode chosen in its sheet, a merge, a rebase or a fast-forward, keeping the sheet's height. A mode that can't run draws nothing.
+- **Octopus merge**: each branch has a lane of its own in the sheet's order, up to four, then "and n more branches". Reordering the list reorders the lanes.
+- **Cherry-pick, Revert and `git am`**: the new commits are dashed dots above the tip, with ′ for a cherry-pick and `Revert "…"` for a revert. The branch's label moves to the top one.
+- **Fast-forwarding a branch that isn't checked out** is a move to its upstream.
+- **Deleting a branch with commits nowhere else** is a move to where they part. Those commits are hollow red, "goes with the branch", and its label is gone after.
+- **Undo** draws the move of the current branch, or the first branch it moves, from `undoPeek`'s `moves`. A destination no ref reaches any more is followed through its parents until it joins the History, and is drawn hollow, "only in Reflog".
+- **History edits**: Apply Changes first shows a confirmation with the drawing.
+  - Before, dropped commits are hollow red, "dropped", and combined, reworded and stopping ones say so.
+  - After, the resulting commits have ′. A combined one is one row saying how many it holds, and a reworded one shows its new subject.
+  - An edit across merges can't be drawn, and applies without the confirmation.
+- **Not drawn**: subtree pull and split. The commits a pull brings aren't known before it fetches, and split makes a new history only when it runs.
 
 ## Patches
 
@@ -1102,33 +1081,96 @@ Measure before a change that affects speed, and after it. The results so far, wi
 
 ## Distribution
 
-- Put the arm64 `.app` on GitHub Releases. As with the extension, pushing a `v*` tag makes GitHub Actions build and attach it, and pushing to main recreates the `snapshot` pre-release.
-- Signing uses a certificate kept in GitHub Actions secrets: with ad-hoc signing the identity changes with every build, and macOS permissions (folder access, keychain, etc.) are reset on every update. A self-signed code signing certificate was used at first; it is now a Developer ID Application certificate, and stable releases are notarized (below).
-- The app name is `Amon Hen` and the bundle ID is `io.github.fukusaka.amonhen`. The bundle ID is what settings, caches and permissions are tied to, so it does not change. The snapshot build is `Amon Hen Snapshot` (`io.github.fukusaka.amonhen.snapshot`), so it can be installed alongside the stable release.
-- The `.app` is assembled with `scripts/build-app.sh [stable|snapshot]` (zip in `dist/`). The certificate is imported from the secrets `AMONHEN_CERT_P12`, `AMONHEN_CERT_PASSWORD` and `AMONHEN_CERT_NAME` into a temporary keychain in CI (`scripts/import-signing-certificate.sh`).
-- Install and update with `scripts/install-app.sh [--user|--system|--dir <folder>] [stable|snapshot]`. It fetches with `curl` (no `gh` needed; also runnable as `curl … | sh` without a clone) and places it in `/Applications` (`--user` for `~/Applications`, `--dir` for any folder; without any of them, where it is already installed). No quarantine attribute is attached, and the app is notarized anyway.
-- Git's environment: an app launched from the Finder or the Dock does not get the terminal's environment (launchd's PATH is `/usr/bin:/bin:/usr/sbin:/sbin`, `SSH_AUTH_SOCK` is the system agent, no `GIT_*`), so Homebrew's git, credential helpers and agents such as 1Password were not found and fetch, pull and push failed where they worked in a terminal. At launch the app runs the login shell once, from a clean environment as a terminal opens one (`$SHELL -ilc 'env -0'`, 3-second limit; `AMONHEN_NO_SHELL_ENV` turns it off) and takes what git and ssh always use (`PATH`, prepended, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `GIT_*`) and the names checked in the settings into its own environment, which git, the shared daemon and gh inherit; the result is cached in the defaults so later launches apply it at once and refresh it in the background (`ShellEnvironment`; Settings > Git > Environment Variables shows the variables, when they were read and whether the SSH agent is there, with Read Again and a switch; `AmonHen --print-environment` prints it). Git and ssh still have no terminal to ask for a password or a passphrase, so the app points `GIT_ASKPASS` and `SSH_ASKPASS` (with `SSH_ASKPASS_REQUIRE=prefer`) at `Contents/Resources/amonhen-askpass`, a script that asks in a dialog (passed through `AMONHEN_ASKPASS`, read by `crates/backend-cli` when it runs git).
-- Developer ID signing and notarization: if the `release` environment's secrets hold a Developer ID Application certificate (`AMONHEN_CERT_P12`, `AMONHEN_CERT_PASSWORD`, `AMONHEN_CERT_NAME`) and an App Store Connect API key (`AMONHEN_NOTARY_KEY`, `AMONHEN_NOTARY_KEY_ID`, `AMONHEN_NOTARY_ISSUER`), the snapshot and stable release CI sign the app and the engine with the hardened runtime and a timestamp, and submits them for notarization (`scripts/build-app.sh`, `scripts/notarize.sh`). Snapshots were signed only at first, since they are installed with curl, which attaches no quarantine mark; they are notarized too since the app updates itself, so that an update downloaded by the app is never stopped by Gatekeeper, and a broken notarization shows up before a release. The result is stapled to the app; the standalone engine is only submitted for notarization (the Mac checks it the first time it runs). The callers pass them with `secrets: inherit`: without it, the environment's secrets are empty even in the build job that names the environment (from 2026-11-14, v0.2.11 to v0.2.17 and the snapshots of that time were ad-hoc signed and not notarized because of this). CI stops when they are empty instead of building ad-hoc; local builds without them stay ad-hoc (fetching with `gh` or `curl` attaches no quarantine mark, so they run as is with `scripts/install-app.sh`). Since the repository is public, only the signing job reads the `release` environment's secrets, and third-party Actions in the release CI are pinned by commit hash. Secrets are not passed to pull requests from forks. The app updates itself with Sparkle 2 (below).
+The arm64 `.app` is on GitHub Releases. Pushing a `v*` tag makes GitHub Actions build and attach it, and pushing to main recreates the `snapshot` pre-release. The steps are in [release.md](release.md).
+
+- **The name** is `Amon Hen`, and the bundle ID `io.github.fukusaka.amonhen`. Settings, caches and permissions are tied to the ID, so it does not change. The snapshot build is `Amon Hen Snapshot` (`io.github.fukusaka.amonhen.snapshot`), so both can be installed.
+- **Building**: `scripts/build-app.sh [stable|snapshot]` puts the zip in `dist/`.
+- **Installing**: `scripts/install-app.sh [--user|--system|--dir <folder>] [stable|snapshot]` fetches it with `curl`, without `gh`. It also runs as `curl … | sh`, without a clone.
+  - It goes to `/Applications`, `~/Applications` (`--user`) or any folder (`--dir`). Without any of them, it goes where it is already installed.
+  - No quarantine attribute is attached, and the app is notarized anyway.
+
+### Git's environment
+
+An app launched from the Finder or the Dock does not get the terminal's environment: launchd's PATH is `/usr/bin:/bin:/usr/sbin:/sbin`, `SSH_AUTH_SOCK` is the system agent, and there is no `GIT_*`. Homebrew's git, credential helpers and agents such as 1Password weren't found, so fetch, pull and push failed where they worked in a terminal.
+
+- **At launch, the app runs the login shell once** (`ShellEnvironment`), from a clean environment as a terminal opens one: `$SHELL -ilc 'env -0'`, with a 3-second limit. `AMONHEN_NO_SHELL_ENV` turns it off.
+- **It takes** what git and ssh always use, and the names checked in the settings. git, the shared daemon and gh inherit them.
+  - `PATH` (prepended), `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `GIT_*`
+- **The result is cached** in the defaults, so later launches apply it at once and refresh it in the background.
+- **To see it**: Settings > Git > Environment Variables shows the variables, when they were read and whether the SSH agent is there, with Read Again and a switch. `AmonHen --print-environment` prints it.
+- **Passwords and passphrases**: git and ssh have no terminal to ask in. So `GIT_ASKPASS` and `SSH_ASKPASS` (with `SSH_ASKPASS_REQUIRE=prefer`) point at `Contents/Resources/amonhen-askpass`, which asks in a dialog. It is passed through `AMONHEN_ASKPASS`, which `crates/backend-cli` reads when it runs git.
+
+### Signing and notarization
+
+Ad-hoc signing changes the identity with every build, and macOS then resets the app's permissions (folder access, keychain) on every update. So the app and the engine are signed with a Developer ID Application certificate, the hardened runtime and a timestamp, and notarized (`scripts/build-app.sh`, `scripts/notarize.sh`).
+
+- **The secrets** are in GitHub Actions' `release` environment. `scripts/import-signing-certificate.sh` puts the certificate into a temporary keychain.
+  - The certificate: `AMONHEN_CERT_P12`, `AMONHEN_CERT_PASSWORD`, `AMONHEN_CERT_NAME`
+  - The App Store Connect API key: `AMONHEN_NOTARY_KEY`, `AMONHEN_NOTARY_KEY_ID`, `AMONHEN_NOTARY_ISSUER`
+- **Snapshots are notarized too**, so that Gatekeeper never stops an update the app downloaded, and a broken notarization shows up before a release.
+- **The result** is stapled to the app. The standalone engine is only submitted, and the Mac checks it the first time it runs.
+- **Callers pass the secrets** with `secrets: inherit`. Without it they are empty, even in the job that names the environment: v0.2.11 to v0.2.17 were ad-hoc signed because of this. CI now stops when they are empty.
+- **Local builds** without them stay ad-hoc. `gh` and `curl` attach no quarantine mark, so they run as is with `scripts/install-app.sh`.
+- **The repository is public**, so only the signing job reads the secrets, and third-party Actions in the release CI are pinned by commit hash. Pull requests from forks don't get them.
 
 ### Auto-update (Sparkle 2)
 
-The app checks for, downloads and installs its own updates with [Sparkle 2](https://sparkle-project.org/) (step 23). `scripts/install-app.sh` stays for the first install and for installing without launching the app.
+The app checks for, downloads and installs its own updates with [Sparkle 2](https://sparkle-project.org/) (step 23). `scripts/install-app.sh` stays for the first install, and for installing without launching the app.
 
-- Integration: Sparkle (`https://github.com/sparkle-project/Sparkle`, pinned to an exact version, an xcframework binary target) is a dependency of the `AmonHen` target only (`AmonhenKit` and its tests do not use it). `scripts/compile-app.sh` hands the framework, `sign_update` and Sparkle's license to the packaging job as `dist/bin/Sparkle.zip` (CI artifacts lose the framework's symbolic links and execute bits), and `scripts/package-app.sh` puts the framework in `Contents/Frameworks` (the executable has the rpath `@executable_path/../Frameworks`) and the license in `Contents/Resources/LICENSE-Sparkle`. The app is not sandboxed, so the framework's XPC services (`Downloader.xpc`, `Installer.xpc`) are removed.
-- App side: `Updater.swift` makes one `SPUStandardUpdaterController` when the bundle has a feed. "Check for Updates…" in the app menu calls its `checkForUpdates(_:)`, and General in Settings has an Updates section: "Check for updates automatically" (`automaticallyChecksForUpdates`) and "Download and install updates automatically" (`automaticallyDownloadsUpdates`). Sparkle keeps both in the app's defaults (its update alert can also change the second, so the section rereads them when shown). Sparkle's standard UI shows the release notes and asks before installing. Without a feed (`swift build` / `swift run`, ad-hoc builds) and in check runs (`--snapshot`, `--measure-*`), nothing starts and the menu item and the section are not shown. In Japanese the app's update is "アップデート", kept apart from git's Update (submodules), which stays in English.
-- `Info.plist` (written by `scripts/package-app.sh`): `SUFeedURL` (per channel, below), `SUPublicEDKey` (from `apps/macos/sparkle-public-key.txt`) and `SUEnableAutomaticChecks` = YES (for my own use, so no first-launch question; the interval stays Sparkle's default of a day). They are written only when the app is signed with Developer ID and the public key file exists: with ad-hoc signing the identity changes with every build, and Sparkle could not tell an update from another app.
-- Versions: Sparkle compares `CFBundleVersion`, which `scripts/package-app.sh` already makes numeric (`0.2.1` for stable, `0.2.1.5` for `0.2.1-snapshot.5+…`). Within each channel it keeps increasing (`scripts/version.sh` keeps snapshots below the release that follows them, and the commit count only resets when the patch goes up). Stable and snapshot are different apps (bundle IDs) with separate feeds, so they are never compared with each other. `sparkle:shortVersionString` is `CFBundleShortVersionString`.
-- Signing updates: after notarization, `scripts/package-app.sh` signs the app zip with `sign_update` and the EdDSA (ed25519) private key in the `release` environment's secret `AMONHEN_SPARKLE_KEY`, and writes `<zip>.sparkle` next to it (`version`, `short_version`, `length`, `signature`, `minimum_system`, one per line). The file goes to the Release with the zip (`ci.yml`'s snapshot, `release.yml`). Before signing, it derives the public key from the secret (`scripts/sparkle-public-key.swift`, CryptoKit) and stops if it is not the one in `apps/macos/sparkle-public-key.txt`, since the app would refuse every update signed with it. Without the secret the signature is empty and the update is not put in the feed. The key pair is made once with `generate_keys` and kept outside the repository (the private key is backed up: losing it means installed copies can no longer be updated and have to be reinstalled with `scripts/install-app.sh`); only the public key is committed.
-- Feeds: one appcast per channel, `appcast.xml` (stable) and `appcast-snapshot.xml`, on GitHub Pages next to the landing page (`https://fukusaka.github.io/amonhen/…`). Not a Release asset: `releases/latest` also points at `vscode-v*` releases, and the `snapshot` release is deleted and recreated on every push to main, so its URL disappears for a moment. `scripts/build-site.sh` writes both from the newest `v*` release and the `snapshot` release: only the newest item (no history, no delta updates), the zip's URL, the fields of `<zip>.sparkle`, the Release's description (the CHANGELOG summary) as Markdown release notes and the Release page as `sparkle:fullReleaseNotesLink`. If a release cannot be read (the snapshot being recreated), the feed that is already published is kept; if there is none, the feed has no item (Sparkle then answers that the app is up to date). `pages.yml` runs after a stable release (`release.yml`), an extension release and a snapshot (`ci.yml`'s `snapshot-site`), and each deployment rebuilds the whole site, so both feeds every time.
-- Code signing: `scripts/codesign.sh` signs Sparkle's helpers (`Autoupdate`, `Updater.app`) and then the framework before the app, with Developer ID and the hardened runtime, and stable releases are notarized with them. Sparkle checks both the EdDSA signature and that the new app is signed by the same Developer ID as the running one.
-- Notarization: snapshots are notarized like stable releases (see above), so Gatekeeper accepts an update whatever quarantine mark it gets on the way.
-- Engine: installing the update replaces `Contents/Helpers/amonhen`, and the relaunched app runs `amonhen install` as it does now, which switches `current` to the newer engine. A shared daemon of the old version keeps running until its clients leave (as with `scripts/install-app.sh`).
+**In the app** (`Updater.swift`), one `SPUStandardUpdaterController` is made when the bundle has a feed.
+
+- **Check for Updates…** in the app menu calls its `checkForUpdates(_:)`.
+- **Settings > General > Updates** has two switches: `automaticallyChecksForUpdates` and `automaticallyDownloadsUpdates`. Sparkle keeps both in the app's defaults. Its update alert can also change the second, so they are reread when shown.
+- **Sparkle's standard UI** shows the release notes and asks before installing.
+- **Without a feed** (`swift build`, `swift run`, ad-hoc builds), and in check runs (`--snapshot`, `--measure-*`), nothing starts, and the menu item and the section are not shown.
+- **In Japanese**, the app's update is "アップデート", kept apart from git's Update for submodules, which stays in English.
+- **The engine**: the update replaces `Contents/Helpers/amonhen`. The relaunched app runs `amonhen install`, which switches `current` to the newer one.
+
+**Bundling the framework.** Sparkle is an xcframework binary target, pinned to an exact version (`https://github.com/sparkle-project/Sparkle`). Only the `AmonHen` target depends on it.
+
+- `scripts/compile-app.sh` hands the framework, `sign_update` and the license to the packaging job as `dist/bin/Sparkle.zip`, as CI artifacts lose symbolic links and execute bits.
+- `scripts/package-app.sh` puts the framework in `Contents/Frameworks` (rpath `@executable_path/../Frameworks`) and the license in `Contents/Resources/LICENSE-Sparkle`.
+- The app is not sandboxed, so the framework's XPC services (`Downloader.xpc`, `Installer.xpc`) are removed.
+- `scripts/codesign.sh` signs Sparkle's helpers (`Autoupdate`, `Updater.app`), then the framework, then the app.
+
+**`Info.plist`** gets these from `scripts/package-app.sh`, only when the app is signed with Developer ID and the public key file exists. With an ad-hoc identity, Sparkle could not tell an update from another app.
+
+- `SUFeedURL`: the channel's feed.
+- `SUPublicEDKey`: from `apps/macos/sparkle-public-key.txt`.
+- `SUEnableAutomaticChecks`: YES, so there is no first-launch question. The interval stays Sparkle's default of a day.
+
+**Versions.** Sparkle compares `CFBundleVersion`, which is numeric: `0.2.1` for stable, and `0.2.1.5` for `0.2.1-snapshot.5+…`.
+
+- It keeps increasing within each channel. `scripts/version.sh` keeps snapshots below the release that follows them.
+- Stable and snapshot are different apps with separate feeds, so they are never compared with each other.
+- `sparkle:shortVersionString` is `CFBundleShortVersionString`.
+
+**Signing an update.** Sparkle checks both an EdDSA (ed25519) signature, and that the new app has the same Developer ID as the running one.
+
+- After notarization, `scripts/package-app.sh` signs the zip with `sign_update` and the private key in the secret `AMONHEN_SPARKLE_KEY`.
+- It writes `<zip>.sparkle`, which goes to the Release with the zip: `version`, `short_version`, `length`, `signature` and `minimum_system`, one per line.
+- It first derives the public key from the secret (`scripts/sparkle-public-key.swift`), and stops if it is not the committed one, as the app would refuse every update signed with it.
+- Without the secret, the signature is empty and the update is not put in the feed.
+- The key pair was made once with `generate_keys`, and is kept and backed up outside the repository. If the private key is lost, installed copies can't be updated, and have to be reinstalled with `scripts/install-app.sh`.
+
+**Feeds.** One appcast per channel, `appcast.xml` (stable) and `appcast-snapshot.xml`, next to the landing page on GitHub Pages (`https://fukusaka.github.io/amonhen/…`).
+
+- **Not a Release asset**: `releases/latest` also points at `vscode-v*` releases, and the `snapshot` release disappears for a moment on every push to main.
+- **`scripts/build-site.sh` writes both**, from the newest `v*` release and the `snapshot` release. Each has only the newest item, without history or delta updates:
+  - the zip's URL, and the fields of `<zip>.sparkle`
+  - the Release's description, as Markdown release notes
+  - the Release page, as `sparkle:fullReleaseNotesLink`
+- **If a release can't be read**, as when the snapshot is being recreated, the published feed is kept. If there is none, the feed has no item, and Sparkle answers that the app is up to date.
+- **`pages.yml`** runs after a stable release (`release.yml`), an extension release and a snapshot (`ci.yml`'s `snapshot-site`). Each deployment rebuilds the whole site, so both feeds every time.
 
 ## Relationship to the existing extension
 
-- The extension is maintained as is. Standalone is built as a separate product. Since then the extension was brought into this repository with its history (`apps/vscode`, design in [vscode.md](vscode.md)).
-- The design ideas (fewer spawns, partial fetching, optimistic updates, the Undo operation log, generating the todo for non-interactive rebase) carry over as is. The non-interactive rebase procedure (now `apps/vscode/src/history/rebasePlan.ts`) is ported to Rust.
-- Once the daemon exists, consider replacing the extension's git execution layer and state management layer with a connection to the daemon (with Remote-SSH, launch `amonhend --stdio` on the SSH host). As built (step 18): the extension bundles the engine and by default does History, diffs and operations through the shared daemon's front API (`amonhen --serve`; with Remote-SSH the extension host, the engine and git all run on the SSH host, so no `--stdio` is involved). Without a matching engine, or with `amonhen.daemon.enabled` off, it runs on its own git execution layer. `amonhend` remains only as a daemon-only executable for development and tests (`crates/daemon/src/main.rs`).
+The VSCode extension came first, in a repository of its own. It was brought into this one with its history (`apps/vscode`, design in [vscode.md](vscode.md)).
+
+- **What the app took over**: fewer spawns, partial fetching, optimistic updates, the Undo operation log, and generating the todo for a non-interactive rebase (`apps/vscode/src/history/rebasePlan.ts`, ported to Rust).
+- **What the extension took from the app** (step 18): it bundles the engine, and by default does History, diffs and operations through the shared daemon's front API (`amonhen --serve`). With Remote-SSH, the extension host, the engine and git all run on the SSH host, so no `--stdio` is involved.
+- **Without the engine**: with no matching one, or with `amonhen.daemon.enabled` off, it runs on its own git execution layer.
+- **`amonhend`** remains only as a daemon-only executable for development and tests (`crates/daemon/src/main.rs`).
 
 ## Risks and validation
 

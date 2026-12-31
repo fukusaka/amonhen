@@ -756,18 +756,76 @@ linux では、コミットをどう並べても、1 行を何百本もの線が
 
 macOS のアプリの窓全体の見た目は設定にする（Settings > Theme）。リポジトリごとの上書きはブックマークに置く（リポジトリの一覧の右クリック「ウインドウの背景…」）。
 
-- **独立した 3 つの選択。** 窓の後ろを透かす・背景画像・ツールバーの色は、利用者から見て別のものなので、別々に設定する。前の版は「見せる場所」と「見せるもの」（窓の後ろか画像）に分けていて、分かりにくかった。
-  - **窓の透過。** 透過する場所（`style`）: なし（標準）、サイドバーとツールバー、窓全体。透過率（`transparency`、10〜90%）とぼかし（`blur`、0〜100%）。場所はこれにだけ効く。
-  - **背景画像**（`image`）: 位置（いっぱいか四隅）と透過率（`imageTransparency`、50〜95%）。
-  - **ツールバー**: 色と濃さ。macOS 26 のツールバーのガラスのボタンは帯の色を拾わず、帯の上で暗く見えるので、macOS 26 でだけ、各項目のガラスにも同じ色と濃さを付ける（`style` を prominent にして `backgroundTintColor`）。macOS 27 はガラスに帯の色が乗るので、そのままにする。
-- **場所。** なし（標準）は macOS の標準の窓で、ガラスのサイドバーが窓の上端まで伸びてその上に Sidebar と Repositories のボタンが乗り、ツールバーは中身の上に中身の色で乗り、一覧・差分・Commit の欄は不透明な 1 つの色（`textBackgroundColor`）にする。前は面ごとに色を持ち、窓の色（外観の設定で壁紙の色が混ざる）と中立の差分の色が並んで、4 つの灰色が隣り合っていた。サイドバーとツールバーは、窓の後ろをサイドバーとツールバーにだけ透かし、一覧と差分は不透明な 1 つの色にする。読む面は透けない。窓全体は、すべての下に 1 枚の地を敷いて、面は自分では塗らない。地は `textBackgroundColor` を 1 − 透過率の濃さで敷く。どの場合も、変更の行と選択の色は不透明のままで、並びはなし（標準）と同じ。
-- **ぼかし。** 窓を WindowServer にぼかさせる。非公開の `CGSSetWindowBackgroundBlurRadius` を使い（半径はぼかし × 50）、端末のアプリと同じやり方。色味がないので、透過率がそのまま透ける量になる。関数は実行時に探し（macOS 26 と 27 にある）、なければぼかさずに透かす。先に `NSVisualEffectView` を試したが、素材は色味があってほぼ不透明なので 90% でもあまり透けず、素材を薄めるとぼかしが弱くなった。
-- **作り。** `BackdropHostController` が窓の中身を持ち、その下に地、上に背景画像とツールバーの高さの色の帯を置く。どの型でも中身をツールバーの下まで広げ（`fullSizeContentView`）、窓のタイトルは出さず（リポジトリの名前はツールバーにある）、面のスクロール・表・文字の欄は背景を描かない（元の値を覚えておき、なし（標準）のサイドバーでは戻す）。なし（標準）はガラスのサイドバーの項目を使い、ツールバーの `sidebarTrackingSeparator` で前の 2 つのボタンをサイドバーの上に置くので、サイドバーの幅は 240 pt 以上。透かす型では、ふつうの分割の項目にする。macOS 26 のガラスのサイドバーは窓の後ろを透かさないため。ページは上にツールバーの高さを空ける（safe area。タブの帯にも合わせる）。差分の Metal の層は地の色で消す（1 枚の地なら透明）。マージエディタの別の窓は、開いたリポジトリの窓の背景に合わせる。リポジトリのタブと同じ帯に並ぶほかの窓（Blame と File History、つないでいる間のリポジトリ、リポジトリのページ）も、`BackdropTab` で同じ形にするので、タブを切り替えても見た目が変わらない。Blame と File History は開いたリポジトリの窓に、つないでいる間のタブはそのリポジトリの設定に、リポジトリのページはアプリの設定に合わせる。窓のタイトルはこれまでどおり出す。
-- **背景画像。** 窓全体に、一覧と差分の上から薄く重ね、クリックは受けない。窓いっぱいに広げる（比を保ってはみ出た分は切る）か、元の大きさで四隅のどれかに置く（窓より大きければ縮める）。
-- **速さ。** 透かす窓は WindowServer が後ろと重ねる。スクロールの 1 歩から表示まで（p50 / p95、`--measure-scroll`、macOS 26 の release ビルド）: なし（標準）2.9 / 14.7 ms、透かしてぼかしなし 9.9 / 13.8 ms、ぼかし 40% 12.9 / 18.5 ms、ぼかし 100% 13.2 / 18.5 ms。透かすだけで 1 フレームの 8.3 ms を超え、ぼかすとさらに約 3 ms 遅れるので、既定はなし（標準）にし、選んだときだけ払う。
-- **構文の色。** 明るい外観と暗い外観で別々にテーマを選ぶ。System（これまでのシステムの色）、内蔵の 7 つ（Solarized・Gruvbox・Tomorrow・Nord）、VSCode の配色テーマ。VSCode のテーマは JSON から読む（JSONC のコメントと末尾のカンマ、`include` は 4 段までまとめる）。コアの 14 種類それぞれに、優先の並び（たとえば `keyword.control`、次に `keyword`）でいちばん詳しく当たる TextMate のスコープの色を当てるので、色は近いものになる。読み込んだテーマはアプリの設定に置く。
-- **差分の色。** 同じテーマ（Settings > テーマ > 配色テーマ）に、差分の色も入れる。追加・削除の行と単語、hunk の見出し、コンフリクトの Current・Incoming・Base・マーカーの行の色で、マージエディタの色合いもコンフリクトの色から取る。テーマの `colors` に構文の種類と並べて、`diffAdded`・`diffRemoved`・`diffAddedWord`・`diffRemovedWord`・`diffHunk`・`conflictCurrent`・`conflictIncoming`・`conflictBase`・`conflictMarker` の鍵で `#rrggbbaa` を置く。内蔵のテーマは、それぞれの緑・赤・青・灰・橙に標準の色と同じ濃さを付ける。VSCode のテーマからは `diffEditor.inserted*`・`removed*`（`LineBackground`。なければ VSCode と同じく `TextBackground`）と `merge.*ContentBackground` を読む。テーマが持たない色は標準の色のまま。「差分は標準の色を使う」を入れると、構文の色はテーマのまま、差分の色はすべて標準の色にする。
-- **GTK4。** 同じ設定を同じ鍵で持ち（`gtk.ini` と、ブックマークの `backdrop`）、CSS で当てる。窓ごとに自分の組を付け、窓そのものに地を描き、見出しの帯・タブの帯・サイドバー・ページは型に合わせて透明か不透明にする。なし（標準）ではページだけを変え、`@view_bg_color` の 1 つの色にそろえる。見出しは GNOME の流儀で分け、macOS 版と同じくサイドバーを窓の上端まで伸ばす。サイドバーの上の見出し（左に窓のボタン、Repository のメニュー、ツールバーのうちサイドバーの境目より前の項目。既定は Sidebar と Repositories）と中身の上の見出しで、タブの帯は中身の上の見出しの下にだけ出す。サイドバーの上の部分は、サイドバーの幅と色（`@sidebar_bg_color`）に合わせる。サイドバーを隠すと、ボタンの分の幅だけになり、タブの帯は窓の幅いっぱいになる。サイドバーの境目はツールバーの並びの 1 つ（macOS 版の `sidebarTrackingSeparator`）で、境目を足す前に保存した並びには Sidebar と Repositories の後に足す。ツールバーのカスタマイズで、項目を境目の向こうへも動かせる。サイドバーの幅は、macOS 版と同じく 240 px 以上。背景画像は、窓の中身の上に重ねた `GtkPicture`（`backdrop::host`。クリックは受けない。いっぱいに広げるか、元の大きさで隅に置き、窓より大きければ縮める）。前のタブの見出しの帯は、窓のタイトルバーにせず中身の上端に置くので、背景画像は見出しの帯にもかかる（macOS 版でツールバーにかかるのと同じ）。窓は前のタブのリポジトリの背景になり、マージエディタの別の窓は開いた窓に合わせる。窓を透かすには合成が要る（`gdk::Display::is_composited`。なければ不透明のまま）。GNOME は後ろをぼかせないので、ぼかしは macOS 版と記録を共有するために持つだけで、設定には出さない。GNOME の Wayland のセッションでは、どの組み合わせでも表示までの時間は変わらなかった（`--measure-scroll`、3000 コミット: なし（標準）、どちらの場所で透かしても、背景画像、透かして画像も、p50 33.3 ms で 2 フレーム、メインスレッドは 1 フレームあたり 1.4〜1.6 ms）。合成する側は、透けない窓も同じように重ねるため。
+### 独立した 3 つの選択
+
+窓の後ろを透かす・背景画像・ツールバーの色は、利用者から見て別のものなので、別々に設定する。前の版は「見せる場所」と「見せるもの」に分けていて、分かりにくかった。
+
+| 選ぶもの | 設定 |
+| --- | --- |
+| 窓の透過 | 透過する場所（`style`）: なし（標準）、サイドバーとツールバー、窓全体。透過率（`transparency`、10〜90%）とぼかし（`blur`、0〜100%）。場所はこれにだけ効く |
+| 背景画像（`image`） | 位置（いっぱいか四隅）と透過率（`imageTransparency`、50〜95%） |
+| ツールバー | 色と濃さ |
+
+- **なし（標準）** は、macOS の標準の窓。ガラスのサイドバーが上端まで伸び、その上に Sidebar と Repositories のボタンが乗る。ツールバー・一覧・差分・Commit の欄は、不透明な 1 つの色（`textBackgroundColor`）。前は面ごとに色を持ち、4 つの灰色が隣り合っていた。
+- **サイドバーとツールバー**は、窓の後ろをその 2 つにだけ透かす。一覧と差分は不透明な 1 つの色で、読む面は透けない。
+- **窓全体**は、すべての下に 1 枚の地（`textBackgroundColor` を 1 − 透過率の濃さで）を敷き、面は自分では塗らない。
+- **どの場合も**、変更の行と選択の色は不透明のままで、並びは同じ。
+- **背景画像**は、窓全体に、一覧と差分の上から薄く重ね、クリックは受けない。いっぱいに広げる（比を保ってはみ出た分は切る）か、元の大きさで隅に置く（大きければ縮める）。
+- **macOS 26 でのツールバーの色**は、各項目のガラスにも付ける（`style` を prominent にして `backgroundTintColor`）。ガラスのボタンが帯の色を拾わず、暗く見えるため。macOS 27 はガラスに帯の色が乗る。
+
+### macOS での作り
+
+- **ぼかし**: 端末のアプリと同じく、非公開の `CGSSetWindowBackgroundBlurRadius` で WindowServer にぼかさせる（半径はぼかし × 50）。色味がないので、透過率がそのまま透ける量になる。
+  - 関数は実行時に探す（macOS 26 と 27 にある）。なければ、ぼかさずに透かす。
+  - 先に `NSVisualEffectView` を試した。素材に色味があってほぼ不透明なので、90% でもあまり透けず、薄めるとぼかしが弱くなった。
+- **`BackdropHostController`** が窓の中身を持つ。その下に地、上に背景画像と、ツールバーの高さの色の帯を置く。
+  - 中身はツールバーの下まで広げ（`fullSizeContentView`）、ページは上にその高さを空ける（safe area）。リポジトリの名前はツールバーにあるので、窓のタイトルは出さない。
+  - 面のスクロール・表・文字の欄は背景を描かない。差分の Metal の層は、地の色か透明で消す。
+- **サイドバー**: なし（標準）はガラスの項目を使う。`sidebarTrackingSeparator` で前の 2 つのボタンを上に置くので、幅は 240 pt 以上。透かす型では、ふつうの分割の項目にする。macOS 26 のガラスのサイドバーは、窓の後ろを透かさないため。
+- **ほかの窓**も同じ形にし、タブを切り替えても見た目が変わらないようにする（`BackdropTab`）。
+  - マージエディタ・Blame・File History は、開いたリポジトリの窓に合わせる。
+  - つないでいる間のタブはそのリポジトリの設定に、リポジトリのページはアプリの設定に合わせる。
+
+透かす窓は、WindowServer が後ろと重ねる。スクロールの 1 歩から表示まで（`--measure-scroll`、macOS 26 の release ビルド）:
+
+| 設定 | p50 | p95 |
+| --- | --- | --- |
+| なし（標準） | 2.9 ms | 14.7 ms |
+| 透かして、ぼかしなし | 9.9 ms | 13.8 ms |
+| ぼかし 40% | 12.9 ms | 18.5 ms |
+| ぼかし 100% | 13.2 ms | 18.5 ms |
+
+透かすだけで 1 フレームの 8.3 ms を超え、ぼかすとさらに約 3 ms 遅れる。そのため既定はなし（標準）にし、選んだときだけ払う。
+
+### 配色テーマ
+
+**構文の色。** 明るい外観と暗い外観で、別々にテーマを選ぶ。System（システムの色）、内蔵の 7 つ（Solarized・Gruvbox・Tomorrow・Nord）、VSCode の配色テーマがある。
+
+- VSCode のテーマは JSON から読み、アプリの設定に置く。JSONC のコメントと末尾のカンマも読み、`include` は 4 段までまとめる。
+- コアの 14 種類それぞれに、優先の並び（たとえば `keyword.control`、次に `keyword`）でいちばん詳しく当たる TextMate のスコープの色を当てる。そのため、色は近いものになる。
+
+**差分の色**も同じテーマに入れる。追加・削除の行と単語、hunk の見出し、コンフリクトの Current・Incoming・Base・マーカーの行。マージエディタの色合いも、コンフリクトの色から取る。
+
+- テーマの `colors` に、構文の種類と並べて `#rrggbbaa` で置く。
+  - `diffAdded`・`diffRemoved`・`diffAddedWord`・`diffRemovedWord`・`diffHunk`
+  - `conflictCurrent`・`conflictIncoming`・`conflictBase`・`conflictMarker`
+- 内蔵のテーマは、それぞれの緑・赤・青・灰・橙に、標準の色と同じ濃さを付ける。
+- VSCode のテーマからは、`diffEditor.inserted*`・`removed*`（`LineBackground`。なければ VSCode と同じく `TextBackground`）と `merge.*ContentBackground` を読む。
+- テーマが持たない色は標準の色のまま。「差分は標準の色を使う」を入れると、構文の色はテーマのまま、差分の色はすべて標準になる。
+
+### GTK4 での作り
+
+同じ設定を同じ鍵で持ち（`gtk.ini` と、ブックマークの `backdrop`）、CSS で当てる。窓そのものに地を描き、見出しの帯・タブの帯・サイドバー・ページを、型に合わせて透明か不透明にする。なし（標準）ではページだけを変え、`@view_bg_color` にそろえる。
+
+- **見出しは GNOME の流儀で分け**、macOS 版と同じくサイドバーを上端まで伸ばす。
+  - サイドバーの上: 窓のボタン、Repository のメニュー、サイドバーの境目より前の項目（既定は Sidebar と Repositories）。サイドバーの幅と色（`@sidebar_bg_color`）に合わせる。
+  - 中身の上: 残りの項目と、その下のタブの帯。サイドバーを隠すと、タブの帯は窓の幅いっぱいになる。
+  - サイドバーの境目は、macOS 版の `sidebarTrackingSeparator` と同じく、ツールバーの並びの 1 つ。ツールバーのカスタマイズで、項目を向こうへ動かせる。サイドバーの幅は 240 px 以上。
+- **背景画像**は、窓の中身の上に重ねた `GtkPicture`（`backdrop::host`）。前のタブの見出しの帯は、タイトルバーにせず中身の上端に置くので、macOS 版と同じく画像がかかる。
+- **窓は、前のタブのリポジトリの背景**になる。マージエディタの窓は、開いた窓に合わせる。
+- **透かすには合成が要る**（`gdk::Display::is_composited`）。なければ不透明のまま。
+- **ぼかし**は、macOS 版と記録を共有するために持つだけで、出さない。GNOME は後ろをぼかせないため。
+- **速さ**: GNOME の Wayland では、どの窓も合成するので、どの組み合わせでも表示までの時間は変わらなかった。p50 33.3 ms（2 フレーム）、メインスレッドは 1 フレームに 1.4〜1.6 ms（`--measure-scroll`、3000 コミット）。
 
 ## 書き換える操作と、積み重ねたブランチ
 
@@ -837,20 +895,44 @@ rebase と History の編集（reword・squash・fixup・drop・edit・split・m
 
 ## コミットグラフの変化を見せる
 
-コミットグラフが変わる操作は、どれも確認のシートに、前と後のグラフを左右に並べて描く。描き方は rebase のシートと同じ（History のレーン・点・札・件名）。Commit・Amend・Fetch は除く。確認がない操作で、絵のためだけに確認を足すと遅くなるため。
+コミットグラフが変わる操作は、どれも確認のシートに、前と後のグラフを左右に並べて描く。描き方は rebase のシートと同じで、History のレーン・点・札・件名を使う。Commit・Amend・Fetch は除く。確認がない操作で、絵のためだけに足すと遅くなるため。
 
-- **ref を動かす。** Push・Force Push・Reset は、1 つの ref をあるコミットから別のコミットへ動かす。コアの命令（`movePreview`。`from`・`to` と、あればブランチ）が、`to` だけから辿れるコミット（増える）、`from` だけから辿れるコミット（外れる）、分かれたところ、それらに付くブランチ、違うファイルの数、外れるコミットをブランチの上流がいくつ持っているかを返す。読むのは History だけ。CLI でも使える（`amonhen run`）。
-- **描き方。** 増えるコミットを左のレーン、外れるコミットを右のレーンに置き、分かれたところで合流させる。片方しかなければ 1 本。動かす ref の札は塗りつぶし、前では今のコミットに、後では行き先に描く。後では、増えるコミットを強調し、外れるコミットを中抜きの点にして文を添える。コミットを置き換える push は赤で「`origin/<ブランチ>` から消える」、Reset は灰色で「外れる」（Reflog に残る）。
-- **長い列と古い分かれ目。** 7 コミット以上の列は、新しい 3 つと古い 2 つを描き、その間に「ほか n コミット」を置いて、省いたところだけレーンを点線にする。分かれた直後のコミットも見える。両方の側にコミットがあれば、分かれたところに、いつ分かれたか（「3 か月前に分かれた」）を添える。rebase の絵も、載せ直すコミットと載せ先のコミットを同じように描く。
-- **Push と Force Push。** 絵は Push のシートの上、コミットの一覧の上に置く。`origin/<ブランチ>` が手元の先端へ動く。
-- **Reset。** 絵の下で、Soft・Mixed・Hard のそれぞれについて、今との違いがどこへ行くか（stage、作業ツリー、消える。Undo で戻せる）を出す。外れるコミットを上流がすでに持っていれば、このあとの Push には Force Push が要ることを出す。
-- **Merge と Pull。** コアの命令（`mergePreview`。`theirs` と、あれば `ours` と fast-forward を決める設定: `merge.ff`、Pull は `pull.ff`）が、取り込むものがないこと、fast-forward で済むこと（`movePreview` の答えを添え、ref が動く絵で描く）、または分かれてからの両側のコミット・分かれたところ・git が書く merge コミットの件名を返す。絵は、今のブランチを左のレーン、取り込む側を右のレーンに置く。後では、一番上に点線の丸の merge コミットを置いて両方の先端とつなぎ、ブランチの札をそこへ移す。Pull はシートで選んだ取り込み方（merge、rebase の絵の rebase、fast-forward）を描き、選び直してもシートの高さを変えない。実行できない取り込み方では何も描かない。
-- **Cherry-pick と Revert。** コアの命令（`pickPreview`。`oids` と `revert`）が、今の先端とその親、作るコミットの件名を返す。後では、作るコミットを先端の上に点線の丸で並べ（cherry-pick は ′ を付け、revert は `Revert "…"`）、ブランチの札を一番上へ移す。
-- **fast-forward・削除・Undo・パッチ。** チェックアウトしていないブランチの fast-forward は、上流への移動として描く。ほかにないコミットのあるブランチの削除は、`deletePreview`（`branch` と、比べた相手の `against`: 今のブランチか上流）で、分かれたところへの移動として描く。そのコミットは赤い中抜きの点で「ブランチと一緒に消える」とし、後ではブランチの札を描かない。Undo は、`undoPeek` の `moves` から、今のブランチ（なければ最初に動くブランチ）の移動を描く。戻る先がどの ref からも辿れなければ、親を辿って History に合流するまでを足し、前ではそのコミットを中抜きの点で「Reflog にだけある」とする。`git am` でのパッチの取り込みは、パッチの件名を、先端の上に作るコミットとして描く（`pickPreview` の `subjects`）。
-- **シートの出し方。** 絵を読み終えてからシートを出し、出したあとで大きくしない（GNOME では、開く途中で大きくなったシートが拡大されたまま残る）。
-- **octopus merge。** コアの命令（`octopusPreview`。`theirs`）が、すべてが分かれてからの今のブランチのコミットと、取り込むものそれぞれの先端と、それだけにあるほかのコミットの数を返す。絵は、取り込むものにシートの順でそれぞれのレーンを与え（4 本まで、残りは「ほか n 本」）、先端と省いた数を描く。後では、一番上の点線の丸の merge コミットがすべての先端とつながる。一覧を並べ替えると、レーンの順も変わる。
-- **History の編集。** 変更を実行の前に、絵を添えた確認を出す（編集を渡した `rewritePreview` が `editDrawing` を返す: 書き換わるコミットとできるコミット、どちらも新しい順で長ければ省き、その下の書き換えないコミット）。前では、drop するコミットを赤い中抜きの点で「消える」とし、まとめる・メッセージを変える・止まるコミットにはそうと添える。後では、できるコミットに ′ を付け、まとめたものは何コミットを 1 つにしたかを添えた 1 行、メッセージを変えたものは新しい件名で描く。merge を越える編集は描けないので、これまでどおり確認なしで実行する。
-- **描かないもの。** subtree の pull と split。pull で来るコミットは取ってくるまで分からず、split は実行して初めて新しい履歴ができる。
+**ref が動くときの描き方:**
+
+- **2 本のレーン**: 増えるコミットを左、外れるコミットを右に置き、分かれたところで合流させる。片方しかなければ 1 本。
+- **動かす ref の札**は塗りつぶし、前では今のコミットに、後では行き先に描く。
+- **後では**、増えるコミットを強調し、外れるコミットを中抜きの点にして文を添える。コミットを置き換える push は赤で「`origin/<ブランチ>` から消える」、Reset は Reflog に残るので灰色で「外れる」。
+- **7 コミット以上の列**は、新しい 3 つと古い 2 つを描き、間に「ほか n コミット」を置いて、レーンを点線にする。分かれた直後のコミットも見える。rebase の絵も同じ。
+- **両方の側にコミットがあれば**、分かれたところに、いつ分かれたか（「3 か月前に分かれた」）を添える。
+- **シートは、絵を読み終えてから出し**、出したあとで大きくしない。GNOME では、開く途中で大きくなったシートが拡大されたまま残る。
+
+**コアが答えるもの。** どれも読むだけで、CLI でも使える（`amonhen run`）。
+
+| 命令 | 使う所 | 渡すものと答え |
+| --- | --- | --- |
+| `movePreview` | Push・Force Push・Reset・fast-forward | `from`・`to` とブランチ。増えるコミットと外れるコミット、分かれたところ、付いているブランチ、違うファイルの数、外れる分を上流がいくつ持つか |
+| `mergePreview` | Merge・Pull | `theirs` と、あれば `ours`、`merge.ff` か `pull.ff`。取り込むものがない、fast-forward（`movePreview` の答えつき）、または分かれてからの両側と git が書く件名 |
+| `octopusPreview` | octopus merge | `theirs`。すべてが分かれてからの今のブランチのコミットと、それぞれの先端、それだけにあるほかのコミットの数 |
+| `pickPreview` | Cherry-pick・Revert・パッチ | `oids` と `revert`、またはパッチの `subjects`。今の先端とその親、作るコミットの件名 |
+| `deletePreview` | ブランチの削除 | `branch` と、比べた相手の `against`（今のブランチか上流） |
+| `rewritePreview` | rebase・History の編集 | 編集を渡すと `editDrawing`。書き換わるコミットとできるコミット（新しい順）と、その下の書き換えないコミット |
+
+**操作ごと:**
+
+- **Push と Force Push**: 絵はシートの上、コミットの一覧の上に置く。`origin/<ブランチ>` が手元の先端へ動く。
+- **Reset**: 絵の下で、Soft・Mixed・Hard ごとに、違いがどこへ行くか（stage、作業ツリー、消える。Undo で戻せる）を出す。外れるコミットを上流が持っていれば、このあとの Push に Force Push が要ることも出す。
+- **Merge**: 今のブランチを左、取り込む側を右のレーンに置く。後では、点線の丸の merge コミットを両方の先端とつなぎ、ブランチの札をそこへ移す。
+- **Pull** は、シートで選んだ取り込み方（merge・rebase・fast-forward）を描き、シートの高さは変えない。実行できないものでは何も描かない。
+- **octopus merge**: 取り込むものに、シートの順でそれぞれのレーンを与える。4 本までで、残りは「ほか n 本」。一覧を並べ替えると、レーンの順も変わる。
+- **Cherry-pick・Revert・`git am`**: 作るコミットを、先端の上に点線の丸で並べる。cherry-pick は ′ を付け、revert は `Revert "…"`。ブランチの札を一番上へ移す。
+- **チェックアウトしていないブランチの fast-forward** は、上流への移動として描く。
+- **ほかにないコミットのあるブランチの削除**は、分かれたところへの移動として描く。そのコミットは赤い中抜きの点で「ブランチと一緒に消える」とし、後では札を描かない。
+- **Undo** は、`undoPeek` の `moves` から、今のブランチ（なければ最初に動くブランチ）の移動を描く。戻る先がどの ref からも辿れなければ、親を辿って History に合流するまでを足し、中抜きの点で「Reflog にだけある」とする。
+- **History の編集**: 変更を実行の前に、絵を添えた確認を出す。
+  - 前では、drop するコミットを赤い中抜きの点で「消える」とする。まとめる・メッセージを変える・止まるコミットには、そうと添える。
+  - 後では、できるコミットに ′ を付ける。まとめたものは、何コミットを 1 つにしたかを添えた 1 行、メッセージを変えたものは新しい件名で描く。
+  - merge を越える編集は描けないので、確認なしで実行する。
+- **描かないもの**: subtree の pull と split。pull で来るコミットは取ってくるまで分からず、split は実行して初めて新しい履歴ができる。
 
 ## パッチ
 
@@ -971,33 +1053,96 @@ rebase と History の編集（reword・squash・fixup・drop・edit・split・m
 
 ## 配布
 
-- arm64 の `.app` を GitHub Releases に置く。拡張と同じく `v*` タグの push で GitHub Actions がビルドして添付し、main への push で `snapshot` の pre-release を作り直す。
-- 署名は GitHub Actions の secret に置いた証明書で行う。ad-hoc 署名だとビルドのたびに身元が変わり、macOS のアクセス許可（フォルダへのアクセス、キーチェーンなど）が更新のたびにリセットされるため。最初は自己署名のコード署名用証明書だったが、今は Developer ID Application の証明書で、正式版は公証もする（下）。
-- アプリ名は `Amon Hen`、バンドル ID は `io.github.fukusaka.amonhen`。バンドル ID は設定・キャッシュ・アクセス許可のひも付け先なので変えない。snapshot 版は `Amon Hen Snapshot`（`io.github.fukusaka.amonhen.snapshot`）にして、正式版と並べて入れられるようにする。
-- `.app` の組み立ては `scripts/build-app.sh [stable|snapshot]`（`dist/` に zip）。証明書は secret の `AMONHEN_CERT_P12`・`AMONHEN_CERT_PASSWORD`・`AMONHEN_CERT_NAME` から CI の一時キーチェーンに入れる（`scripts/import-signing-certificate.sh`）。
-- インストール・更新は `scripts/install-app.sh [--user|--system|--dir <フォルダ>] [stable|snapshot]`。`curl` で取得して（`gh` はいらない。clone せずに `curl … | sh` でも動く）`/Applications` に置く（`--user` なら `~/Applications`、`--dir` なら指定したフォルダ。どれも付けなければ今入っているところ）。quarantine 属性は付かず、アプリは公証もしてある。
-- git の環境: Finder や Dock から起動したアプリはターミナルの環境を引き継がない（launchd の PATH は `/usr/bin:/bin:/usr/sbin:/sbin`、`SSH_AUTH_SOCK` は macOS の agent、`GIT_*` はなし）ので、Homebrew の git・credential helper・1Password などの agent が見つからず、ターミナルでは通る fetch・pull・push がアプリからは通らなかった。起動時にログインシェルを、端末が開くときと同じ素の環境から一度動かし（`$SHELL -ilc 'env -0'`、3 秒まで。`AMONHEN_NO_SHELL_ENV` で止められる）、git と ssh がいつも使うもの（`PATH`（前に足す）・`SSH_AUTH_SOCK`・`SSH_AGENT_PID`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`GIT_*`）と、設定でチェックした名前を自分の環境に取り込む。git・共有の daemon・gh はそれを引き継ぐ。結果は defaults に覚えておき、次回からはすぐ使って裏で読み直す（`ShellEnvironment`。設定 > Git > 環境変数に変数と、読んだ時刻、SSH の agent があるかが出て、読み直しと切る設定がある。`AmonHen --print-environment` でも見える）。git と ssh にはパスワードやパスフレーズを尋ねる端末がないので、`GIT_ASKPASS`・`SSH_ASKPASS`（と `SSH_ASKPASS_REQUIRE=prefer`）をダイアログで尋ねるスクリプト `Contents/Resources/amonhen-askpass` に向ける（`AMONHEN_ASKPASS` で渡し、`crates/backend-cli` が git を動かすときに付ける）。
-- Developer ID の署名と公証: 環境 `release` の secret に Developer ID Application の証明書（`AMONHEN_CERT_P12`・`AMONHEN_CERT_PASSWORD`・`AMONHEN_CERT_NAME`）と App Store Connect の API キー（`AMONHEN_NOTARY_KEY`・`AMONHEN_NOTARY_KEY_ID`・`AMONHEN_NOTARY_ISSUER`）があれば、snapshot と正式版の CI で、アプリとエンジンを hardened runtime と時刻の印つきで署名し、公証に出す（`scripts/build-app.sh`・`scripts/notarize.sh`）。snapshot は quarantine の印が付かない curl で入れるので、はじめは署名だけにしていた。アプリが自分を更新するようになってからは snapshot も公証する（アプリがダウンロードした更新が Gatekeeper に止められず、公証が壊れても正式版の前に気づける）。アプリには結果を綴じ込み、単体のエンジンは公証に出すだけ（初めて動かすときに Mac が確かめる）。呼ぶ側は `secrets: inherit` で渡す: 渡さないと、環境を指定した組み立ての仕事でも環境の secret が空になる（2026-11-14 から、v0.2.11〜v0.2.17 とその間の snapshot は、このために ad-hoc 署名で公証もしていなかった）。CI は、空なら ad-hoc で作らずに止まる。手元で鍵なしに作れば ad-hoc のまま（`gh` や `curl` で取れば quarantine の印が付かないので、`scripts/install-app.sh` ではそのまま動く）。公開のリポジトリなので、署名する仕事だけが環境 `release` の secret を読み、リリースを作る CI の外部の Action はコミットのハッシュで固定する。フォークからの pull request には secret が渡らない。アプリは Sparkle 2 で自分を更新する（下）。
+arm64 の `.app` を GitHub Releases に置く。`v*` タグの push で GitHub Actions がビルドして添付し、main への push で `snapshot` の pre-release を作り直す。手順は [release.md](release.md) にある。
+
+- **名前**は `Amon Hen`、バンドル ID は `io.github.fukusaka.amonhen`。設定・キャッシュ・アクセス許可のひも付け先なので変えない。snapshot 版は `Amon Hen Snapshot`（`io.github.fukusaka.amonhen.snapshot`）で、正式版と並べて入れられる。
+- **組み立て**: `scripts/build-app.sh [stable|snapshot]` が、`dist/` に zip を置く。
+- **インストール**: `scripts/install-app.sh [--user|--system|--dir <フォルダ>] [stable|snapshot]` が、`gh` を使わず `curl` で取る。clone せずに `curl … | sh` でも動く。
+  - 置き場所は `/Applications`、`~/Applications`（`--user`）、指定したフォルダ（`--dir`）。どれも付けなければ、今入っているところ。
+  - quarantine 属性は付かず、アプリは公証もしてある。
+
+### git の環境
+
+Finder や Dock から起動したアプリは、ターミナルの環境を引き継がない。launchd の PATH は `/usr/bin:/bin:/usr/sbin:/sbin`、`SSH_AUTH_SOCK` は macOS の agent で、`GIT_*` はない。Homebrew の git・credential helper・1Password などの agent が見つからず、ターミナルでは通る fetch・pull・push が通らなかった。
+
+- **起動時に、ログインシェルを一度動かす**（`ShellEnvironment`）。端末が開くときと同じ素の環境から `$SHELL -ilc 'env -0'` を、3 秒まで待つ。`AMONHEN_NO_SHELL_ENV` で止められる。
+- **取り込むもの**は、git と ssh がいつも使うものと、設定でチェックした名前。git・共有の daemon・gh が引き継ぐ。
+  - `PATH`（前に足す）・`SSH_AUTH_SOCK`・`SSH_AGENT_PID`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`GIT_*`
+- **結果は覚えておく**（defaults）。次回からはすぐ使い、裏で読み直す。
+- **見るには**: 設定 > Git > 環境変数に、変数・読んだ時刻・SSH の agent があるかを出す。読み直しと、切る設定もある。`AmonHen --print-environment` でも見える。
+- **パスワードとパスフレーズ**: git と ssh には尋ねる端末がない。そこで `GIT_ASKPASS` と `SSH_ASKPASS`（と `SSH_ASKPASS_REQUIRE=prefer`）を、ダイアログで尋ねる `Contents/Resources/amonhen-askpass` に向ける。`AMONHEN_ASKPASS` で渡し、`crates/backend-cli` が git を動かすときに読む。
+
+### 署名と公証
+
+ad-hoc 署名だと、ビルドのたびに身元が変わり、アプリのアクセス許可（フォルダ、キーチェーン）が更新のたびにリセットされる。そのため、アプリとエンジンを Developer ID Application の証明書と、hardened runtime と時刻の印で署名し、公証に出す（`scripts/build-app.sh`・`scripts/notarize.sh`）。
+
+- **secret** は、GitHub Actions の環境 `release` に置く。証明書は `scripts/import-signing-certificate.sh` が一時キーチェーンに入れる。
+  - 証明書: `AMONHEN_CERT_P12`・`AMONHEN_CERT_PASSWORD`・`AMONHEN_CERT_NAME`
+  - App Store Connect の API キー: `AMONHEN_NOTARY_KEY`・`AMONHEN_NOTARY_KEY_ID`・`AMONHEN_NOTARY_ISSUER`
+- **snapshot も公証する**。アプリがダウンロードした更新が Gatekeeper に止められず、公証が壊れても正式版の前に気づける。
+- **結果**は、アプリに綴じ込む。単体のエンジンは公証に出すだけで、初めて動かすときに Mac が確かめる。
+- **呼ぶ側は `secrets: inherit` で渡す**。渡さないと、環境を指定した仕事でも空になる。v0.2.11〜v0.2.17 は、このために ad-hoc 署名だった。今は、空なら CI が止まる。
+- **手元で鍵なしに作れば**、ad-hoc のまま。`gh` と `curl` では quarantine の印が付かないので、`scripts/install-app.sh` ではそのまま動く。
+- **公開のリポジトリなので**、secret は署名する仕事だけが読み、リリースの CI の外部の Action はコミットのハッシュで固定する。フォークからの pull request には渡らない。
 
 ### 自動更新（Sparkle 2）
 
 アプリは [Sparkle 2](https://sparkle-project.org/) で、更新の確認・ダウンロード・インストールを自分で行う（ステップ 23）。`scripts/install-app.sh` は、初めて入れるときと、アプリを起動せずに入れるときのために残す。
 
-- 組み込み: Sparkle（`https://github.com/sparkle-project/Sparkle`、版は固定、xcframework のバイナリターゲット）は `AmonHen` ターゲットだけが使う（`AmonhenKit` とそのテストは使わない）。`scripts/compile-app.sh` がフレームワーク・`sign_update`・Sparkle のライセンスを `dist/bin/Sparkle.zip` にして組み立ての仕事に渡し（CI の成果物はフレームワークのシンボリックリンクと実行の印を落とす）、`scripts/package-app.sh` がフレームワークを `Contents/Frameworks` に（実行ファイルには rpath `@executable_path/../Frameworks`）、ライセンスを `Contents/Resources/LICENSE-Sparkle` に置く。アプリはサンドボックスではないので、フレームワークの XPC サービス（`Downloader.xpc`・`Installer.xpc`）は外す。
-- アプリ側: バンドルにフィードがあれば、`Updater.swift` が `SPUStandardUpdaterController` を 1 つ作る。アプリのメニューの「アップデートを確認…」がその `checkForUpdates(_:)` を呼び、設定の General に「アップデート」の欄を置く: 「アップデートを自動で確認」（`automaticallyChecksForUpdates`）と「アップデートを自動でダウンロードしてインストール」（`automaticallyDownloadsUpdates`）。どちらも Sparkle がアプリの defaults に持つ（後者は更新の知らせでも変わるので、欄を出すたびに読み直す）。リリースノートの表示とインストール前の確認は Sparkle の標準の UI に任せる。フィードがないとき（`swift build`・`swift run`、ad-hoc のビルド）と確認用の起動（`--snapshot`・`--measure-*`）では何も始めず、メニューの項目も欄も出さない。日本語では、アプリの更新を「アップデート」と呼び、英語のままの git の Update（submodule）と分ける。
-- `Info.plist`（`scripts/package-app.sh` が書く）: `SUFeedURL`（チャネルごと。下）、`SUPublicEDKey`（`apps/macos/sparkle-public-key.txt` から）、`SUEnableAutomaticChecks` = YES（自分用なので、初回の問い合わせを出さない。間隔は Sparkle の既定の 1 日）。書くのは、Developer ID で署名し、公開鍵のファイルがあるときだけ: ad-hoc の署名ではビルドのたびに身元が変わり、Sparkle が更新とほかのアプリを見分けられない。
-- 版: Sparkle が比べるのは `CFBundleVersion` で、`scripts/package-app.sh` がすでに数字だけにしている（正式版は `0.2.1`、`0.2.1-snapshot.5+…` は `0.2.1.5`）。チャネルの中では増え続ける（`scripts/version.sh` は snapshot をその次の正式版より下にし、コミット数が戻るのは patch が上がるときだけ）。正式版と snapshot は別のアプリ（バンドル ID）でフィードも別なので、互いに比べることはない。`sparkle:shortVersionString` は `CFBundleShortVersionString`。
-- 更新の署名: 公証のあとで、`scripts/package-app.sh` が `sign_update` と環境 `release` の secret `AMONHEN_SPARKLE_KEY`（EdDSA（ed25519）の秘密鍵）でアプリの zip に署名し、隣に `<zip>.sparkle` を書く（`version`・`short_version`・`length`・`signature`・`minimum_system` を 1 行ずつ）。このファイルは zip と一緒に Release に載せる（`ci.yml` の snapshot、`release.yml`）。署名の前に secret から公開鍵を求め（`scripts/sparkle-public-key.swift`、CryptoKit）、`apps/macos/sparkle-public-key.txt` のものでなければ止める（その鍵で署名した更新は、アプリがどれも受け付けない）。secret がなければ署名は空で、その更新はフィードに載らない。鍵の組は `generate_keys` で 1 度だけ作ってリポジトリの外に置き（秘密鍵は控えを取る: なくすと、入っているものを更新できなくなり、`scripts/install-app.sh` で入れ直すことになる）、コミットするのは公開鍵だけ。
-- フィード: チャネルごとに 1 つの appcast、`appcast.xml`（正式版）と `appcast-snapshot.xml` を、GitHub Pages のランディングページの隣に置く（`https://fukusaka.github.io/amonhen/…`）。Release のファイルにはしない: `releases/latest` は `vscode-v*` のリリースも指し、`snapshot` のリリースは main に push するたびに消して作り直すので、URL が一時的になくなる。`scripts/build-site.sh` が最新の `v*` のリリースと `snapshot` のリリースから両方を書く: 最新の 1 件だけ（履歴も差分更新も持たない）、zip の URL、`<zip>.sparkle` の中身、Release の説明（CHANGELOG の要約）を Markdown のリリースノートに、Release のページを `sparkle:fullReleaseNotesLink` に。Release が読めなければ（snapshot の作り直しの途中など）、いま出ているフィードを残し、それもなければ何も載せない（Sparkle は「最新」と答える）。`pages.yml` は正式版（`release.yml`）・拡張の正式版・snapshot（`ci.yml` の `snapshot-site`）のあとに動き、デプロイのたびにサイト全体を作り直すので、毎回両方を作る。
-- コード署名: `scripts/codesign.sh` が Sparkle のヘルパー（`Autoupdate`・`Updater.app`）、次にフレームワークを、アプリより先に Developer ID と hardened runtime で署名し、正式版ではアプリと一緒に公証に出す。Sparkle は EdDSA の署名と、新しいアプリが動いているものと同じ Developer ID で署名されていることの両方を確かめる。
-- 公証: snapshot も正式版と同じく公証する（上）ので、途中で quarantine の印が付いても、Gatekeeper は更新を受け付ける。
-- エンジン: 更新を入れると `Contents/Helpers/amonhen` が置き換わり、起動し直したアプリが今と同じく `amonhen install` を実行して、`current` を新しいエンジンに切り替える。古い版の共有の daemon は、つないでいるものがいなくなるまで動き続ける（`scripts/install-app.sh` と同じ）。
+**アプリの側**（`Updater.swift`）では、バンドルにフィードがあれば `SPUStandardUpdaterController` を 1 つ作る。
+
+- **「アップデートを確認…」**（アプリのメニュー）が、その `checkForUpdates(_:)` を呼ぶ。
+- **設定 > General > アップデート**に、`automaticallyChecksForUpdates` と `automaticallyDownloadsUpdates` の 2 つのスイッチを置く。どちらも Sparkle がアプリの defaults に持つ。後者は更新の知らせでも変わるので、出すたびに読み直す。
+- **Sparkle の標準の UI** が、リリースノートを見せ、インストールの前に確かめる。
+- **フィードがないとき**（`swift build`・`swift run`、ad-hoc のビルド）と、確認用の起動（`--snapshot`・`--measure-*`）では何も始めず、メニューの項目も欄も出さない。
+- **日本語**では、アプリの更新を「アップデート」と呼び、英語のままの git の Update（submodule）と分ける。
+- **エンジン**: 更新で `Contents/Helpers/amonhen` が置き換わり、起動し直したアプリが `amonhen install` で `current` を新しいものに切り替える。
+
+**フレームワークの組み込み。** Sparkle は、版を固定した xcframework のバイナリターゲット（`https://github.com/sparkle-project/Sparkle`）。`AmonHen` ターゲットだけが使う。
+
+- `scripts/compile-app.sh` が、フレームワーク・`sign_update`・ライセンスを `dist/bin/Sparkle.zip` にして組み立ての仕事に渡す。CI の成果物は、シンボリックリンクと実行の印を落とすため。
+- `scripts/package-app.sh` が、フレームワークを `Contents/Frameworks`（rpath は `@executable_path/../Frameworks`）に、ライセンスを `Contents/Resources/LICENSE-Sparkle` に置く。
+- アプリはサンドボックスではないので、フレームワークの XPC サービス（`Downloader.xpc`・`Installer.xpc`）は外す。
+- `scripts/codesign.sh` が、Sparkle のヘルパー（`Autoupdate`・`Updater.app`）、フレームワーク、アプリの順に署名する。
+
+**`Info.plist`** には、`scripts/package-app.sh` が次を書く。Developer ID で署名し、公開鍵のファイルがあるときだけ。ad-hoc の身元では、Sparkle が更新とほかのアプリを見分けられない。
+
+- `SUFeedURL`: チャネルのフィード。
+- `SUPublicEDKey`: `apps/macos/sparkle-public-key.txt` から。
+- `SUEnableAutomaticChecks`: YES。初回の問い合わせを出さない。間隔は Sparkle の既定の 1 日。
+
+**版。** Sparkle が比べるのは `CFBundleVersion` で、数字だけにする。正式版は `0.2.1`、`0.2.1-snapshot.5+…` は `0.2.1.5`。
+
+- チャネルの中では増え続ける。`scripts/version.sh` が、snapshot をその次の正式版より下にする。
+- 正式版と snapshot は別のアプリで、フィードも別なので、互いに比べることはない。
+- `sparkle:shortVersionString` は `CFBundleShortVersionString`。
+
+**更新の署名。** Sparkle は、EdDSA（ed25519）の署名と、新しいアプリが動いているものと同じ Developer ID であることの両方を確かめる。
+
+- 公証のあとで、`scripts/package-app.sh` が、`sign_update` と secret `AMONHEN_SPARKLE_KEY` の秘密鍵で zip に署名する。
+- `<zip>.sparkle` を書き、zip と一緒に Release に載せる。中身は `version`・`short_version`・`length`・`signature`・`minimum_system` を 1 行ずつ。
+- 先に secret から公開鍵を求め（`scripts/sparkle-public-key.swift`）、コミットしたものと違えば止める。その鍵で署名した更新は、アプリがどれも受け付けないため。
+- secret がなければ署名は空で、その更新はフィードに載らない。
+- 鍵の組は `generate_keys` で 1 度だけ作り、控えと一緒にリポジトリの外に置く。秘密鍵をなくすと、入っているものを更新できなくなり、`scripts/install-app.sh` で入れ直すことになる。
+
+**フィード。** チャネルごとに 1 つの appcast、`appcast.xml`（正式版）と `appcast-snapshot.xml` を、GitHub Pages のランディングページの隣に置く（`https://fukusaka.github.io/amonhen/…`）。
+
+- **Release のファイルにはしない**。`releases/latest` は `vscode-v*` のリリースも指し、`snapshot` のリリースは main に push するたびに一時的になくなる。
+- **`scripts/build-site.sh` が両方を書く**。最新の `v*` のリリースと `snapshot` のリリースから、最新の 1 件だけを載せる。履歴も差分更新も持たない。
+  - zip の URL と、`<zip>.sparkle` の中身
+  - Release の説明を、Markdown のリリースノートに
+  - Release のページを、`sparkle:fullReleaseNotesLink` に
+- **Release が読めなければ**（snapshot の作り直しの途中など）、いま出ているフィードを残す。それもなければ何も載せず、Sparkle は「最新」と答える。
+- **`pages.yml`** は、正式版（`release.yml`）・拡張の正式版・snapshot（`ci.yml` の `snapshot-site`）のあとに動く。デプロイのたびにサイト全体を作り直すので、毎回両方を作る。
 
 ## 既存の拡張との関係
 
-- 拡張は今のまま保守する。Standalone は別製品として作る。その後、拡張は履歴ごとこのリポジトリに取り込んだ（`apps/vscode`。設計は [vscode.md](vscode.md)）。
-- 設計の考え方（spawn を減らす、分割取得、楽観的更新、Undo の操作ログ、非対話 rebase の todo 生成）はそのまま移す。非対話 rebase の手順（今は `apps/vscode/src/history/rebasePlan.ts`）は Rust に移植する。
-- daemon ができたら、拡張の git 実行層・状態管理層を daemon への接続に置き換えることを検討する（Remote-SSH では SSH 先で `amonhend --stdio` を起動する）。作ったもの（実装順序の 18）: 拡張はエンジンを同梱し、既定では History・差分・操作を共有の daemon の FE 向けの窓口で行う（`amonhen --serve`。Remote-SSH では拡張ホスト・エンジン・git がどれも SSH 先で動くので、`--stdio` は使わない）。合うエンジンがないか `amonhen.daemon.enabled` を切ったときは、拡張自身の git 実行層で動く。`amonhend` は開発と試験用の daemon だけの実行ファイルとして残っている（`crates/daemon/src/main.rs`）。
+先に VSCode 拡張が、別のリポジトリにあった。その後、履歴ごとこのリポジトリに取り込んだ（`apps/vscode`。設計は [vscode.md](vscode.md)）。
+
+- **アプリが引き継いだもの**: spawn を減らす、分割取得、楽観的更新、Undo の操作ログ、非対話 rebase の todo の生成（`apps/vscode/src/history/rebasePlan.ts` を Rust に移植した）。
+- **拡張がアプリから受け取ったもの**（ステップ 18）: エンジンを同梱し、既定では History・差分・操作を、共有の daemon の FE 向けの窓口で行う（`amonhen --serve`）。Remote-SSH では、拡張ホスト・エンジン・git がどれも SSH 先で動くので、`--stdio` は使わない。
+- **エンジンを使わないとき**: 合うものがないか `amonhen.daemon.enabled` を切ったときは、拡張自身の git 実行層で動く。
+- **`amonhend`** は、開発と試験用の daemon だけの実行ファイルとして残っている（`crates/daemon/src/main.rs`）。
 
 ## リスクと検証
 
