@@ -6,12 +6,18 @@
 
 ## 採用した
 
+- [コアは Rust、画面は OS ごとのネイティブ](2026-10-15-native-ui-rust-core.md)（2026-10-15）
 - [グラフの魚眼のレーン](2026-10-15-fisheye-lanes.md)（2026-10-15）
 - [読み取りは gix、書き込みは git](2026-10-15-gix-reads-git-writes.md)（2026-10-15）
 - [共有の daemon は XPC ではなく Unix ドメインソケット](2026-10-16-daemon-unix-socket.md)（2026-10-16）
 - [VSCode 拡張は共有の daemon に直接つなぐ](2026-10-17-vscode-front-api.md)（2026-10-17）
+- [VSCode の確認は、メインビューに重ねるシート](2026-11-11-vscode-confirm-sheet.md)（2026-11-11）
+- [変わった分だけ書く History のキャッシュ](2026-11-12-history-cache-append.md)（2026-11-12）
 - [Windows のアプリは Rust からの WinUI 3](2026-11-16-windows-winui3.md)（2026-11-16）
+- [図と数式は WebKit も JavaScript も使わずに描く](2026-11-23-diagrams-without-webkit.md)（2026-11-23）
 - [絵を描く機能はエンジンに入れない](2026-11-25-drawing-helper.md)（2026-11-25）
+- [partial clone の中身は、頼まれたときだけ取る](2026-11-27-partial-clone-ask.md)（2026-11-27）
+- [ペアリングした iPhone・iPad が起動できるのはエンジンだけ](2026-12-24-pairing-limits.md)（2026-12-24）
 
 ## 採用しなかった
 
@@ -22,12 +28,16 @@
 - [すべての worktree の変更を Working Copy に並べる](2026-10-18-worktree-changes.md)（2026-10-18）
 - [コミットのテンプレートの置換文字列](2026-10-25-template-placeholders.md)（2026-10-25）
 - [pull の取り込み方を選ぶメニュー](2026-10-31-pull-menus.md)（2026-10-31）
+- [AI の答えを出す別のパネル](2026-12-03-ai-panel.md)（2026-12-03）
+- [マージエディタのマーカーと Accept のボタン](2026-12-04-merge-editor-markers.md)（2026-12-04）
+- [Mac を経由して SSH 先を開く中継](2026-12-25-ssh-relay-through-mac.md)（2026-12-25）
 
 ## 保留
 
 - [git notes の編集と同期](2026-10-28-git-notes.md)（2026-10-28）
 - [行の履歴](2026-10-30-line-history.md)（2026-10-30）
 - [bisect](2026-11-05-bisect.md)（2026-11-05）
+- [ファイルを見る画面を 1 つにまとめる](2026-11-05-one-content-view.md)（2026-11-05）
 - [Markdown の PlantUML の図](2026-11-24-plantuml.md)（2026-11-24）
 
 ## 書き方

@@ -19,7 +19,7 @@ Showing which commits changed a range of lines, as `git log -L` does.
 
 Improving the diff view comes first. The idea itself was not turned down.
 
-On 2026-11-05 a wider idea was put on hold as well: one screen for a file's contents that switches between the diff, the whole file and the file tree, with search, Blame and line history on top. If that is built, line history belongs in it.
+On 2026-11-05 [a wider idea](2026-11-05-one-content-view.md) was put on hold as well: one screen for a file's contents that switches between the diff, the whole file and the file tree, with search, Blame and line history on top. If that is built, line history belongs in it.
 
 ## Open questions
 
