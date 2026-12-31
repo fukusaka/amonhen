@@ -24,8 +24,8 @@ becomes the GitHub Release notes.
   daemon takes over without closing the windows that are open.
 - macOS: The app is about half the size once installed (about 150 MB instead of 320 MB). The engines it sends to Linux
   and Windows hosts are kept compressed, and the macOS one is no longer stored twice.
-- GTK4: The packages keep the engine for the other CPU compressed, so the tar.gz is about 30 MB smaller once unpacked, and
-  the installed .deb or .rpm is too.
+- GTK4: The packages are about half the size to download and much smaller once installed. The app is built without its
+  debug info, and the engine for the other CPU is kept compressed.
 
 #### Fixed
 
