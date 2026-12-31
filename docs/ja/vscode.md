@@ -46,165 +46,221 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 
 ## エンジン（共有の daemon）
 
-既定の経路。`src/daemon/` が、
-ホスト向けに同梱したエンジン（`bin/amonhen-<OS>-<CPU>`）を探して `amonhen install` で置き、共有の daemon
-（`amonhen --serve`。Unix ドメインソケット、Windows は名前付きパイプ）と FE 向けの窓口で話す。命令と答えは JSON、
-大きなデータ（History の行・グラフ・差分）はレコード。取り決めは[front.md](front.md)、
-このつなぎ方を選んだ理由は[ジャーナル](journal/2026-10-17-vscode-front-api.md)。
+既定の経路。`src/daemon/` が、ホスト向けに同梱したエンジン（`bin/amonhen-<OS>-<CPU>`）を探して `amonhen install` で置き、共有の daemon（`amonhen --serve`）と FE 向けの窓口で話す。取り決めは [front.md](front.md)、このつなぎ方を選んだ理由は [ジャーナル](journal/2026-10-17-vscode-front-api.md) にある。
 
-- History・差分・Working Copy・書き込みは daemon を通す。daemon は History・検索の索引・SSH のつながりを持ち続け、
-  アプリ・CLI と分け合う。
-- History の行の数が分かっているので、Webview は画面に入る行だけを頼み（`historyRows` で 200 行ずつ）、離れた一致へも
-  手前を読まずに移れる。History の検索はコアのもの（`historySearch`、アプリと同じ書き方）で、この経路だけにある。
-  `contents:` の検索は `historySearchPartial` を 300 ms ごとに読んで分かった一致から色を付け、partial clone では
-  `historyContentsToFetch` の数を出して先に確かめる（上限を超えれば絞るよう頼む）。Matching Only はコアの一致だけの
-  History（`historyMatching`）に替え、選んでいるコミットは選んだままにする。
-- Undo の記録は、コアと同じファイル・同じ形（`<git dir>/amonhen/undo.json`）。コアが記録する操作を拡張がもう一度
-  記録しないよう、`delegation.ts` で分ける。どちらもファイルをまるごと置き換えて書き、読めない・壊れているときの
-  扱いも同じ（`docs/ja/ux.md`）。
-- 合うエンジンがないとき、`amonhen.daemon.enabled` を切ったときは、拡張の git 実行層で動く。下の git の起動・`cat-file`・
-  rebase の組み立て・行単位の stage の節は、この経路の話。エンジンは同じことを Rust で行う。
-- 人はどちらの経路でも mailmap の名前で出す。エンジンはコアで置き換える（詳細には記録された名前とメールも付き、違えば
-  名前の下に出す）。git 実行層は `log.mailmap` を読み、History の行は `%aN`・`%aE` を使い（`%aN` は `log.mailmap` が
-  false でも置き換える）、詳細は `git check-mailmap` で置き換える。`.mailmap`・設定ファイル・`mailmap.file` の指す
-  ファイルが変わったら（読み直すたびに更新時刻を見る。`mailmap.file` の場所は設定ファイルが変わったときだけ git に聞く）、
-  History と覚えている詳細を読み直す。
+- **通すもの**: History・差分・Working Copy・書き込み。daemon は History・検索の索引・SSH のつながりを持ち続け、アプリ・CLI と分け合う。
+- **使わないとき**は、拡張の git 実行層で動く。合うエンジンがないときと、`amonhen.daemon.enabled` を切ったとき。下の git の起動・`cat-file`・rebase の組み立て・行単位の stage の話は、この経路のこと。
+- **エンジンのあとに足した機能**は、`run` でコアの命令を使い、エンジンだけで作る。なければ、その行とコマンドは出さない（コンテキストキー `amonhen.engine`）。
 
-- Range Diff（ローカルブランチの Compare with Previous Version、パレットの Range Diff、History で選んだ 2 つのコミット、
-  Reflog の行の Compare with Current HEAD）は、アプリと同じくメインビューのページに出す。上に比べる範囲（直せる）、
-  左に組の一覧（= ! < >、Changes Only）、右に変わった組の差分の差分か、ほかの組のコミット（詳細の欄）。開いている
-  あいだはサイドバーに Range Diff の行を出す。エンジンではコアの `previousVersion`・`rangeDiff` を使い、git 実行層
-  ではブランチの reflog（`git log -g`）を読んで `git range-diff` を自分で動かす。
-- エンジンのあとに足した機能は、エンジンだけで作る（`run` でコアの命令を使う）。エンジンがなければ、その行とコマンドは
-  出さない（コンテキストキー `amonhen.engine`）。
-- エンジンは絵を描かない。すべてのファイルの Mermaid・DOT の図・数式・Android の VectorDrawable の絵と SVG のモバイル
-  向けの確認は、絵の手伝い `amonhen-render` が作る。エンジンの隣に同梱し（`bin/amonhen-render-<os>-<cpu>`。
-  `amonhen.daemon.path` でエンジンを指していればその隣）、見せるファイルごとに起動する（`src/daemon/render.ts`。
-  取り決めは [front.md](front.md#絵の手伝いamonhen-render)）。エンジンの `markdownBlocks` は Markdown を読むだけで、
-  拡張はその図のフェンスと式を Webview のテーマの色で手伝いに送り、手伝いが求める同じコミットの DOT の画像や
-  VectorDrawable の資源に答える。手伝いがない・失敗したときは、コードとテキストのまま。図の配色・gantt の時間帯・
-  数式の大きさと時間の上限は設定 `amonhen.diagrams.*`・`amonhen.math.*`（アプリの Settings > Theme の Diagrams・Math と
-  同じ選択肢と既定。読み込んだ Mermaid のテーマはファイルのパス、OS の時間帯は Webview のもの）で、変えると開いている
-  ファイルを描き直す。SVG のモバイル向けの確認は、元の絵と選んだ部品での見え方（Android と flutter_svg は本物の取り込み
-  を移したもの、iOS と react-native-svg は近似）を画像の差分と同じ比較の欄で比べる。
-- サイドバーのセクションの下の Reflog は、メインビューのページを開く。左に HEAD の reflog（コアの `reflog`）、右に選んだ行の
-  コミットを History と同じ詳細の欄に出す。どの ref からも辿れない行には「not on any branch」と付ける。ボタンと右クリック
-  から、そこにブランチ・タグを作る、checkout する（detached）、そこへ reset する、History で見せる（今の範囲になければ
-  All Branches にする。`historyRowOf`）、ID・名前をコピーする。HEAD が動いたら読み直す。
-- Show Daemon（サイドバーの ⋯ とコマンドパレット）は、アプリの Activity の Daemon と同じメインビューのページを開く。
-  共有の daemon が動いているか（pid・版・動いている時間・つながりの数・ソケット）と Start・Stop、daemon が開いている
-  リポジトリ（SSH の送受信量・つながり・History・監視・検索の索引）、この窓の daemon とのつながり。出している間は
-  `amonhen daemon status` を 2 秒ごとに読む。Stop で窓のリポジトリのつながりは切れ、Start でつなぎ直す（アプリの Reconnect と同じ）。
-- Reset Current Branch to Here…（History のコミットのメニューと Reflog）は、Mixed・Soft・Hard をモーダルで選んでもらい、
-  コアの `reset` を使う。コアは hard の前に作業中の変更を stash に残し、Undo を記録する。Checkout (Detached) はどちらの
-  経路でも動く。
+### History と検索
+
+- **行**: 数が分かっているので、Webview は画面に入る行だけを頼む（`historyRows` で 200 行ずつ）。離れた一致へも、手前を読まずに移れる。
+- **検索**はコアのもので、書き方はアプリと同じ（`historySearch`）。この経路だけにある。
+  - `contents:` の検索は、`historySearchPartial` を 300 ms ごとに読み、分かった一致から色を付ける。
+  - partial clone では、`historyContentsToFetch` の数を出して先に確かめる。上限を超えれば、絞るよう頼む。
+- **Matching Only** は、コアの一致だけの History（`historyMatching`）に替える。選んでいるコミットは選んだままにする。
+
+### Undo
+
+記録は、コアと同じファイル・同じ形（`<git dir>/amonhen/undo.json`）。どちらもまるごと置き換えて書き、読めない・壊れているときの扱いも同じ（`docs/ja/ux.md`）。コアが記録する操作を拡張がもう一度記録しないよう、`delegation.ts` で分ける。
+
+### mailmap の名前
+
+人は、どちらの経路でも mailmap の名前で出す。
+
+- **エンジン**は、コアで置き換える。詳細には記録された名前とメールも付き、違えば名前の下に出す。
+- **git 実行層**は `log.mailmap` を読み、History の行に `%aN` と `%aE` を使う。`%aN` は、`log.mailmap` が false でも置き換える。詳細は `git check-mailmap` で置き換える。
+- **読み直すとき**: `.mailmap`・設定ファイル・`mailmap.file` の指すファイルが変わったとき。読み直すたびに更新時刻を見る。`mailmap.file` の場所は、設定ファイルが変わったときだけ git に聞く。
+
+### 絵と数式
+
+エンジンは絵を描かない。すべてのファイルの Mermaid・DOT の図、数式、Android の VectorDrawable の絵、SVG のモバイル向けの確認は、絵の手伝い `amonhen-render` が作る（[取り決め](front.md#絵の手伝いamonhen-render)）。
+
+- **エンジンの隣に同梱し**（`bin/amonhen-render-<os>-<cpu>`。`amonhen.daemon.path` でエンジンを指していればその隣）、見せるファイルごとに起動する（`src/daemon/render.ts`）。
+- **Markdown**: エンジンの `markdownBlocks` は読むだけ。拡張が、図のフェンスと式を Webview のテーマの色で手伝いに送り、手伝いが求める DOT の画像と VectorDrawable の資源に、同じコミットから答える。
+- **手伝いがない・失敗したとき**は、コードとテキストのまま。
+- **設定** `amonhen.diagrams.*` と `amonhen.math.*` は、アプリと同じ選択肢と既定。読み込んだ Mermaid のテーマはファイルのパス、OS の時間帯は Webview のもの。変えると、開いているファイルを描き直す。
+- **SVG のモバイル向けの確認**は、元の絵と、選んだ部品での見え方を、画像の差分と同じ欄で比べる。Android と flutter_svg は本物の取り込みを移したもの、iOS と react-native-svg は近似。
+
+### メインビューのページ
+
+- **Range Diff** は、上に比べる範囲（直せる）、左に組の一覧（= ! < >、Changes Only）、右に変わった組の差分の差分か、ほかの組のコミットを出す。開いている間は、サイドバーに行を出す。
+  - ローカルブランチの Compare with Previous Version、パレット、History で選んだ 2 つのコミット、Reflog の行の Compare with Current HEAD から開く。
+  - エンジンでは、コアの `previousVersion` と `rangeDiff` を使う。git 実行層では、ブランチの reflog（`git log -g`）を読み、`git range-diff` を自分で動かす。
+- **Reflog** は、左に HEAD の reflog（コアの `reflog`）、右に選んだ行のコミットを出す。HEAD が動いたら読み直す。
+  - どの ref からも辿れない行には「not on any branch」と付ける。
+  - ボタンと右クリックから、ブランチ・タグを作る、checkout する（detached）、reset する、History で見せる、ID・名前をコピーする。今の範囲になければ、History を All Branches にする（`historyRowOf`）。
+- **Show Daemon**（サイドバーの ⋯ とパレット）は、アプリの Activity の Daemon と同じページ。出している間、`amonhen daemon status` を 2 秒ごとに読む。
+  - daemon が動いているか（pid・版・動いている時間・つながりの数・ソケット）と、Start・Stop。Stop で窓のリポジトリのつながりは切れ、Start でつなぎ直す。
+  - daemon が開いているリポジトリ（SSH の送受信量・つながり・History・監視・検索の索引）と、この窓とのつながり。
+
+### Reset と Checkout
+
+- **Reset Current Branch to Here…**（History のコミットのメニューと Reflog）は、Mixed・Soft・Hard をモーダルで選んでもらい、コアの `reset` を使う。コアは hard の前に作業中の変更を stash に残し、Undo を記録する。
+- **Checkout (Detached)** は、どちらの経路でも動く。
 
 ## 必須要素の実装方針
 
 ### サイドバー
 
-- 独自の View Container に TreeView を置く。項目は Working Copy（worktree が 2 つ以上あれば、その下に worktree）/ History /
-  Conflicts（コンフリクトがある間）/ 途中の merge・rebase / Stashes（stash があるとき）/ Tags / Branches / Remotes /
-  Subtrees（エンジンが `git subtree` を見つけたとき）/ Submodules、続いて Range Diff（開いている間）、Reflog と
-  Repository Settings（エンジンがあるとき）。節はアプリと同じ順で、Stashes は Workspace の行に並べる。
-- 状態変化の検知は `vscode.git` の `onDidChange` に任せ、自前の file watcher は持たない。
+独自の View Container に置いた TreeView。節はアプリと同じ順で、Stashes は Workspace の行に並べる。
+
+1. Working Copy。worktree が 2 つ以上あれば、その下に worktree
+2. History
+3. Conflicts。コンフリクトがある間
+4. 途中の merge・rebase
+5. Stashes。stash があるとき
+6. Tags・Branches・Remotes
+7. Subtrees（エンジンが `git subtree` を見つけたとき）と Submodules
+8. Range Diff。開いている間
+9. Reflog と Repository Settings。エンジンがあるとき
+
+状態変化の検知は `vscode.git` の `onDidChange` に任せ、自前の file watcher は持たない。
 
 ### ドラッグ＆ドロップによる merge / rebase / push
 
-- `TreeDragAndDropController` で実装する。ブランチをブランチにドロップしたら「Merge A into B」「Rebase B onto A」を QuickPick で選ばせる。リモートにドロップしたら push。
-- ドロップ先が現在のブランチでなければ checkout してから実行する。fast-forward で済む場合は checkout せず `update-ref` だけで処理する。
-- 制約: TreeView と Webview の間ではドラッグ＆ドロップできない。History 内の並べ替えは Webview の中で完結させる。
-- コミットグラフが変わる操作の確認（Push・Force Push・Pull・Merge・Rebase・Reset・Cherry-pick・Revert・Fast-Forward、ほかのブランチにないコミットのあるブランチの削除、Undo、パッチをコミットにする取り込み、History の編集の Apply Changes）は、メインビューが開いていれば、その Webview の上に重ねたシートで、アプリと同じ前と後の絵を添えて出す（docs/design.md の「コミットグラフの変化を見せる」）。絵はコアの `movePreview`・`deletePreview`・`mergePreview`・`pickPreview`・`octopusPreview`・`rewritePreview` から拡張が組み（`src/history/drawing.ts`）、Webview は描くだけ。シートにはアプリのシートと同じものも載せる: 取り込み方・Reset の動かし方は選ぶもの（選ぶと絵が替わる）、送る・取り込むコミットの一覧（押すとシートを閉じずに差分を開く）。ネイティブのモーダルには画像を出せず、VSCode のモーダルエディタは拡張から開けないので、メインビュー（またはエンジン）がなければこれまでどおりモーダルか QuickPick で確かめ、Fast-Forward と Apply Changes は確かめない。
-- rebase（ドロップ、またはブランチの右クリックから）と History の編集は、コミットを書き換えるので、いつも先に確かめる（docs/design.md の「書き換える操作と、積み重ねたブランチ」）。共有の daemon では、確認にコアの `rewritePreview` を出す: 一緒に動く・残る積み重ねたブランチとその理由、あとの push に Force Push が要る push 済みのブランチ、コンフリクトの見込み（git 2.40 以降）。メインビューが開いていれば、上と同じくその上に重ねたシートで前と後の絵を添えて出し（`src/ui/rewriteConfirm.ts`）、なければ modal の詳しい欄に出す。積み重ねたブランチに関わり、git が 2.38 以降なら、2 つ目のボタンでその操作だけ `rebase.updateRefs` と逆に動かす・動かさないを選べる（コアの `rebase`・`rewrite` の `updateRefs`）。見通しは今のブランチについてだけで、ほかのブランチの rebase は、代わりに merge したときのコンフリクトの見込み（`predictMerge`。git 2.38 以降、どちらの経路でも）を添えて modal で確かめる。git 実行層では、今のブランチの rebase は見通しなしで確かめる。
-- コマンドパレットの Merge Branches… で、いくつものブランチ・リモートブランチ・タグを `git merge a b c` と同じく 1 つのコミットで今のブランチに merge する（octopus）。1 つ目の QuickPick で一覧の順に選び、2 つ目の QuickPick に、前のものまでの結果に重ねて調べたそれぞれのコンフリクトの見込み（`predictMerge`。git 2.38 以降）を出して、1 つのコミットにまとめる・最後より前でぶつかるものを最後に回す・1 つずつ merge する、から選ばせる。最後より前のものがコンフリクトすると git はコンフリクトを残さずに止まるので、git が断ったら改めて 1 つずつを勧める。1 つずつはコンフリクトで止まり、残りを知らせる。どちらも Undo 1 回で全部戻る。共有の daemon ではコアが記録し（配列を渡す `merge`、`oneByOne`）、git 実行層では拡張が記録する。git 2.37 より前が途中まで合わせた変更を残したときは、`reset --merge` で戻す。
+`TreeDragAndDropController` で実装する。
+
+- **ブランチをブランチにドロップしたら**、「Merge A into B」「Rebase B onto A」を QuickPick で選ばせる。リモートにドロップしたら push。
+- **ドロップ先が今のブランチでなければ**、先に checkout する。fast-forward で済むときは checkout せず、`update-ref` で処理する。
+- **TreeView と Webview の間**では、ドラッグ＆ドロップできない。History 内の並べ替えは、Webview の中で完結させる。
+
+**絵を添えた確認。** コミットグラフが変わる操作は、メインビューの Webview の上に重ねたシートで、アプリと同じ前と後の絵を添えて確かめる（[design.md](design.md#コミットグラフの変化を見せる)）。
+
+- **対象**: Push・Force Push・Pull・Merge・Rebase・Reset・Cherry-pick・Revert・Fast-Forward、ほかのブランチにないコミットのあるブランチの削除、Undo、パッチをコミットにする取り込み、History の編集の Apply Changes。
+- **作り方**: 拡張が、コアの `movePreview`・`deletePreview`・`mergePreview`・`pickPreview`・`octopusPreview`・`rewritePreview` から絵を組む（`src/history/drawing.ts`）。Webview は描くだけ。
+- **シートに載せるほかのもの**: 取り込み方・Reset の動かし方（選ぶと絵が替わる）と、送る・取り込むコミットの一覧（押すと、シートを閉じずに差分を開く）。
+- **メインビューかエンジンがなければ**、モーダルか QuickPick で確かめ、Fast-Forward と Apply Changes は確かめない。ネイティブのモーダルには画像を出せず、VSCode のモーダルエディタは拡張から開けない。
+
+**rebase と History の編集**は、コミットを書き換えるので、いつも先に確かめる（[design.md](design.md#書き換える操作と積み重ねたブランチ)、`src/ui/rewriteConfirm.ts`）。
+
+- **出すもの**は、コアの `rewritePreview`。一緒に動く・残る積み重ねたブランチとその理由、あとの push に Force Push が要るブランチ、コンフリクトの見込み（git 2.40 以降）。シートか、モーダルの詳しい欄に出す。
+- **積み重ねたブランチに関わり**、git が 2.38 以降なら、2 つ目のボタンで、その操作だけ `rebase.updateRefs` と逆にできる（コアの `rebase` と `rewrite` の `updateRefs`）。
+- **ほかのブランチの rebase** は、代わりに merge したときのコンフリクトの見込み（`predictMerge`、git 2.38 以降、どちらの経路でも）を添えて、モーダルで確かめる。
+- **git 実行層**では、今のブランチの rebase は見通しなしで確かめる。
+
+**Merge Branches…**（コマンドパレット）は、いくつものブランチ・リモートブランチ・タグを、`git merge a b c` と同じく 1 つのコミットで merge する（octopus）。
+
+- **QuickPick は 2 つ**。1 つ目で、一覧の順に選ぶ。2 つ目に、前のものまでの結果に重ねて調べた、それぞれのコンフリクトの見込みを出す（`predictMerge`、git 2.38 以降）。
+- **2 つ目で選べるもの**は、1 つのコミットにまとめる、最後より前でぶつかるものを最後に回す、1 つずつ merge する。
+- **最後より前のものがコンフリクトすると**、git はコンフリクトを残さずに止まる。そのときは、改めて 1 つずつを勧める。
+- **1 つずつ**は、コンフリクトで止まり、残りを知らせる。
+- **Undo 1 回で全部戻る**。共有の daemon ではコアが記録し（配列を渡す `merge`、`oneByOne`）、git 実行層では拡張が記録する。git 2.37 より前が途中まで合わせた変更を残したときは、`reset --merge` で戻す。
 
 ### コミットの柔軟な編集
 
-- 共有の daemon では、History の編集はコアの `rewrite` で行う。積み重ねたブランチを動かすときは git の `update-ref` の行を残し、Undo もコアが記録する。この節の残りは git 実行層のこと。
-- reword / squash / fixup / drop / reorder / edit / split はすべて非対話の rebase で実現する。todo はこちらで丸ごと作り（`src/history/rebasePlan.ts`）、`GIT_SEQUENCE_EDITOR="cp <todo>"` で git の todo に上書きする。
-  - メッセージの書き換えは git の `reword`・`squash` そのもので行い、git が開くエディタに `GIT_EDITOR="cp <file>"` でメッセージを書かせる。todo に入るのは 1 つだけで、git がエディタを開くのも 1 回（`squash` では最後の 1 つ）なので、どのコミットのメッセージかをエディタの側で判別しなくて済む。notes は git が設定のとおりに写し（`notes.rewriteRef`・`notes.rewrite.*`）、フックも git と同じく走る（`reword` では pre-commit と commit-msg）。`commit.cleanup` を設定していなければ `commit.cleanup=whitespace` で rebase し、`git commit -F` と同じく `#` で始まる行を残す。
-  - squash は親の `pick` ＋ `squash`、fixup は `fixup` だけ、edit は git の `edit`（Continue のとき、stage した変更はそのコミットに amend され、git がそのコミットの notes を最後のコミットへ写す。`notes.rewriteRef`）。
-  - 編集できるのは HEAD から first-parent で辿り、最初の merge コミットの手前まで。merge をまたぐ rebase は扱わない。
-  - `--autostash` で作業中の変更を退避し、`--no-autosquash` でユーザーの設定に todo を並べ替えさせない。
-- split は git の手順と同じく `edit` で止め、`git reset HEAD^` で変更を作業ツリーに戻す。Working Copy で分割してコミット → Continue の流れ。`edit` から続けるので、git がコミットの notes を新しいコミットの最後に写す（`notes.rewriteRef`）。
-- merge や rebase が止まっている間は、Working Copy の先頭に Continue / Abort を出す。edit や split で止まった操作の Undo の記録は保留しておき（`undo-pending.json`）、終わった時点で確定する。
-- 操作前に `HEAD` と関係する ref を記録し、1 操作単位で Undo できるようにする。
-  - 記録は操作の前後の両方を取り、`<gitDir>/amonhen/undo.json` に最大 50 件残す。Undo するときは今の状態が「操作後」と一致することを確かめ、違えば何もしない。
-  - checkout 中のブランチは `reset`（commit は `--soft`、merge や rebase は `--keep`）で戻し、そうでないブランチは `update-ref` に旧値を条件として渡して戻す。操作の中でブランチを切り替えていたら、元のブランチに戻る。
-  - コンフリクトで止まった操作は記録しない。戻すのは abort の役目。push は Undo の対象にしない。
+共有の daemon では、History の編集はコアの `rewrite` で行う。積み重ねたブランチを動かすときは git の `update-ref` の行を残し、Undo も記録する。この節の残りは git 実行層のこと。
+
+**どれも非対話の rebase で行う**: reword・squash・fixup・drop・並べ替え・edit・split。todo は拡張が丸ごと作り（`src/history/rebasePlan.ts`）、`GIT_SEQUENCE_EDITOR="cp <todo>"` で git のものに上書きする。
+
+- **reword と squash** は git そのもので行う。git が開くエディタに、`GIT_EDITOR="cp <file>"` でメッセージを書かせる。
+  - todo に入るのは 1 つだけで、git がエディタを開くのも 1 回（`squash` では最後の 1 つ）。どのコミットのメッセージかを、エディタの側で判別しなくて済む。
+  - notes は git が設定のとおりに写し（`notes.rewriteRef`・`notes.rewrite.*`）、フックも走る（`reword` では pre-commit と commit-msg）。
+  - `commit.cleanup` を設定していなければ `commit.cleanup=whitespace` で動かし、`#` で始まる行を残す。
+- **squash** は親の `pick` と `squash`、**fixup** は `fixup` だけ。
+- **edit** は git の `edit`。Continue のとき、stage した変更はそのコミットに amend され、git が notes を最後のコミットへ写す。
+- **split** は `edit` で止め、`git reset HEAD^` で変更を作業ツリーに戻す。Working Copy で分割してコミットし、Continue する。
+- **編集できるもの**は、HEAD から first-parent で辿り、最初の merge コミットの手前まで。
+- **`--autostash`** で作業中の変更を退避し、**`--no-autosquash`** で利用者の設定に todo を並べ替えさせない。
+
+merge や rebase が止まっている間は、Working Copy の先頭に Continue と Abort を出す。
+
+**Undo。** 操作の前後の `HEAD` と関係する ref を、`<gitDir>/amonhen/undo.json` に最大 50 件残す。
+
+- **Undo するときは**、今の状態が「操作後」と一致することを確かめ、違えば何もしない。
+- **checkout 中のブランチ**は `reset` で戻す。commit は `--soft`、merge や rebase は `--keep`。操作の中でブランチを切り替えていたら、元のブランチに戻る。
+- **ほかのブランチ**は、`update-ref` に旧値を条件として渡して戻す。
+- **edit や split で止まった操作**の記録は、終わるまで保留しておく（`undo-pending.json`）。
+- **記録しないもの**: コンフリクトで止まった操作（戻すのは abort の役目）と、push。
 
 ### 差分ビューから細かくコミットを作る
 
-- stage はメインビューの Working Copy で行う。差分の行を選び（Shift+クリックで範囲）、または hunk・ファイルのボタンを使う。
-  標準の diff エディタは読むためだけに使う。
-- エンジンがあれば、選んだ行の stage・unstage・破棄は daemon が行う（`stageRows`・`discardRows`）。
-- git 実行層では、index と working tree の行差分を自前で計算し（Myers 法、`src/diff/lineDiff.ts`）、選択範囲の変更だけを
-  当てた新しい index の内容を作って `hash-object -w` → `update-index --cacheinfo` で書き込む。unstage は HEAD との差分で
-  同じことをする。部分パッチを `git apply` に渡す方式より、文脈行や改行の扱いでつまずかない。
+stage はメインビューの Working Copy で行う。差分の行を選ぶ（Shift+クリックで範囲）か、hunk・ファイルのボタンを使う。標準の diff エディタは読むためだけに使う。
+
+- **エンジンがあれば**、選んだ行の stage・unstage・破棄は daemon が行う（`stageRows`・`discardRows`）。
+- **git 実行層では**、拡張が index と作業ツリーの行の差分を計算する（Myers 法、`src/diff/lineDiff.ts`）。
+  - 選んだ変更だけを当てた新しい index の内容を作り、`hash-object -w` → `update-index --cacheinfo` で書き込む。unstage は、HEAD との差分で同じことをする。
+  - 部分パッチを `git apply` に渡すのと違い、文脈の行や改行の扱いでつまずかない。
 
 ### パッチ
 
-- History のコミットのメニューに Save as Patch… と Save Patches from Here to HEAD…（Webview は 1 つずつしか選べない
-  ので、ひと続きはそのコミットから HEAD まで first-parent で辿ったもの）。クイックピックで、1 コミット 1 ファイル・
-  送り状つきの 1 コミット 1 ファイル・1 つの mbox から選ぶ。
-- Apply Patch…（コマンドパレットと、エクスプローラーの .patch・.diff・.mbox・.eml のメニュー）は、パッチの中身と
-  当たるかをモーダルのダイアログで見せる。最初のボタンは git の既定のまま（メールの形は `am.threeWay`、diff は作業
-  ツリー）で、ほかは 3-way merge と、diff なら Apply and Stage。
-- `git am` の途中は、ナビに「Applying patches (1/3)」と止まった理由、Skip、Retry with 3-Way Merge を出す。共有の
-  daemon があればコアの命令を使い、git 実行層では拡張がパッチを読んで（`src/git/patch.ts`。読み方はコアと同じ）
-  git を動かす。
+- **書き出す**: History のコミットのメニューに、Save as Patch… と Save Patches from Here to HEAD…（first-parent で辿る）。クイックピックで、1 コミット 1 ファイル、それに送り状を付けたもの、1 つの mbox から選ぶ。
+- **取り込む**: Apply Patch… は、パッチの中身と当たるかを、モーダルのダイアログで見せる。コマンドパレットと、エクスプローラーの .patch・.diff・.mbox・.eml のメニューにある。
+  - 最初のボタンは git の既定のまま。メールの形は `am.threeWay`、diff は作業ツリー。
+  - ほかは 3-way merge と、diff なら Apply and Stage。
+- **`git am` の途中**は、ナビに「Applying patches (1/3)」と止まった理由、Skip、Retry with 3-Way Merge を出す。
+- **共有の daemon があれば**、コアの命令を使う。git 実行層では、拡張がパッチを読んで（`src/git/patch.ts`。読み方はコアと同じ）git を動かす。
 
 ### コンフリクト解決
 
-- 標準の 3-way マージエディタを流用する。拡張側は、コンフリクト中のファイル一覧、ファイル単位の ours / theirs 採用（`checkout --ours/--theirs`）、merge / rebase 中の表示と continue / abort / skip ボタンを担当する。
-- マージエディタを開く公開 API は無いので、組み込みの Git 拡張も使っている内部コマンド `_open.mergeEditor` に、base・input1・input2（index の stage 1・2・3 を `amonhen:` で返す）と output（実ファイル）を渡して開く。失敗したら、または片側で削除されたコンフリクトなら、ファイルを開いて標準 UI の「Resolve in Merge Editor」と Working Copy の Take Current File・Take Incoming File に任せる。
-- 解決済みにするとき、コンフリクトのマーカーが残っていれば確認する。rebase 中は進み具合（`rebase-merge/msgnum`・`end`）を表示し、Skip もできるようにする。
+標準の 3-way マージエディタを流用する。拡張は、コンフリクト中のファイルの一覧、ファイル単位の ours / theirs の採用（`checkout --ours/--theirs`）、途中の表示と continue・abort・skip を受け持つ。
+
+- **開き方**: 公開 API は無いので、組み込みの Git 拡張と同じく内部コマンド `_open.mergeEditor` を使う。base・input1・input2（index の stage 1・2・3 を `amonhen:` で返す）と、output（実ファイル）を渡す。
+- **失敗したときと、片側で削除されたとき**は、ファイルを開く。あとは標準 UI の「Resolve in Merge Editor」と、Working Copy の Take Current File・Take Incoming File に任せる。
+- **解決済みにするとき**、コンフリクトのマーカーが残っていれば確認する。
+- **rebase 中**は、進み具合（`rebase-merge/msgnum`・`end`）を出し、Skip もできる。
 
 ## UI を 1 つの Webview にまとめる
 
-ステップ 1〜5 では、Working Copy をサイドバーの TreeView と標準 diff エディタで、History をエディタ領域の Webview で作った。表現がまったく違う部品に分かれているため、Working Copy と History を同じ画面の中で切り替える操作感にならなかった。そこで UI 層を作り直し、エディタ領域の 1 つの Webview（メインビュー）にまとめる。git 実行層・状態管理層・Undo・rebase の仕組みはそのまま使う。
+中身は、エディタ領域の 1 つの Webview（メインビュー）に置く。ナビはサイドバーの TreeView。サイドバーは「選ぶ」、メインビューは「見る・操作する」ところ。
 
-- メインビューは左にナビ（Working Copy / History / Branches / Remotes / Tags / Stashes）、右に内容を出す。切り替えは Webview の中だけで行い、拡張ホストとの往復を待たない。
-- 差分は Webview の中に描き、単語単位の差分の強調と、hunk・行の選択による stage / unstage を持たせる。エンジンがあれば、差分と Blame にコアの tree-sitter による構文の色を付ける（`diffSyntax`・`textSyntax`。差分を出したあとに頼む）。git 実行層では付かない。差分の計算と index への書き込みは拡張ホスト側（`src/diff/lineDiff.ts`）で行う。
-- コミット欄は複数行のメッセージと amend を扱う。
-- History の詳細にも同じ差分の部品を使い、変更ファイルの差分をスクロールで続けて見られるようにする。
-- ブランチのドラッグ＆ドロップ（merge / rebase / push）はナビの中で行う。
-- コンフリクトの解決は、引き続き標準の 3-way マージエディタを開く。
-- Remote-SSH では postMessage が SSH を通るので、差分はファイル単位で求められたときに送り、大きなファイルは分割する。
-- その後、ナビ（Working Copy / History の入口、途中の merge / rebase、ブランチ類）はサイドバーの TreeView に移した（ステップ 11）。メインビューは中身だけを広く使い、サイドバーとの役割を「選ぶ」と「見る・操作する」に分ける。サイドバーは TreeView なので、テーマや操作がほかのサイドバーと揃い、ドラッグ＆ドロップと右クリックのメニューも標準の仕組みで扱える。
-- stage の手段はメインビューに一本化し、標準の diff エディタから行単位で stage する経路はなくした。アクティビティバーのアイコンでサイドバーが表示されたら、メインビューも開く。
+**ここまでの経緯。** ステップ 1〜5 では、Working Copy をサイドバーの TreeView と標準の diff エディタで、History を Webview で作った。見た目のまったく違う部品に分かれ、切り替えても同じ画面の中という感じがしなかった。そこで UI 層を 1 つの Webview に作り直し、ナビもその左に置いた。ステップ 11 で、ナビを TreeView に移した。
+
+- テーマや操作が、ほかのサイドバーと揃う
+- ドラッグ＆ドロップと右クリックのメニューが、標準の仕組みで扱える
+- メインビューの幅を、中身だけに使える
+
+**メインビューでは:**
+
+- **切り替え**は Webview の中だけで行い、拡張ホストを待たない。アクティビティバーのアイコンでサイドバーを出すと、メインビューも開く。
+- **差分**は Webview の中に描き、単語単位で強調し、hunk・行を選んで stage できる。History の詳細も同じ部品なので、コミットのすべてのファイルをスクロールで読める。
+- **構文の色**は、差分と Blame に、コアの tree-sitter で付ける（`diffSyntax`・`textSyntax`）。差分を出したあとに頼む。git 実行層では付かない。
+- **コミット欄**は、複数行のメッセージと amend を扱う。
+- **stage はここだけ**。標準の diff エディタから行単位で stage する経路は、なくした。
+- **コンフリクトの解決**は、標準の 3-way マージエディタで行う。
+- **拡張ホストの側**で、差分の計算と index への書き込みを行う。Remote-SSH では postMessage が SSH を通るので、差分は求められたときにファイル単位で送り、大きなファイルは分ける。
 
 ## 速度対策
 
-git 実行層では、小さな git コマンドの所要時間は、ほぼプロセス起動のコスト（macOS で 1 回 約 6 ms）。常駐 `cat-file` への問い合わせは 約 0.08 ms。言語より「spawn の回数」と「更新範囲」が効くので、以下を徹底する。
+git 実行層では、小さな git コマンドの時間は、ほぼプロセスの起動だけ（macOS で約 6 ms）。常駐の `cat-file` への問い合わせは約 0.08 ms。そのため、言語より spawn の回数と更新の範囲が効く。エンジンがあれば、History と差分は、git を起動せずに daemon からレコードで受け取る。
 
-- `git cat-file --batch` を常駐させ、オブジェクト取得のたびに spawn しない（`--batch-command` は git 2.36 からで、サポートする最低の版より新しい）。cat-file は index を最初の 1 回しか読まないので、`:path` を問い合わせる前に index の更新時刻を確かめ、変わっていれば起動し直す。
-- ref・config・stash の変化は `.git` 内のファイル（`HEAD`、`refs/` 以下のディレクトリ、`packed-refs`、`reftable/tables.list`、`config`、`logs/refs/stash`）の更新時刻で検知し、spawn しない。git は ref を lock ファイルの rename で更新するので、ディレクトリの更新時刻で足りる。
-- 変化があった部分だけ取り直す。ref は ahead/behind も含めて `for-each-ref` 1 回で取る。worktree の変化は検知できないので status は毎回取る。独立したコマンドは並列で実行する。
-- Tags / Submodules は展開されるまで取得しない。Stashes は stash があるときだけ出すので、stash の一覧は先に読む（`git stash list` は軽い）。TreeView は前回との差分を取り、変わったノードだけ更新する。
-- stage / unstage などは先に UI へ反映し、git の結果で確定させる（楽観的更新）。
-- esbuild で 1 ファイルに bundle し、実行時の依存パッケージは持たない。Webview は React を使わず、仮想スクロールとグラフの canvas 描画で軽くする。
-- git コマンドと再描画の所要時間を Output に記録し、「通常のリポジトリでサイドバーの更新は 30 ms 以内」を目安に計測しながら作る。
-- git 実行層はインターフェースで切り離してあり、エンジンがあれば Rust（gix）のエンジンが代わる（「エンジン（共有の
-  daemon）」を参照）。History と差分は、git を起動せずに daemon からレコードで受け取る。
-- status は `git status --porcelain=v2 -z` で取得する。大きなリポジトリでは `core.untrackedCache` と fsmonitor の有効化を案内する。
-- 読み取り系コマンドには `--no-optional-locks` を付け、ユーザー自身の git 操作とロックを奪い合わない。
-- log は 200 件程度ずつ取得する。グラフのレーン計算は拡張ホスト側で少しずつ進め、Webview には最小限の配列だけ送る。Webview 側は仮想スクロールで描画する。
-- グラフのレーンは Webview がアプリと同じ決め方（`crates/core/src/lanes.rs`）で並べる。見えている範囲に点があるレーンは広く、線だけのレーンは細い束に詰め、列は 120px までに収めるので、文字が一覧の外に押し出されない。
-- `git commit-graph write --reachable` の実行を案内すると、グラフ表示と ancestry 判定が速くなる。
-- Remote-SSH では postMessage が SSH を経由するため、大きな差分やログは分割して送る。
+目安は、ふつうのリポジトリでサイドバーの更新を 30 ms 以内。git コマンドと再描画の時間は、Output に記録する。
+
+**spawn を減らす:**
+
+- **`git cat-file --batch` を常駐させる**。`--batch-command` は git 2.36 からで、サポートする最低の版より新しい。cat-file は index を 1 回しか読まないので、`:path` を問い合わせる前に index の更新時刻を確かめ、変わっていれば起動し直す。
+- **ref・config・stash の変化**は、`.git` の中の更新時刻で検知し、spawn しない。git は ref を lock ファイルの rename で更新するので、ディレクトリの更新時刻で足りる。
+  - `HEAD`、`refs/` 以下のディレクトリ、`packed-refs`、`reftable/tables.list`、`config`、`logs/refs/stash`
+- **ref** は、ahead/behind も含めて `for-each-ref` 1 回で取る。
+
+**要るものだけを取る:**
+
+- **変わった部分だけ取り直す**。作業ツリーの変化は検知できないので、status は毎回取る。独立したコマンドは並列で動かす。
+- **Tags と Submodules** は、展開されるまで取らない。Stashes は stash があるときだけ出すので、stash の一覧は先に読む。
+- **TreeView** は、変わったノードだけを更新する。
+- **log** は 200 件ほどずつ取る。レーンの計算は拡張ホストで少しずつ進め、最小限の配列だけを送る。
+
+**git のオプション:**
+
+- **status** は `git status --porcelain=v2 -z`。大きなリポジトリでは、`core.untrackedCache` と fsmonitor を勧める。
+- **読み取りのコマンド**には `--no-optional-locks` を付け、利用者の git とロックを奪い合わない。
+- **`git commit-graph write --reachable`** を勧める。グラフの表示と ancestry の判定が速くなる。
+
+**Webview:**
+
+- **stage などの操作**は、先に UI へ反映し、git の結果で確定させる（楽観的更新）。
+- **軽くする**: esbuild で 1 ファイルにまとめ、実行時の依存パッケージも React も使わない。仮想スクロールを使い、グラフは canvas に描く。
+- **グラフのレーン**は、アプリと同じ決め方で並べる（`crates/core/src/lanes.rs`）。見えている範囲に点があるレーンは広く、線だけのレーンは細い束に詰める。列は 120px までなので、文字が一覧の外に押し出されない。
+- **Remote-SSH** では、大きな差分やログを分けて送る。
 
 ## 配布
 
-- 正式版: ルートの `.github/workflows/vscode-release.yml`。`vscode-v*` タグ（アプリ・エンジンは `v*`）の push で、
-  エンジン（Windows も）を作り、macOS のものは Developer ID で署名して公証に出し、`scripts/bundle-engine.sh` で同梱して `vsce package`、ビルドの由来の証明を付けて
-  Release を作る。
-- snapshot: ルートの `.github/workflows/ci.yml` の snapshot のジョブ。main の先頭の CI が通るたびに、`scripts/snapshot-version.mjs` が
-  `<次の patch>-snapshot.<前回リリースからの apps/vscode のコミット数>+<sha>` を作り、エンジンを同梱した `.vsix` を
-  アプリ・エンジンと同じ `snapshot` という pre-release に載せる。SemVer の比較では正式版より古いので、正式版を入れると
-  上書きされる。
-- 各マシンへの導入・更新: `.vsix` を取ってきて `code --install-extension`、またはルートの `scripts/install-vscode.sh [stable|snapshot]`
-  （Releases の API から `curl` で `.vsix` を探して取る → `code --install-extension --force`。`curl … | sh` でも動く）。
+- **正式版**（ルートの `.github/workflows/vscode-release.yml`）: `vscode-v*` タグの push で動く。アプリ・エンジンのタグは `v*`。
+  - エンジンを Windows も含めて作り、macOS のものは Developer ID で署名して公証に出す。
+  - `scripts/bundle-engine.sh` で同梱して `vsce package` を動かし、ビルドの由来の証明を付けて、Release を作る。
+- **snapshot**（ルートの `.github/workflows/ci.yml` の snapshot のジョブ）: main の先頭の CI が通るたびに作り、アプリ・エンジンと同じ `snapshot` という pre-release に載せる。
+  - 版は `scripts/snapshot-version.mjs` が作る `<次の patch>-snapshot.<前回リリースからの apps/vscode のコミット数>+<sha>`。SemVer では正式版より古いので、正式版を入れると上書きされる。
+- **導入と更新**: `.vsix` を取ってきて `code --install-extension` を動かす。またはルートの `scripts/install-vscode.sh [stable|snapshot]` が、`curl` で探して `--force` で入れる。`curl … | sh` でも動く。
 
 ## 実装順序
 

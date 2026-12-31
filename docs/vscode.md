@@ -49,175 +49,221 @@ are sent in chunks.
 
 ## Engine (shared daemon)
 
-The default path. `src/daemon/` finds the bundled engine for the host (`bin/amonhen-<os>-<cpu>`), installs it with
-`amonhen install`, and talks to the shared daemon (`amonhen --serve`; a Unix domain socket, or a named pipe on Windows)
-through the front API: commands and answers in JSON, large data (History rows, graph, diffs) as records. The protocol
-is in [front.md](front.md), and why it connects this way in
-[the journal](journal/2026-10-17-vscode-front-api.md).
+The default path. `src/daemon/` finds the bundled engine for the host (`bin/amonhen-<os>-<cpu>`), installs it with `amonhen install`, and talks to the shared daemon (`amonhen --serve`) through the front API. The protocol is in [front.md](front.md), and why it connects this way in [the journal](journal/2026-10-17-vscode-front-api.md).
 
-- History, diffs, the Working Copy and writes go through the daemon. The daemon keeps the History, the search index and
-  SSH connections, and shares them with the app and the CLI.
-- Knowing the History's row count, the webview asks only for the rows coming into view (`historyRows` by 200), so it
-  can jump to a match far down without loading what lies before it. History search is the core's (`historySearch`,
-  the app's syntax) and exists only on this path. A `contents:` search polls `historySearchPartial` every 300 ms to
-  color the matches found so far, and in a partial clone asks first with the count from `historyContentsToFetch`
-  (over the limit, it asks to narrow the search). Matching Only swaps in the core's History of the matches
-  (`historyMatching`), keeping the selected commit.
-- The Undo log is the same file in the same format as the core's (`<git dir>/amonhen/undo.json`). `delegation.ts` keeps
-  operations the core already records from being recorded again by the extension. Both replace the file as a whole and
-  treat it the same way when it can't be read or is broken (`docs/ux.md`).
-- Without a matching engine, or with `amonhen.daemon.enabled` off, everything runs on the extension's own git execution
-  layer. The sections below on spawning git, `cat-file`, rebase plans and line-level staging describe that path; the
-  engine does the same work in Rust.
-- People are shown by their mailmap names on both paths. The engine maps them in the core (the details also carry the
-  recorded name and email, shown under the name when they differ). The git execution layer reads `log.mailmap` and
-  takes `%aN`/`%aE` for History rows (`%aN` maps even when `log.mailmap` is false), and maps the details with
-  `git check-mailmap`. When `.mailmap`, a config file or the file `mailmap.file` names changes (their modification
-  times, read on each refresh; where `mailmap.file` points is asked of git only after a config file changes), History
-  and the details it keeps are read again.
-- Range Diff (Compare with Previous Version on a local branch, Range Diff in the palette, two commits selected in
-  History, and Compare with Current HEAD on a Reflog row) is a page of the main view, as in the app: the ranges on
-  top (editable), the pairs (= ! < >, Changes Only) on the left, and on the right the diff of diffs of a changed pair
-  or the commit of any other pair in the details pane. A Range Diff row shows in the sidebar while it is open. The
-  engine runs the core's `previousVersion` and `rangeDiff`; the git execution layer reads the branch's reflog
-  (`git log -g`) and runs `git range-diff` itself.
-- Features that came after the engine are built on the engine only (the core's commands through `run`); without it
-  their sidebar rows and commands are hidden (the `amonhen.engine` context key).
-- The engine draws nothing: All Files' Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG
-  mobile check come from the drawing helper `amonhen-render`, bundled next to the engine
-  (`bin/amonhen-render-<os>-<cpu>`, or next to `amonhen.daemon.path`'s engine) and started for each file shown
-  (`src/daemon/render.ts`; the protocol is in [front.md](front.md#the-drawing-helper-amonhen-render)). The engine's
-  `markdownBlocks` only parses the Markdown; the extension sends its diagram fences and formulas to the helper with
-  the webview's theme colors and answers the helper's requests for DOT images and VectorDrawable resources from the
-  same commit. Without the helper, or when it fails, they stay as code and text. The diagram colors, the gantt time
-  zone and the math size and time limit are the settings `amonhen.diagrams.*` and `amonhen.math.*` (the app's
-  Settings > Theme > Diagrams and Math, with the same choices and defaults; an imported Mermaid theme is a file path,
-  and the system time zone is the webview's); changing them redraws the open file. The SVG mobile check compares the
-  original with the chosen renderer's picture (Android and flutter_svg ported importers, iOS and react-native-svg
-  approximations) in the same comparison as image diffs.
-- Reflog, a sidebar row below the sections, opens a page of the main view with HEAD's reflog (the core's `reflog`) on the left
-  and the selected entry's commit on the right, in the same details pane as History. Entries no ref reaches are marked
-  "not on any branch". Its buttons and context menu create a branch or tag there, check it out (detached), reset to
-  it, show it in History (switching to All Branches when the current scope lacks it, `historyRowOf`) and copy its ID
-  or name. It reloads when HEAD moves.
-- Show Daemon (the sidebar's ⋯ and the command palette) opens a page of the main view like the app's Activity > Daemon:
-  whether the shared daemon is running (pid, version, uptime, connections, socket) with Start or Stop, the
-  repositories it has open (SSH traffic, connections, History, watching, search index) and this window's
-  connections to it. It reads `amonhen daemon status` every 2 seconds while shown. Stop disconnects the window's
-  repositories, and Start connects them again, as the app's Reconnect does.
-- Reset Current Branch to Here… (History's commit menu and Reflog) asks Mixed, Soft or Hard in a modal and runs the
-  core's `reset`, which stashes uncommitted changes before a hard reset and records the Undo. Checkout (Detached)
-  works on both paths.
+- **What goes through it**: History, diffs, the Working Copy and writes. The daemon keeps the History, the search index and SSH connections, and shares them with the app and the CLI.
+- **Without it**, everything runs on the extension's own git execution layer. This is when there is no matching engine, or `amonhen.daemon.enabled` is off. The parts below on spawning git, `cat-file`, rebase plans and line-level staging describe that path.
+- **Features that came after the engine** are built on it only, with the core's commands through `run`. Without it, their sidebar rows and commands are hidden (the `amonhen.engine` context key).
+
+### History and its search
+
+- **Rows**: the row count is known, so the webview asks only for the rows coming into view (`historyRows` by 200). It can jump to a match far down without loading what lies before it.
+- **Search** is the core's, with the app's syntax (`historySearch`), and exists only on this path.
+  - A `contents:` search polls `historySearchPartial` every 300 ms to color the matches found so far.
+  - In a partial clone it asks first, with the count from `historyContentsToFetch`. Over the limit, it asks to narrow the search.
+- **Matching Only** swaps in the core's History of the matches (`historyMatching`), keeping the selected commit.
+
+### Undo
+
+The log is the same file in the same format as the core's (`<git dir>/amonhen/undo.json`). Both replace it as a whole, and treat it the same way when it can't be read or is broken (`docs/ux.md`). `delegation.ts` keeps operations the core already records from being recorded again.
+
+### Names from the mailmap
+
+People are shown by their mailmap names on both paths.
+
+- **The engine** maps them in the core. The details also carry the recorded name and email, shown under the name when they differ.
+- **The git execution layer** reads `log.mailmap`, and takes `%aN` and `%aE` for History rows, as `%aN` maps even when `log.mailmap` is false. It maps the details with `git check-mailmap`.
+- **When they are read again**: when `.mailmap`, a config file or the file `mailmap.file` names changes. Their modification times are read on each refresh. git is asked where `mailmap.file` points only after a config file changes.
+
+### Pictures and formulas
+
+The engine draws nothing. All Files' Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG mobile check come from the drawing helper `amonhen-render` ([its protocol](front.md#the-drawing-helper-amonhen-render)).
+
+- **It is bundled next to the engine** (`bin/amonhen-render-<os>-<cpu>`, or next to `amonhen.daemon.path`'s engine), and started for each file shown (`src/daemon/render.ts`).
+- **Markdown**: the engine's `markdownBlocks` only parses it. The extension sends the diagram fences and formulas to the helper with the webview's theme colors, and answers its requests for DOT images and VectorDrawable resources from the same commit.
+- **Without the helper**, or when it fails, they stay as code and text.
+- **The settings** `amonhen.diagrams.*` and `amonhen.math.*` have the same choices and defaults as the app's. An imported Mermaid theme is a file path, and the system time zone is the webview's. Changing them redraws the open file.
+- **The SVG mobile check** compares the original with the chosen renderer's picture, in the same comparison as image diffs. Android and flutter_svg are ported importers, and iOS and react-native-svg approximations.
+
+### Pages of the main view
+
+- **Range Diff** has the ranges on top (editable), the pairs (= ! < >, Changes Only) on the left, and on the right the diff of diffs of a changed pair, or the commit of any other. The sidebar has a row for it while it is open.
+  - It opens from Compare with Previous Version on a local branch, the palette, two commits selected in History, and Compare with Current HEAD on a Reflog row.
+  - The engine runs the core's `previousVersion` and `rangeDiff`. The git execution layer reads the branch's reflog (`git log -g`) and runs `git range-diff` itself.
+- **Reflog** has HEAD's reflog (the core's `reflog`) on the left, and the selected entry's commit on the right. It reloads when HEAD moves.
+  - Entries no ref reaches are marked "not on any branch".
+  - Its buttons and context menu create a branch or tag there, check it out (detached), reset to it, show it in History, and copy its ID or name. Show in History switches to All Branches when the current scope lacks it (`historyRowOf`).
+- **Show Daemon** (the sidebar's ⋯ and the palette) is like the app's Activity > Daemon. It reads `amonhen daemon status` every 2 seconds while shown.
+  - Whether the daemon is running (pid, version, uptime, connections, socket), with Start or Stop. Stop disconnects the window's repositories, and Start connects them again.
+  - The repositories it has open (SSH traffic, connections, History, watching, search index), and this window's connections to it.
+
+### Reset and Checkout
+
+- **Reset Current Branch to Here…** (History's commit menu and Reflog) asks Mixed, Soft or Hard in a modal, and runs the core's `reset`. The core stashes uncommitted changes before a hard reset, and records the Undo.
+- **Checkout (Detached)** works on both paths.
 
 ## Implementation approach for the required features
 
 ### Sidebar
 
-- Put a TreeView in a custom View Container. The items are Working Copy (with the worktrees under it when there are
-  two or more) / History / Conflicts (while there are conflicts) / the merge or rebase in progress / Stashes (when there
-  are stashes) / Tags / Branches / Remotes / Subtrees (when the engine finds `git subtree`) / Submodules, then Range Diff
-  (while it is open), Reflog and Repository Settings (with the engine). The sections follow the apps' order, with
-  Stashes among the Workspace rows.
-- Leave detection of state changes to `vscode.git`'s `onDidChange`, and do not keep our own file watcher.
+A TreeView in a custom View Container. The sections follow the apps' order, with Stashes among the Workspace rows:
+
+1. Working Copy, with the worktrees under it when there are two or more
+2. History
+3. Conflicts, while there are conflicts
+4. The merge or rebase in progress
+5. Stashes, when there are stashes
+6. Tags, Branches and Remotes
+7. Subtrees, when the engine finds `git subtree`, and Submodules
+8. Range Diff, while it is open
+9. Reflog and Repository Settings, with the engine
+
+Detecting state changes is left to `vscode.git`'s `onDidChange`. The extension keeps no file watcher of its own.
 
 ### Merge / rebase / push by drag and drop
 
-- Implemented with `TreeDragAndDropController`. When a branch is dropped onto a branch, the user picks "Merge A into B" or "Rebase B onto A" in a QuickPick. Dropping onto a remote pushes.
-- If the drop target is not the current branch, check it out before running. If a fast-forward is enough, handle it with just `update-ref`, without a checkout.
-- Constraint: drag and drop does not work between a TreeView and a Webview. Reordering within the History is done entirely inside the Webview.
-- Confirmations that change the commit graph (Push, Force Push, Pull, Merge, Rebase, Reset, Cherry-pick, Revert, Fast-Forward, deleting a branch with commits no other branch has, Undo, applying patches as commits, and Apply Changes of a History edit) appear, while the main view is open, as a sheet over its Webview with the app's before-and-after drawing (docs/design.md, "Previewing graph changes"). The extension builds the drawing from the core's `movePreview`, `deletePreview`, `mergePreview`, `pickPreview`, `octopusPreview` and `rewritePreview` (`src/history/drawing.ts`), and the Webview only renders it. The sheet also holds what the app's sheet does: the way to integrate or reset as a choice (the drawing follows it), and the commits to send or pull, whose diff opens without closing it. Native modals can't show images and the extension can't open VSCode's modal editor, so without the main view (or the engine) these ask as before, in a modal or QuickPick, and Fast-Forward and Apply Changes don't ask.
-- A rebase (dropped, or from a branch's context menu) and every History edit are confirmed first, since they rewrite commits (docs/design.md, "Rewriting operations and stacked branches"). Through the shared daemon the confirmation shows the core's `rewritePreview`: the stacked branches that move or stay and why, the pushed branches that will need Force Push, and the conflicts expected (git 2.40 or newer). While the main view is open it is a sheet over it with the before-and-after drawing, as above (`src/ui/rewriteConfirm.ts`); otherwise the preview goes in a modal's detail. When a stacked branch is affected and git is 2.38 or newer, a second button moves or keeps them this once, against `rebase.updateRefs` (`updateRefs` on the core's `rebase` and `rewrite`). The preview is for the current branch; rebasing another branch confirms in a modal with the conflicts expected if it were merged instead (`predictMerge`, git 2.38 or newer, on both paths), and on the git execution layer the current branch's rebase confirms without a preview.
-- Merge Branches… in the Command Palette merges several branches, remote branches or tags into the current branch in one commit, as `git merge a b c` does (an octopus merge). They are picked in one QuickPick, in list order; a second QuickPick shows the conflicts expected for each, checked on top of the ones before (`predictMerge`; git 2.38 or newer), and offers to merge them in one commit, to put the one that conflicts before the last last, or to merge them one by one. git stops without recording conflicts when one before the last conflicts, so when it gives up the extension offers one by one again. One by one stops at a conflict and names the rest. Either way one Undo puts everything back: through the shared daemon the core records it (`merge` with an array, `oneByOne`); on the git execution layer the extension does, and puts the worktree back with `reset --merge` when git older than 2.37 leaves the part merged so far.
+`TreeDragAndDropController` handles them.
+
+- **A branch dropped onto a branch** asks "Merge A into B" or "Rebase B onto A" in a QuickPick. Dropping onto a remote pushes.
+- **When the drop target is not the current branch**, it is checked out first. A fast-forward needs no checkout, and is done with `update-ref`.
+- **Between a TreeView and a Webview**, drag and drop does not work. So reordering in History is done entirely inside the Webview.
+
+**Confirmations with a drawing.** Operations that change the commit graph are confirmed in a sheet over the main view's Webview, with the app's before-and-after drawing ([design.md](design.md#previewing-graph-changes)).
+
+- **Which**: Push, Force Push, Pull, Merge, Rebase, Reset, Cherry-pick, Revert, Fast-Forward, deleting a branch with commits no other branch has, Undo, applying patches as commits, and Apply Changes of a History edit.
+- **How**: the extension builds the drawing from the core's `movePreview`, `deletePreview`, `mergePreview`, `pickPreview`, `octopusPreview` and `rewritePreview` (`src/history/drawing.ts`). The Webview only renders it.
+- **What else is in the sheet**: the way to integrate or reset, which the drawing follows, and the commits to send or pull, whose diff opens without closing it.
+- **Without the main view or the engine**, they ask in a modal or QuickPick, and Fast-Forward and Apply Changes don't ask. Native modals can't show images, and an extension can't open VSCode's modal editor.
+
+**Rebase and History edits** are always confirmed first, since they rewrite commits ([design.md](design.md#rewriting-operations-and-stacked-branches), `src/ui/rewriteConfirm.ts`).
+
+- **What it shows** is the core's `rewritePreview`: the stacked branches that move or stay and why, the pushed branches that will need Force Push, and the conflicts expected (git 2.40 or newer). It is in the sheet, or in a modal's detail.
+- **When a stacked branch is affected** and git is 2.38 or newer, a second button moves or keeps them this once, against `rebase.updateRefs` (`updateRefs` on the core's `rebase` and `rewrite`).
+- **Rebasing another branch** confirms in a modal, with the conflicts expected if it were merged instead (`predictMerge`, git 2.38 or newer, on both paths).
+- **On the git execution layer**, the current branch's rebase confirms without a preview.
+
+**Merge Branches…** in the Command Palette merges several branches, remote branches or tags in one commit, as `git merge a b c` does (an octopus merge).
+
+- **Two QuickPicks**: the first picks them, in list order. The second shows the conflicts expected for each, checked on top of the ones before (`predictMerge`, git 2.38 or newer).
+- **The second offers** to merge them in one commit, to put the one that conflicts before the last last, or to merge them one by one.
+- **When one before the last conflicts**, git stops without recording conflicts. So the extension then offers one by one again.
+- **One by one** stops at a conflict, and names the rest.
+- **One Undo puts everything back.** Through the shared daemon the core records it (`merge` with an array, `oneByOne`). On the git execution layer the extension does. When git older than 2.37 leaves the part merged so far, it puts the worktree back with `reset --merge`.
 
 ### Flexible commit editing
 
-- Through the shared daemon, History edits are done by the core's `rewrite`, which keeps git's `update-ref` lines when the stacked branches move and records the Undo. The rest of this section is the git execution layer.
-- reword / squash / fixup / drop / reorder / edit / split are all done with a non-interactive rebase. We build the whole todo ourselves (`src/history/rebasePlan.ts`) and overwrite git's todo with it via `GIT_SEQUENCE_EDITOR="cp <todo>"`.
-  - Messages are rewritten with git's own `reword` and `squash`: `GIT_EDITOR="cp <file>"` has the editor git opens copy the message in. A todo has at most one of them, and git opens the editor once (for `squash`, at the last one), so the editor needs no way to tell which commit it is for. git then copies notes as its settings say (`notes.rewriteRef`, `notes.rewrite.*`), and runs the hooks git runs for them (pre-commit and commit-msg for `reword`). Unless `commit.cleanup` is set, the rebase runs with `commit.cleanup=whitespace` so lines starting with `#` are kept, as with `git commit -F`.
-  - squash is `pick` of the parent + `squash`, fixup is just `fixup`, and edit is git's `edit`: on Continue, staged changes are amended into the commit, and git copies its notes to the last commit (`notes.rewriteRef`).
-  - Only commits reachable from HEAD by first-parent, up to just before the first merge commit, can be edited. Rebases that cross merges are not handled.
-  - `--autostash` stashes working changes, and `--no-autosquash` keeps the user's settings from reordering the todo.
-- split follows git's own steps: it stops at `edit`, then `git reset HEAD^` puts the changes back into the working tree; the flow is to split and commit in the Working Copy, then Continue. Continuing from `edit` lets git copy the commit's notes to the last of the new commits (`notes.rewriteRef`).
-- While a merge or rebase is stopped, Continue / Abort are shown at the top of the Working Copy. The Undo record of an operation stopped by edit or split is held pending (`undo-pending.json`) and finalized when it finishes.
-- Record `HEAD` and the related refs before an operation, so that each operation can be undone as a unit.
-  - Records are taken both before and after the operation, and up to 50 are kept in `<gitDir>/amonhen/undo.json`. On Undo, check that the current state matches "after the operation", and do nothing if it differs.
-  - The checked-out branch is restored with `reset` (`--soft` for a commit, `--keep` for a merge or rebase), and other branches are restored with `update-ref`, passing the old value as a condition. If the operation switched branches, it returns to the original branch.
-  - Operations stopped by a conflict are not recorded; reverting them is abort's job. push is not undoable.
+Through the shared daemon, the core's `rewrite` does History edits. It keeps git's `update-ref` lines when the stacked branches move, and records the Undo. The rest of this section is the git execution layer.
+
+**A non-interactive rebase does them all**: reword, squash, fixup, drop, reorder, edit and split. The extension builds the whole todo (`src/history/rebasePlan.ts`), and overwrites git's with `GIT_SEQUENCE_EDITOR="cp <todo>"`.
+
+- **reword and squash** are git's own. `GIT_EDITOR="cp <file>"` has the editor git opens copy the message in.
+  - A todo has at most one of them, and git opens the editor once (for `squash`, at the last one). So the editor needn't tell which commit it is for.
+  - git copies notes as its settings say (`notes.rewriteRef`, `notes.rewrite.*`), and runs its hooks (pre-commit and commit-msg for `reword`).
+  - Unless `commit.cleanup` is set, it runs with `commit.cleanup=whitespace`, so lines starting with `#` are kept.
+- **squash** is `pick` of the parent and `squash`, and **fixup** just `fixup`.
+- **edit** is git's `edit`. On Continue, staged changes are amended into the commit, and git copies its notes to the last commit.
+- **split** stops at `edit`, and `git reset HEAD^` puts the changes back into the working tree. The user splits and commits in the Working Copy, then continues.
+- **What can be edited**: commits reachable from HEAD by first-parent, up to just before the first merge commit.
+- **`--autostash`** stashes working changes, and **`--no-autosquash`** keeps the user's settings from reordering the todo.
+
+While a merge or rebase is stopped, Continue and Abort are at the top of the Working Copy.
+
+**Undo.** `HEAD` and the related refs are recorded before and after each operation, up to 50 of them, in `<gitDir>/amonhen/undo.json`.
+
+- **Undo checks** that the current state matches "after the operation", and does nothing if it differs.
+- **The checked-out branch** is restored with `reset`: `--soft` for a commit, `--keep` for a merge or rebase. If the operation switched branches, it returns to the original one.
+- **Other branches** are restored with `update-ref`, with the old value as a condition.
+- **An operation stopped by edit or split** has its record held (`undo-pending.json`) until it finishes.
+- **Not recorded**: operations stopped by a conflict, which abort reverts, and push.
 
 ### Building commits finely from the diff view
 
-- Staging happens in the Working Copy of the main view: select diff lines (Shift+click for a range) or use the hunk and
-  file buttons. The standard diff editor is only for reading.
-- With the engine, the daemon stages, unstages and discards the selected rows (`stageRows` / `discardRows`).
-- On the git execution layer, the extension computes the line diff between the index and the working tree itself
-  (Myers' algorithm, `src/diff/lineDiff.ts`), builds new index content with only the selected changes applied, and
-  writes it with `hash-object -w` → `update-index --cacheinfo`. Unstaging does the same with the diff against HEAD.
-  Compared with passing a partial patch to `git apply`, this does not stumble over context lines or line endings.
+Staging happens in the Working Copy of the main view: select diff lines (Shift+click for a range), or use the hunk and file buttons. The standard diff editor is only for reading.
+
+- **With the engine**, the daemon stages, unstages and discards the selected rows (`stageRows`, `discardRows`).
+- **On the git execution layer**, the extension computes the line diff between the index and the working tree (Myers' algorithm, `src/diff/lineDiff.ts`).
+  - It builds new index content with only the selected changes applied, and writes it with `hash-object -w` → `update-index --cacheinfo`. Unstaging does the same with the diff against HEAD.
+  - Unlike passing a partial patch to `git apply`, this does not stumble over context lines or line endings.
 
 ### Patches
 
-- History's commit menu has Save as Patch… and Save Patches from Here to HEAD… (the webview selects one commit at a
-  time, so a series is the commits from that one up to HEAD along first parents). A quick pick chooses one file per
-  commit, the same with a cover letter, or one mbox.
-- Apply Patch… (Command Palette, and the Explorer's menu on .patch, .diff, .mbox and .eml files) shows the patches and
-  whether they apply in a modal dialog. Its first button keeps git's defaults (`am.threeWay` for mail, the working
-  tree for a diff); the others are 3-way merge and, for a diff, Apply and Stage.
-- A `git am` in progress shows "Applying patches (1/3)" in the nav with why it stopped, Skip, and Retry with 3-Way
-  Merge. Through the shared daemon these are the core's commands; on the git execution layer the extension reads the
-  patch itself (`src/git/patch.ts`, the same reading as the core's) and runs git.
+- **Saving**: History's commit menu has Save as Patch… and Save Patches from Here to HEAD…, which follows first parents. A quick pick chooses one file per commit, the same with a cover letter, or one mbox.
+- **Applying**: Apply Patch… shows the patches, and whether they apply, in a modal dialog. It is in the Command Palette, and in the Explorer's menu on .patch, .diff, .mbox and .eml files.
+  - The first button keeps git's defaults: `am.threeWay` for mail, the working tree for a diff.
+  - The others are 3-way merge and, for a diff, Apply and Stage.
+- **A `git am` in progress** shows "Applying patches (1/3)" in the nav with why it stopped, Skip, and Retry with 3-Way Merge.
+- **Through the shared daemon** these are the core's commands. The git execution layer reads the patch itself (`src/git/patch.ts`, the same reading as the core's) and runs git.
 
 ### Conflict resolution
 
-- Reuse the standard 3-way merge editor. The extension is responsible for the list of conflicted files, taking ours / theirs per file (`checkout --ours/--theirs`), and the in-progress display and continue / abort / skip buttons during a merge / rebase.
-- There is no public API to open the merge editor, so open it with the internal command `_open.mergeEditor`, which the built-in Git extension also uses, passing base, input1 and input2 (index stages 1, 2 and 3 returned via `amonhen:`) and output (the real file). If that fails, or for a conflict where one side was deleted, open the file and leave it to the standard UI's "Resolve in Merge Editor" and the Working Copy's Take Current File / Take Incoming File.
-- When marking as resolved, ask for confirmation if conflict markers remain. During a rebase, show the progress (`rebase-merge/msgnum`, `end`) and allow Skip as well.
+The standard 3-way merge editor is reused. The extension has the list of conflicted files, taking ours or theirs per file (`checkout --ours/--theirs`), and the in-progress display with continue, abort and skip.
+
+- **Opening it**: there is no public API, so the extension uses the internal command `_open.mergeEditor`, as the built-in Git extension does. It passes base, input1 and input2 (index stages 1, 2 and 3, returned via `amonhen:`) and output (the real file).
+- **If that fails**, or one side was deleted, it opens the file. The standard "Resolve in Merge Editor" and the Working Copy's Take Current File and Take Incoming File take it from there.
+- **Marking as resolved** asks when conflict markers remain.
+- **During a rebase**, the progress is shown (`rebase-merge/msgnum`, `end`), and Skip is allowed.
 
 ## Bringing the UI into one Webview
 
-In steps 1–5, the Working Copy was built with a sidebar TreeView and the standard diff editor, and the History with a Webview in the editor area. Because they were split across components with completely different presentations, switching between Working Copy and History did not feel like moving within one screen. So the UI layer is rebuilt and brought into a single Webview in the editor area (the main view). The git execution layer, the state management layer, Undo and the rebase machinery are used as they are.
+The contents are in one Webview in the editor area, the main view. The nav is a TreeView in the sidebar. The sidebar is for choosing, and the main view for viewing and operating.
 
-- The main view shows the nav (Working Copy / History / Branches / Remotes / Tags / Stashes) on the left and the contents on the right. Switching happens entirely inside the Webview, without waiting for a round trip to the extension host.
-- Diffs are drawn inside the Webview, with word-level diff highlighting and stage / unstage by selecting hunks and lines. With the engine, diffs and Blame get syntax colors from the core's tree-sitter (`diffSyntax`, `textSyntax`), asked for after the diff is shown; there are none on the git execution layer. Computing diffs and writing to the index are done on the extension host side (`src/diff/lineDiff.ts`).
-- The commit form handles multi-line messages and amend.
-- The History details use the same diff component, so the diffs of the changed files can be read continuously by scrolling.
-- Drag and drop of branches (merge / rebase / push) is done within the nav.
-- Conflicts are still resolved by opening the standard 3-way merge editor.
-- With Remote-SSH, postMessage goes over SSH, so diffs are sent per file when requested, and large files are split.
-- Later, the nav (the entries for Working Copy / History, the in-progress merge / rebase, the branches and the like) moved to a sidebar TreeView (step 11). The main view uses its full width for the contents only, splitting the roles with the sidebar into "choosing" and "viewing and operating". Since the sidebar is a TreeView, its theme and interaction match the other sidebars, and drag and drop and the context menus are handled by the standard mechanisms.
-- Staging is consolidated into the main view, and the path for staging by line from the standard diff editor has been removed. When the sidebar is shown via the activity bar icon, the main view opens too.
+**How it came to this.** In steps 1–5, the Working Copy was a sidebar TreeView and the standard diff editor, and the History a Webview. Split across components that look completely different, switching between them did not feel like one screen. So the UI layer was rebuilt into one Webview, with the nav on its left. In step 11 the nav moved to a TreeView:
+
+- its theme and interaction match the other sidebars
+- drag and drop and context menus are the standard mechanisms
+- the main view has its full width for the contents
+
+**In the main view:**
+
+- **Switching** between pages happens inside the Webview, without waiting for the extension host. It opens too when the sidebar is shown with the activity bar icon.
+- **Diffs** are drawn inside it, with word-level highlighting, and staging by selecting hunks and lines. History's details use the same component, so all of a commit's files can be read by scrolling.
+- **Syntax colors** in diffs and Blame come from the core's tree-sitter (`diffSyntax`, `textSyntax`), and are asked for after the diff is shown. There are none on the git execution layer.
+- **The commit form** handles multi-line messages and amend.
+- **Staging is only here.** The path for staging by line from the standard diff editor was removed.
+- **Conflicts** are resolved in the standard 3-way merge editor.
+- **On the extension host**: computing diffs and writing to the index. With Remote-SSH, postMessage goes over SSH, so diffs are sent per file when requested, and large files are split.
 
 ## Performance
 
-On the git execution layer, the time taken by a small git command is almost entirely the process spawn cost (about 6 ms each on macOS). A query to the resident `cat-file` takes about 0.08 ms. "The number of spawns" and "the scope of updates" matter more than the language, so the following are applied thoroughly.
+On the git execution layer, a small git command takes almost only the time to spawn it, about 6 ms on macOS. A query to a resident `cat-file` takes about 0.08 ms. So the number of spawns and the scope of updates matter more than the language. With the engine, History and diffs come from the daemon as records, without spawning git.
 
-- Keep `git cat-file --batch` resident, rather than spawning for each object fetch (`--batch-command` needs git 2.36, newer than the supported minimum). cat-file reads the index only once, at the start, so before querying `:path`, check the index's modification time and restart it if it has changed.
-- Detect changes to refs, config and stashes by the modification times of files in `.git` (`HEAD`, the directories under `refs/`, `packed-refs`, `reftable/tables.list`, `config`, `logs/refs/stash`), without spawning. git updates refs by renaming lock files, so directory modification times are enough.
-- Re-fetch only what changed. Refs, including ahead/behind, are fetched with a single `for-each-ref`. Worktree changes cannot be detected, so status is fetched every time. Independent commands run in parallel.
-- Tags / Submodules are not fetched until expanded. The stash list is read anyway (`git stash list` is light), since Stashes shows only when there are stashes. The TreeView diffs against the previous result and updates only the nodes that changed.
-- Operations such as stage / unstage are reflected in the UI first and confirmed by git's result (optimistic updates).
-- Bundle into a single file with esbuild, with no runtime dependency packages. The Webview does not use React, and stays light with virtual scrolling and canvas rendering of the graph.
-- Record the time taken by git commands and redraws in Output, and build while measuring against the target of "sidebar updates within 30 ms on a typical repository".
-- The git execution layer is behind an interface, so the Rust engine (gix) replaces it where it is available (see "Engine
-  (shared daemon)"). History and diffs then come from the daemon as records, without spawning git.
-- Get status with `git status --porcelain=v2 -z`. For large repositories, suggest enabling `core.untrackedCache` and fsmonitor.
-- Pass `--no-optional-locks` to read commands, so as not to contend for locks with the user's own git operations.
-- Fetch the log about 200 entries at a time. The graph's lane computation advances bit by bit on the extension host side, and only minimal arrays are sent to the Webview. The Webview side renders with virtual scrolling.
-- The Webview places the graph's lanes as the app does (`crates/core/src/lanes.rs`): lanes with a commit in view are wide, lanes with only lines are squeezed into a thin bundle, and the column stays within 120px, so the text is never pushed out of the list.
-- Suggesting `git commit-graph write --reachable` speeds up the graph display and ancestry checks.
-- With Remote-SSH, postMessage goes over SSH, so large diffs and logs are sent in chunks.
+The target is a sidebar update within 30 ms on a typical repository. The times of git commands and redraws are recorded in Output.
+
+**Fewer spawns:**
+
+- **`git cat-file --batch` stays resident.** `--batch-command` needs git 2.36, newer than the supported minimum. cat-file reads the index only once, so before querying `:path`, the index's modification time is checked, and cat-file restarted if it changed.
+- **Changes to refs, config and stashes** are detected by modification times in `.git`, without spawning. git updates refs by renaming lock files, so those of directories are enough.
+  - `HEAD`, the directories under `refs/`, `packed-refs`, `reftable/tables.list`, `config`, `logs/refs/stash`
+- **Refs**, including ahead/behind, take a single `for-each-ref`.
+
+**Only what is needed:**
+
+- **Only what changed is fetched again.** Worktree changes can't be detected, so status is fetched every time. Independent commands run in parallel.
+- **Tags and Submodules** are not fetched until expanded. The stash list is read anyway, as Stashes shows only when there are stashes.
+- **The TreeView** updates only the nodes that changed.
+- **The log** is fetched about 200 entries at a time. The extension host computes the lanes bit by bit, and sends only minimal arrays.
+
+**git's options:**
+
+- **Status** is `git status --porcelain=v2 -z`. For large repositories, `core.untrackedCache` and fsmonitor are suggested.
+- **Read commands** have `--no-optional-locks`, so as not to contend for locks with the user's own git.
+- **`git commit-graph write --reachable`** is suggested, as it speeds up the graph and ancestry checks.
+
+**The Webview:**
+
+- **Operations** such as staging show in the UI first, and git's result confirms them (optimistic updates).
+- **It is light**: one file bundled with esbuild, no runtime dependencies, no React, virtual scrolling, and the graph on a canvas.
+- **The graph's lanes** are placed as the app does (`crates/core/src/lanes.rs`). Lanes with a commit in view are wide, and lanes with only lines are squeezed into a thin bundle. The column stays within 120px, so the text is never pushed out of the list.
+- **With Remote-SSH**, large diffs and logs are sent in chunks.
 
 ## Distribution
 
-- Stable release: the root `.github/workflows/vscode-release.yml`. On pushing a `vscode-v*` tag (the app and engine use
-  `v*`), build the engines (including Windows), sign the macOS one with Developer ID and
-  submit it for notarization, bundle them with `scripts/bundle-engine.sh`, `vsce package`, attach a
-  build provenance attestation, and create the Release.
-- snapshot: the snapshot jobs of the root `.github/workflows/ci.yml`. Whenever CI passes on main's tip, `scripts/snapshot-version.mjs` produces
-  `<next patch>-snapshot.<number of apps/vscode commits since the last release>+<sha>`, and the `.vsix` with the
-  engines bundled goes on the same `snapshot` pre-release as the app and the engine. Under SemVer comparison it is older
-  than the stable release, so installing the stable release overwrites it.
-- Installing and updating on each machine: download the `.vsix` and `code --install-extension`, or
-  the root `scripts/install-vscode.sh [stable|snapshot]` (finds the `.vsix` through the Releases API with `curl` → `code --install-extension --force`; also runnable as `curl … | sh`).
+- **Stable release** (the root `.github/workflows/vscode-release.yml`): pushing a `vscode-v*` tag starts it. The app and engine use `v*`.
+  - It builds the engines, Windows included, signs the macOS one with Developer ID and submits it for notarization.
+  - It bundles them with `scripts/bundle-engine.sh`, runs `vsce package`, attaches a build provenance attestation, and creates the Release.
+- **Snapshot** (the snapshot jobs of the root `.github/workflows/ci.yml`): it is made whenever CI passes on main's tip, and goes on the same `snapshot` pre-release as the app and the engine.
+  - `scripts/snapshot-version.mjs` makes the version, `<next patch>-snapshot.<number of apps/vscode commits since the last release>+<sha>`. It is older than the stable release under SemVer, so installing that overwrites it.
+- **Installing and updating**: download the `.vsix` and run `code --install-extension`. Or run the root `scripts/install-vscode.sh [stable|snapshot]`, which finds it with `curl` and installs it with `--force`. It also runs as `curl … | sh`.
 
 ## Implementation order
 
