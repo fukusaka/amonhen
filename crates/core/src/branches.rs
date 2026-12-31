@@ -254,6 +254,115 @@ pub fn parents(
     parents
 }
 
+/// ほかのブランチに取り込んだブランチを、その下に置き直す。`parents` は [`parents`] の答えで、書き換える。答えは
+/// ブランチごとに、取り込んだ先のブランチ（`candidates` の添字）。既定のブランチに取り込んだものは対象外
+/// （それは `merged`）。
+///
+/// B を A に取り込むと、A の先端はマージのコミットに進み、B の先端は A から辿れるが A の first-parent の鎖にはない。
+/// fast-forward で取り込んだら先端が同じになるので、B を作った点が A の鎖にあって A を作った点より新しいかで見る。
+/// 取り込んだ先が何本もあれば、いちばん近いもの（先端の古いもの。B を取り込んだ A を、さらに C に取り込んだら A）。
+///
+/// A を B の上に作ったもの（A を作った点が B から辿れる、または A の土台を辿ると B）は対象外。積んだブランチに
+/// 土台を取り込んで追いつかせただけで、B は A の土台のまま。
+pub fn merged_into(
+    graph: &CommitGraph,
+    in_base: &[bool],
+    candidates: &[Candidate],
+    parents: &mut [Option<usize>],
+) -> Vec<Option<usize>> {
+    let n = candidates.len();
+    let in_base = |row: u32| in_base.get(row as usize).copied().unwrap_or(false);
+    let words = graph.len().div_ceil(64);
+    let has = |bits: &[u64], row: u32| bits[row as usize / 64] & (1 << (row % 64)) != 0;
+    let set = |bits: &mut [u64], row: u32| bits[row as usize / 64] |= 1 << (row % 64);
+    // ブランチごとの、先端から辿れる行と first-parent の鎖の行（既定のブランチの履歴に入る前まで、`PARENT_WALK`
+    // まで）。
+    struct Reach {
+        all: Vec<u64>,
+        chain: Vec<u64>,
+    }
+    let reach: Vec<Option<Reach>> = candidates
+        .iter()
+        .map(|c| {
+            let tip = c.tip.filter(|_| !c.merged)?;
+            let mut chain = vec![0u64; words];
+            let mut row = tip;
+            let mut walked = 0;
+            while !in_base(row) && walked < PARENT_WALK {
+                set(&mut chain, row);
+                walked += 1;
+                match graph.parents(row as usize).first() {
+                    Some(&p) => row = p,
+                    None => break,
+                }
+            }
+            let mut all = vec![0u64; words];
+            let mut stack = vec![tip];
+            let mut walked = 0;
+            while let Some(row) = stack.pop() {
+                if in_base(row) || has(&all, row) || walked >= PARENT_WALK {
+                    continue;
+                }
+                set(&mut all, row);
+                walked += 1;
+                stack.extend(graph.parents(row as usize));
+            }
+            Some(Reach { all, chain })
+        })
+        .collect();
+    let mut found = vec![None; n];
+    for b in 0..n {
+        let (Some(tip), Some(rb)) = (candidates[b].tip, reach[b].as_ref()) else {
+            continue;
+        };
+        let into = (0..n)
+            .filter(|&a| a != b)
+            .filter(|&a| {
+                let c = &candidates[a];
+                let Some(ra) = reach[a].as_ref() else {
+                    return false;
+                };
+                // 作ったばかりでコミットのないものは、作った点にいるだけ。
+                if c.created_at == c.tip {
+                    return false;
+                }
+                // A を B の上に作った。
+                if c.created_at.is_some_and(|s| has(&rb.all, s)) {
+                    return false;
+                }
+                if c.tip == Some(tip) {
+                    // fast-forward で取り込んだ。
+                    let Some(made) = candidates[b].created_at.filter(|&s| s != tip) else {
+                        return false;
+                    };
+                    has(&ra.chain, made) && c.created_at.is_none_or(|s| in_base(s) || s > made)
+                } else {
+                    has(&ra.all, tip) && !has(&ra.chain, tip)
+                }
+            })
+            .min_by_key(|&a| (std::cmp::Reverse(candidates[a].tip), a));
+        let Some(a) = into else {
+            continue;
+        };
+        // A の土台を辿って B に当たるなら、A は B の上に積んだもの。
+        let mut cur = parents[a];
+        let mut steps = 0;
+        while let Some(p) = cur {
+            if p == b || steps > n {
+                break;
+            }
+            cur = parents[p];
+            steps += 1;
+        }
+        if cur == Some(b) {
+            continue;
+        }
+        parents[b] = Some(a);
+        found[b] = Some(a);
+    }
+    found
+}
+
 /// コミットのオブジェクトの `author` の行のメールアドレス（小文字）。
 pub fn author_email(raw: &[u8]) -> Option<String> {
     let header_end = raw
@@ -586,6 +695,115 @@ mod tests {
         assert_eq!(
             parents(&g, &in_base, &[trunk(0), topic(1), main]),
             vec![Some(1), None, None]
+        );
+    }
+
+    /// `parents` と `merged_into` を続けて呼ぶ（`branchGroups` と同じ）。
+    fn stack(
+        g: &CommitGraph,
+        in_base: &[bool],
+        cands: &[Candidate],
+    ) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
+        let mut p = parents(g, in_base, cands);
+        let into = merged_into(g, in_base, cands, &mut p);
+        (p, into)
+    }
+
+    #[test]
+    fn keeps_a_branch_under_the_branch_it_was_merged_into() {
+        // 0（a の先、b を取り込んだ merge。親 1 と 2）、1（a、親 3）、2（b の先、親 3）、3（a の最初。ここで b を
+        // 作った。親 4）、4（main）。a は push していない（幹ではない）ので、b から辿っても a の先端には当たらない。
+        let mut builder = CommitGraphBuilder::with_capacity(5);
+        builder.push(id(5), 50, [id(4), id(3)]);
+        builder.push(id(4), 40, [id(2)]);
+        builder.push(id(3), 30, [id(2)]);
+        builder.push(id(2), 20, [id(1)]);
+        builder.push(id(1), 10, []);
+        let g = builder.build();
+        let in_base = reachable(&g, &[4]);
+        let main = Candidate {
+            merged: true,
+            ..trunk(4)
+        };
+        let a = Candidate {
+            created_at: Some(4),
+            ..topic(0)
+        };
+        let b = Candidate {
+            created_at: Some(3),
+            ..topic(2)
+        };
+        assert_eq!(
+            stack(&g, &in_base, &[a.clone(), b.clone(), main.clone()]),
+            (vec![None, Some(0), None], vec![None, Some(0), None])
+        );
+        // 作った点が分からなくても同じ。
+        assert_eq!(
+            stack(&g, &in_base, &[topic(0), topic(2), main.clone()]),
+            (vec![None, Some(0), None], vec![None, Some(0), None])
+        );
+        // a を b の上に作って、b を取り込んで追いついただけなら、b は a の土台のまま（取り込み先にしない）。
+        let a_on_b = Candidate {
+            created_at: Some(3),
+            ..topic(0)
+        };
+        let b_lower = Candidate {
+            created_at: Some(4),
+            ..topic(2)
+        };
+        assert_eq!(
+            stack(&g, &in_base, &[a_on_b, b_lower, main.clone()]),
+            (vec![None, None, None], vec![None, None, None])
+        );
+        // 幹どうしで、a の土台を辿ると b なら、取り込み先にしない。
+        let (p, into) = stack(&g, &in_base, &[trunk(0), trunk(2), main]);
+        assert_eq!(into, vec![None, None, None]);
+        assert_ne!(p[1], Some(0));
+    }
+
+    #[test]
+    fn picks_the_nearest_branch_and_handles_fast_forward() {
+        // 0（c の先、a を取り込んだ merge。親 1 と 2）、1（c、親 5）、2（a の先、b を取り込んだ merge。親 3 と 4）、
+        // 3（a、親 5）、4（b の先、親 5）、5（main）。b は a にも c にも入っているが、取り込んだのは a。
+        let mut builder = CommitGraphBuilder::with_capacity(6);
+        builder.push(id(6), 60, [id(5), id(4)]);
+        builder.push(id(5), 50, [id(1)]);
+        builder.push(id(4), 40, [id(3), id(2)]);
+        builder.push(id(3), 30, [id(1)]);
+        builder.push(id(2), 20, [id(1)]);
+        builder.push(id(1), 10, []);
+        let g = builder.build();
+        let in_base = reachable(&g, &[5]);
+        let main = Candidate {
+            merged: true,
+            ..trunk(5)
+        };
+        assert_eq!(
+            stack(&g, &in_base, &[topic(0), topic(2), topic(4), main]).1,
+            vec![None, Some(0), Some(1), None]
+        );
+        // fast-forward: 0（b の先 = a の先、親 1）、1（a の元の先。ここで b を作った。親 2）、2（main）。
+        let mut builder = CommitGraphBuilder::with_capacity(3);
+        builder.push(id(3), 30, [id(2)]);
+        builder.push(id(2), 20, [id(1)]);
+        builder.push(id(1), 10, []);
+        let g = builder.build();
+        let in_base = reachable(&g, &[2]);
+        let main = Candidate {
+            merged: true,
+            ..trunk(2)
+        };
+        let a = Candidate {
+            created_at: Some(2),
+            ..topic(0)
+        };
+        let b = Candidate {
+            created_at: Some(1),
+            ..topic(0)
+        };
+        assert_eq!(
+            stack(&g, &in_base, &[a, b, main]),
+            (vec![None, Some(0), None], vec![None, Some(0), None])
         );
     }
 
