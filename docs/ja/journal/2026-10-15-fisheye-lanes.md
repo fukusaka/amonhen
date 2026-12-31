@@ -35,6 +35,7 @@
 
 ## 出典
 
-- [design.md](../design.md) の「表現の工夫」と「計測の記録」
+- [design.md](../design.md) の「表現の工夫」「レーンが多いとき」
+- [計測の記録](../measurements.md#実際のリポジトリのレーン) の「実際のリポジトリのレーン」
 - コミット `b1af51c0c`（実装）、`423a74fbc`（理由）
 - 計測は `crates/core/examples/layout.rs`

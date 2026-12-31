@@ -29,5 +29,5 @@ First build a small prototype of the subsurface on Wayland and measure how many 
 
 ## Sources
 
-- [design.md](../design.md), the ancestor emphasis part of "Speed targets and measurement"
+- [Measurements](../measurements.md#ancestor-emphasis), "Ancestor emphasis"
 - [#369](https://github.com/fukusaka/amonhen/pull/369), which wrote it down

@@ -40,5 +40,6 @@ Not recorded for the desktop.
 
 ## Sources
 
-- [design.md](../design.md), "Technology choices", "Risks and validation" and "Speed targets and measurement"
+- [design.md](../design.md), "Technology choices" and "Risks and validation"
+- [Measurements](../measurements.md#reading-history), "Reading History"
 - Commit `0c986acf4` (the first plan)

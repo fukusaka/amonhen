@@ -11,13 +11,16 @@
 - [読み取りは gix、書き込みは git](2026-10-15-gix-reads-git-writes.md)（2026-10-15）
 - [共有の daemon は XPC ではなく Unix ドメインソケット](2026-10-16-daemon-unix-socket.md)（2026-10-16）
 - [VSCode 拡張は共有の daemon に直接つなぐ](2026-10-17-vscode-front-api.md)（2026-10-17）
+- [File History は `git log --follow` を使わない](2026-10-23-file-history-without-follow.md)（2026-10-23）
 - [VSCode の確認は、メインビューに重ねるシート](2026-11-11-vscode-confirm-sheet.md)（2026-11-11）
 - [変わった分だけ書く History のキャッシュ](2026-11-12-history-cache-append.md)（2026-11-12）
+- [History を 1 つの描画のスレッドで描く](2026-11-12-history-render-thread.md)（2026-11-12）
 - [Windows のアプリは Rust からの WinUI 3](2026-11-16-windows-winui3.md)（2026-11-16）
 - [図と数式は WebKit も JavaScript も使わずに描く](2026-11-23-diagrams-without-webkit.md)（2026-11-23）
 - [絵を描く機能はエンジンに入れない](2026-11-25-drawing-helper.md)（2026-11-25）
 - [partial clone の中身は、頼まれたときだけ取る](2026-11-27-partial-clone-ask.md)（2026-11-27）
 - [ペアリングした iPhone・iPad が起動できるのはエンジンだけ](2026-12-24-pairing-limits.md)（2026-12-24）
+- [エンジンは、できることで合わせる](2026-12-31-feature-matched-engines.md)（2026-12-31）
 - [リポジトリ自身のプログラムは、許可するまで止める](2026-12-31-hold-repository-programs.md)（2026-12-31）
 
 ## 採用しなかった

@@ -29,5 +29,5 @@ GTK が画面に出せるのはメインスレッドからだけで、時期は 
 
 ## 出典
 
-- [design.md](../design.md) の「速度目標と計測」の、祖先の強調の所
+- [計測の記録](../measurements.md#祖先の強調) の「祖先の強調」
 - 検討を書き残した [#369](https://github.com/fukusaka/amonhen/pull/369)

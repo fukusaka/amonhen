@@ -35,6 +35,7 @@ Not recorded.
 
 ## Sources
 
-- [design.md](../design.md), "Presentation refinements" and "Measurement log"
+- [design.md](../design.md), "Presentation refinements" and "Many lanes"
+- [Measurements](../measurements.md#lanes-in-real-repositories), "Lanes in real repositories"
 - Commits `b1af51c0c` (built) and `423a74fbc` (the reason)
 - `crates/core/examples/layout.rs` takes the measurements
