@@ -895,6 +895,15 @@ pub trait Operations: Send + Sync {
         let _ = git;
         Err(crate::tr!("Can’t change Amon Hen’s settings of the machine running git here").into())
     }
+    /// このリポジトリ自身の設定とフックが git に動かさせるプログラムと、今の扱い（`crate::repo_programs`）。
+    fn repository_programs(&self) -> Result<crate::RepositoryPrograms> {
+        Ok(Default::default())
+    }
+    /// それらを動かしてよいか（git を動かす機械で覚える）。
+    fn allow_repository_programs(&self, allow: bool) -> Result<()> {
+        let _ = allow;
+        Err(crate::tr!("Can’t change Amon Hen’s settings of the machine running git here").into())
+    }
     /// このリポジトリを扱う git の版（major, minor, patch）。読めなければ `None`。
     fn git_version(&self) -> Result<Option<(u32, u32, u32)>> {
         Ok(None)

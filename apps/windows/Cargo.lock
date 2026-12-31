@@ -38,6 +38,7 @@ dependencies = [
  "amonhen-model",
  "amonhen-watch",
  "libc",
+ "memchr",
  "serde_json",
 ]
 

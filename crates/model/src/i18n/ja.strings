@@ -2703,3 +2703,15 @@
 "{host} is a Windows host. Paired devices can’t open repositories on Windows hosts yet" = "{host} は Windows の SSH 先です。ペアリングした端末では、Windows の SSH 先のリポジトリをまだ開けません";
 "This machine reaches {host} through another host or command, and a device can’t do that. Paired devices can open only SSH hosts they reach directly" = "この機械は、踏み台かコマンドを通して {host} につないでいて、端末からは同じようにつなげません。ペアリングした端末で開けるのは、直接つなげる SSH 先だけです";
 "{how}, version {version}" = "{how}、版 {version}";
+"This repository sets programs for git to run, and they haven’t been allowed on this machine" = "このリポジトリには git が動かすプログラムの設定があり、このマシンではまだ許可していません";
+"This repository’s own settings and hooks run no programs" = "このリポジトリの設定とフックが動かすプログラムはありません";
+"Allowed on this machine" = "このマシンで許可済み";
+"Held. To let git run them: amonhen programs allow" = "止めています。git に動かさせるには: amonhen programs allow";
+"runs when looking at changes" = "変更を見るときに動く";
+"runs when committing" = "コミットするときに動く";
+"runs when checking out files" = "チェックアウトのときに動く";
+"runs when merging or rebasing" = "merge・rebase のときに動く";
+"runs when fetching or pushing" = "fetch・push のときに動く";
+"runs in other operations" = "ほかの操作で動く";
+"programs set by this repository are held, so files may look changed when they aren’t (see amonhen programs)" = "このリポジトリが設定したプログラムを止めているので、変わっていないファイルが変更に見えることがあります（amonhen programs で確認）";
+"See them: amonhen programs. Allow them: amonhen programs allow" = "確認: amonhen programs。許可: amonhen programs allow";
