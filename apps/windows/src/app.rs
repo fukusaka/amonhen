@@ -657,6 +657,8 @@ fn with_cell(cell: &HistoryCell, f: impl FnOnce(&mut HistoryView)) {
 /// History の CI の印の吹き出し（macOS 版・GTK4 版のチェックのポップオーバー）。
 /// サイドバーの行の印の吹き出しの中身の幅。
 const MARK_POPOVER_WIDTH: f64 = 380.0;
+/// ブランチの様子のダイアログの中身の幅。
+const BRANCH_STATUS_DIALOG_WIDTH: f64 = 460.0;
 
 /// サイドバーの行の印の吹き出しの中身（macOS 版・GTK4 版の行の印のポップオーバー）。
 enum MarkPopover {
@@ -11573,7 +11575,11 @@ impl Root {
                     Some((_, title)) => dialog.secondary_button_text(title.clone()),
                     None => dialog,
                 };
-                dialog.content(view)
+                dialog.content(
+                    StackPanel::new()
+                        .width(BRANCH_STATUS_DIALOG_WIDTH)
+                        .children((view,)),
+                )
             }
             Some(Dialog::Checks {
                 sha,
@@ -17268,7 +17274,9 @@ impl Root {
                     )
             }
         };
-        let view = StackPanel::new().spacing(14.0).width(460.0).children((
+        // 幅は呼ぶ側が決める（ダイアログは `BRANCH_STATUS_DIALOG_WIDTH`、吹き出しは `MARK_POPOVER_WIDTH`）。ここで
+        // 決めると、狭い吹き出しでは右がはみ出して切れる。
+        let view = StackPanel::new().spacing(14.0).children((
             head,
             StackPanel::new()
                 .spacing(5.0)
