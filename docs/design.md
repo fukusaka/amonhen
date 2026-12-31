@@ -560,6 +560,40 @@ or split history in ways that are hard to see afterwards.
   does with the same setting, and a History edit keeps the `update-ref` lines in its todo only when the setting is on
   and git is 2.38 or later.
 
+## Branches: order, base and clean-up
+
+How the sidebar arranges branches, and which branches Clean Up Branches offers to delete. The core works out each branch's base and state (`branchGroups`) and the clean-up list (`branchCleanup`); the front ends draw the groups in the same order.
+
+### Order
+
+- Favorites first, in the order the user dragged them.
+- Then the current branch with the branches it is built on, and the default branch.
+- Then active branches, newest first. Inactive (no new commit for 90 days) and Archived are folded at the end.
+- Favorites and Archived are kept in git's config (`branch.<name>.amonhenPinned`, `amonhenArchived`), so every front end shares them.
+
+### The branch another one is built on
+
+A branch is nested under its base (↳). git doesn't record the base, so it is worked out in this order (`crates/core/src/branches.rs`):
+
+1. The local branch that matches the upstream. A person chose the upstream, so it comes before the history.
+2. Otherwise the first branch met when walking back from the tip along first parents: one whose tip is there, or a pushed branch with a commit of its own there.
+
+Three rules keep unrelated branches apart:
+
+- **Only first parents are followed.** Otherwise an integration branch would be nested under a feature it merged.
+- **A branch's own commits are those newer than where it was created**, read from its reflog. Once the base moves on, the graph alone can't tell the base from the branch built on it.
+- **The default branch's history counts for no branch.** Otherwise a new branch would land under any pushed branch that shares it.
+
+### Clean Up Branches
+
+One sheet lists the branches under the reason they can go:
+
+- **Merged into the default branch.** Checked at first.
+- **Merged by a pull request** (squash or rebase). Checked at first. The app reads merged pull requests with `gh` and matches the branch's name and tip.
+- **The upstream is gone, but not merged.** Not checked at first.
+
+Left out are the current branch, favorites, the default branch, branches checked out in a worktree, and branches with no commit since they were created. The reflog tells the last kind from a branch merged by fast-forward, which is listed. One Undo brings back everything deleted.
+
 ## Previewing graph changes
 
 Every operation that changes the commit graph shows, in its confirmation sheet, the graph before and after side by
