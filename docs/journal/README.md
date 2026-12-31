@@ -2,12 +2,15 @@
 
 [日本語](../ja/journal/README.md)
 
-Why things are the way they are: what was chosen, what was turned down, and what was built and later taken out. The other documents say how things are now.
+Why things are the way they are: what was chosen, what was turned down, what was built and later taken out, and what is on hold. The other documents say how things are now.
 
 ## Adopted
 
+- [Fisheye lanes in the graph](2026-10-15-fisheye-lanes.md) (2026-10-15)
+- [gix for reading, git for writing](2026-10-15-gix-reads-git-writes.md) (2026-10-15)
 - [Unix domain sockets for the shared daemon, not XPC](2026-10-16-daemon-unix-socket.md) (2026-10-16)
 - [WinUI 3 from Rust for the Windows app](2026-11-16-windows-winui3.md) (2026-11-16)
+- [Drawing kept out of the engine](2026-11-25-drawing-helper.md) (2026-11-25)
 
 ## Not adopted
 
@@ -15,11 +18,16 @@ Why things are the way they are: what was chosen, what was turned down, and what
 
 ## Built, then taken out
 
+- [Every worktree's changes inside Working Copy](2026-10-18-worktree-changes.md) (2026-10-18)
+- [Placeholders in commit templates](2026-10-25-template-placeholders.md) (2026-10-25)
 - [Menus for choosing how to pull](2026-10-31-pull-menus.md) (2026-10-31)
 
 ## On hold
 
-None written yet.
+- [Editing and syncing git notes](2026-10-28-git-notes.md) (2026-10-28)
+- [The history of a range of lines](2026-10-30-line-history.md) (2026-10-30)
+- [Bisect](2026-11-05-bisect.md) (2026-11-05)
+- [PlantUML diagrams in Markdown](2026-11-24-plantuml.md) (2026-11-24)
 
 ## Writing an entry
 
