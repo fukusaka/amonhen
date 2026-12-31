@@ -1165,106 +1165,138 @@ The equivalent of JetBrains' "Apply non-conflicting changes" and "Resolve simple
 
 ## 9. AI (translation, explanation, message suggestions, conflict resolution)
 
-| Where | Purpose (control) | What it does |
-| --- | --- | --- |
-| History details | Translate Commit Message (Translate at the end of the subject, shown while the pointer is over the details; View > Show the Message Translated, ⌃⌘T, Alt+T in GTK4; the details' context menu or View Options) | Translates the subject and body (not the trailers) into the language from settings and shows the translation where the message is. A line above the subject says what translated it (or Translating…, or the error) with Show Original, which goes back, as does ⌃⌘T (in GTK4 the button at the end of the subject also becomes Show Original; macOS hides it while translated); an AI's answer streams in place. Moving to another commit goes back to the original. Nothing is added to the top right of the details. Done with Apple Translation or the AI, as Settings > AI says |
-| History details | Explain Commit (AI: Explain This Commit in View Options) | Summarizes "what changed and why" and "places likely affected" from the commit's diff and message. With several selected, the whole range |
-| Working Copy | Suggest Commit Message (✨ next to Commit) | Suggests a message from the staged diff (matching how the repository has written them before) and puts it straight into Summary (the first line) and Description (the rest) as it streams, with no window; Description opens if it was folded. The fields are read-only meanwhile, the count shows Suggesting…, Commit can't be pressed, and ✨ becomes Stop, which goes back to the message before. The message before comes back with one ⌘Z (Ctrl+Z in GTK4). ✨ again on the same suggestion asks again without the cache |
-| Create Pull Request | Suggest Title and Body (✨ next to the title) | Writes the title and body from the commits' messages, the diff from where the branch forked, the chosen template (keeping its headings) and the last merged pull requests (as examples of how the repository writes them), and puts them straight into the fields as they stream. Only when pressed. The fields are read-only meanwhile, the count shows Suggesting…, Create can't be pressed, and ✨ becomes Stop, which goes back to the text before (so does closing the sheet). The text before comes back with one ⌘Z. ✨ again on the same suggestion asks again without the cache. macOS only for now |
-| A diff hunk | Explain Hunk (✨ Explain on the hunk's header while the pointer is on it, next to Stage Hunk and Discard Hunk; or Explain This Hunk with AI on the hunk's context menu) | Just that hunk |
-| Merge editor | Resolve Conflict (Resolve with AI) | Suggests a resolution for the selected conflict (see "Conflict resolution" below) |
-| Merge editor | Explain Conflict (Explain with AI) | Explains what each side of the selected conflict is trying to do |
-| AI pane (macOS) | Question (New Conversation, then a question) | Answers a free question about the repository, reading its files as needed (the Question prompt) |
+### What it does, and from where
 
-### The AI panel: follow-up questions and Claude Code
+#### Translate Commit Message
 
-Explanations (of a hunk, a commit or a conflict) and conflict resolutions open as a conversation in the window's
-AI pane, beside the main view, not in a window of their own.
+- **From**: Translate at the end of the subject, shown while the pointer is over the details. Also View > Show the Message Translated (⌃⌘T; Alt+T in GTK4), the details' context menu and View Options.
+- **What it does**: translates the subject and body, not the trailers, and shows the result where the message is. An AI's answer streams in place.
+- **A line above the subject** says what translated it, or Translating…, or the error. Show Original there goes back, as does ⌃⌘T. Moving to another commit does too.
+- **Done with** Apple Translation or the AI, as Settings > AI says.
 
-- Settings > AI (Show conversations in) chooses where the pane goes: Right Column (the default) or Floating Card (a
-  card in front of the window, at its bottom right at first; dragged by its header, resized from its edges, and
-  collapsed with − to a small AI pill that can also be dragged and opens the card again). The card and the pill are
-  child windows of the repository window: they can go past its edges, move with it, and stay in front of it (not of
-  other apps). The card's place is kept per window, as an offset from the window, and its size across windows. The
-  Conversations menu switches between the two too (the same setting).
-- The right column is an inspector: the toolbar splits at its edge like Xcode's, the main toolbar's items that no
-  longer fit go into its » menu, and over the column sit the conversation's name, Conversations (the menu), New (a new
-  conversation) and AI (show or hide), which stays at the toolbar's right end while the column is hidden. The column's
-  width is remembered. When the window is see-through (Settings > Appearance), the column is too (on macOS 26 its glass
-  is made clear).
-- View > Show AI (⌥⌘0, also the AI toolbar item) shows and hides the pane. Each window (tab) has its own pane and
-  keeps its last twenty conversations, listed newest first in the Conversations menu with how long ago they started; a
-  new explanation starts a new conversation and shows it. Close Conversation in the menu, or Use, removes one, and
-  the pane hides when none is left. On a floating card the same controls are on its header.
-- Conversations are kept on the Mac per repository (local repositories only), the latest twenty, in
-  `~/Library/Application Support/Amon Hen/conversations`, and come back when the pane is opened again, even after the
-  app is quit. A follow-up to a kept conversation is sent with the prompt it started with, its attached files and the
-  questions and answers so far. Close Conversation deletes one, and Delete Saved Conversations… in Settings > AI
-  deletes all, after a confirmation since it can’t be undone. Use isn't offered on a conversation opened again.
-- New Conversation starts an empty one: its first question goes as a free question about the repository (the
-  Question prompt in Settings > AI). Opening the pane with no conversation starts one too.
-- It is laid out like common AI chats: questions are right-aligned bubbles (for an explanation the first is what was
-  asked for and the files sent with it, such as Hunk Explanation · load.rs), answers are drawn as Markdown under them
-  (redrawn about four times a second while streaming), and the question goes in a rounded box at the bottom with +,
-  the model (Claude Code and Codex can switch it there) and Send, which becomes Stop while an answer is coming. While
-  waiting, a line says what the AI is doing (Thinking…, or Reading load.rs… when Claude Code reads a file). Each
-  answer has Copy; the last one also has Regenerate, Continue in Claude Code and Use where the request has one. These
-  buttons show under the last answer and under an earlier one while the pointer is on it.
-- + in the question box attaches things to the next question: the selected commit (its message and diff, while
-  History is shown), Working Copy Changes (the staged and unstaged diff) and Files… (text files of the repository).
-  They show as chips above the question (✕ removes one) and under the question once it is sent, and stay with every
-  later question of that conversation.
-- The AI sees the source: an explanation of a hunk sends the whole file it is in (after the change in History, the
-  working tree's in Working Copy) with every question of that conversation, and Claude Code and Codex run in the
-  repository with only reading allowed (Claude Code's Read, Grep and Glob; Codex's read-only sandbox), so follow-ups
-  can look at other files. Apple Intelligence gets the file when it fits and can't read others. Because files are
-  sent now, the first use in a repository is asked again, with a note that the AI can read its files.
-- Outside a repository window (Try in Settings > AI, the merge editor and the File History and Blame tabs), the
-  conversation opens in a small window.
+#### Suggest Commit Message and Suggest Title and Body
 
-- A field under the answer asks a follow-up. The earlier questions and answers are sent with the original prompt
-  (the CLIs are started without a session, and Apple Intelligence has none), so it works the same with every AI, and
-  the cache keeps working per question. Return sends, ⌥Return or ⇧Return adds a line, and Use (Put in Result)
-  moves to ⌘Return (Ctrl+Return in GTK4). Regenerate asks the last question again without the cache, and Use takes
-  the last answer. A follow-up to a resolution keeps the JSON format, so Put in Result
-  takes the revised suggestion. A follow-up that fails is left out of the conversation and put back in the field.
-- Continue in Claude Code (when Claude Code is found and the repository is local) opens Terminal at the repository
-  with an interactive Claude Code, its first message being the last prompt, the last answer and a note to
-  summarize and wait. It runs a `.command` file (no Automation permission needed) that removes itself and the
-  context file when it starts; GTK4 runs the same script with `sh` in the desktop's terminal (the ones Open in
-  Terminal tries). That Claude Code reads the repository and uses tools under its own permission
-  settings, unlike the panel, and uses the CLI's default model.
+✨ next to Commit writes the message, and ✨ next to a pull request's title writes its title and body (macOS only for now). Only when pressed.
+
+- **From what**:
+  - A commit message: the staged diff, and how the repository has written messages before.
+  - A pull request: the commits' messages, the diff from where the branch forked, the chosen template (its headings are kept), and the last merged pull requests as examples.
+- **It goes straight into the fields** as it streams, with no window. Description opens if it was folded.
+- **Meanwhile** the fields are read-only, the count shows Suggesting…, and Commit or Create can't be pressed. ✨ becomes Stop, which brings back the text before. Closing the sheet does too.
+- **Afterwards** one ⌘Z brings the text before back. ✨ again on the same suggestion asks without the cache.
+
+#### Explanations, resolutions and questions
+
+- **Explain Commit** (AI: Explain This Commit in View Options): what changed and why, and the places likely affected. With several commits selected, the whole range.
+- **Explain Hunk**: ✨ Explain on the hunk's header while the pointer is on it, or the hunk's context menu.
+- **Resolve with AI** and **Explain with AI** in the merge editor, for the selected conflict (below).
+- **New Conversation** in the AI pane (macOS): a free question about the repository.
+
+These open as conversations in the AI pane.
+
+### The AI pane
+
+#### Where it is
+
+Settings > AI > Show conversations in chooses, and so does the Conversations menu.
+
+- **Right Column**, the default: an inspector. The toolbar splits at its edge like Xcode's, and the main toolbar's items that no longer fit go into its » menu. Its width is remembered. When the window is see-through, the column is too.
+- **Floating Card**: a card in front of the window, at its bottom right at first.
+  - It is dragged by its header and resized from its edges. − collapses it to a small AI pill, which can be dragged too and opens it again.
+  - It can go past the window's edges, moves with the window, and stays in front of it, but not of other apps.
+  - Its place is kept per window, and its size across windows.
+- **View > Show AI** (⌥⌘0, or AI in the toolbar) shows and hides the pane. Over the column, or on the card's header, are the conversation's name, Conversations and New.
+- **Outside a repository window** (Try in Settings > AI, the merge editor, File History and Blame), a conversation opens in a small window.
+
+#### Conversations
+
+- **Each window has its own pane** with its last twenty conversations, newest first. An explanation starts a new one. So does opening the pane with none.
+- **They are kept on the Mac** per repository, local ones only, in `~/Library/Application Support/Amon Hen/conversations`. They come back even after the app is quit.
+- **Close Conversation** deletes one. Delete Saved Conversations… in Settings > AI deletes all, after asking, as it can’t be undone. When none is left, the pane hides.
+- **Use** also closes the conversation it was in. It isn't offered on a conversation opened again.
+
+#### Questions and answers
+
+- **It looks like common AI chats.** Questions are bubbles on the right. An explanation's first bubble is what was asked for and the files sent with it, such as Hunk Explanation · load.rs. Answers are drawn as Markdown, redrawn about four times a second while streaming.
+- **The question's box** has +, the model (for Claude Code and Codex) and Send, which becomes Stop while an answer is coming. A line says what the AI is doing: Thinking…, or Reading load.rs….
+- **+ attaches** to the next question the selected commit, Working Copy Changes, or Files… (text files). They show as chips (✕ removes one), and stay with every later question of the conversation.
+- **Under an answer**: Copy, and on the last one Regenerate, Continue in Claude Code, and Use where there is something to use. An earlier answer's show while the pointer is on it.
+- **Keys**: Return sends, and ⌥Return or ⇧Return adds a line. Use is ⌘Return (Ctrl+Return in GTK4).
+
+#### What is sent
+
+- **Every question** carries the original prompt, its files and the conversation so far. The CLIs are started without a session, and Apple Intelligence has none. So it works the same with every AI, and the cache works per question.
+- **A follow-up to a resolution** keeps the JSON format, so Put in Result takes the revised one. A follow-up that fails is left out of the conversation and put back in the field.
+- **An explanation of a hunk** sends the whole file it is in: after the change in History, the working tree's in Working Copy. Apple Intelligence gets it when it fits.
+- **Claude Code and Codex can read other files**, as they run in the repository with only reading allowed: Read, Grep and Glob for Claude Code, a read-only sandbox for Codex.
+
+#### Continue in Claude Code
+
+Opens an interactive Claude Code in Terminal, at the repository. It is offered when Claude Code is found and the repository is local.
+
+- Its first message is the last prompt, the last answer, and a note to summarize and wait.
+- It runs a `.command` file, which needs no Automation permission and removes itself and the context file when it starts. GTK4 runs the same script with `sh` in the desktop's terminal.
+- That Claude Code uses its own permission settings and the CLI's default model, unlike the pane.
 
 ### Conflict resolution
 
-- Magic Merge goes first; AI gets only the remaining conflicts. Do not hand AI what can be decided mechanically (faster, and no errors creep in).
-- What is sent: the selected conflict's Current, Incoming and Base text and the file's path (the variables `{{ours}}`, `{{theirs}}`, `{{base}}` and `{{path}}`); not the whole file, though Claude Code and Codex can read the repository's files.
-- The response format is fixed (resolved text per conflict and a short reason, as JSON). A response with the wrong shape or the wrong number of conflicts is discarded and reported as an error.
-- The suggestion and its reason are shown in a panel over the window (Regenerate asks again, Copy). Result doesn't change until Put in Result, which replaces that conflict; ⌘Z puts it back. Nothing is marked resolved by it.
-- If a suggestion still contains conflict markers (`<<<<<<<` and so on), it is discarded with an error and can't be put in.
+- **Magic Merge goes first**, and AI gets only what is left. What can be decided mechanically is faster and brings no errors.
+- **What is sent**: the selected conflict's Current, Incoming and Base text and the file's path (`{{ours}}`, `{{theirs}}`, `{{base}}`, `{{path}}`), not the whole file. Claude Code and Codex can read the repository's files.
+- **The response's format is fixed**: the resolved text per conflict and a short reason, as JSON. One with the wrong shape or number of conflicts, or with conflict markers left (`<<<<<<<`), is discarded with an error.
+- **Result doesn't change until Put in Result**, which replaces that conflict. ⌘Z puts it back. Nothing is marked resolved by it.
 
-- The backend is a local CLI: either Claude Code (`claude -p --output-format stream-json --verbose --include-partial-messages --tools "" --no-session-persistence`, started in an empty temporary directory so it does not read the repository's CLAUDE.md) or Codex (`codex exec --json --sandbox read-only --skip-git-repo-check -`), chosen in Settings > AI. A CLI that is found is never used on its own: the AI to use starts as Apple Intelligence where it is available (nothing leaves the Mac), otherwise Don't Use, and the AI buttons don't appear until one that is available is chosen. Not split per purpose; one for everything.
-- Both are started as child processes; the prompt and diff are passed on standard input, and the streamed JSON is read. The app does not manage keys; that is left to the CLI's login.
-- Apple Intelligence (on-device, macOS 26 with Apple Intelligence on) uses the Foundation Models framework directly: nothing leaves the Mac, so there is no per-repository question, but it reads only about 4,000 tokens, so the longest variable (usually the diff) is cut to fit. Good for translations and short explanations; Claude Code or Codex for large commits and resolving conflicts.
-- Apple Translation (the Translation framework, macOS 15 and later) translates commit messages without an AI and without leaving the Mac. Its session comes only from SwiftUI's `translationTask`, which also asks to download a language the first time, so a small invisible SwiftUI view sits in the commit details. The message is split into the subject, paragraphs and list items (wrapped lines joined into one, since translating line by line breaks sentences); indented and fenced code is left as it is; on macOS 26.4 and later, inline code, paths, commit IDs and URLs are marked not to be translated. The source language is detected; a message already in the target language is not translated. It follows no instructions, so Prompts by Purpose doesn't apply, and the whole translation arrives at once.
-- The model is remembered per CLI, chosen from a pop-up (CLI default; Claude Code: Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.1; Codex: the models listed in `~/.codex/models_cache.json`; Other… for any name), and passed with `--model` (`-m` for Codex). Claude Code starts from the fast `claude-haiku-5-5`.
-- Started with tools disabled (no available tools for Claude Code, a read-only sandbox for Codex), because explanation and translation never need to write files or run commands. Check the exact flag names against `--help` of the local version at implementation time.
-- Calls are confined to the `Assistant` trait in a small crate outside the core (`amonhen-assist`), with one implementation per CLI. Output parsing is kept small and separate per CLI, and checks the version (the shape of Codex's `exec` events changes easily). Process spawning is injected from `Platform` (even for repositories on an SSH host, the CLI runs locally).
-- When the chosen AI isn't available (the CLI isn't found, Apple Intelligence is off), the buttons are hidden; Settings > AI says why (Not found, with what to install, or the reason Apple Intelligence can't be used).
+### Which AI
 
-### Prompt settings (Settings > AI > Prompts by Purpose)
+One is chosen in Settings > AI for every purpose.
 
-The prompt can be edited per purpose (Translate Commit Message, Explain Commit, Explain Hunk, Suggest Commit Message, Suggest Pull Request (macOS), Resolve Conflict, Explain Conflict).
+- **It starts as** Apple Intelligence where that is available, otherwise Don't Use. A CLI that is found is never used on its own.
+- **When the chosen one can't be used**, or none is chosen, the AI buttons don't appear. Settings > AI says why: not found, with what to install, or why Apple Intelligence can't be used.
 
-- Each purpose has a built-in default prompt, and only edited ones are saved. The purposes are tabs (a segmented control with short names: Translate Message, Explain Commit, Explain Hunk, Suggest Message, Suggest PR, Resolve Conflict, Explain Conflict), and the selected one's prompt is edited in place in a monospaced text area under them, saved as it is typed; text equal to the built-in prompt removes the file. Under it: the variables, Customized (while it is edited), Restore Default and Try.
-- A prompt is a template with substitution variables. The available variables are listed per purpose, and unknown variables are an error (`{{diff}}`, `{{message}}`, `{{files}}`, `{{language}}`, `{{path}}`, `{{hunk}}`, `{{base}}`, `{{ours}}`, `{{theirs}}`, `{{recent_messages}}`).
-- The response format (the JSON shape) is decided by the app and cannot be changed by editing the prompt. It is appended to the end of the prompt automatically.
-- Try sends the current prompt (the edited one if any) with a sample diff and message and shows the reply (without the cache).
-- Saved in `~/Library/Application Support/Amon Hen/prompts/<purpose>.md` (editable by hand, portable with dotfiles). If the repository has `.amonhen/prompts/<purpose>.md`, that takes precedence (to match how a team or repository writes things). Which one is in use is shown in Settings and in the button's tooltip. Since repository prompts also come along with clones, show their contents for confirmation the first time they are used and whenever they change (the permission is remembered by repository and prompt hash).
-- The cache key also includes a hash of the prompt contents (edits trigger a refetch).
-- Before sending, show what will be sent (diff size, number of files), and allow Don't Use in This Repository per repository. Disabled by default. Forget Per-Repository Permissions in Settings > AI clears these answers without a confirmation, since the next use only asks again, and says so next to the button.
-- Results are shown as they stream, and stored in the persistent cache keyed by commit ID + kind + language + CLI + model + prompt hash (shown instantly the second time).
-- Large diffs are trimmed to the list of files and line counts + the diffs of the visible files.
+#### Claude Code and Codex
+
+- **Started as child processes**, with the prompt and diff on standard input, and the streamed JSON read back. The CLI's login handles the keys. On an SSH host's repository too, the CLI runs locally.
+- **The commands**:
+  - Claude Code: `claude -p --output-format stream-json --verbose --include-partial-messages --tools "" --no-session-persistence`, in an empty temporary directory, so it doesn't read the repository's CLAUDE.md.
+  - Codex: `codex exec --json --sandbox read-only --skip-git-repo-check -`.
+  - In the AI pane they run in the repository, with reading allowed (above). Nothing else here needs to write files or run commands.
+- **The model** is remembered per CLI and passed with `--model` (`-m` for Codex).
+  - Claude Code: Haiku 5.5, Sonnet 5.5, Opus 5.5 or Fable 5.1. It starts from the fast `claude-haiku-5-5`.
+  - Codex: the ones in `~/.codex/models_cache.json`.
+  - Both: CLI default, and Other… for any name.
+- **In the code**, the calls are behind the `Assistant` trait in `amonhen-assist`, a small crate outside the core, with one implementation per CLI. Each reads its own output and checks the version, as the shape of Codex's events changes easily.
+
+#### Apple Intelligence
+
+On the device, through the Foundation Models framework, from macOS 26.
+
+- Nothing leaves the Mac, so there is no question per repository.
+- It reads only about 4,000 tokens, so the longest variable, usually the diff, is cut to fit. It is good for translations and short explanations. Claude Code or Codex is better for large commits and conflicts.
+
+#### Apple Translation
+
+Translates commit messages without an AI and without leaving the Mac, from macOS 15.
+
+- Its session comes only from SwiftUI's `translationTask`, which also asks to download a language the first time. So a small invisible SwiftUI view sits in the commit details.
+- The message is split into the subject, paragraphs and list items. Wrapped lines are joined, as translating line by line breaks sentences.
+- Indented and fenced code is left as it is. From macOS 26.4, inline code, paths, commit IDs and URLs are marked not to be translated.
+- A message already in the target language isn't translated. It follows no instructions, so the prompts don't apply, and the translation arrives all at once.
+
+### Prompts (Settings > AI > Prompts by Purpose)
+
+- **Purposes**: Translate Commit Message, Explain Commit, Explain Hunk, Suggest Commit Message, Suggest Pull Request (macOS), Resolve Conflict and Explain Conflict. They are tabs with short names.
+- **Editing** is in place, in a monospaced text area, saved as it is typed. Under it are the variables, Customized (while it is edited), Restore Default and Try. Text equal to the built-in prompt removes the file.
+- **Try** sends the prompt with a sample diff and message, without the cache.
+- **Variables**: `{{diff}}`, `{{message}}`, `{{files}}`, `{{language}}`, `{{path}}`, `{{hunk}}`, `{{base}}`, `{{ours}}`, `{{theirs}}` and `{{recent_messages}}`. Each purpose lists its own, and an unknown one is an error.
+- **The response's format** is the app's. It is added at the end, and editing can't change it.
+- **Saved in** `~/Library/Application Support/Amon Hen/prompts/<purpose>.md`, so it can be edited by hand and kept with dotfiles.
+- **A repository's own** `.amonhen/prompts/<purpose>.md` comes first. As it arrives with a clone, its contents are shown for confirmation the first time and whenever they change. Settings and the button's tooltip say which one is in use.
+
+### Asking first, and the cache
+
+- **Before sending**, the app shows what will be sent (the diff's size, the number of files), and offers Don't Use in This Repository. It also says that the AI can read the repository's files.
+- **Forget Per-Repository Permissions** clears these answers. It doesn't ask, since the next use only asks again.
+- **Large diffs** are trimmed to the list of files with line counts, and the diffs of the visible files.
+- **Results** are kept in the persistent cache by commit ID, kind, language, CLI, model and the prompt's hash. The second time is instant, and editing a prompt fetches again.
 
 ## 10. Activity (internal operations, history, performance)
 
