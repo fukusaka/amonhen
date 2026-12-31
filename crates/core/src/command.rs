@@ -768,8 +768,10 @@ pub enum Command {
         allow: bool,
     },
     /// このリポジトリを扱う git の版（`info.version`、読めなければ null）と、rebase で積み重ねたブランチを
-    /// 一緒に動かせるか（`info.updateRefs`。git 2.38 から。版が読めなければ true）、`rr-cache` があるか
-    /// （`info.rerereCache`。git は `rerere.enabled` が書かれていなければ、これがあるとき rerere を使う）。
+    /// 一緒に動かせるか（`info.updateRefs`。git 2.38 から。版が読めなければ true）、`branch.autoSetupMerge` に
+    /// `inherit`（`info.autoSetupMergeInherit`。git 2.35 から）・`simple`（`info.autoSetupMergeSimple`。git 2.37
+    /// から）を書けるか（版が読めなければ true）、`rr-cache` があるか（`info.rerereCache`。git は `rerere.enabled`
+    /// が書かれていなければ、これがあるとき rerere を使う）。
     GitVersion,
     /// リポジトリの形（`info`: shallow・partial（remote・filter。なければ null）・sparse（cone・folders。cone mode
     /// なら取り出しているフォルダ、そうでなければパターン。なければ null）・maintenance（`git maintenance register`
@@ -5545,6 +5547,8 @@ impl Repository {
                     info: Some(serde_json::json!({
                         "version": version.map(|(a, b, c)| format!("{a}.{b}.{c}")),
                         "updateRefs": version.is_none_or(|(a, b, _)| (a, b) >= (2, 38)),
+                        "autoSetupMergeInherit": version.is_none_or(|(a, b, _)| (a, b) >= (2, 35)),
+                        "autoSetupMergeSimple": version.is_none_or(|(a, b, _)| (a, b) >= (2, 37)),
                         "rerereCache": rerere_cache,
                     })),
                     ..Default::default()
@@ -9974,6 +9978,16 @@ mod tests {
         let mut parts = version.split('.').map(|p| p.parse::<u32>().unwrap());
         let (major, minor) = (parts.next().unwrap(), parts.next().unwrap());
         assert_eq!(r["info"]["updateRefs"], (major, minor) >= (2, 38), "{r}");
+        assert_eq!(
+            r["info"]["autoSetupMergeInherit"],
+            (major, minor) >= (2, 35),
+            "{r}"
+        );
+        assert_eq!(
+            r["info"]["autoSetupMergeSimple"],
+            (major, minor) >= (2, 37),
+            "{r}"
+        );
         assert_eq!(r["info"]["rerereCache"], false, "{r}");
         std::fs::create_dir(tmp.path().join(".git/rr-cache")).unwrap();
         let r = run(&repo, r#"{"op":"gitVersion"}"#);
