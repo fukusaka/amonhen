@@ -46,7 +46,7 @@ History and diffs are held by number (`history`, `diff`). Even if History is ref
 
 | Command | Arguments | Reply (JSON) | Records |
 |---|---|---|---|
-| `hello` | language | version, features, workdir, gitDir | |
+| `hello` | language, asksPrograms? (the front-end can ask before a repository's own programs run; they are then held until allowed, see "Programs a repository sets" in [design.md](design.md)) | version, features, workdir, gitDir | |
 | `activity` | | records (Activity's operations where git runs: seq, kind, repo, label, started (ms), duration, ok, error, progress, cancellable, output), remote (true when they come from the SSH host; cancel with `cancelActivity`'s remote) | |
 | `environment` | env (the front-end's environment, `NAME=value` pairs separated by `"\u0000"`, as at opening) | | |
 | `history` | rebuild?, fold? (fold every merge), expanded? (array of IDs; merges left open under fold), collapsed? (array of IDs; without fold, fold only these merges), tips? (array of IDs; only what is reachable from them) | history, generation, rows, head, headRow, folded, shallow (a shallow clone's History), boundaryRows (rows of the commits at the shallow boundary, whose parents aren't fetched) | |
@@ -85,6 +85,8 @@ With `open`, `workingDiff` has no `@@` header lines. Each unchanged stretch of o
 `workingDiff`'s lineEndings (null for staged diffs, submodules and deleted files): index, worktree and checkout are each `none`, `lf`, `crlf` or `mixed` (what git stores, the working tree file, and what checkout would write); rule is the conversion in effect, written like `git check-attr` (`text=auto eol=crlf`, `-text`, `core.autocrlf=true`; empty if none or not notable); notable is true when the working tree and git differ in line endings or warning is true; warning is true when line endings are mixed, or the working tree has CRLF where checkout would write LF. Diffs compare what git stores on both sides, so these differences don't show as changed lines; front-ends show them beside the diff when notable.
 
 `run`'s `markdownDiff` (before?, after?: the two texts of a Markdown file, empty for an added file's before and a deleted file's after; github? as in `markdownBlocks`) returns info.blocks: the top-level blocks of the new version marked `same`, `added` or `changed` (with the old block as before), and the removed blocks marked `removed` where they were. In both, a heading's `anchor` is its name as a link target, made the way GitHub makes it (removed headings have none). Working Copy and History's Changes show it as the diff preview; the front-end reads both texts itself.
+
+`run`'s `repositoryPrograms` returns info: programs (name, hook, command, file, submodule, when: `view`, `commit`, `checkout`, `merge`, `network` or `other`), allowed, held. An operation refused because they are held fails with `errorKind` `programsHeld`; after the user agrees, send `allowRepositoryPrograms` (allow) and repeat it.
 
 ## The drawing helper (`amonhen-render`)
 

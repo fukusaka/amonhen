@@ -109,6 +109,7 @@ pub fn status(args: &[String]) -> Result<ExitCode> {
     let (c, _) = common(args, &[], &[])?;
     let front = open_repository(&c.dir)?;
     let status = call(&*front, json!({"op": "status"}))?.json;
+    crate::held::note(&*front);
     if c.json {
         print_json(&status);
         return Ok(ExitCode::SUCCESS);
@@ -320,6 +321,7 @@ pub fn diff(args: &[String]) -> Result<ExitCode> {
         return Err(tr!("Can’t mark staged lines while whitespace is ignored").into());
     }
     let front = open_repository(&c.dir)?;
+    crate::held::note(&*front);
     let numbers = flag(&seen, "--rows");
     let stat = flag(&seen, "--stat");
     let (revs, paths) = split_revs(&*front, &c.dir, &c.rest)?;

@@ -1448,3 +1448,60 @@ fn places_keeps_ssh_locations_and_drops_missing_folders() {
     assert_eq!(json["scanRoots"][1]["depth"], 4);
     assert_eq!(json["scanRoots"][1]["excludes"], serde_json::json!(["out"]));
 }
+
+/// リポジトリ自身のフック・設定のプログラムは、許可するまで動かず、書き込みは断られる（共有の daemon のコアでも同じ）。
+#[cfg(unix)]
+#[test]
+fn programs_of_a_repository_wait_until_allowed() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = repository();
+    let dir = tmp.path();
+    let home = tempfile::tempdir().unwrap();
+    let ran = home.path().join("ran");
+    let hook = dir.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\necho hook >> '{}'\n", ran.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fsmonitor = format!("echo fsmonitor >> '{}'; false", ran.display());
+    git(dir, &["config", "core.fsmonitor", &fsmonitor]);
+    let _ = std::fs::remove_file(&ran);
+    std::fs::write(dir.join("a.txt"), "changed").unwrap();
+
+    let path = dir.to_str().unwrap();
+    let call = |args: &[&str]| {
+        let mut all = vec![args[0], "-C", path];
+        all.extend(&args[1..]);
+        amonhen(home.path(), &all)
+    };
+    let (text, code) = call(&["programs"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("pre-commit (runs when committing)"), "{text}");
+    assert!(
+        text.contains("core.fsmonitor (runs when looking at changes)"),
+        "{text}"
+    );
+    let (text, code) = call(&["status"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("a.txt") && text.contains("are held"),
+        "{text}"
+    );
+    let (text, code) = call(&["commit", "-m", "x"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("amonhen programs allow"), "{text}");
+    assert!(!ran.exists());
+
+    let (text, _) = call(&["programs", "allow", "--json"]);
+    assert!(text.contains(r#""allowed":true"#), "{text}");
+    let (text, code) = call(&["stage", "a.txt"]);
+    assert_eq!(code, 0, "{text}");
+    let (text, code) = call(&["commit", "-m", "x"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(std::fs::read_to_string(&ran).unwrap().contains("hook"));
+    let (text, _) = call(&["programs", "revoke"]);
+    assert!(text.contains("Held."), "{text}");
+}

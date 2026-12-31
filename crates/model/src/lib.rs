@@ -19,6 +19,7 @@ pub mod process;
 mod range_diff;
 pub mod recent;
 mod refs;
+pub mod repo_programs;
 pub mod scan;
 pub mod search;
 pub mod settings;
@@ -54,6 +55,7 @@ pub use range_diff::{
     reflog_keeps_history,
 };
 pub use refs::{RefEntry, RefKind, ReflogEntry, Refs, RepoPaths};
+pub use repo_programs::{ProgramsHeld, RepositoryProgram, RepositoryPrograms};
 pub use status::{Status, StatusEntry, StatusKind};
 pub use text::CommitText;
 pub use topo::{Order as HistoryOrder, RawCommit};

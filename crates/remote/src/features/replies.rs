@@ -44,7 +44,7 @@ replies! {
         "Op.PushTags" "Op.Abort" "Op.TakeSide" "Op.Fetch" "Op.Deepen" "Op.FetchAllContents" "Op.Push"
         "Op.RestoreWorktree" "Op.StashPush" "Op.StashDrop" "Op.StashStore" "Op.UpdateSubmodules" "Op.ConfigSet"
         "Op.ConfigSetGlobal" "Op.ConfigSetAll" "Op.SparseCheckout" "Op.Maintenance" "Op.SaveExcludesFile"
-        "Op.SetMachineGit" "Op.LfsTrack" "Op.ChangeRemote" "Op.ChangeWorktree" "Op.ChangeSubmodule"
+        "Op.SetMachineGit" "Op.AllowRepositoryPrograms" "Op.LfsTrack" "Op.ChangeRemote" "Op.ChangeWorktree" "Op.ChangeSubmodule"
         "Op.RestoreFrom" "Op.StashPushWith" "Op.OrphanBranch" "Op.RerereForget" "Op.DeleteIgnored"
         "Op.DeleteRemoteBranch";
     Outcome: "Op.Merge" "Op.Rebase" "Op.CherryPick" "Op.Revert" "Op.RebaseTodo" "Op.ContinueSequence"
@@ -94,6 +94,7 @@ replies! {
     Vec<ConfigEntry>: "Op.ConfigList";
     Option<(u32, u32, u32)>: "Op.GitVersion";
     RepositoryForm: "Op.RepositoryForm";
+    RepositoryPrograms: "Op.RepositoryPrograms";
     Vec<RemoteEntry>: "Op.Remotes";
     RemoteCheck: "Op.CheckRemote";
     Vec<SigningKey>: "Op.SigningKeys";

@@ -37,6 +37,10 @@ pub const BUILD_MARK: &str = concat!("amonhen-build=", env!("AMONHEN_BUILD_ID"),
 /// 断る（どの版の数とも重ならない）。
 pub const HELLO_VERSION: u32 = 1000;
 
+/// 要求に添える言語のバイトに立てる印: 頼んだ FE は、リポジトリ自身の設定やフックのプログラムを動かす前に利用者に
+/// 確かめる（`amonhen_model::repo_programs`）。知らない相手には立てない。
+pub const ASKS: u8 = 0x80;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
     /// → `Hello`。Feature リストを受け取る前に送るので、番号も形も変えない。
@@ -393,6 +397,10 @@ pub enum Op {
     /// キー・値・global か。
     ConfigSetAll(String, Vec<String>, bool),
     GitVersion,
+    /// → `RepositoryPrograms`。これを受け取れる相手は、要求の言語のバイトの `ASKS` も読む。
+    RepositoryPrograms,
+    /// → `()`
+    AllowRepositoryPrograms(bool),
     /// → `RepositoryForm`
     RepositoryForm,
     /// → `()`（None なら sparse checkout をやめる）

@@ -51,6 +51,8 @@
 @RemoteEntry	{name: string, fetchUrl: string, pushUrl: string}
 @RepoPaths	{git_dir: string, common_dir: string, workdir: option<string>}
 @RepositoryForm	{partial: option<@PartialClone>, sparse: option<@SparseCheckout>, maintenance: bool}
+@RepositoryProgram	{name: string, hook: bool, command: string, file: string, submodule: option<string>, when: string}
+@RepositoryPrograms	{programs: seq<@RepositoryProgram>, allowed: bool, held: bool}
 @ResetMode	enum [Soft | Mixed | Hard | Keep]
 @Root	enum [Workdir | GitDir | CommonDir]
 @Sequence	enum [Rebase | Merge | CherryPick | Revert | Am | Squash]
@@ -103,6 +105,7 @@ NewCommits	{tips: seq<[u8; 20]>, known_tips: seq<[u8; 20]>} -> seq<@RawCommit>
 Op	->
 Op.Abort	(@Sequence) -> ()
 Op.Activity	-> seq<@Entry>
+Op.AllowRepositoryPrograms	(bool) -> ()
 Op.Am	{mbox: bytes, three_way: option<bool>} -> @Outcome
 Op.AmThreeWay	-> @Outcome
 Op.ApplyPatch	{patch: bytes, options: @ApplyPatch} -> @Outcome
@@ -177,6 +180,7 @@ Op.RemoteTags	(string) -> seq<(string, [u8; 20])>
 Op.Remotes	-> seq<@RemoteEntry>
 Op.RenameBranch	{from: string, to: string} -> ()
 Op.RepositoryForm	-> @RepositoryForm
+Op.RepositoryPrograms	-> @RepositoryPrograms
 Op.RerereForget	(string) -> ()
 Op.RerereForgetAll	-> u64
 Op.Reset	{mode: @ResetMode, oid: [u8; 20]} -> ()

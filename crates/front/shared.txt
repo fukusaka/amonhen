@@ -311,6 +311,9 @@ json	Command.ConfigSet.#[serde(default)] values: Option<Vec<String>>
 json	Command.MachineGit
 json	Command.SetMachineGit
 json	Command.SetMachineGit.#[serde(default)] git: Option<String>
+json	Command.RepositoryPrograms
+json	Command.AllowRepositoryPrograms
+json	Command.AllowRepositoryPrograms.allow: bool
 json	Command.GitVersion
 json	Command.RepositoryForm
 json	Command.SparseCheckout
@@ -421,6 +424,7 @@ json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub error: Optio
 json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub error_kind: Option<&'static str>
 json	Response.#[serde(skip_serializing_if = "Option::is_none")] pub error_path: Option<String>
 front	argument amend
+front	argument asksPrograms
 front	argument buckets
 front	argument collapsed
 front	argument command

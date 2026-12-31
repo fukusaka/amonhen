@@ -527,3 +527,43 @@ fn another_build_is_used_through_the_requests_it_has() {
     };
     assert!(err.to_string().contains("Refs"), "{err}");
 }
+
+/// 確かめる FE の要求だけが、同じつながりの先でもプログラムを止めて動く。
+#[cfg(unix)]
+#[test]
+fn programs_wait_only_for_the_front_ends_that_ask() {
+    use amonhen_model::ProgramsHeld;
+    use amonhen_model::repo_programs::with_asks;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir(&dir).unwrap();
+    init(&dir);
+    commit(&dir, "a.txt", "one", "one");
+    let ran = tmp.path().join("ran");
+    let program = format!("echo x >> '{}'; false", ran.display());
+    git(&dir, &["config", "core.fsmonitor", &program]);
+    let _ = std::fs::remove_file(&ran);
+    std::fs::write(dir.join("a.txt"), "two").unwrap();
+
+    let backend = remote_backend(&dir);
+    with_asks(true, || {
+        let state = backend.operations().unwrap().repository_programs().unwrap();
+        assert!(state.held);
+        assert_eq!(state.programs[0].name, "core.fsmonitor");
+        assert_eq!(backend.status().unwrap().entries.len(), 1);
+        let refused = backend.stage(&["a.txt"]).unwrap_err().to_string();
+        assert!(ProgramsHeld::is(&refused), "{refused}");
+        // 文は、頼んだ FE の言語で届く。
+        use amonhen_model::i18n::{Lang, with};
+        let refused = with(Lang::Ja, || {
+            backend.stage(&["a.txt"]).unwrap_err().to_string()
+        });
+        assert_eq!(
+            refused,
+            with(Lang::Ja, || ProgramsHeld::error().to_string())
+        );
+        assert!(!ran.exists());
+    });
+    backend.status().unwrap();
+    assert!(ran.exists());
+}

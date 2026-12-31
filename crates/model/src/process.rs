@@ -332,6 +332,8 @@ impl ClientEnv {
 pub struct Carried {
     env: Option<ClientEnv>,
     lang: crate::i18n::Lang,
+    /// プログラムを動かす前に確かめる FE か（`repo_programs::with_asks`）。
+    asks: Option<bool>,
 }
 
 /// 今のスレッドの FE の事情を写す（分けるスレッドに渡して `Carried::run`）。
@@ -339,15 +341,18 @@ pub fn carry() -> Carried {
     Carried {
         env: client::CURRENT.with(|c| c.borrow().clone()),
         lang: crate::i18n::current(),
+        asks: crate::repo_programs::request_asks(),
     }
 }
 
 impl Carried {
     /// `f` を、写したときの FE の環境と言語で動かす。
     pub fn run<R>(&self, f: impl FnOnce() -> R) -> R {
-        crate::i18n::with(self.lang, || match &self.env {
-            Some(env) => with_client_env(env, f),
-            None => f(),
+        crate::repo_programs::with_request_asks(self.asks, || {
+            crate::i18n::with(self.lang, || match &self.env {
+                Some(env) => with_client_env(env, f),
+                None => f(),
+            })
         })
     }
 }

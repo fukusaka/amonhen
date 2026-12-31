@@ -6,6 +6,7 @@ mod bundle;
 mod directory;
 mod extras;
 mod form;
+mod held;
 mod ops;
 mod programs;
 mod signing;
@@ -28,6 +29,7 @@ use amonhen_model::Result;
 pub use amonhen_model::BundleInfo;
 pub use bundle::{bundle_default_branch, bundle_info};
 pub use directory::expand_home;
+pub use held::{held_environment, runs_a_program};
 pub use programs::programs;
 pub use status::parse_status;
 pub use verify::LocalVerifier;
@@ -285,14 +287,24 @@ impl Git {
         &self.workdir
     }
 
+    /// `args` の git。リポジトリ自身の設定やフックが動かすプログラムは、許可していなければ止める（`held`）。
     pub(crate) fn command(&self, args: &[&str]) -> Command {
+        let hold = held::Hold::needed(&self.workdir, args);
         let mut cmd = amonhen_model::process::command("git");
         cmd.current_dir(&self.workdir)
             // 利用者の端末に依存しない出力にする。
             .env("LC_ALL", "C")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["-c", "core.quotepath=off", "-c", "color.ui=false"])
-            .args(args);
+            .args(["-c", "core.quotepath=off", "-c", "color.ui=false"]);
+        match hold {
+            Some(hold) => {
+                hold.apply(&mut cmd);
+                cmd.args(hold.arguments(args));
+            }
+            None => {
+                cmd.args(args);
+            }
+        }
         // 端末がないので、資格情報は FE が渡した askpass（ダイアログ）で尋ねる。git は GIT_ASKPASS を、git が動かす
         // ssh は SSH_ASKPASS を使う（ssh は端末がなくても使うよう SSH_ASKPASS_REQUIRE）。
         if let Some(askpass) = amonhen_model::process::var_os("AMONHEN_ASKPASS") {
@@ -396,6 +408,7 @@ impl Git {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
+        held::refuse(&cmd)?;
         if let Some(reason) = amonhen_model::process::missing_git() {
             return Err(reason.into());
         }
@@ -554,6 +567,7 @@ fn run(cmd: Command, input: Option<&[u8]>) -> Result<Vec<u8>> {
     if let Some(reason) = amonhen_model::process::missing_git() {
         return Err(reason.into());
     }
+    held::refuse(&cmd)?;
     let writes = writing(&cmd);
     let _writing = writes
         .as_ref()
@@ -612,6 +626,7 @@ fn run_lenient(mut cmd: Command) -> Result<(bool, Vec<u8>, Vec<u8>)> {
     if let Some(reason) = amonhen_model::process::missing_git() {
         return Err(reason.into());
     }
+    held::refuse(&cmd)?;
     let writes = writing(&cmd);
     let _writing = writes
         .as_ref()

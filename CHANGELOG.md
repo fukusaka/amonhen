@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- CLI: Programs a repository's own hooks and settings make git run (`core.fsmonitor`, filters and so on) are held until
+  you allow them with `amonhen programs allow`. Looking works meanwhile; commands that write or use the network stop.
+
 #### Changed
 
 - SSH hosts and paired Macs: an engine of another version is used as long as it can do the work, so an update no longer

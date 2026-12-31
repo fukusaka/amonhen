@@ -1511,6 +1511,14 @@ impl Operations for Git {
         Ok(())
     }
 
+    fn repository_programs(&self) -> Result<amonhen_model::RepositoryPrograms> {
+        self.find_repository_programs()
+    }
+
+    fn allow_repository_programs(&self, allow: bool) -> Result<()> {
+        self.set_programs_allowed(allow)
+    }
+
     fn git_version(&self) -> Result<Option<(u32, u32, u32)>> {
         Ok(crate::git_version())
     }
@@ -1593,7 +1601,9 @@ impl Operations for Git {
             return Ok(None);
         };
         // 尋ねるプロンプト・色・ページャを出さない（端末がない）。
-        let out = amonhen_model::process::command(gh)
+        let mut cmd = amonhen_model::process::command(gh);
+        crate::held::Hold::child(&self.workdir, &mut cmd)?;
+        let out = cmd
             .args(args)
             .current_dir(&self.workdir)
             .env("GH_PROMPT_DISABLED", "1")
@@ -1625,7 +1635,9 @@ impl Operations for Git {
             return Ok(None);
         };
         let path = assistant_path(&cli);
-        let mut child = amonhen_model::process::command(&cli)
+        let mut cmd = amonhen_model::process::command(&cli);
+        crate::held::Hold::child(&self.workdir, &mut cmd)?;
+        let mut child = cmd
             .args(args)
             .current_dir(&self.workdir)
             .env("PATH", path)

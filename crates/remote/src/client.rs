@@ -293,7 +293,11 @@ impl Connection {
             .into());
         }
         // 挨拶のほかは、いまの利用者の言語を添える（共有の daemon では、要求ごとに頼んだ利用者が違う）。
-        let lang = vec![amonhen_model::i18n::current() as u8];
+        let mut lang = amonhen_model::i18n::current() as u8;
+        if amonhen_model::repo_programs::asks() && self.holds_programs() {
+            lang |= crate::wire::ASKS;
+        }
+        let lang = vec![lang];
         let (kind, payload) = match (request, self.peer.get()) {
             (Request::Hello { .. }, _) => (Kind::Request, postcard::to_allocvec(request)?),
             (_, None) => (Kind::LangRequest, postcard::to_extend(request, lang)?),
@@ -317,6 +321,11 @@ impl Connection {
             }
         }
         Ok((id, rx))
+    }
+
+    /// 相手が、リポジトリのプログラムを止めて動かせるか。
+    fn holds_programs(&self) -> bool {
+        self.peer.get().is_none_or(Peer::asks)
     }
 
     /// 相手のエンジンが古く（か新しく）、要求 `name` を受け取れないことの文。
@@ -1397,6 +1406,18 @@ impl Operations for RemoteOperations {
 
     fn config_set_all(&self, key: &str, values: &[String], global: bool) -> Result<()> {
         self.op(Op::ConfigSetAll(key.to_owned(), values.to_vec(), global))
+    }
+
+    fn repository_programs(&self) -> Result<amonhen_model::RepositoryPrograms> {
+        // 前の版のエンジンは止めないので、止めていないと答える。
+        if !self.conn.holds_programs() {
+            return Ok(Default::default());
+        }
+        self.op(Op::RepositoryPrograms)
+    }
+
+    fn allow_repository_programs(&self, allow: bool) -> Result<()> {
+        self.op(Op::AllowRepositoryPrograms(allow))
     }
 
     fn git_version(&self) -> Result<Option<(u32, u32, u32)>> {
