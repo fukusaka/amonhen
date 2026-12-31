@@ -40,5 +40,6 @@ History の読み込み。Apple Silicon、release ビルド。比べた相手は
 
 ## 出典
 
-- [design.md](../design.md) の「技術選定」「リスクと検証」「速度目標と計測」
+- [design.md](../design.md) の「技術選定」「リスクと検証」
+- [計測の記録](../measurements.md#history-の読み込み) の「History の読み込み」
 - コミット `0c986acf4`（最初の計画）

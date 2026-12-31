@@ -158,6 +158,19 @@ apps/
 - 変換結果は形式ごとに永続キャッシュにも書き、次の起動では mmap するだけにする。内部の永続キャッシュ（チェックポイント、ref の索引など Rust の中で閉じるもの）は rkyv を使ってもよいが、FE に渡す形は自前で定義する（rkyv は配置が言語をまたいで文書化されておらず、文字列も UTF-8 固定のため）。（作らなかった: 永続キャッシュが持つのはコミットの表（ID・コミットの時刻・親）と並び順ごとの表を、ふつうの列のファイルにしたものだけで、変換の結果・レイアウト・チェックポイントは持たない。rkyv は使っていない。）
 - History のキャッシュ（`crates/core/src/cache.rs`、フォルダ）の名前は、リポジトリと形式の指紋で決める。形式の指紋は中身を決めるソース（`cache.rs`、`graph.rs`、`CommitGraph`、amonhen-layout のレコード）のハッシュで、`crates/core/build.rs` が作る。並んで動く形式の違うビルド（開発中のビルドの daemon とリリースの daemon など）は、互いのキャッシュを書き換えずに別のフォルダを使い、ほかの形式のキャッシュを読むこともない。同じリポジトリのほかの形式のキャッシュ（と、前の 1 つのファイルの形式）は、7 日書かれていなければ消す。
 
+### History の読み込み
+
+- **コミットは 1 回だけ読む**（`model::topo`）。同じ深さのコミットを並列に読み、メモリの上で並べ替える。commit-graph があればそれを使う。起点が動いたら、持っているコミットで走査を止め、新しい分だけを足す（`model::topo::extend`）。動いていなければ走査しない。
+- **行の文字**（件名・作者・日時）は、256 行ずつ裏で読む。持つのは、見えている行に近い 24 個のチャンクだけ。チャンクはコミットのオブジェクトを抱えるので、linux の全部では数 GB になる。
+- **commit-graph** は、リポジトリを開いたときと、fetch・pull の後に、裏で書く。
+  - すでにあれば、足りないコミットを新しい層として書き足す（`--split`。git 2.23 から）。書き足さないと、git の gc までオブジェクトから読むことになる。
+  - なければ、設定の `writeCommitGraph` を入れたときだけ書く。`.git` に書き込むので、既定は切。`git maintenance` に登録したリポジトリには書かない。
+  - どちらも、File History を速くするパスの Bloom フィルタも書く（`--changed-paths`。git 2.27 から）。
+- **shallow clone** の境界のコミット（`.git/shallow`）は、git と同じく、親のないコミットとして読む。
+  - 境界は History とそのキャッシュに持つ。変わったら History を最初から読む。前の境界のコミットに親ができているため。
+  - `.git/shallow` に残った根のコミットは数えない。取り足すものがないため。
+  - FE には、`HistorySnapshot::boundary_rows`（C ABI の `amonhen_history_boundary_rows`、FE 向けの窓口の `boundaryRows`）と、`commitInfo` の `parentsNotFetched` で伝える。
+
 ### History の永続キャッシュ
 
 キャッシュの書き込みは、記録する変化より大きくしない。最初の形式は、コミットの表とレイアウトを 1 つのファイルに入れ、行を新しい方から数えていた。先頭にコミットが増えるとすべての行番号がずれるので、起点か HEAD が変わるたびにファイル全体を書き直した。linux（1,485,025 コミット）では 1 回 117 MB になる。このリポジトリの reflog では、ref の変化はふつうの日で 40〜150 回（多い日は 520 回）あり、linux の大きさなら 1 日 6〜61 GB をキャッシュのために SSD に書くことになる。
@@ -191,6 +204,45 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）: コ�
 共有の daemon を通すときは、daemon がコミットの表を書き、レイアウトは差分のファイルの中身と同じく POSIX の共有メモリで渡す。アプリは表を読み、レイアウトは写すだけで計算し直さない。レイアウトは SSD に書かない。linux で、daemon 越しの CLI の `log` は、プロセスの起動を含めて 0.04 秒。
 
 書いた量は見えるようにする。Activity の Performance に、History のキャッシュが書いた量をリポジトリごとに出し（最後の書き込みと、起動してからの合計）、Settings > Performance に History のキャッシュと AI の結果の大きさを 1 行ずつ出し、それぞれに消すボタンを置く。
+
+### File History
+
+`fileHistory` は `git log --no-merges -- <path>` で辿る。見つかった中でいちばん古いコミットが、改名かコピーでそのパスを作っていたら（`git diff-tree -C`）、その親から元の名前で続ける。
+
+- `merges` なら `--no-merges` を付けない。git はマージにファイル名を出さないので、その時点のパスを添える。
+- `limit` があれば、残りの数を各 `git log` に渡し、その先があるかを `more` で返す。macOS のアプリは、まず 100 コミットを、次に全部を求める。
+
+`git log --follow` は、全コミットを歩くので使わない（[決定](journal/2026-10-23-file-history-without-follow.md)）。
+
+### Working Copy の status
+
+時間の大半は、追跡していないファイルを探すこと。そこで git のキャッシュを使う。
+
+- **untracked cache**: git 2.37 から、`status.showUntrackedFiles` がそろっていれば、`--untracked-files=all` でも効く。そこで両方を渡す。それより古い git では効かない。
+- **index をロックしない**: ふだんの status はロックを取らず、利用者の git の邪魔をしない。キャッシュを書き残すのは、初回と、その後は 60 秒に 1 回まで。
+- **fsmonitor**: 既定で使い、設定で切れる。
+  - macOS と Windows: `git fsmonitor--daemon`。リポジトリごとに 1 つ。
+  - Linux と BSD: 入っていれば Watchman。その 1 回の起動にだけ、エンジンを `core.fsmonitor` として渡す（`amonhen fsmonitor-watchman`、hook の取り決めの版 2）。リポジトリの設定には書かない。Linux の git にも 2.55 から自前のものがあるが、まだ使わない。
+- **読み直しを重ねない**: 途中で変化に気づいたら、終わってから 1 回だけ読み直す。
+
+### shallow・partial・sparse のリポジトリ
+
+リポジトリに何が欠けているかは、コアの `repositoryForm` で分かる。`Operations::repository_form` が git を動かす機械で読むので、daemon 越しでも同じ。
+
+- **shallow**: `GitBackend::shallow`。
+- **partial**: 欠けたオブジェクトを約束しているリモートと、その filter。`extensions.partialClone` か `remote.<name>.partialclonefilter` から読む。git 2.23 は `core.partialclonefilter` に書いた。
+- **sparse**: `core.sparseCheckout`。cone mode は `core.sparseCheckoutCone`、フォルダは `info/sparse-checkout` から読む。
+- **maintenance**: 作業ツリーが、利用者の `maintenance.repo` に入っているか。
+
+形を変える命令は次のとおり。
+
+- **`deepen`・`unshallow`**: 既定のリモートから、Fetch と同じように取り足す。`deepen` には `commits`（`--deepen=<n>`）か `since`（`--shallow-since`）を渡す。shallow でなければ断り、Undo には記録しない。
+- **`fetchAllContents`**: filter を外して `git fetch --refetch` を動かす（git 2.36 から）。失敗したら filter を戻す。git 2.23 の形の `extensions.partialClone` は `remote.<name>.promisor` に移す。
+- **`sparseCheckout`**: `git sparse-checkout set --cone --stdin` を動かす。git 2.35 より前は、先に `init --cone`（2.25 から）。外れるファイルに変更があれば断る。選ぶためのフォルダは `treeFolders` が HEAD から読む。
+- **`maintenance`**: 入れるときは `git maintenance start`、切るときは `unregister`（git 2.31 から）。
+  - 切っても、予定は残す。ほかのリポジトリも使うため。
+  - start が書いた `maintenance.auto=false` も外し、git の自動の手入れが動くように戻す。
+  - 登録していないリポジトリには何もしない。新しい git が断るため。
 
 ### ゼロコピーの規則
 
@@ -226,6 +278,62 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）: コ�
   - 当初の案（要求と通知も共有メモリのリングで送り、寝ているときだけ `os_sync_wake_by_address_any` で起こす）は、ソケットの遅れが測って問題にならなかったので作っていない。
 - ③ SSH: daemon（`amonhen --stdio <repo>`、`crates/daemon`。パスなしなら SSH 先のデータの置き場所の空のリポジトリを開き、その機械の設定だけを扱う。Settings > SSH Hosts のため）は SSH 先で `GitBackend`・`Operations`・`RepoFiles` を要求に応じて実行するだけにし、レイアウト・永続キャッシュ・差分・色付けは手元のコアで行う（`crates/remote` の `RemoteBackend`）。C ABI と FE はそのまま使える。UI が読むのは手元のメモリだけで、通信に乗るのは git に触れる所だけ。History は永続キャッシュを手元に持ち、つなぎ直したら前回の起点からの新しいコミットだけを受け取る（daemon は `git rev-list` で求める）。要求には番号を振って並行に送り、パス・内容の検索は取り消せる。
 - どの動かし方でも、UI が読むのは手元のメモリだけ。通信は裏の同期にしか使わない。
+
+### エンジンの置き場所と、SSH 先で動かすもの
+
+エンジンは `amonhen` という 1 つの実行ファイルで、CLI と daemon を兼ねる。Linux 向けは musl で静的リンクする（`scripts/build-engine.sh`、5〜6 MB）。
+
+置き方はどの機械でも同じで、`${XDG_DATA_HOME:-~/.local/share}/amonhen` の下に置く。
+
+- `engine/<中身のハッシュ>/amonhen`: 版ごとに並べる。隣に、ビルド（`build`）と、版と Feature（`features`）を書いておく。
+- `current`: いちばん新しいものを指す。`~/.local/bin/amonhen` は `current/amonhen` を指す。
+- `engines`: SSH 先に送る、ほかの OS と CPU 向けのもの。
+
+**手元**では、`amonhen install` がエンジンを置き、`current` が新しくなければ向け直す（`0.1.0` < `0.1.1-snapshot.N` < `0.1.1`）。アプリは起動のたびに裏で行う。`scripts/install-app.sh` と、tar.gz を展開した人も同じ。開発中のアプリからは置かない。
+
+共有の daemon は `amonhen engine` が出すもので起動する。`current` が同じビルドならそれ、違えば自分になる（`crates/cli/src/install.rs`）。
+
+**SSH 先**では、次のうち最初に見つかったものを使う。
+
+1. `AMONHEN_REMOTE_ENGINE` で指定したもの
+2. `PATH` の `amonhen`。同じビルドのとき
+3. SSH 先の置き場所にある同じビルドのもの。誰が置いたものでもよい
+4. 別のビルドで、要る Feature がそろう、いちばん新しいもの
+5. 前に送った、中身が同じもの
+6. 今から送るもの。`AMONHEN_PUSH=0` なら送らない
+
+- 送るのは、いつもこのビルドのもの。SSH 先の OS と CPU 向けに同梱したものか、SSH 先が手元と同じ種類なら動いているもの。送ったら、`sha1sum` か `shasum` で中身を確かめる。
+- ほかの版は消さないので、違う版の Amon Hen が同じ SSH 先を使える。使うたびに `used` の印を新しくし、30 日使われていないものだけを消す。
+- 使っているエンジンと、用意のしかたは、`amonhen daemon status` と Activity に出す。
+
+通信は LZ4 で縮める（`lz4_flex`、Rust だけで書かれている）。zstd は C を含み、すべてのターゲットに C コンパイラが要る。
+
+### 一緒に動くビルド
+
+SSH 先・ペアリングした機械のエンジンとも、共有の daemon とも、Feature で合わせる。ここまでの経緯は [エンジンは、できることで合わせる](journal/2026-12-31-feature-matched-engines.md) にある。
+
+**ビルド**（`amonhen_remote::BUILD_ID`）は、ワークスペースのソースのハッシュ。`crates/remote/build.rs` が、`crates/*/src`・すべての `Cargo.toml` と `build.rs`・`Cargo.lock` から作る。同じリリースのアプリ・VSCode 拡張・エンジンは、同じビルドになる。`amonhen --version`・挨拶・エンジンの中の印と、そのビルドだけが使うソケットの名前に入れる。
+
+**Feature** は、要求の名前（`amonhen_remote::features`）。
+
+- エンジンは挨拶の答えで名前を順に伝え、要求はエンジンの側の番号で送る。エンジンにないものは、送る前に断る。`features::REQUIRED` のどれかがなければ、つながない。
+- `Cli.1` は、SSH 越しに動かす命令（`relay`・`places` など）の引数と出力を表す。
+- 0.5.0 までのエンジンには一覧がなく、一度だけ入れ替える。SSH 先に置くペアリングの門番は、いつもこのビルドのもの。
+
+**要求を変えるとき:**
+
+- 形か意味を変えたら、名前も変える（`#[serde(rename = "Merge.2")]`）。形は `crates/remote/features.txt` に記録してあり、名前を変えずに形を変えるとテストが落ちる。直し方は `crates/remote/src/features/record.rs` にある。
+- どの SSH 先にも行き渡らせたい直しは、新しい名前を `REQUIRED` に入れる。これはテストでは分からない。
+
+**共有の daemon** は、配った版どうしで、共通のソケットのものを共有する。つなぐ側は、そのまま使い続けるつながりで、版と Feature を聞く（`amonhen_remote::local`）。
+
+- 同じビルドか、`features::SHARED` と必須の要求がそろう新しい daemon: それを使う。
+- 古い daemon: 交代を頼む。daemon はソケットを空け、今の相手には答え続け、最後の相手が離れたら終わる。つなぐ側は自分の daemon を起動する。
+- それ以外と、開発中のビルド: ビルドの名前を付けたソケットの daemon。試しても、使っているアプリの daemon には替わらない。
+
+そのため、つなぐ側が daemon より新しいことはなく、足すだけなら名前は変えなくてよい。前の版が使えなくなる変更では、`SHARED` の番号を上げる。前の版が頼るものは `crates/front/shared.txt` に記録してあり、そういう変更をすると `crates/front/tests/shared.rs` が落ちる。daemon が用意した History は、キャッシュの形式が同じときだけ読む。
+
+Windows の名前付きパイプは、交代した daemon に相手が残っている間は作り直せない。その間、新しい daemon は、ビルドごとのパイプで待つ。
 
 ### Windows の SSH 先
 
@@ -385,7 +493,9 @@ FE が実装してコアに渡す。（案のとおりには作らなかった: 
 
 - 点・線・曲線・ラベルの背景を四角形のインスタンスとして、1 回の描画命令で描く。形は fragment シェーダーの SDF で描き、解析的にアンチエイリアスする。
 - インスタンスは表示範囲 ± 数画面分を GPU に置き、スクロールでは定数バッファのオフセットだけを変える。（作らなかった。後で: 毎フレーム、見えている行の分だけインスタンス（数 KB）を作り直し、3 つのバッファに順に書く。GPU が読んでいるものに書かないため。）
-- グラフと文字は、専用の描画のスレッド（`HistoryRenderThread`）で描いて出す。メインスレッドは描くもの（インスタンス）を渡すだけで、描画先を取り、描き、出すのはそのスレッドだけ。Core Animation の反映を待たず（`presentsWithTransaction` を切る）、画面の切り替えを待つ列にも並べない（`displaySyncEnabled` を切る）。`CAMetalLayer.maximumDrawableCount = 3`（2 だと 120Hz で速くスクロールしたときに描画先を待った）。測った値は計測の記録にある。
+- グラフと文字は、専用の描画のスレッド（`HistoryRenderThread`）で描いて出す。メインスレッドは描くもの（インスタンス）を渡すだけで、描画先を取り、描き、出すのはそのスレッドだけ。理由は [History を 1 つの描画のスレッドで描く](journal/2026-11-12-history-render-thread.md) にある。
+  - Core Animation の反映を待たず（`presentsWithTransaction` を切る）、画面の切り替えを待つ列にも並べない（`displaySyncEnabled` を切る）。
+  - `CAMetalLayer.maximumDrawableCount = 3`。2 だと、120Hz で速くスクロールしたときに描画先を待った。
 
 ### 入力
 
@@ -395,12 +505,35 @@ FE が実装してコアに渡す。（案のとおりには作らなかった: 
 ### 表現の工夫
 
 - 幹線を太く、枝を細く描く。
-- ホバーしたコミットの祖先の道筋を強調し、ほかを薄くする（祖先判定は Rust でビット集合を作り、GPU にはテクスチャ 1 枚で渡す）。作ったもの: ホバーではなく選んだコミットで（ホバーのたびには重い）、描く行の分だけ求め（`LineageWindow`。計測の記録）、テクスチャではなくインスタンスごとの不透明度にする。
+- ホバーしたコミットの祖先の道筋を強調し、ほかを薄くする（祖先判定は Rust でビット集合を作り、GPU にはテクスチャ 1 枚で渡す）。作ったもの: ホバーではなく選んだコミットで（ホバーのたびには重い）、描く行の分だけ求め（[祖先の強調](#祖先の強調)）、テクスチャではなくインスタンスごとの不透明度にする。
 - ブランチに焦点を当てるモード、マージ済みブランチの折りたたみ。History を ref の履歴に絞る（ref を押す）ことと、折りたたみ（`crates/core/src/fold.rs`）として作った。
-- レーンが多いときは未使用レーンを詰め、ホバー位置の周辺を魚眼で広げる。作ったものでは、魚眼はホバー位置ではなく見えている範囲に従う（`crates/core/src/lanes.rs`。計測の記録）。
+- レーンが多いときは未使用レーンを詰め、ホバー位置の周辺を魚眼で広げる。作ったものでは、魚眼はホバー位置ではなく見えている範囲に従う（`crates/core/src/lanes.rs`。[レーンが多いとき](#レーンが多いとき)）。
 - 未コミットの変更を先頭の点線の仮ノードで、stash を専用の形で、ahead / behind の区間を色分けで示す。（作らなかった。）
 - レイアウトが変わったら新旧をコミット ID で対応付け、頂点シェーダーで位置を補間してアニメーションする。（この形では作らなかった: 見えている範囲が変わったとき、レーンの位置とグラフの列の幅を約 0.15 秒で動かす。補間は CPU で行う。）
 - スクロールバーにグラフの密度（コミットの頻度、ブランチの活動量）を描く。History の右端の帯として作った（実装順序の 13）。
+
+### 祖先の強調
+
+コミットを選ぶと、その祖先を強調し、ほかを薄くする（`crates/core/src/lineage.rs`）。
+
+- **描く行の分だけ求める**（`LineageWindow`）。macOS と GTK4 のアプリの形で、gitk が行ごとに聞くのと同じ。行はトポロジー順なので、描く最後の行までの祖先は、その間の行だけで決まる。選んだキーの処理の中で求めてそのフレームに出し、スクロールしたら続きから伸ばす。
+- **遠くへ飛んだとき**は、1 フレームに 15 万行までしか伸ばさない。届くまでは強調せずに描く。
+- **線**は、子と親の行を持つ（`Edge::child`・`Edge::parent`。合流する線は `Edge::RIDER`）。光らせる線は、線の数だけの配列に持つ。
+- **縦線の共有**: 同じ親を待つ線は、縦線を共有する。合流した子だけが祖先なら、合流したところから下だけを光らせる。
+
+GTK4 のアプリには、描画専用のスレッドはない（[理由](journal/2026-11-14-gtk4-render-thread.md)）。
+
+### レーンが多いとき
+
+linux では、コミットをどう並べても、1 行を何百本もの線が横切る（[値](measurements.md#実際のリポジトリのレーン)）。そこで、見えている行に要る分だけを広く見せる。
+
+- **見えている範囲に点のあるレーン**は、ふつうの幅にする。線だけのレーンは細く薄い帯に詰め、何もないレーンは幅を取らない。範囲が変わると、レーンは約 0.15 秒かけて動く。
+- **行の文字**は、その行のグラフのすぐ右から始める。点から離れない代わりに、左端は行ごとに違う。
+- **グラフの列**は、見えているレーンに要る幅にする。上限は 120 pt。広がるときはレーンと同じ速さ、狭まるときはゆっくりで、スクロール中に見出しが揺れない。
+- **HEAD の点**は、ほかより大きい中抜きの輪で、線は輪の手前で止まる。探すのは描く行の中だけ。
+- **merge の点**は小さくする（半径 3、ほかは 4）。合流する線で merge と分かるため。
+
+この形にした経緯は [グラフの魚眼のレーン](journal/2026-10-15-fisheye-lanes.md) にある。
 
 ## 差分表示
 
@@ -411,6 +544,7 @@ FE が実装してコアに渡す。（案のとおりには作らなかった: 
   4. グリフ 1 つを四角形のインスタンス 1 つとして、1 回の描画命令で描く。横位置は 1/4 ピクセル単位に丸める。
 - CTLine は「世代＋行番号」でキャッシュし、スクロールでは History と同じく定数のオフセットだけを変える。作ったものでは、並べた行は表示中の差分の行ごとに持ち（差分か画面の倍率が変われば捨てる）、History と同じく毎フレーム見えている行のグリフのインスタンスを書き直す。
 - ファイル内容は gix が展開した `Arc<[u8]>` を差分計算・色付け・表示で共有する。
+- 差分は、まず構文の色なしで出す。変更の前と後のファイル全体を裏で解析し、描き直す。hunk の外から続くコメントや文字列にも、正しく色が付く。
 - テキスト選択・コピー・検索・右クリックメニュー・hunk / 行単位の stage を自前で実装する。
 - **partial clone: 頼まれたときだけ取る。** partial clone はファイルの中身を必要になるまでリモートに置いておくための
   ものなので、中身を読む画面は自分からは取りに行かない（git はコマンドが触れたものを取ってくるので、History を開く
@@ -658,189 +792,22 @@ rebase と History の編集（reword・squash・fixup・drop・edit・split・m
 
 ## 速度目標と計測
 
-| 項目 | 目標 |
-| --- | --- |
-| 起動して History を表示 | 数 ms（永続キャッシュあり） |
-| 130 万コミット（linux）の全レイアウト | 裏で 100 ms 前後 |
-| スクロール中の GPU へのデータ転送 | 定数 1 つ（届いていない: 見えている行のインスタンス、数 KB を毎フレーム書く） |
-| 1 フレームの描画命令 | History は 1 回（今は 2 回: グラフと文字は別のレイヤーで、それぞれ 1 回） |
-| 入力から GPU が描き終えるまで | 8.3 ms 以内（表示はさらに WindowServer の合成で 2 フレーム後） |
-| Rust と Swift の境界のコスト | 1 フレームあたり µs 未満 |
-
-- Rust は criterion、Swift は `os_signpost` ＋ Instruments で計測する。作ったものでは、Rust は `crates/*/examples` の例でも測り、アプリは自分で測る: `--measure-scroll` と `--measure-select N`、1 フレームの中の処理ごとの時間（`FrameProfile`）。
-- 入力イベントのタイムスタンプから `MTLDrawable.addPresentedHandler` の表示時刻までを常に計測し、デバッグ表示に出す（`--show-latency` でウィンドウのタイトルの下に出す）。
-- CI で linux・chromium 規模のリポジトリを使い、起動時間・フレーム落ち・入力遅延の悪化を検出する。（作らなかった: CI では動かさず、下の計測の記録は手で測ったもの。）
-- `CFString` の NoCopy が実際にコピーしていないことを確かめる。`apps/macos/Tests` で、UTF-16 は `CFStringGetCharactersPtr` が元の配列を返すこと、ASCII は元のバッファを書き換えると内容も変わることをテストしている。短い ASCII 文字列は CoreFoundation が tagged pointer（ポインタの値に文字を埋め込む）にするので参照はしないが、ヒープ確保もないので問題ない。
-
-### 計測の記録
-
-linux（1,485,021 コミット、ref 952 個、Apple Silicon、release ビルド）:
-
-| 項目 | 時間 |
-| --- | --- |
-| History の読み込み（commit-graph なし） | 2.5 s（`git rev-list --all --topo-order` は 11 s） |
-| 同上（commit-graph あり、`git clone --shared` した複製で計測） | 0.97 s（git は 2.1 s） |
-| グラフのレイアウト（レーン 671 本） | 0.23 s |
-| 起点が変わらないときの読み直し | 9 ms |
-| 1 コミット足した後の読み直し | 139 ms |
-| アプリで開いて History を表示（最初の 1 つのファイルの形式のキャッシュあり、102 MB） | 18 ms（今の形式では、コアで読んで上の行をレイアウトするまで 9.8〜11.6 ms。「History の永続キャッシュ」） |
-| 同上（キャッシュなし） | 2.4 s |
-| スクロール中のメインスレッドの処理 p50 / p95 | 2.0 / 2.6 ms（フレーム落ち 0） |
-
-ここに至るまでに直したこと:
-
-- gix のトポロジカル順の走査は全コミットを 2 回読み、2 回目もオブジェクトを展開し直していた（28 s）。各コミットを 1 回だけ読み（commit-graph があればそれを使う）、同じ深さのコミットを並列に読んで、並べ替えはメモリ上で行うようにした（`model::topo`）。
-- 並べ替えはハッシュ表を 3 回引いていて、150 万件の表ではキャッシュミスが重かった（0.91 s）。オブジェクト ID の先頭 8 バイトをそのままハッシュ値にし（`OidMap`）、親を 1 回だけ添字に直すようにした（0.22 s）。
-- レイアウトは各行で全レーンを走査していた（821 本で 1.0 s）。待っている行からレーンを引く索引と空きレーンの集合を持つようにした（0.18〜0.23 s）。
-- 起点が変わったら全履歴を読み直していた。前回の History に当たったら止めて、新しいコミットだけを足すようにした（`model::topo::extend`）。
-
-キャッシュがない初回の 2.4 s は、commit-graph があれば約 1.2 s になる。commit-graph がないリポジトリで `git commit-graph write --reachable` を裏で実行するかは設定で選ぶ（`writeCommitGraph`、既定は行わない。リポジトリの `.git` に書き込むため。`git maintenance` に登録したリポジトリには書かない。そちらが毎時書く）。パスごとの履歴を速くする、変更のあったパスの Bloom フィルタ（`--changed-paths`）も書く。2.27 より前の git はこのオプションを知らないので、付けずに書き直す。
-
-commit-graph がすでにあれば、開いたときと fetch・pull の後に、commit-graph にないコミットだけを新しい層として書き足す（`--split`。小さい層が積み重なると git がまとめる）。増えていなければ git は何も書かない（30 ms）。書き足さないと、commit-graph を書いた後に増えたコミットは、git の自動 gc が書き直すまで、オブジェクトから読まれ、パスでの検索でも Bloom フィルタが効かない。サポートの最低の git 2.23 も `--split` を知っている。linux で、先頭からその数だけ前に commit-graph を書いた状態（`git clone --shared` した複製）:
-
-| commit-graph にないコミット | 書き足し | History の読み込み | File History の最初の 100 件（`kernel/sched/core.c` / `MAINTAINERS`） | それらのコミットの `git rev-list --count` |
-| --- | --- | --- | --- | --- |
-| 17,180（マージウィンドウ 1 回分） | 1.7 s | 542 → 521 ms | 0.09 → 0.08 s / 0.12 → 0.06 s | 0.24 → 0.06 s |
-| 98,901（1 年分） | 13 s | 771 → 548 ms | 0.15 → 0.09 s / 0.13 → 0.07 s | 1.23 → 0.11 s |
-
-書き足しは増えた数に比例し（1: 0.05 s、1,526: 0.3 s、5,212: 0.7 s）、全体の書き直しの 141 s よりずっと短いので、数でのしきい値は設けない。
-
-ファイル単位の履歴（`fileHistory`）は `git log --follow` を使わない（履歴の単純化も Bloom フィルタも効かず、全コミットを歩く）。`git log --no-merges -- <path>` で辿り（`merges` なら `--no-merges` を付けない。マージにはファイル名が出ないので、その時点のパスを添える）、いちばん古いコミットでそのパスが改名かコピーで生まれていたら（`git diff-tree -C`）、そのコミットの親から元の名前で続ける。`limit` があれば残りの数を各 `git log` に渡し、その先があるかを `more` で返す。macOS の File History のタブは、まず 100 コミットを、次に全部を求める。linux（上と同じく `git clone --shared` した複製）での `amonhen run` の時間を、`git log --follow` と比べる:
-
-| ファイル | `--follow` | 今 | 今（Bloom フィルタあり） | コミットの数（`--follow` / 今） |
-| --- | --- | --- | --- | --- |
-| `kernel/sched/core.c`（改名あり） | 86 s | 1.6 s | 0.74 s | 2,924 / 2,909 |
-| `drivers/net/ethernet/intel/e1000/e1000_param.c`（改名あり） | 28 s | 1.7 s | 0.48 s | 38 / 38 |
-| `mm/page_alloc.c` | 13 s | 1.2 s | 0.52 s | 2,285 / 2,279 |
-| `MAINTAINERS` | 10 s | 3.7 s | 1.4 s | 12,808 / 12,757 |
-| `COPYING` | 9.5 s | 0.56 s | 0.25 s | 6 / 4 |
-
-- `--follow` だけが出すコミット: マージで捨てられた枝の変更（取り消された、両側に同じ変更がある）、別の根からマージした履歴の同じ名前のファイル、改名と並行して別の枝で元の名前のファイルに加え、改名の後にマージした変更。`--follow` はそのコミットで変えていないファイルからのコピーも追うが、こちらは同じコミットで変えたファイルからのコピーだけを追う。
-
-History の読み込み（起点の収集＋トポロジカル順の走査、`crates/backend-gix/examples/walk.rs`、Apple Silicon、release ビルド）:
-
-| リポジトリ | コミット数 | gix | `git rev-list --all --topo-order` |
-| --- | --- | --- | --- |
-| android/development（commit-graph なし） | 34,261 | 267 ms | 286 ms |
-| 同上（commit-graph あり） | 34,261 | 31 ms | 111 ms |
-| coreutils（commit-graph なし） | 30,176 | 157 ms | 225 ms |
-
-- gix のオブジェクトキャッシュを有効にしないと、commit-graph なしで 1.3 秒かかる（`object_cache_size_if_unset` で 64 MB を指定）。
-- commit-graph の有無で 1 桁違う。commit-graph がないリポジトリでは、書き出しを案内するか、コア自身の永続キャッシュで補う。
-
-グラフのレイアウト（`crates/core/benches/graph.rs`、合成した履歴、criterion）:
-
-| 項目 | 時間 |
-| --- | --- |
-| 10 万コミットの全レイアウト | 9.4 ms |
-| 100 万コミットの全レイアウト | 90 ms |
-| 100 万コミットのうち最初の 60 行 | 1.3 ms |
-| 100 万コミットに 10 コミット足した後の再計算 | 6.9 ms |
-| 見えている 60 行に重なる線の検索 | 0.9 µs |
-
-History 画面のスクロール（`AmonHen <repo> --measure-scroll`、600 フレーム、1.5 行ずつ、60Hz のディスプレイ、release ビルド）:
-
-| リポジトリ | メインスレッドの処理 p50 / p95 | GPU が描き終えるまで p50 / p95 | 表示まで | フレーム落ち |
-| --- | --- | --- | --- | --- |
-| coreutils | 1.9 / 2.5 ms | 2.2 / 2.8 ms | 33.3 ms | 0 |
-| android/development | 2.2 / 4.2 ms | 2.3 / 4.2 ms | 33.3 ms | 0 |
-
-- 表示までは 2 フレーム。ウィンドウ表示では、WindowServer が次の vsync で合成し、その次の vsync で画面に出るので、アプリ側では縮められない。`presentsWithTransaction` の有無でも変わらなかったので、最初は表とグラフを同じフレームで動かせる有効の方を使った。今は下の描画のスレッドが、これを切り、`displaySyncEnabled` も切って出す（`presentImmediately`）。
-- History のグラフと文字は、1 本の描画のスレッド（`HistoryRenderThread`。Chrome のコンポジタや Flutter のラスタのスレッドと同じ分け方）で描くようにした。メインスレッドは描くもの（インスタンスの列）を組み立てて渡すだけで、描き先を取り、命令を作り、画面に出すのはそのスレッドだけで行う。`presentsWithTransaction` は使わず、画面の切り替えを待つ列に並ばないよう `displaySyncEnabled` を切る。linux で 1 フレームに 40 行なら、メインスレッドは p50 2.5 ms（表と一緒に出すと 3.9 ms）で、絵が WindowServer に届くまで p50 10.7 ms。この時刻は WindowServer が受け取った時刻で、光る時刻ではない（60Hz の切り替えにそろうのは 7〜42% で、表と一緒に出すとすべてそろう）。表と一緒に出す目印の層と比べると、グラフと文字は表と同時か、18〜27% のフレームで 1 フレーム先に出て、遅れることはない。メインスレッドからすぐ出すと描き先を待って止まり（1 フレーム p50 13.3 ms）、切り替えを待つ列に並べると画面に出るまで 4 フレームかかった。
-- 最大値（8〜12 ms）は、新しいチャンクの件名を同期で読む瞬間だった。裏で読んで前後のチャンクも先読みするようにして、p95 2.0 ms・最大 2.6 ms になった。
-- linux（140 万コミット）、120Hz のディスプレイ、1 フレームに 40 行ずつの速いスクロールでは、表のセル（NSTextField）を CPU で描く処理が CA のコミットの約 6 割を占め、600 フレームのうち表示できたのは 532（49 フレーム落ち）だった。描画先を 3 枚にし、件名・作者・日時をグラフと同じく Metal で描く（差分表示と共有するグリフアトラス、行ごとに並べたグリフをキャッシュ）ようにして、599 フレーム表示（1 フレーム落ち）、メインスレッドの処理は p50 2.1 / p95 2.5 ms になった。
-- グラフの点と線は、見えている範囲だけ毎フレーム GPU のバッファに書いている（数 KB）。レイアウトの配列をページ境界に揃えて `MTLBuffer(bytesNoCopy:)` で渡し、スクロールでは定数だけ変える形にするのは後で。
-
-FE とコアの境目（`--measure-scroll` の内訳、`--measure-select N`、linux、release ビルド）:
-
-| 項目 | 前 | 後 |
+| 項目 | 目標 | 今 |
 | --- | --- | --- |
-| 速いスクロール（40 行/フレーム）のメインスレッド p50 / p95 | 3.35 / 3.93 ms | 1.09 / 1.72 ms |
-| コミットを選んでから差分が出るまで p50 / p95（履歴の離れた行へ） | 24.4 / 46.9 ms | 8.1 / 15.4 ms |
-| コミットを選んでからメッセージが出るまで p50 / p95 | 12.4 / 39.2 ms | 6.9 / 11.1 ms |
+| 起動して History を表示 | キャッシュから数 ms | linux で、コアの中の 9.8〜11.6 ms |
+| 130 万コミットの全レイアウト | 裏で約 100 ms | linux で 230 ms、合成した 100 万で 90 ms |
+| スクロール中、1 フレームに GPU へ送る量 | 定数 1 つ | 届いていない。見えている行の数 KB |
+| 1 フレームの描画命令 | 1 回 | 2 回。グラフと文字が別のレイヤー |
+| 入力から GPU が描き終えるまで | 8.3 ms。画面に出るのは 2 フレーム後 | 3 万コミットほどのリポジトリで、p95 2.8〜4.2 ms |
+| Rust と Swift の間 | 1 フレーム 1 µs 未満 | 境界だけでは測っていない。コアの呼び出しを合わせて 30 µs 以下 |
 
-- コアの呼び出し（線の検索・レーンの位置・コミット ID）は 1 フレームで合わせて 0.03 ms 以下。重かったのは FE 側の Core Text での行の並べで、行の文字はチャンクを裏で読むときに同じスレッドで並べておき、メインスレッドではアトラスを引くだけにした。
-- コミットの詳細の読み込み自体（変わったファイル 1.1 ms、差分 0.7 ms）は軽く、遅れは待ち時間だった。詳細のたびに ref をディスクから読み直していた（15〜30 ms）のをやめ、先読みのチャンクと色付けを詳細より低い優先度にし、読み込みはメインスレッドの描画を待たずに始め、最初のファイルの差分は変わったファイルと一緒に読む。
+速さに関わる変更は、前と後で測る。これまでの値と、そこから決めたことは [計測の記録](measurements.md) にある。
 
-daemon 越し（`cargo run --release -p amonhen-remote --example daemon_cost -- <amonhend> <repo>`、手元の linux に子プロセスでつないだもの。SSH の遅延と帯域は含まない）:
-
-| 項目 | 時間 | 受け取った量 |
-| --- | --- | --- |
-| History の初回の読み込み | 2.4 s | 54 MB（以後は手元のキャッシュ） |
-| History の読み直し（変化なし） | 29 ms | 19 KB |
-| 件名などのチャンク（256 行） | 3 ms | 502 KB |
-| 変わったファイルと最初の差分 | 3 ms | 127 KB |
-| 件名の検索 | 1.4 s | 1.37 GB |
-
-- 転送量を減らした後（通信路の上の大きさ）: チャンク 502 KB → 13 KB、変わったファイルと最初の差分 127 KB → 56 KB、件名の検索 1.37 GB → 5 MB。History の初回は 47 MB（コミット ID はほとんど縮まない）で、以後は手元のキャッシュから差分だけ。
-- 圧縮は zstd ではなく LZ4（`lz4_flex`、Rust だけで書かれている）にした。zstd は C のコードを含み、全ターゲットの型検査と Linux 用の静的リンクで C コンパイラが要るため。
-- エンジンの置き場所はどのマシンでも同じ形にする: `${XDG_DATA_HOME:-~/.local/share}/amonhen/engine/<中身のハッシュ>/amonhen`（版ごとに並べて置け、隣の `engines` に SSH 先に送るほかの OS と CPU のものも置く）、`current` がいちばん新しい版を指し、`~/.local/bin/amonhen` が `current/amonhen` を指す。アプリ（起動するたびに裏で）・`scripts/install-app.sh`・tar.gz を展開した人は `amonhen install` で自分を置き、今の `current` より古くなければ `current` を向け直す（`0.1.0` < `0.1.1-snapshot.N` < `0.1.1`）。共有の daemon は `amonhen engine` が出すもの（`current` が同じビルドならそれ、違えば自分）で起動するので、どの FE が先に起動しても同じ daemon になる（`crates/cli/src/install.rs`）。開発中のアプリからは置かない。
-- SSH 先で動くのはエンジン（`amonhen`。CLI と daemon を兼ねる 1 つの実行ファイル）で、x86_64 と aarch64 の Linux 向けは musl で静的リンクしたもの（`scripts/build-engine.sh`、リンクは zig、5〜6 MB）。使う順は `AMONHEN_REMOTE_ENGINE` で指定したもの → SSH 先の `PATH` の `amonhen`（同じビルドなら）→ そこに置いてある同じビルドのもの（エンジンのフォルダの `build` にビルドの指紋を置く。送ったときと `amonhen install` が書くので、ほかの機械や VSCode 拡張が置いたものも、手元のエンジンを読まず送らずに使う）→ PATH か置き場所にある別のビルドのうち、こちらに要る Feature がそろう（次の項目）いちばん新しいもの → 前に送ったもの（中身が同じ）→ 送り込む（`AMONHEN_PUSH=0` で止める）。送るのは、同梱の SSH 先の OS と CPU 向けのもの、SSH 先が手元と同じ種類なら動いているエンジンのうち、このビルドのもの。送る先は `${XDG_DATA_HOME:-~/.local/share}/amonhen/engine/<中身のハッシュ>/amonhen`（手元の置き場所と同じ形）で、書いたら SSH 先で `sha1sum`・`shasum` で中身を確かめる。ほかの版は消さず（違う版の Amon Hen が同じ SSH 先を使っても取り合いにならない）、使うたびに `used` の印を更新し、30 日使われていないものだけを片付ける。使っているエンジンと用意のしかたは `amonhen daemon status` と Activity に出す（VSCode の Remote-SSH・Zed のリモート開発と同じ形）。
-- 一緒に動くビルド: SSH 先とペアリングした機械のエンジンとも、手元の共有の daemon とも、Feature で合わせる。
-  - ビルドの指紋（`amonhen_remote::BUILD_ID`）はワークスペースのソース（`crates/*/src` の下のすべて、各 crate の `Cargo.toml` と `build.rs`、ルートの `Cargo.toml` と `Cargo.lock`。改行は LF にそろえて読む）のハッシュで、`crates/remote/build.rs` が作る。`amonhen --version`（`(build …)`）、そのビルドだけが使う daemon のソケットの名前、送る前に確かめるエンジンの中の印、挨拶に入れる。同じリリースのアプリ・VSCode 拡張・エンジンは同じソースから作るので、1 つの daemon を共有する。
-  - Feature は要求の名前（`amonhen_remote::features`）。要求は enum の番号で送るので、エンジンは挨拶の答えで名前を番号の順に伝え、つなぐ側はそれぞれの要求をエンジンの番号で送る。エンジンにない要求は送る前に断り、その機能だけが使えない。`features::REQUIRED` のどれかがなければ、つながない。`Cli.1` は、SSH 越しに動かす命令（`relay`・`places` など）の引数と出力の形を表す。
-  - 要求か答えの形・意味を変えるときは、名前も変える（`#[serde(rename = "Merge.2")]`）。`crates/remote/features.txt` に要求・答えと、その中の型の形を記録してあり、名前を変えずに形を変えるとテストが落ちる（直し方は `crates/remote/src/features/record.rs`）。どの SSH 先にも必ず行き渡らせたい直しは、新しい名前を `REQUIRED` に入れる（これはテストでは分からない）。
-  - エンジンのフォルダの `features` に版と Feature を置く（`amonhen --features` も同じ行を出す）ので、使えるかは起動する前に分かる。0.5.0 までのエンジンにはリストがなく、一度だけ入れ替える。SSH 先に置くペアリングの門番は、いつもこのビルドのものにする。
-  - 配る版は、手元の 1 つの daemon を共通のソケットで共有する。つなぐ側は、そのまま使い続けるつながりで、まず版と Feature を聞く（`amonhen_remote::local`）。同じビルドの daemon か、必須の要求と `features::SHARED` のそろう新しい daemon なら、それを使う。古い daemon には交代を頼む。頼まれた daemon はソケットを空け、今の相手には答え続け、最後の相手が離れたら終わる。つなぐ側は自分の daemon を起動する。どちらでもなければ（要るものをやめた新しい daemon、同じ版の別のビルド）、ビルドごとの名前のソケットの daemon を使う。開発中のビルドはいつもそうするので、試しても、使っているアプリの daemon には替わらない。
-  - つなぐ側が daemon より新しいことはないので、ソケットを通るものに足すだけなら、名前は変えない。前の版が使えなくなる変更では `SHARED` の番号を上げる。`crates/front/shared.txt` に、任せる処理・命令の JSON・FE 向けの窓口を記録してあり、同じ名前のままそういう変更をするとテスト（`crates/front/tests/shared.rs`）が落ちる。daemon が用意した History は、キャッシュの形式が同じとき（`History.<形式>`）だけ読み、違えばつないだ側で作る。
-  - Windows の名前付きパイプは、交代した daemon に相手が残っている間は作り直せない。その間、新しい daemon はビルドごとのパイプで待つ。
-  - はじめは手で上げるプロトコルの番号を使っていたが、並んで進むブランチが違う形に同じ番号を付け（#62 と #63 がどちらも 30）、上げ忘れると違う形を通した。次に同じビルドだけをつなぐようにした。安全だが、ほとんどのリリースでは要求が変わらないのに、リリースのたびにすべての SSH 先へエンジンを送り直していた。
-
-構文の色付け（`cargo run --release -p amonhen-syntax --example highlight -- <file>`、linux のファイル）:
-
-| ファイル | 大きさ | 時間 |
-| --- | --- | --- |
-| kernel/fork.c | 3,431 行・84 KB | 16 ms |
-| kernel/workqueue.c | 8,644 行・245 KB | 29 ms |
-| drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c | 10,253 行・451 KB | 58 ms |
-
-- 言語ごとの最初の 1 回は、クエリの読み込みで 8〜14 ms 足される。
-- 差分は色なしで先に表示し、変更前・変更後のファイル全体を裏で解析してから描き直す。断片ではなく全体を解析するので、hunk の外から続くコメントや文字列にも正しく色が付く。
-
-History の行の文字（件名・作者・日時）のメモリ:
-
-- 256 行ずつのチャンクで読み、見えている所に近い 24 個（約 6,000 行）だけを覚える。遠いものは捨て、戻ってきたら読み直す（1 チャンク数 ms、裏で）。チャンクはコミットのオブジェクトの中身を指しているので、全部持つと linux では数 GB になる。
-- linux を上から下まで速くスクロールしたときの物理メモリ（`footprint`）は、捨てないと 8 秒で 4 GB まで増え続けたが、捨てるようにして 300〜380 MB で止まる。スクロールの速さは変わらない（メインスレッド p50 1.14 ms）。
-
-永続キャッシュ（`crates/core/src/cache.rs`）。コミットの表とレイアウトを持っていた、最初の 1 つのファイルの形式のもの（今の形式とその値は「History の永続キャッシュ」）:
-
-| 項目 | 時間 |
-| --- | --- |
-| 100 万コミットの書き込み | 19 ms |
-| 100 万コミットの読み込み（mmap ＋ 壊れていないかの検査 ＋ 線の索引の組み立て） | 8.1 ms |
-| android/development を開いて History を表示（キャッシュあり） | 3〜4 ms |
-| 同上（キャッシュなし、裏で読んで表示） | 約 400 ms |
-
-- 起点と HEAD が前回と同じなら、走査はしない（コミットは不変なので History も同じ）。今はレイアウトを保存しないので、開いたときに上の行をレイアウトし、残りは裏で行う。
-- shallow clone では、境界のコミット（`.git/shallow`）を git と同じく親のないコミットとして読む。境界は History とそのキャッシュに持ち、変われば（`git fetch --deepen`・`--unshallow`）History を最初から読む。起点は動かなくても、前回の境界のコミットに親ができているため。根のコミットが `.git/shallow` に残っていても（`--deepen` で根に届くと git は残す）、取得していない親はないので境界に数えない。取り足すのはコアの `deepen`（`commits` なら `git fetch --deepen=<n>`、`since` なら `--shallow-since`）・`unshallow` の命令で、既定のリモートから Fetch と同じく動かす。shallow clone でなければ断り、Undo には記録しない。FE には `HistorySnapshot::boundary_rows`（FFI の `amonhen_history_boundary_rows`、FE 向けの窓口の `boundaryRows`）と、`commitInfo` の `parentsNotFetched` で伝える。
-- リポジトリの形はコアの `repositoryForm` で読む: shallow（`GitBackend::shallow`）、partial clone（`extensions.partialClone`、なければ `remote.<name>.partialclonefilter` のある remote を promisor とし、その filter。git 2.23 は `core.partialclonefilter` に書いた）、sparse checkout（`core.sparseCheckout`、cone mode は `core.sparseCheckoutCone`、フォルダは `info/sparse-checkout` から読む）、`git maintenance` に登録してあるか（作業ツリーのパスがユーザーの `maintenance.repo` にあるか）。`Operations::repository_form` が git を動かす機械で読むので、daemon 越しでも同じ。`fetchAllContents` は filter の設定を消して `git fetch --refetch`（git 2.36 から）を動かし、失敗したら filter を戻す。git 2.23 の形の `extensions.partialClone` は `remote.<name>.promisor` に移す。`sparseCheckout` は、外れるファイルに変更があれば断ってから `git sparse-checkout set --cone --stdin`（2.35 から。それより前は先に `init --cone`。2.25 から）。`treeFolders` は、フォルダを選ぶために HEAD のフォルダを読む（`git ls-tree`）。`maintenance` は、git を動かす機械で `git maintenance start`（入れる）か `git maintenance unregister`（切る。予定は登録したほかのリポジトリが使うので残す。start が書いた `maintenance.auto=false` は外し、commit などの後の git の自動の手入れが動くように戻す）を動かす。git 2.31 から（launchd は 2.31 から）。登録していないリポジトリを外すのは何もしない（新しい git は断る）。
-- 最初の形式では、読み込み時間の大半は検査と索引の組み立てで、mmap 自体はほぼ 0 だった。今の形式は、代わりに写したファイルから列をコピーする（「History の永続キャッシュ」）。
-
-Working Copy の status（`crates/core/examples/status.rs`、2 回目以降）:
-
-| リポジトリ | ふだんの git status | untracked cache | ＋ fsmonitor |
-| --- | --- | --- | --- |
-| linux（96,080 ファイル、手元の macOS） | 約 500 ms | 125 ms | 45 ms |
-| 73,545 ファイルのリポジトリ（SSH 先の Linux、daemon 越し） | 115 ms | 32 ms | 使えない |
-
-- 時間の大半は追跡していないファイルを探すこと（linux で 373 ms）。git 2.37 からは、`--untracked-files=all` でも `status.showUntrackedFiles` が揃っていれば untracked cache を使うので、両方を渡す（それより古い git は `--untracked-files=all` では使わない）。
-- ふだんの status は index のロックを取らない（利用者の git と奪い合わない）ので、キャッシュは書き残されない。初回と、その後は 60 秒に 1 回だけ書き残す。
-- fsmonitor は、macOS と Windows ではリポジトリごとに常駐する `git fsmonitor--daemon`。Linux・BSD では、Watchman が入っていればそれを使う（BSD の git にはなく、Linux では git 2.55 からあるがまだ使わない）: `git status` のその起動にだけ、エンジン（`amonhen fsmonitor-watchman`。git の hook の取り決めの版 2）を `core.fsmonitor` として渡す（リポジトリの設定には書かない）。アプリの設定で切れる（既定は使う）。
-- 読み直しは重ねて走らせない。途中で変化の知らせが来たら、終わってから 1 回だけ読み直す。
-
-祖先の強調（`crates/core/src/lineage.rs`、`crates/core/examples/lineage.rs`）:
-
-- linux（148 万コミット、線 174 万本）で、選んだコミットの祖先と光らせる線を History 全体について求めるのに 9〜25 ms。カーソルを合わせるたびに求めるには重いので、選んだときだけにしている。
-- macOS と GTK4 のアプリは、描く行の分だけ求める（`LineageWindow`。gitk が描く行ごとに聞くのと同じ）。行はトポロジー順なので、描く最後の行までの祖先はその間の行だけで、その範囲に重なる線はその範囲の合流だけで決まる。コミットを選んだらその場で見えている行の分を求めて同じフレームで描き、スクロールしたら続きから伸ばす。遠くへ飛んだときは 1 フレームに 15 万行（約 2 ms、最大 4 ms）までしか伸ばさず、描く行まで届くまでは強調せずに描く（linux の端まで一度に伸ばすと 20 ms かかる）。光らせる線は線の数だけの列に持つ（0 で埋めた列は、触るまでメモリを取らない）。linux ではほとんどの線が光り、表に入れると 20 万行で 11〜31 ms かかった。
-- 以前は History 全体を裏で求め、求まったら描いていた。キーから強調が画面に出るまで 60Hz の画面（M1 Max の Mac）で 83〜86 ms かかり、その大半はメインスレッドの次のフレームを 2 回待つ時間だった（macOS 26 では、キーの処理中にメインキューに頼んだ仕事は次のフレームまで動かない）。描く行の分をキーの処理の中で求めると 52 ms（↓キー 20 回を 3 周した中央値。小さいリポジトリでも linux でも同じ）。GTK4 も History 全体を裏のスレッドで求めていた。Ubuntu 24.04（GNOME の Wayland、60Hz）で、キーから強調を含むフレームが出るまで 6 万コミットで 32.5 ms、60 万コミットで 32.9 ms だったのが、15.5 ms・16.1 ms になった（↓キー 20 回を 3 周した中央値、`GdkFrameTimings`）。スクロールは変わらない（メインスレッド p50 1.46 ms、表示まで 33.3 ms）。
-- GTK4 は、macOS のような専用の描画のスレッドでは描かない（2026-11-14 に検討して見送った）。GTK のウィジェットはメインスレッドのもので、描く時期も出す時期もそこの frame clock が決め、別のスレッドから出す口はない。グラフを裏のスレッドでテクスチャに描いても、メインスレッドが軽くなるだけで、出るのは次のフレームのまま。強調はすでにそこ（約 16 ms）で出ている。`GtkGraphicsOffload`（GTK 4.14 から）は dmabuf を Wayland の subsurface に渡して GTK の合成を飛ばすが、渡すのはやはりメインスレッドのフレームの中。macOS の形にできるのは、`wl_surface` から自前の subsurface を作り、別のスレッドで EGL・Vulkan で描いて出す手だけで、Wayland 専用（X11 などは別に作る）になり、合成器ごとの違いや、文字・選択と足並みをそろえることも自分で抱える。それに比べて得るものが小さい。再開するなら、まずその subsurface の小さな試しで、Wayland で何 ms 縮むかを測る。
-- 線は子と親の行を持つ（`Edge::child`・`Edge::parent`、合流する線は `Edge::RIDER`）。線が 16 バイトから 24 バイトになり、linux のキャッシュは 103 MB から 117 MB になった（レイアウトを保存していた、前の 1 つのファイルのキャッシュの形式 2。今のキャッシュは線を持たない）。読み込み・書き込みの時間はほぼ変わらない。
-- 同じ親を待つ線は、レーンの持ち主の縦線を共有する。合流した子だけが祖先なら、縦線は合流したところから下だけを光らせる（描くときに 2 つに分ける）。
-- 描くのは見えている範囲の線だけなので、速いスクロールのメインスレッドの時間は変わらない（p50 1.07 ms）。
-
-linux（148 万コミット）では、1 行を横切る線が中央値で 365 本、最大のレーン番号は中央値で 452（`crates/core/examples/layout.rs`）。トポロジー順（`git log --topo-order` と同じ並べ方）でも 303 本・637 で、並べ方では解決しない。そこで、見えている範囲に点のあるレーンだけを広く取り、線だけのレーンは細く薄い帯に詰め、何もないレーンは幅 0 にする（魚眼）。範囲が変わったときのレーンの動きは約 0.15 秒のアニメーションでつなぐ。行の文字はその行のグラフ（点と、その行を通る線。そのフレームに描いた位置）のすぐ右から始め、文字の左端は行ごとに違う（グラフから離れない）。グラフの列の幅も見えているレーンに要る分だけ取り（上限 120 pt）、広がるときはレーンと同じ速さで、狭まるときはゆっくり動かし、スクロール中にヘッダーが左右に揺れないようにする。HEAD のコミットの点は、ほかよりひとまわり大きい中抜きの輪で描き、通る線は輪の手前で止める。merge の点は、合流する線で merge と分かるので、ほかより小さくする（半径 3。ほかは 4）。HEAD の行は描く行の中だけで探し、そのために全行の索引は作らない。
-
-実際のリポジトリ（`crates/core/examples/layout.rs`）では、coreutils（30,176 コミット）で 1.2 ms、android/development（34,261 コミット、起点 318 個）で 17 ms。後者はリリースブランチが多くレーンが 673 本まで広がるので、未使用レーンを詰める・魚眼で広げるなどの表現の工夫が要った。これは済んでいる（実装順序の 13。上に書いたもの）。
+- **Rust**: criterion（`crates/*/benches`）と、`crates/*/examples` の例。
+- **Swift**: `os_signpost` と Instruments。アプリも、`--measure-scroll` と `--measure-select N` で自分を測る。1 フレームの中の処理ごとの時間も出す（`FrameProfile`）。
+- **入力から表示まで**: `--show-latency` で、ウインドウのタイトルの下に出す。イベントの時刻から `MTLDrawable.addPresentedHandler` まで。
+- **CI では測らない**。linux や chromium の大きさのリポジトリで測る計画は、作らなかった。
+- **コピー**: `CFString` の NoCopy が本当にコピーしないことを、`apps/macos/Tests` で確かめる。短い ASCII の文字列は tagged pointer になり、バッファを参照しないが、メモリも確保しない。
 
 ## 配布
 

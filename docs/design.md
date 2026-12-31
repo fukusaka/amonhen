@@ -158,6 +158,19 @@ UI drawing features live in the apps and in the VSCode helper `amonhen-render`, 
 - Conversion results are also written to the persistent cache per format, so the next launch only needs to mmap them. The internal persistent cache (things closed inside Rust, such as checkpoints and the ref index) may use rkyv, but the shape handed to FEs is defined by us (rkyv's layout is not documented across languages, and its strings are fixed to UTF-8). (Not built: the persistent cache holds only the commit table (ids, commit times, parents) and the per-order tables as plain column files, not conversion results, layout or checkpoints; rkyv is not used.)
 - The History cache (`crates/core/src/cache.rs`, a folder) is named by the repository and by a fingerprint of its format: a hash of the sources that decide what it holds (`cache.rs`, `graph.rs`, `CommitGraph` and the `amonhen-layout` records), made by `crates/core/build.rs`. Builds of different formats that run side by side (a development build's daemon next to a release's) use different folders instead of rewriting one another's, and a cache of another format is never read. Caches of the same repository in other formats (and files of the earlier single-file format) are removed once they have not been written for 7 days.
 
+### Reading History
+
+- **One read per commit** (`model::topo`). Commits at the same depth are read in parallel, from the commit-graph when there is one, and sorted in memory. When the starting points move, the walk stops at commits it already has and adds only the new ones (`model::topo::extend`). When they haven't moved, it doesn't run.
+- **Row text** (subject, author, date) is read 256 rows at a time, in the background. Only the 24 chunks nearest the visible rows are kept, as a chunk holds on to its commit objects: all of linux would be several GB.
+- **commit-graph.** Two cases, both in the background, when a repository is opened and after a fetch or pull:
+  - The repository has one: commits it lacks are added as a new layer (`--split`, known since git 2.23). Without that they are read from their objects until git's own gc.
+  - It has none: one is written only when the setting `writeCommitGraph` is on. It is off by default, as this writes into `.git`. Repositories registered with `git maintenance` are left alone.
+  - Both write the changed-path Bloom filters (`--changed-paths`, from git 2.27), which speed up File History.
+- **Shallow clones.** The boundary commits (`.git/shallow`) are read as having no parents, as git does.
+  - The boundary is kept with History and its cache. When it changes, History is read from scratch, as the old boundary commits now have parents.
+  - A root commit left in `.git/shallow` isn't counted: it has nothing to fetch.
+  - FEs get the boundary as `HistorySnapshot::boundary_rows` (`amonhen_history_boundary_rows` in the C ABI, `boundaryRows` in the front API) and `parentsNotFetched` in `commitInfo`.
+
 ### History persistent cache
 
 The cache must not cost more than the change it records. The first version held the commit table and the layout in one file, with rows numbered from the newest. A new commit at the top moved every row number, so each change of the starting points or HEAD rewrote the whole file. On linux (1,485,025 commits) that is 117 MB per change, and this repository's reflogs show 40–150 ref changes on a typical day (up to 520). At linux's size, that is 6–61 GB a day written to the SSD for a cache.
@@ -191,6 +204,45 @@ Layout after opening:
 Through the shared daemon, the daemon writes the commit table and passes the layout in POSIX shared memory, as it does for diff contents. The app reads the table and maps the layout without computing it again, and nothing of the layout reaches the SSD. On linux, the CLI's `log` through the daemon takes 0.04 seconds, process start included.
 
 The bytes written are visible: Activity's Performance shows what the History cache wrote per repository (the last write and the total since launch), and Settings > Performance shows the size of the History cache and of the saved AI results, each with a button to clear it.
+
+### File History
+
+`fileHistory` walks with `git log --no-merges -- <path>`. When the oldest commit found created the path by a rename or a copy (`git diff-tree -C`), it goes on from that commit's parent with the old name.
+
+- With `merges`, `--no-merges` is left out. git prints no file name for a merge, so the path at that point is added.
+- With `limit`, each `git log` gets the number still wanted, and `more` says whether there are more. The macOS app asks for 100 commits first, then for all.
+
+`git log --follow` isn't used, as it walks every commit ([the decision](journal/2026-10-23-file-history-without-follow.md)).
+
+### Working Copy status
+
+Most of the time goes to finding untracked files, so git's own caches are used.
+
+- **Untracked cache.** From git 2.37 it works with `--untracked-files=all` only when `status.showUntrackedFiles` agrees, so both are passed. Older git doesn't use it that way.
+- **No index lock.** A normal status doesn't take it, so it never gets in the way of the user's git. The cache is written back the first time, and then at most once every 60 seconds.
+- **fsmonitor**, on by default and switched in the settings:
+  - macOS and Windows: `git fsmonitor--daemon`, one per repository.
+  - Linux and the BSDs: Watchman, when installed. The engine is passed as `core.fsmonitor` for that one run (`amonhen fsmonitor-watchman`, hook protocol version 2), and never written to the repository's config. git's own daemon came to Linux in 2.55 and isn't used yet.
+- **Reloads never overlap.** A change noticed during one causes a single reload after it.
+
+### Shallow, partial and sparse repositories
+
+The core's `repositoryForm` tells what a repository lacks. `Operations::repository_form` reads it on the machine that runs git, so it is the same through a daemon.
+
+- **Shallow**: `GitBackend::shallow`.
+- **Partial**: the remote that promises the missing objects, and its filter. They come from `extensions.partialClone` or `remote.<name>.partialclonefilter`. git 2.23 wrote `core.partialclonefilter`.
+- **Sparse**: `core.sparseCheckout`, cone mode from `core.sparseCheckoutCone`, and the folders in `info/sparse-checkout`.
+- **Maintenance**: whether the worktree is in the user's `maintenance.repo`.
+
+The commands that change it:
+
+- **`deepen`, `unshallow`** fetch more from the default remote, as Fetch does. `deepen` takes `commits` (`--deepen=<n>`) or `since` (`--shallow-since`). They refuse a repository that isn't shallow, and aren't recorded for Undo.
+- **`fetchAllContents`** removes the filter and runs `git fetch --refetch` (git 2.36). On failure the filter is put back. git 2.23's `extensions.partialClone` is moved to `remote.<name>.promisor`.
+- **`sparseCheckout`** runs `git sparse-checkout set --cone --stdin`, with `init --cone` first before git 2.35 (from 2.25). It refuses when a changed file would be left out. `treeFolders` lists HEAD's folders to choose from.
+- **`maintenance`** runs `git maintenance start`, or `unregister` to turn it off (from git 2.31).
+  - Turning it off keeps the schedule, which other repositories use.
+  - It also removes the `maintenance.auto=false` that start wrote, so git's automatic maintenance runs again.
+  - A repository that isn't registered is left as it is, since newer git refuses to unregister it.
 
 ### Zero-copy rules
 
@@ -226,6 +278,62 @@ In the same process, the number of writes is 0 for numeric columns, the graph an
   - The original plan (send requests and notifications over shared-memory rings too, waking with `os_sync_wake_by_address_any` only when asleep) was not built, because the measured socket delay turned out not to be a problem.
 - ③ SSH: the daemon (`amonhen --stdio <repo>`, `crates/daemon`; with no path it opens an empty repository under the host's data directory and serves only that machine's settings, for Settings > SSH Hosts) only executes `GitBackend`, `Operations` and `RepoFiles` on request on the SSH host, while layout, persistent cache, diffs and highlighting are done in the local core (`RemoteBackend` in `crates/remote`). The C ABI and FE can be used as is. The UI reads only local memory, and only the parts that touch git go over the wire. History keeps its persistent cache locally, and after reconnecting it receives only the new commits since the previous starting points (the daemon finds them with `git rev-list`). Requests are numbered and sent concurrently, and path and content searches can be cancelled.
 - In every mode, the UI reads only local memory. Communication is used only for background synchronization.
+
+### Where the engine is, and which one an SSH host runs
+
+The engine is one executable, `amonhen`, which is both the CLI and the daemon. For Linux it is linked statically with musl (`scripts/build-engine.sh`, 5–6 MB).
+
+Every machine keeps it in the same shape, under `${XDG_DATA_HOME:-~/.local/share}/amonhen`:
+
+- `engine/<content hash>/amonhen`: versions sit side by side. Next to each are its build (`build`) and its version and features (`features`).
+- `current`: points to the newest one. `~/.local/bin/amonhen` points to `current/amonhen`.
+- `engines`: the ones for other OSes and CPUs, to send to SSH hosts.
+
+**On this machine**, `amonhen install` puts an engine there and moves `current`, unless `current` is newer (`0.1.0` < `0.1.1-snapshot.N` < `0.1.1`). The app does this in the background at every launch, and so do `scripts/install-app.sh` and people who unpack the tar.gz. Development builds of the app don't.
+
+The shared daemon is started from what `amonhen engine` prints: `current` when it is the same build, otherwise the engine itself (`crates/cli/src/install.rs`).
+
+**On an SSH host**, the first of these is used:
+
+1. the one named by `AMONHEN_REMOTE_ENGINE`
+2. `amonhen` on the `PATH`, when it is the same build
+3. one of the same build in the host's folder, whoever put it there
+4. the newest engine of another build that has the features needed
+5. one sent earlier with the same contents
+6. one sent now, unless `AMONHEN_PUSH=0`
+
+- What is sent is always this build: the bundled engine for the host's OS and CPU, or the running one when the host is of the same kind. Its contents are checked there with `sha1sum` or `shasum`.
+- Other versions are left alone, so two versions of Amon Hen can use the same host. Each use refreshes a `used` mark, and only engines unused for 30 days are removed.
+- `amonhen daemon status` and Activity show which engine is in use and how it got there.
+
+What crosses the wire is compressed with LZ4 (`lz4_flex`, all Rust). zstd contains C, which would need a C compiler for every target.
+
+### Which builds work together
+
+Engines on SSH hosts and paired machines, and the shared daemon, are matched by features. How it came to this: [Engines matched by what they can do](journal/2026-12-31-feature-matched-engines.md).
+
+**The build** (`amonhen_remote::BUILD_ID`) is a hash of the workspace's sources, made by `crates/remote/build.rs` from `crates/*/src`, every `Cargo.toml` and `build.rs`, and `Cargo.lock`. The app, the VSCode extension and the engines of one release are the same build. It is in `amonhen --version`, the greeting, the engine's own mark, and the name of a socket used by one build only.
+
+**A feature** is the name of a request (`amonhen_remote::features`).
+
+- The engine answers the greeting with its names in order, and each request is sent at the engine's position. One the engine lacks is refused before it is sent. Without one of `features::REQUIRED`, the connection is refused.
+- `Cli.1` stands for the arguments and output of the commands run over SSH (`relay`, `places` and so on).
+- Engines up to 0.5.0 have no list and are replaced once. The gate for paired devices on an SSH host is always this build.
+
+**When you change a request:**
+
+- Change its name together with its shape or meaning (`#[serde(rename = "Merge.2")]`). `crates/remote/features.txt` records the shapes, and a test fails when one changes under the same name. `crates/remote/src/features/record.rs` says how to update it.
+- For a fix that must reach every host, put a new name in `REQUIRED`. The test can't tell this.
+
+**The shared daemon** is shared by released versions, at a common socket. A client asks for its version and features on the connection it goes on to use (`amonhen_remote::local`):
+
+- The same build, or a newer daemon with `features::SHARED` and the required requests: it is used.
+- An older one: it is asked to retire. It frees the socket, keeps serving the clients it has, and ends when the last one leaves. The client starts its own.
+- Anything else, and every development build: a daemon at a socket named after the build. So trying a build never replaces the daemon of the app in use.
+
+A client is therefore never newer than its daemon, and additions need no new name. A change that older clients can't use raises the number in `SHARED`. `crates/front/shared.txt` records what they rely on, and `crates/front/tests/shared.rs` fails on such a change. The History the daemon prepares is read only when the cache format is the same.
+
+On Windows, a named pipe can't be made again while the retired daemon still has clients. Until they leave, the new daemon waits at its build's pipe.
 
 ### SSH hosts running Windows
 
@@ -385,7 +493,9 @@ How these work as built:
 
 - Dots, lines, curves and label backgrounds are drawn as quad instances in a single draw call. Shapes are drawn with SDFs in the fragment shader and antialiased analytically.
 - Instances for the visible range ± a few screens are kept on the GPU, and scrolling only changes the offset in the constant buffer. (Not built, left for later: each frame the instances are built again for the visible rows only, a few KB, into one of three buffers used in turn so the GPU never reads one being written.)
-- The graph and text are drawn and presented on a render thread of their own (`HistoryRenderThread`): the main thread hands over the instances, and only that thread takes drawables, encodes and presents. Presents do not wait for Core Animation (`presentsWithTransaction` off) or queue for the refresh (`displaySyncEnabled` off). `CAMetalLayer.maximumDrawableCount = 3`; with 2, fast scrolling at 120Hz waited for drawables. Measurements are in the measurement log.
+- The graph and text are drawn and presented on a render thread of their own (`HistoryRenderThread`): the main thread hands over the instances, and only that thread takes drawables, encodes and presents. Why: [History drawn on one render thread](journal/2026-11-12-history-render-thread.md).
+  - Presents do not wait for Core Animation (`presentsWithTransaction` off) or queue for the refresh (`displaySyncEnabled` off).
+  - `CAMetalLayer.maximumDrawableCount = 3`; with 2, fast scrolling at 120Hz waited for drawables.
 
 ### Input
 
@@ -395,12 +505,35 @@ How these work as built:
 ### Presentation refinements
 
 - Draw the trunk thick and branches thin.
-- Emphasize the ancestor path of the hovered commit and fade the rest (ancestry is computed in Rust as a bit set and passed to the GPU as a single texture). As built: on the selected commit, not on hover (too heavy for every hover), computed only as far as the rows drawn (`LineageWindow`, see the measurement log), and applied as an alpha on each instance rather than through a texture.
+- Emphasize the ancestor path of the hovered commit and fade the rest (ancestry is computed in Rust as a bit set and passed to the GPU as a single texture). As built: on the selected commit, not on hover (too heavy for every hover), computed only as far as the rows drawn (see [Ancestor emphasis](#ancestor-emphasis)), and applied as an alpha on each instance rather than through a texture.
 - A mode that focuses on a branch, folding of merged branches. Built as filtering History to a ref's history (clicking a ref) and folding (`crates/core/src/fold.rs`).
-- When there are many lanes, compact unused lanes and widen the area around the hover position with a fisheye. As built, the fisheye follows the visible range rather than the hover position (`crates/core/src/lanes.rs`; see the measurement log).
+- When there are many lanes, compact unused lanes and widen the area around the hover position with a fisheye. As built, the fisheye follows the visible range rather than the hover position (`crates/core/src/lanes.rs`; see [Many lanes](#many-lanes)).
 - Show uncommitted changes as a dotted virtual node at the top, stashes with a dedicated shape, and ahead / behind spans with distinct colors. (Not built.)
 - When the layout changes, match old and new by commit ID and animate by interpolating positions in the vertex shader. (Not built as such: the lanes' positions and the graph column's width move over about 0.15 seconds when the visible range changes, interpolated on the CPU.)
 - Draw the graph's density (commit frequency, branch activity) on the scroll bar. Built as a band at History's right edge (step 13).
+
+### Ancestor emphasis
+
+Selecting a commit emphasizes its ancestors and fades the rest (`crates/core/src/lineage.rs`).
+
+- **Only as far as the rows drawn** (`LineageWindow`), in the macOS and GTK4 apps, the way gitk asks per row. Rows are in topological order, so the ancestors down to the last drawn row depend only on the rows in between. Selecting computes them in the key's handler, so they show in that frame, and scrolling goes on from there.
+- **A far jump** extends by at most 150,000 rows per frame, and draws without the emphasis until it gets there.
+- **Lines** hold their child's and parent's rows (`Edge::child`, `Edge::parent`; merging lines are `Edge::RIDER`). The ones that light up are kept in an array as long as the lines.
+- **A shared vertical line**: lines that wait for the same parent share it. When only the merging child is an ancestor, only the part below the merge lights up.
+
+The GTK4 app has no render thread of its own ([why](journal/2026-11-14-gtk4-render-thread.md)).
+
+### Many lanes
+
+In linux a row is crossed by hundreds of lines, in any order of the commits ([numbers](measurements.md#lanes-in-real-repositories)). So the graph shows only what the visible rows need:
+
+- **Lanes with a dot in view** get their full width. Lanes with only lines are packed into thin, faint bands, and empty lanes take no room. When the range changes, lanes move over about 0.15 seconds.
+- **Each row's text** starts right after that row's graph, so it is never far from its dot. Its left edge is ragged.
+- **The graph column** is as wide as the visible lanes need, up to 120 pt. It widens with the lanes and narrows slowly, so the header doesn't sway while scrolling.
+- **HEAD's dot** is a hollow ring, larger than the others, and lines stop at it. It is looked for among the drawn rows only.
+- **A merge's dot** is smaller (radius 3, others 4), as the joining lines already show it.
+
+How this was chosen: [Fisheye lanes in the graph](journal/2026-10-15-fisheye-lanes.md).
 
 ## Diff view
 
@@ -411,6 +544,7 @@ How these work as built:
   4. Draw each glyph as one quad instance, in a single draw call. Horizontal positions are rounded to 1/4 pixel.
 - CTLines are cached by "generation + line number", and scrolling, as in History, only changes a constant offset. As built, laid-out lines are kept per row of the diff shown (dropped when the diff or the screen's scale changes), and each frame writes the visible rows' glyph instances again, as History does.
 - File contents share the `Arc<[u8]>` decoded by gix across diff computation, highlighting and display.
+- Diffs show without syntax colors first. The whole file before and after is then parsed in the background and the diff drawn again, so comments and strings that begin outside a hunk are colored right too.
 - Text selection, copy, search, the right-click menu and hunk / line-level staging are implemented by our own code.
 - **Partial clone: fetch only when asked.** A partial clone exists so that file contents stay on the remote until they
   are wanted, so the screens that read contents never fetch on their own (git itself fetches whatever a command
@@ -789,190 +923,22 @@ out: they have no confirmation, and adding one only for a drawing would slow the
 
 ## Speed targets and measurement
 
-| Item | Target |
-| --- | --- |
-| Launch and show History | A few ms (with persistent cache) |
-| Full layout of 1.3M commits (linux) | Around 100 ms in the background |
-| Data transfer to the GPU while scrolling | One constant (not reached: the visible rows' instances, a few KB, are written each frame) |
-| Draw calls per frame | 1 for History (now 2: the graph and the text are layers of their own, one draw call each) |
-| From input until the GPU finishes drawing | Within 8.3 ms (display is a further 2 frames later due to WindowServer compositing) |
-| Cost of the Rust–Swift boundary | Under a µs per frame |
-
-- Measurement uses criterion for Rust and `os_signpost` + Instruments for Swift. As built, Rust also has examples under `crates/*/examples`, and the app measures itself: `--measure-scroll` and `--measure-select N`, with the time per step within a frame (`FrameProfile`).
-- Always measure from the input event timestamp to the display time from `MTLDrawable.addPresentedHandler`, and show it in the debug display (`--show-latency` shows it under the window's title).
-- CI uses linux- and chromium-scale repositories to detect regressions in launch time, dropped frames and input latency. (Not built: CI does not run them; the measurements in the log below are taken by hand.)
-- Confirm that `CFString`'s NoCopy really does not copy. `apps/macos/Tests` tests that for UTF-16 `CFStringGetCharactersPtr` returns the original array, and for ASCII that rewriting the original buffer changes the contents too. Short ASCII strings are turned into tagged pointers (characters embedded in the pointer value) by CoreFoundation, so they do not reference the buffer, but there is no heap allocation either, so this is fine.
-
-### Measurement log
-
-linux (1,485,021 commits, 952 refs, Apple Silicon, release build):
-
-| Item | Time |
-| --- | --- |
-| Loading History (without commit-graph) | 2.5 s (`git rev-list --all --topo-order` takes 11 s) |
-| Same (with commit-graph, measured on a copy made with `git clone --shared`) | 0.97 s (git takes 2.1 s) |
-| Graph layout (671 lanes) | 0.23 s |
-| Reload when starting points are unchanged | 9 ms |
-| Reload after adding 1 commit | 139 ms |
-| Open in the app and show History (with cache in the first, single-file format, 102 MB) | 18 ms (the current format: 9.8–11.6 ms to read and lay out the first rows in the core, see "History persistent cache") |
-| Same (without cache) | 2.4 s |
-| Main-thread work while scrolling p50 / p95 | 2.0 / 2.6 ms (0 dropped frames) |
-
-What was fixed to get here:
-
-- gix's topological-order walk read every commit twice, decoding objects again on the second pass (28 s). Now each commit is read only once (using commit-graph if present), commits at the same depth are read in parallel, and sorting is done in memory (`model::topo`).
-- Sorting looked up a hash table three times, and with a 1.5M-entry table cache misses were heavy (0.91 s). Now the first 8 bytes of the object ID are used directly as the hash value (`OidMap`), and parents are converted to indices only once (0.22 s).
-- Layout scanned all lanes on every row (1.0 s with 821 lanes). Now it keeps an index from awaited rows to lanes and a set of free lanes (0.18–0.23 s).
-- When the starting points changed, the whole history was reloaded. Now it stops when it hits the previous History and adds only the new commits (`model::topo::extend`).
-
-The 2.4 s for the first load without cache becomes about 1.2 s with commit-graph. Whether to run `git commit-graph write --reachable` in the background in repositories without commit-graph is chosen in settings (`writeCommitGraph`, off by default, since it writes into the repository's `.git`; a repository registered with `git maintenance` is left alone, since maintenance writes it every hour). It also writes the changed-path Bloom filters (`--changed-paths`) that speed up per-path history; git older than 2.27 does not know the option, so it writes again without it.
-
-When the repository already has commit-graph, it adds only the commits the graph lacks as a new layer (`--split`; git merges small layers as they pile up), when the repository is opened and after a fetch or pull; with nothing new, git writes nothing (30 ms). Otherwise commits added after the graph was written are read from their objects, and searched by path without Bloom filters, until git's auto gc rewrites the graph. git 2.23, the oldest supported, knows `--split`. linux, with the graph written that many commits before the tip (a copy made with `git clone --shared`):
-
-| Commits not in commit-graph | Adding them | Loading History | File History, first 100 (`kernel/sched/core.c` / `MAINTAINERS`) | `git rev-list --count` of those commits |
-| --- | --- | --- | --- | --- |
-| 17,180 (a merge window) | 1.7 s | 542 → 521 ms | 0.09 → 0.08 s / 0.12 → 0.06 s | 0.24 → 0.06 s |
-| 98,901 (a year) | 13 s | 771 → 548 ms | 0.15 → 0.09 s / 0.13 → 0.07 s | 1.23 → 0.11 s |
-
-Adding takes time in proportion to the new commits (1: 0.05 s, 1,526: 0.3 s, 5,212: 0.7 s), against 141 s for writing the whole graph again, so there is no threshold on the count.
-
-File History (`fileHistory`) does not use `git log --follow`: with it, history simplification and the Bloom filters do not apply and every commit is walked. It walks with `git log --no-merges -- <path>` (without `--no-merges` when `merges` is set; git prints no file name for a merge, so the path at that point is added), and when the path was born by a rename or copy in the oldest commit (`git diff-tree -C`), it continues from that commit's parent with the old name. With `limit`, it passes the remaining count to each `git log` and returns `more`; the macOS File History tab first asks for 100 commits, then for all. Time of `amonhen run` for linux (as above, `git clone --shared`), against `git log --follow`:
-
-| File | `--follow` | Now | Now, with Bloom filters | Commits (`--follow` / now) |
-| --- | --- | --- | --- | --- |
-| `kernel/sched/core.c` (renamed) | 86 s | 1.6 s | 0.74 s | 2,924 / 2,909 |
-| `drivers/net/ethernet/intel/e1000/e1000_param.c` (renamed) | 28 s | 1.7 s | 0.48 s | 38 / 38 |
-| `mm/page_alloc.c` | 13 s | 1.2 s | 0.52 s | 2,285 / 2,279 |
-| `MAINTAINERS` | 10 s | 3.7 s | 1.4 s | 12,808 / 12,757 |
-| `COPYING` | 9.5 s | 0.56 s | 0.25 s | 6 / 4 |
-
-- Commits only `--follow` shows: changes on side branches that a merge dropped (reverted, or the same change on both sides), files of the same name in histories merged from another root, and changes made to the old name on branches merged after the rename. `--follow` also follows copies from files the commit did not change; this follows copies only from files the same commit changed.
-
-Loading History (collecting starting points + topological-order walk, `crates/backend-gix/examples/walk.rs`, Apple Silicon, release build):
-
-| Repository | Commits | gix | `git rev-list --all --topo-order` |
-| --- | --- | --- | --- |
-| android/development (without commit-graph) | 34,261 | 267 ms | 286 ms |
-| Same (with commit-graph) | 34,261 | 31 ms | 111 ms |
-| coreutils (without commit-graph) | 30,176 | 157 ms | 225 ms |
-
-- Without gix's object cache enabled, it takes 1.3 seconds without commit-graph (64 MB set with `object_cache_size_if_unset`).
-- With or without commit-graph differs by an order of magnitude. For repositories without commit-graph, suggest writing it, or make up for it with the core's own persistent cache.
-
-Graph layout (`crates/core/benches/graph.rs`, synthetic history, criterion):
-
-| Item | Time |
-| --- | --- |
-| Full layout of 100k commits | 9.4 ms |
-| Full layout of 1M commits | 90 ms |
-| First 60 rows of 1M commits | 1.3 ms |
-| Recompute after adding 10 commits to 1M commits | 6.9 ms |
-| Searching lines overlapping the visible 60 rows | 0.9 µs |
-
-Scrolling the History screen (`AmonHen <repo> --measure-scroll`, 600 frames, 1.5 rows each, 60Hz display, release build):
-
-| Repository | Main-thread work p50 / p95 | Until the GPU finishes drawing p50 / p95 | Until display | Dropped frames |
-| --- | --- | --- | --- | --- |
-| coreutils | 1.9 / 2.5 ms | 2.2 / 2.8 ms | 33.3 ms | 0 |
-| android/development | 2.2 / 4.2 ms | 2.3 / 4.2 ms | 33.3 ms | 0 |
-
-- Display takes 2 frames. In windowed display, WindowServer composites at the next vsync and it reaches the screen at the vsync after that, so the app side cannot shorten it. It did not change with or without `presentsWithTransaction` either, so the enabled setting was used at first, which lets the table and graph move in the same frame. Now the render thread below presents with it off and with `displaySyncEnabled` off (`presentImmediately`).
-- History's graph and text are now drawn on one render thread (`HistoryRenderThread`, the way Chrome's compositor and Flutter's raster thread split the work): the main thread builds the instances and hands them over, and only that thread takes drawables, encodes and presents, without `presentsWithTransaction` and with `displaySyncEnabled` off so presents do not queue for the refresh. On linux at 40 rows per frame the main thread takes p50 2.5 ms (3.9 ms when presenting with the table) and a frame reaches WindowServer in p50 10.7 ms. That time is when WindowServer takes the frame, not when it lights up: only 7–42% fall on the 60Hz grid, against all of them when presenting with the table. Against a marker layer presented with the table, the graph and text appear together with the table, or one frame ahead of it in 18–27% of frames, never behind. Presenting immediately from the main thread instead made it wait for drawables (p50 13.3 ms per frame), and queueing presents for the refresh took 4 frames to reach the screen.
-- The maximum (8–12 ms) was the moment of synchronously reading subjects for a new chunk. Reading in the background and prefetching the neighboring chunks brought it to p95 2.0 ms and max 2.6 ms.
-- On linux (1.4M commits), with a 120Hz display and fast scrolling of 40 rows per frame, CPU drawing of the table cells (NSTextField) took about 60% of the CA commit, and only 532 of 600 frames were displayed (49 dropped frames). Using 3 drawables and drawing subject, author and date with Metal like the graph (the glyph atlas shared with the diff view, with per-row laid-out glyphs cached) gave 599 frames displayed (1 dropped frame), with main-thread work at p50 2.1 / p95 2.5 ms.
-- Graph dots and lines are written into a GPU buffer every frame, only for the visible range (a few KB). Aligning the layout arrays to page boundaries, passing them with `MTLBuffer(bytesNoCopy:)` and changing only a constant while scrolling is for later.
-
-The FE–core boundary (breakdown of `--measure-scroll`, `--measure-select N`, linux, release build):
-
-| Item | Before | After |
+| Item | Target | Now |
 | --- | --- | --- |
-| Main thread during fast scrolling (40 rows/frame) p50 / p95 | 3.35 / 3.93 ms | 1.09 / 1.72 ms |
-| From selecting a commit until the diff appears p50 / p95 (to distant rows of history) | 24.4 / 46.9 ms | 8.1 / 15.4 ms |
-| From selecting a commit until the message appears p50 / p95 | 12.4 / 39.2 ms | 6.9 / 11.1 ms |
+| Launch and show History | A few ms, from the cache | 9.8–11.6 ms in the core for linux |
+| Full layout of 1.3M commits | About 100 ms, in the background | 230 ms for linux, 90 ms for a synthetic 1M |
+| Sent to the GPU per frame while scrolling | One constant | Not reached: the visible rows, a few KB |
+| Draw calls per frame | 1 | 2: the graph and the text are separate layers |
+| From input until the GPU has drawn | 8.3 ms; the display is 2 frames later | 2.8–4.2 ms at p95, in repositories of about 30,000 commits |
+| Between Rust and Swift | Under 1 µs per frame | Not measured on its own. All calls into the core take 30 µs or less |
 
-- Core calls (line search, lane positions, commit IDs) total 0.03 ms or less per frame. What was heavy was laying out rows with Core Text on the FE side; row text is now laid out on the same thread when the chunk is read in the background, and the main thread only looks up the atlas.
-- Loading commit details itself (changed files 1.1 ms, diff 0.7 ms) is light; the delay was waiting. It no longer rereads refs from disk for each detail view (15–30 ms), prefetch chunks and highlighting have lower priority than details, loading starts without waiting for the main thread to draw, and the first file's diff is read together with the changed files.
+Measure before a change that affects speed, and after it. The results so far, with what they led to, are in [Measurements](measurements.md).
 
-Over the daemon (`cargo run --release -p amonhen-remote --example daemon_cost -- <amonhend> <repo>`, connected to a local linux as a child process; excludes SSH latency and bandwidth):
-
-| Item | Time | Amount received |
-| --- | --- | --- |
-| First load of History | 2.4 s | 54 MB (local cache afterwards) |
-| Reloading History (no change) | 29 ms | 19 KB |
-| Chunk of subjects etc. (256 rows) | 3 ms | 502 KB |
-| Changed files and the first diff | 3 ms | 127 KB |
-| Subject search | 1.4 s | 1.37 GB |
-
-- After reducing transfer (size on the wire): chunk 502 KB → 13 KB, changed files and the first diff 127 KB → 56 KB, subject search 1.37 GB → 5 MB. The first History load is 47 MB (commit IDs barely shrink), and afterwards only the difference from the local cache.
-- Compression is LZ4 (`lz4_flex`, written purely in Rust) rather than zstd. zstd contains C code, which would require a C compiler for type-checking all targets and for static linking on Linux.
-- The engine's location has the same shape on every machine: `${XDG_DATA_HOME:-~/.local/share}/amonhen/engine/<content hash>/amonhen` (versions can sit side by side, and the neighboring `engines` also holds the ones for other OSes and CPUs to send to SSH hosts), `current` points to the newest version, and `~/.local/bin/amonhen` points to `current/amonhen`. The app (in the background at every launch), `scripts/install-app.sh`, and people who extracted the tar.gz place themselves with `amonhen install`, repointing `current` if they are not older than the current `current` (`0.1.0` < `0.1.1-snapshot.N` < `0.1.1`). The shared daemon is started with the one `amonhen engine` prints (`current` if it is the same build, otherwise itself), so whichever FE starts first, it ends up as the same daemon (`crates/cli/src/install.rs`). Development builds of the app do not place it.
-- What runs on the SSH host is the engine (`amonhen`, a single executable serving as both CLI and daemon); for x86_64 and aarch64 Linux it is statically linked with musl (`scripts/build-engine.sh`, linked with zig, 5–6 MB). The order of use is the one specified by `AMONHEN_REMOTE_ENGINE` → `amonhen` on the SSH host's `PATH` (if it is the same build) → one of the same build already there (each engine's folder holds its build fingerprint in `build`, written when it is sent and by `amonhen install`, so one placed by another machine or the VSCode extension is used without reading or sending the local engine) → the newest engine of another build, on the `PATH` or already there, that has the features this side needs (see the next item) → one sent earlier (the same contents) → push one (stopped with `AMONHEN_PUSH=0`). The engine to push is the bundled one for the SSH host's OS and CPU or, for an SSH host like this machine, the running engine, whichever is this build. It is sent to `${XDG_DATA_HOME:-~/.local/share}/amonhen/engine/<content hash>/amonhen` (the same shape as the local location), and after writing, its contents are checked on the SSH host with `sha1sum` or `shasum`. Other versions are not deleted (so different versions of Amon Hen using the same SSH host do not fight), the `used` mark is updated on each use, and only those unused for 30 days are cleaned up. The engine in use and how it was prepared are shown in `amonhen daemon status` and Activity (the same approach as VSCode's Remote-SSH and Zed's remote development).
-- Which builds work together: engines on SSH hosts and on paired machines, and the local shared daemon, are matched by features.
-  - The build fingerprint (`amonhen_remote::BUILD_ID`) is a hash of the workspace's sources (everything under `crates/*/src`, each crate's `Cargo.toml` and `build.rs`, and the root `Cargo.toml` and `Cargo.lock`, read with LF line endings), made by `crates/remote/build.rs`. It goes into `amonhen --version` (`(build …)`), the name of the daemon socket used by one build only, the mark in the engine that is checked before sending it, and the greeting. The same release's app, VSCode extension and engines are built from the same sources, so they share one daemon.
-  - A feature is the name of a request (`amonhen_remote::features`). Requests cross as a position in an enum, so the engine answers the greeting with its names in order, and the connecting side sends each request at the engine's position. A request the engine lacks is refused before it is sent, and only that function is unavailable; without one of `features::REQUIRED` the connection is refused. `Cli.1` stands for the arguments and output of the commands run over SSH (`relay`, `places` and so on).
-  - When the shape or meaning of a request or its answer changes, its name changes too (`#[serde(rename = "Merge.2")]`). `crates/remote/features.txt` records the shape of every request, its answer and the types inside, and a test fails when a shape changes under the same name (how to update it is in `crates/remote/src/features/record.rs`). A fix that must reach every host gets a new name in `REQUIRED`; the test can't tell this.
-  - Each engine's folder holds its version and features in `features` (`amonhen --features` prints the same line), so whether an engine can be used is known before it is started. Engines up to 0.5.0 have no list and are replaced once. The gate for paired devices on an SSH host is only ever set to this build.
-  - Released versions share one local daemon at a common socket. A client first asks it for its version and features (`amonhen_remote::local`), on the connection it goes on to use. It uses a daemon of the same build, or a newer one that offers `features::SHARED` and the required requests. It asks an older one to retire: that daemon frees the socket, keeps serving the clients it has, and ends when the last one leaves, while the client starts its own. In any other case (a newer daemon that dropped something it needs, another build of the same version) it uses a daemon at a socket named after its build. Development builds always do, so trying one never replaces the daemon of the app in use.
-  - The client is therefore never newer than the daemon, so additions to what crosses the socket need no new name. A change that older clients can't use raises the number in `SHARED`; `crates/front/shared.txt` records the delegated work, the commands' JSON and the front API, and a test (`crates/front/tests/shared.rs`) fails on such a change under the same name. The History the daemon prepares is read only when the cache format is the same (`History.<format>`); otherwise the client builds its own.
-  - On Windows a named pipe can't be created again while the retired daemon still has clients, so until they leave the new daemon waits at its build's pipe.
-  - A protocol number raised by hand was used at first, but branches developed side by side took the same number for different shapes (#62 and #63 both took 30), and a missed bump let a different shape through. Then only the same build connected, which was safe but sent a new engine to every host for each release, though most releases don't change the requests.
-
-Syntax highlighting (`cargo run --release -p amonhen-syntax --example highlight -- <file>`, files from linux):
-
-| File | Size | Time |
-| --- | --- | --- |
-| kernel/fork.c | 3,431 lines, 84 KB | 16 ms |
-| kernel/workqueue.c | 8,644 lines, 245 KB | 29 ms |
-| drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c | 10,253 lines, 451 KB | 58 ms |
-
-- The first time for each language adds 8–14 ms for loading queries.
-- Diffs are shown without colors first, and redrawn after the whole before and after files are parsed in the background. Since the whole file is parsed rather than fragments, comments and strings continuing from outside the hunk are colored correctly too.
-
-Memory for History row text (subject, author, date):
-
-- Read in chunks of 256 rows, and keep only the 24 (about 6,000 rows) closest to the visible area. Distant ones are discarded and reread when scrolled back to (a few ms per chunk, in the background). Chunks point into the contents of commit objects, so holding all of them would be several GB on linux.
-- Physical memory (`footprint`) while scrolling linux quickly from top to bottom kept growing to 4 GB in 8 seconds without discarding, but with discarding it settles at 300–380 MB. Scrolling speed does not change (main thread p50 1.14 ms).
-
-Persistent cache (`crates/core/src/cache.rs`), with the first, single-file format, which held the commit table and the layout (the current format and its numbers are in "History persistent cache"):
-
-| Item | Time |
-| --- | --- |
-| Writing 1M commits | 19 ms |
-| Reading 1M commits (mmap + integrity check + building the line index) | 8.1 ms |
-| Open android/development and show History (with cache) | 3–4 ms |
-| Same (without cache, read and shown in the background) | About 400 ms |
-
-- If the starting points and HEAD are the same as last time, the walk does not run (commits are immutable, so History is the same too). The layout is not stored now: the first rows are laid out on opening and the rest in the background.
-- In a shallow clone, the boundary commits (`.git/shallow`) are read as having no parents, as git does. The boundary is kept with History and in its cache, and when it changes (`git fetch --deepen`, `--unshallow`), History is read from scratch: the old boundary commits now have parents, though no starting point moved. A root commit left in `.git/shallow` (git keeps it there once `--deepen` reaches the root) has no parents to fetch, so it is not counted as a boundary. The core's `deepen` (`commits`: `git fetch --deepen=<n>`; `since`: `--shallow-since`) and `unshallow` commands fetch more from the default remote and run like Fetch; they refuse a repository that is not shallow and are not recorded for Undo. Front-ends get `HistorySnapshot::boundary_rows` (FFI `amonhen_history_boundary_rows`, the front API's `boundaryRows`) and `commitInfo`'s `parentsNotFetched`.
-- The repository's form is the core's `repositoryForm`: shallow (`GitBackend::shallow`), partial clone (the promisor remote from `extensions.partialClone` or the remote with `remote.<name>.partialclonefilter`, and the filter; git 2.23 wrote `core.partialclonefilter`), sparse checkout (`core.sparseCheckout`, cone mode from `core.sparseCheckoutCone`, the folders read from `info/sparse-checkout`), and whether `git maintenance` has it (the worktree's path among the user's `maintenance.repo`). `Operations::repository_form` reads them on the machine running git, so it works the same through the daemon. `fetchAllContents` removes the filter and runs `git fetch --refetch` (git 2.36), putting the filter back on failure and moving git 2.23's `extensions.partialClone` to `remote.<name>.promisor`; `sparseCheckout` runs `git sparse-checkout set --cone --stdin` (2.35; before that `init --cone` first, from 2.25) after refusing when a changed file would be left out; `treeFolders` lists HEAD's folders (`git ls-tree`) for choosing them. `maintenance` runs `git maintenance start` (on) or `git maintenance unregister` (off, leaving the schedule other registered repositories use, then removing the `maintenance.auto=false` that start wrote so git's automatic maintenance after commands runs again) on the machine running git, from git 2.31 (launchd needs 2.31); unregistering a repository that isn't registered does nothing, since newer git refuses it.
-- With the first format, most of the load time was the check and building the index, and mmap itself was nearly 0. The current format copies the columns out of the mapped files instead ("History persistent cache").
-
-Working Copy status (`crates/core/examples/status.rs`, second run onward):
-
-| Repository | Plain git status | untracked cache | + fsmonitor |
-| --- | --- | --- | --- |
-| linux (96,080 files, local macOS) | About 500 ms | 125 ms | 45 ms |
-| A repository with 73,545 files (Linux on an SSH host, over the daemon) | 115 ms | 32 ms | Not available |
-
-- Most of the time goes to finding untracked files (373 ms on linux). From git 2.37 the untracked cache is used for `--untracked-files=all` only when `status.showUntrackedFiles` agrees, so both are passed; older git never uses it for `--untracked-files=all`.
-- A normal status does not take the index lock (so it does not fight with the user's git), so the cache is not written back. It is written back the first time, and after that only once every 60 seconds.
-- On macOS and Windows, fsmonitor is `git fsmonitor--daemon`, which stays resident per repository. On Linux and the BSDs it is Watchman when installed (git has none on the BSDs, and on Linux only from 2.55, which is
-  not used yet): `git status` gets the engine (`amonhen fsmonitor-watchman`, git's hook protocol version 2) as `core.fsmonitor` for that run only, never in the repository's config. It can be turned off in the app's settings (on by default).
-- Reloads do not run overlapping. If a change notice arrives midway, it reloads only once after finishing.
-
-Ancestor emphasis (`crates/core/src/lineage.rs`, `crates/core/examples/lineage.rs`):
-
-- On linux (1.48M commits, 1.74M lines), finding the ancestors of the selected commit and the lines to light up for the whole History takes 9–25 ms. It is too heavy to compute on every hover, so it is done only on selection.
-- The macOS and GTK4 apps find them only as far as they draw (`LineageWindow`, the way gitk asks per drawn row): rows are in topological order, so the ancestors down to the last drawn row depend only on the rows in between, and the lines overlapping that range only on the merges in it. Selecting a commit computes the visible rows right there and draws them in the same frame, and scrolling continues from where it stopped. A far jump extends at most 150,000 rows per frame (about 2 ms, at most 4 ms) and draws without the emphasis until it reaches the drawn rows, since reaching the end of linux at once takes 20 ms. Which lines light up is kept in an array as long as the lines (zero-filled, so its memory is taken only when touched), since on linux nearly every line lights up and a hash table took 11–31 ms for 200,000 rows.
-- Before, the whole History was computed in the background and drawn when found: from the key to the emphasis on screen took 83–86 ms on a 60Hz display (an M1 Max Mac), mostly waiting for the main thread's next frame twice, since work queued on the main queue while handling a key runs only at the next frame on macOS 26. Computing the drawn rows in the handler takes 52 ms (median of 3 runs of 20 keys, both a small repository and linux). GTK4 computed the whole History on a background thread too: on Ubuntu 24.04 (GNOME Wayland, 60Hz) from the key to the frame with the emphasis being presented took 32.5 ms (60,000 commits) and 32.9 ms (600,000) and takes 15.5 and 16.1 ms now (median of 3 runs of 20 keys, `GdkFrameTimings`), with scrolling unchanged (main thread p50 1.46 ms, presented in 33.3 ms).
-- GTK4 does not draw on a render thread of its own as macOS does (considered on 2026-11-14 and left out). GTK widgets belong to the main thread, and the frame clock there decides when to draw and when to present; GTK has no way to present from another thread. Drawing the graph into a texture on a background thread only lightens the main thread, since it still appears at the next frame, which is where the emphasis already appears (about 16 ms). `GtkGraphicsOffload` (GTK 4.14) hands a dmabuf to a Wayland subsurface and skips GTK's compositing, but it too is handed over in the main thread's frame. The only way to get the macOS shape is a subsurface of our own made from the `wl_surface`, drawn and presented with EGL or Vulkan on another thread: it is Wayland only (X11 and others would need their own), and differences between compositors and keeping it in step with the text and selection would be ours to handle. Against that, the gain is small. If it is taken up again, first measure how many ms a small prototype of that subsurface saves on Wayland.
-- Lines hold the child's and parent's rows (`Edge::child`, `Edge::parent`; merging lines are `Edge::RIDER`). A line grew from 16 bytes to 24 bytes, and the linux cache from 103 MB to 117 MB (format 2 of the earlier single-file cache, which stored the layout; the current cache stores no lines). Read and write times barely changed.
-- Lines waiting for the same parent share the vertical line of the lane's owner. If only the merging child is an ancestor, only the part of the vertical line below the merge point lights up (split in two when drawing).
-- Only lines in the visible range are drawn, so the main-thread time for fast scrolling does not change (p50 1.07 ms).
-
-On linux (1.48M commits), the median number of lines crossing a row is 365, and the median maximum lane number is 452 (`crates/core/examples/layout.rs`). Even in topological order (the same ordering as `git log --topo-order`) it is 303 and 637, so ordering does not solve it. Instead, only lanes with dots in the visible range get full width, lanes with only lines are packed into thin, faint bands, and empty lanes get width 0 (fisheye). Lane movement when the range changes is bridged with an animation of about 0.15 seconds. Each row's text starts right after that row's graph (the dot and the lines passing the row, from the positions drawn that frame), so the left edge of the text is ragged and never far from the graph. The graph column itself is only as wide as the visible lanes need (up to 120 pt); it widens at the same speed as the lanes and narrows slowly, so the header does not sway while scrolling. HEAD's commit is drawn as a hollow ring, larger than the other dots, and the lines through it stop at the ring; a merge's dot is smaller than the others (radius 3 against 4), since the joining lines already show the merge. HEAD's row is looked for among the rows being drawn only, so no index of all rows is built for it.
-
-In real repositories (`crates/core/examples/layout.rs`), coreutils (30,176 commits) takes 1.2 ms and android/development (34,261 commits, 318 starting points) 17 ms. The latter has many release branches and spreads to 673 lanes, so presentation refinements such as compacting unused lanes and widening with a fisheye were needed; they are done (step 13 of the implementation order, described above).
+- **Rust**: criterion (`crates/*/benches`) and the examples in `crates/*/examples`.
+- **Swift**: `os_signpost` with Instruments. The app also measures itself with `--measure-scroll` and `--measure-select N`, down to each step within a frame (`FrameProfile`).
+- **From input to display**: `--show-latency` shows it under the window's title, from the event's timestamp to `MTLDrawable.addPresentedHandler`.
+- **CI doesn't measure.** Running linux- and chromium-sized repositories there was planned and not built.
+- **Copies**: `apps/macos/Tests` checks that `CFString`'s NoCopy really doesn't copy. Short ASCII strings become tagged pointers, which don't reference the buffer but allocate nothing either.
 
 ## Distribution
 
