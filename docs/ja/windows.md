@@ -140,9 +140,14 @@ cd apps\vscode; npm.cmd ci; npm.cmd run typecheck; npm.cmd test
 
 ## 実際の VSCode での拡張のテスト
 
-`npm run test:e2e`（[development.md](development.md)）は、拡張を読み込んだ VSCode を起動し、これまで手で確かめていたことの大半を、CRLF で取り出したファイルで確かめる。置き場所に置かれたエンジンでの起動、History、コミットの詳細と差分、daemon と git 実行層それぞれでの行単位の stage・行の破棄・Undo・commit、拡張が起動するプロセスがすべて `windowsHide` であること。CI も Windows で走らせるが、全体に `core.autocrlf false` を設定している。テストのリポジトリは自分で `core.autocrlf=true` にする。
+`npm run test:e2e` は、拡張を読み込んだ VSCode を起動し、これまで手で確かめていたことの大半を、CRLF で取り出したファイルで確かめる。確かめることは [development.md](development.md#実際の-vscode-でのテスト) にある。CI も Windows で走らせる。全体に `core.autocrlf false` を設定しているので、テストのリポジトリは自分で `core.autocrlf=true` にする。
 
-`apps\vscode` の `scripts\e2e-windows.ps1` が走らせて、終了コードを返す。VSCode は、デスクトップのない ssh のセッションからでも起動する（20 秒ほど）。`-Desktop` を付けると、代わりにログオンしている利用者のデスクトップで、1 回だけのタスクとして走らせ、出力を少しずつ ssh に出す。VSCode を画面で（リモート デスクトップか実機で）見たいときに使う。利用者がログオンしている必要がある（画面のロックはかまわない）。タスクの PowerShell の窓が一瞬見えることがあるが、それはスクリプトのもので、拡張のものではない。
+`apps\vscode` の `scripts\e2e-windows.ps1` が走らせて、終了コードを返す。
+
+- **ssh のセッションから**でも、VSCode はデスクトップなしで起動する。20 秒ほど。
+- **`-Desktop` を付ける**と、ログオンしている利用者のデスクトップで、1 回だけのタスクとして走らせ、出力を少しずつ ssh に出す。VSCode を画面で（リモート デスクトップか実機で）見たいときに使う。
+  - 利用者がログオンしている必要がある。画面のロックはかまわない。
+  - タスクの PowerShell の窓が、一瞬見えることがある。スクリプトのもので、拡張のものではない。
 
 ```powershell
 cd C:\src\amonhen
@@ -163,7 +168,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\e2e-windows.ps1 -Des
 
 ## 実機でリリースを確かめる
 
-リリースのたびに（試したい snapshot も）、実機で `scripts/check-windows.ps1` を流す。`scripts/install-engine.ps1` でエンジンを入れ（新しい版が入っていても `current` をそれに向ける）、次を確かめる: ビルドの由来の証明（`gh` がログインしていれば）、取ってきた zip と `bin\amonhen.exe` に Mark of the Web が付いていないこと、版、`%LOCALAPPDATA%\amonhen` のファイル、`core.autocrlf=true` で CRLF のファイルを持つ一時リポジトリでの CLI（`log`、`status`、変えた行が 1 行ずつ出て `lineEndings` が付く `diff`、index に CR が入らない行単位の `stage`、ほかの行の CRLF を残す行単位の `discard`、`commit`、`undo`）、2 つの `daemon:` のクライアントが 1 つの共有の daemon を使うこと。最後に通った・通らなかったの表を出し、1 つでも通らなければ終了コードは 1。
+リリースのたびに（試したい snapshot も）、実機で `scripts/check-windows.ps1` を流す。`scripts/install-engine.ps1` でエンジンを入れ、新しい版が入っていても、`current` をそれに向ける。最後に通った・通らなかったの表を出し、1 つでも通らなければ終了コードは 1。
+
+確かめること:
+
+- ビルドの由来の証明（`gh` がログインしていれば）
+- 取ってきた zip と `bin\amonhen.exe` に、Mark of the Web が付いていないこと
+- 版と、`%LOCALAPPDATA%\amonhen` のファイル
+- CLI。`core.autocrlf=true` で CRLF のファイルを持つ、一時リポジトリで試す
+  - `log`・`status`・`commit`・`undo`
+  - 変えた行が 1 行ずつ出て、`lineEndings` が付く `diff`
+  - index に CR が入らない行単位の `stage` と、ほかの行の CRLF を残す行単位の `discard`
+- 2 つの `daemon:` のクライアントが、1 つの共有の daemon を使うこと
 
 スクリプトが `-EncodedCommand` には長すぎる（コマンドラインは 32767 文字まで）ので、clone から動かすか、写して動かす。
 
@@ -173,7 +189,16 @@ scp scripts/install-engine.ps1 scripts/check-windows.ps1 windows-pc:
 ssh windows-pc 'powershell -NoProfile -ExecutionPolicy Bypass -File check-windows.ps1 -Release v0.2.4'
 ```
 
-`-Release` は `stable`（既定）・`snapshot`・タグ。`-ExpectVersion` で zip の名前から読む版の代わりを指定し、`-SkipInstall` で入っているエンジンをそのまま確かめ、`-Verify require|skip` は入れるスクリプトに渡し、`-KeepTemp` で一時リポジトリを残す。どちらのスクリプトも Windows PowerShell 5.1 と PowerShell 7 で動き、ASCII だけで書く（5.1 は BOM のない UTF-8 のファイルを ANSI のコードページで読む）。すでに動いている共有の daemon（VSCode のものなど）はそのまま使って残し、確かめるときに起動したものは最後に止める。
+| オプション | すること |
+| --- | --- |
+| `-Release` | `stable`（既定）・`snapshot`・タグ |
+| `-ExpectVersion` | zip の名前から読む版の、代わりを指定する |
+| `-SkipInstall` | 入っているエンジンをそのまま確かめる |
+| `-Verify require\|skip` | 入れるスクリプトに渡す |
+| `-KeepTemp` | 一時リポジトリを残す |
+
+- **どちらのスクリプトも**、Windows PowerShell 5.1 と PowerShell 7 で動く。5.1 は BOM のない UTF-8 のファイルを ANSI のコードページで読むので、ASCII だけで書く。
+- **すでに動いている共有の daemon**（VSCode のものなど）は、そのまま使って残す。確かめるときに起動したものは、最後に止める。
 
 ## 実機で確かめること
 

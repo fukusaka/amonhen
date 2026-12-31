@@ -140,9 +140,14 @@ cd apps\vscode; npm.cmd ci; npm.cmd run typecheck; npm.cmd test
 
 ## The extension's tests in a real VSCode
 
-`npm run test:e2e` (see [development.md](development.md)) starts VSCode with the extension and checks, on files checked out with CRLF, most of what used to be checked by hand: activation with the engine placed in its data directory, History, commit details and diffs, line staging, discarding lines, Undo and commit through the daemon and on the git execution layer, and `windowsHide` on every process the extension starts. CI runs it on Windows too, but with `core.autocrlf false` set globally; the test repository sets `core.autocrlf=true` itself.
+`npm run test:e2e` starts VSCode with the extension, and checks most of what used to be checked by hand, on files checked out with CRLF. What it covers is in [development.md](development.md#tests-in-a-real-vscode). CI runs it on Windows too, with `core.autocrlf false` set globally, and the test repository sets `core.autocrlf=true` itself.
 
-`scripts\e2e-windows.ps1` in `apps\vscode` runs it and returns its exit code. VSCode starts from an ssh session too, without a desktop (about 20 seconds). With `-Desktop`, it runs on the desktop of the user who is logged on instead, through a one-time scheduled task, and prints its output over ssh as it goes: use it to watch VSCode on the screen (Remote Desktop or in person). The user must be logged on (a locked screen is fine). PowerShell's own window for the task may show briefly; that is the script, not the extension.
+`scripts\e2e-windows.ps1` in `apps\vscode` runs it, and returns its exit code.
+
+- **From an ssh session**, VSCode starts too, without a desktop. It takes about 20 seconds.
+- **With `-Desktop`**, it runs on the desktop of the user who is logged on, through a one-time scheduled task, and prints its output over ssh as it goes. Use it to watch VSCode on the screen (Remote Desktop or in person).
+  - The user must be logged on. A locked screen is fine.
+  - PowerShell's own window for the task may show briefly. That is the script, not the extension.
 
 ```powershell
 cd C:\src\amonhen
@@ -163,7 +168,18 @@ Installing the next snapshot or release `.vsix` puts everything back.
 
 ## Checking a release on the machine
 
-After each release (and for a snapshot worth trying), run `scripts/check-windows.ps1` on the machine. It installs the engine with `scripts/install-engine.ps1` (pointing `current` at it even when a newer one is installed), then checks: the attestation (when `gh` is logged in), that the download and `bin\amonhen.exe` carry no Mark of the Web, the version, the files in `%LOCALAPPDATA%\amonhen`, the CLI on a temporary repository with `core.autocrlf=true` and CRLF files (`log`, `status`, `diff` with one line per changed line and `lineEndings`, line `stage` with no CR in the index, line `discard` that keeps CRLF on the other lines, `commit` and `undo`), and two `daemon:` clients on one shared daemon. It prints a pass/fail table and exits with 1 if anything failed.
+After each release, and for a snapshot worth trying, run `scripts/check-windows.ps1` on the machine. It installs the engine with `scripts/install-engine.ps1`, pointing `current` at it even when a newer one is installed. It prints a pass/fail table, and exits with 1 if anything failed.
+
+What it checks:
+
+- the attestation, when `gh` is logged in
+- that the download and `bin\amonhen.exe` carry no Mark of the Web
+- the version, and the files in `%LOCALAPPDATA%\amonhen`
+- the CLI, on a temporary repository with `core.autocrlf=true` and CRLF files:
+  - `log`, `status`, `commit` and `undo`
+  - `diff` with one line per changed line, and `lineEndings`
+  - line `stage` with no CR in the index, and line `discard` that keeps CRLF on the other lines
+- two `daemon:` clients on one shared daemon
 
 The script is too long for `-EncodedCommand` (the command line is limited to 32767 characters), so run it from the clone or copy it over:
 
@@ -173,7 +189,16 @@ scp scripts/install-engine.ps1 scripts/check-windows.ps1 windows-pc:
 ssh windows-pc 'powershell -NoProfile -ExecutionPolicy Bypass -File check-windows.ps1 -Release v0.2.4'
 ```
 
-`-Release` takes `stable` (the default), `snapshot` or a tag; `-ExpectVersion` overrides the version expected from the zip's name, `-SkipInstall` checks the engine already installed, `-Verify require|skip` is passed to the installer, and `-KeepTemp` keeps the temporary repository. Both scripts run on Windows PowerShell 5.1 and PowerShell 7, and stay ASCII-only: 5.1 reads a UTF-8 file without a BOM in the ANSI code page. A shared daemon that is already running (for VSCode) is used and left running; one the check started is stopped at the end.
+| Option | What it does |
+| --- | --- |
+| `-Release` | `stable` (the default), `snapshot` or a tag |
+| `-ExpectVersion` | Overrides the version expected from the zip's name |
+| `-SkipInstall` | Checks the engine already installed |
+| `-Verify require\|skip` | Is passed to the installer |
+| `-KeepTemp` | Keeps the temporary repository |
+
+- **Both scripts** run on Windows PowerShell 5.1 and PowerShell 7. They stay ASCII-only, as 5.1 reads a UTF-8 file without a BOM in the ANSI code page.
+- **A shared daemon that is already running**, for VSCode, is used and left running. One the check started is stopped at the end.
 
 ## What to check on the machine
 
