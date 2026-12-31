@@ -49,11 +49,12 @@ Which of these features each front end (macOS, GTK4, VSCode, CLI) has is in [Fro
   - Reflog (5b).
   - Pull Requests, only while some are open. The row unfolds to list them.
   - Settings, always last.
-- **The groups below** are Tags, Branches, Remotes, Subtrees and Submodules, in that order. Worktrees appear only when there are some.
+- **The groups below** are Tags, Branches, Remotes, Subtrees and Submodules, in that order, each only when it has something. Worktrees aren't a group: they are listed under Working Copy when there are two or more.
 - **The filter field** at the top (Navigate > Filter Branches…, ⌥⌘F) keeps the branches, remotes and tags whose names contain every word typed. Matches are listed flat with their full names. Esc clears it.
 - **Several branches or tags** can be selected (⌘-click, ⇧-click). History then shows the commits reachable from any of them. The context menu works on all of them:
   - Copy Names.
-  - For local branches: Favorites, Archive, and Delete, which asks first and lists the names.
+  - Merge <n> into <current>…, and Save <n> as Bundle…, for branches and tags.
+  - For local branches: Favorites, Archive, Push <n> Branches… (when all are only ahead of their upstream), and Delete, which asks first and lists the names.
   - For tags: the tag items below.
 
 ### Which remote has a tag
@@ -91,8 +92,9 @@ A tag's menu follows what is known about the remotes:
 
 The other rows:
 
-- **A worktree**: Copy Path, Switch to This Worktree, Open in New Window, Finder, Terminal, Editor, Lock… or Unlock, Move… and Remove Worktree….
-- **Working Copy**: Copy Path, Finder, Terminal, Editor, Stash Changes…, New Worktree… and Prune Worktrees.
+- **A worktree**: Copy Path, Switch to This Worktree, Open in New Window, Finder, Terminal, Editor, Lock… or Unlock, Move… and Remove Worktree…. One whose folder is gone has Locate Moved Folder… and Prune Worktrees instead.
+- **Working Copy**: Copy Path, Finder, Terminal, Editor, Stash Changes…, New Worktree…, and Prune Worktrees when a worktree's folder is gone.
+- For a repository on an SSH host, these have no Finder, Terminal, Editor or Open in New Window.
 - **A remote**: Copy URL, Fetch <remote>, Edit…, Prune… and Remove….
 - **A subtree or submodule**: Copy Path and Copy URL first.
 - **Headings**:
@@ -135,8 +137,8 @@ Extend today's "Repositories…" (a list in the order opened) into the equivalen
 | Element | Details |
 | --- | --- |
 | Adding one by one | Choose a folder with "Add…", drop from the Finder, or add repositories automatically when opened (can be turned off in settings). SSH hosts (`ssh://`) go here too |
-| Picking up from folders | Register several "folders to scan" (e.g. `~/prj`). Specify depth (default 3) and exclude patterns (`node_modules` and so on). Repositories found go into a group named after the folder. Folders are watched with FSEvents, and additions and removals are reflected. Repositories that disappear stay, greyed out, until removed by hand |
-| Groups | Manual groups (nested like folders) and scan groups. Reorder and move by dragging |
+| Picking up from folders | Register several "folders to scan" (e.g. `~/prj`). The depth can be set (default 3). Folders of builds and dependencies (`node_modules`, `target` and so on) are always skipped. Repositories found are listed under that folder in Places. Folders are watched with FSEvents, and additions and removals are reflected. Repositories that disappear stay, greyed out, until removed by hand |
+| Groups | Manual groups, one level deep. Repositories are dragged into them |
 | Status | Each row shows the current branch, ahead/behind and the number of changed files. Only `.git/HEAD` is read right away; for the rest, only visible rows run `git status --porcelain=v2 --branch --untracked-files=all` (with `GIT_OPTIONAL_LOCKS=0`, so it takes no lock) in the background, 4 at a time. Untracked files are counted one by one, as in Working Copy |
 | Extra information | Color labels, favorites (★), display name override, last opened time |
 | Operations | Open (⏎ in a new tab beside the page, ⌘⏎ in a new window), Show in Finder, Open in Terminal, Open in Editor, Fetch (all selected ones at once) |
@@ -155,7 +157,7 @@ A tab with no repository open (`RepositoryHome.swift`). ⌘T, ⌘N, ⌘O and ⌘
 
 **Adding things**, from the "+" below or by right-clicking:
 
-- Places: a local repository, an SSH connection, or a folder to scan on this Mac or any SSH host.
+- Places: a local repository, a clone, an SSH connection, or a folder to scan on this Mac or any SSH host.
 - This Mac or a host: a repository or a folder to scan there.
 - Groups: a group.
 - A 🔍 folder: set its depth, rescan, or stop scanning.
@@ -170,7 +172,7 @@ For an SSH host, the dialog suggests hosts from `~/.ssh/config` and `~/.ssh/know
 - The last commit: when, and its subject.
 - When it was last opened. This is the order at first.
 
-Dragging rows onto Favorites or a group puts them there. Double-click or ⏎ turns this tab into the repository, and ⌘⏎ opens a new window.
+Dragging rows onto Favorites or a group puts them there. Double-click or ⏎ opens the repository in a new tab beside the page, and ⌘⏎ in a new window.
 
 The right side is only the filter and the list, with no buttons. A person takes in about five or six things at once, so each part stays within that. The toolbar is the same as a repository's, with its actions disabled, so the tab bar doesn't move when switching.
 
@@ -212,6 +214,7 @@ The window is the standard macOS one, with a row of icons at the top (`NSTabView
 - **Bookmark repositories you open.**
 - **Fetch automatically**: never, or every 5, 15, 30 or 60 minutes. One interval for every open repository.
 - **External Editor**: Automatic, one of the editors installed, or Other… for any app. Automatic is the first code editor installed, or else the default text editor. Open in Editor and Edit in … use it. An editor that can't open folders is named instead of handed one.
+- **Updates**: check automatically, and download and install automatically. Only in the apps we distribute.
 
 ### Accounts
 
@@ -220,7 +223,7 @@ The window is the standard macOS one, with a row of icons at the top (`NSTabView
 
 ### Appearance
 
-- **Commit Details**: Show the message in a monospaced font, Show avatars, Stack the diffs of all files, Show changed files as a tree left of the diff.
+- **Commit Details**: Show the message in a monospaced font, Show avatars, Show changed files as a tree.
 - **File History**: Show merge commits.
 - How History looks (order, one-line rows, ancestor emphasis, row items) is set only from the display button above it and the View menu.
 
@@ -229,12 +232,14 @@ The window is the standard macOS one, with a row of icons at the top (`NSTabView
 - **Window Transparency**: where to see through (Nowhere, Sidebar and Toolbar, or Whole Window), Transparency and Blur.
 - **Background Image**: the image, its position and transparency.
 - **Toolbar**: a tint, with its color and strength.
-- **Syntax Colors**: a theme for the light appearance and one for the dark, with a preview, and Import VSCode Theme….
+- **Color Theme**: a theme for the light appearance and one for the dark, with a preview, and Import VSCode Theme…. Use standard colors for diffs keeps the theme out of the diff's own colors.
+- **Diagrams**, **Math** and **Markdown Table of Contents**: how the previews look.
 
 A repository can have a background of its own, with Window Background… on its context menu in the repository list.
 
 ### Diff & Merge
 
+- **Files to open together**, and **Staging lines** (chapter 4).
 - **Resolve unambiguous conflicts when the merge editor opens.**
 
 ### AI
@@ -243,7 +248,8 @@ A repository can have a background of its own, with Window Background… on its 
 - **For a CLI**: its path and version, or what to install, and the model (the CLI's default, the ones listed, or Other…).
 - **Translate messages with**: Apple Translation (the default, from macOS 15) or the AI above. When the chosen one can't be used, the other is.
 - **Language for translations and explanations**: a name or a code for Apple Translation, otherwise the app's language.
-- **Prompts by Purpose** (chapter 9), and Forget Per-Repository Permissions.
+- **Show conversations in**: the column beside the view, or a floating card.
+- **Prompts by Purpose** (chapter 9), Forget Per-Repository Permissions, and Delete Saved Conversations….
 
 ### Performance
 
@@ -291,7 +297,7 @@ Settings… > Git                                (960 wide: 150 / 170 / 640)
   - \+ adds a host, from `~/.ssh/config` and known_hosts or by name.
   - − forgets one, with its folders to scan and bookmarks, after asking.
   - A host that can't be reached stays, dimmed, with "unreachable".
-- **The pages** (middle) are those of a repository (4.5) at the "all repositories" level, writing that machine's `--global`. The rows, sources, ↩︎ and ⓘ are the same. Branches, Remotes and Hooks · LFS belong to a repository only and are not listed. A host has Connection first. Programs and Environment Variables are only here.
+- **The pages** (middle) are those of a repository (4.5) at the "all repositories" level, writing that machine's `--global`. The rows, sources, ↩︎ and ⓘ are the same. Branches, Remotes and Hooks · LFS belong to a repository only and are not listed. A host has Connection first, and Local has iPhone & iPad last. Programs and Environment Variables are only here.
 - **Under the list**: the machine's git, such as `git 2.34 · build-1`.
 - **How it works inside**: the level is an empty repository of the app's own whose local values are ignored. On a host, the engine runs without a repository.
 
@@ -562,7 +568,7 @@ A table: name, fetch URL, push URL when different, and whether it is on GitHub o
 
 - **Run the programs this repository sets**, at the top: the switch for the choice made in the review sheet ([Programs a repository sets](design.md#programs-a-repository-sets)).
 - **Hooks**: a table with each name, when git runs it, and Enabled (the executable bit). When `core.hooksPath` is set, it says where they are.
-  - The selected hook's script is shown below in syntax colors, with Edit in <editor> and a menu of the other editors. The row's context menu has the same, and Reveal in Finder.
+  - The selected hook's script is shown below in syntax colors, with Edit in <editor> and a menu of the other editors. The row's context menu has the same, and Show in Finder.
   - Create Hook… offers the hooks that aren't there yet, and starts one with `#!/bin/sh`.
 - **LFS**: whether git-lfs is installed, or how to install it. The patterns tracked in `.gitattributes`, with Track Pattern… and Remove. How many files are in LFS.
 
@@ -610,12 +616,14 @@ Reference: Fork (the Fetch, Pull, Push, Stash, Pop row), Tower (buttons with a m
 | Sync | Fetch, Pull, Push | A sheet that confirms (below) |
 | Integrate | Merge, Rebase | A sheet that confirms (below) |
 | Stash | Stash, Pop | A sheet that confirms (below) |
+| Place | Repositories, Repository (the name) | The Repositories page, and the repository's menu |
 | Status | Activity | The running operations and a spinner. Opens Activity |
 | | Refresh | Reads History, branches and Working Copy again (⌘R) |
 | | Undo | A sheet that says what comes back |
 | Search | The search field (`NSSearchToolbarItem`) | Searches History (Edit > Find in History…, ⌘⇧F) |
+| Others | More (≡), AI | The other commands, and the AI pane |
 
-The toolbar can be customized (`allowsUserCustomization = true`). These can be added too: Toggle Sidebar, More (≡), Repositories, Repository (the name), New Branch from HEAD (⌥⌘B), Terminal, Editor, Finder, and spaces.
+The toolbar can be customized (`allowsUserCustomization = true`). New Branch from HEAD (⌥⌘B), Terminal, Editor, Finder and spaces can be added.
 
 ### Rules
 
@@ -623,7 +631,7 @@ The toolbar can be customized (`allowsUserCustomization = true`). These can be a
 - **No ▾ menus**, for the same reason. Only Refresh and the search field have one.
 - **The menu shortcuts** (⌃⌘L, ⌃⌘P) open the same sheets. Commit and Push asks only when there is no upstream or it has moved on.
 - **One operation, one sheet.** What used to be a second dialog is in the first one or right after it: Pull from a diverged Push, the upstream for a Pull, the pull request after its push.
-- **When it can't be used**, an item is disabled and its tooltip says why ("No upstream", "Resolving conflicts").
+- **When it can't be used**, an item is disabled and its tooltip says why ("No remote to publish to. Add one in Repository > Add Remote….").
 - **One name in one place.** While the toolbar shows the search field, History hides its own, and keeps only the match count, previous, next and "matching only". While it shows Branch, the window's subtitle leaves the branch out.
 - **Ahead and behind** are badges on Push and Pull (macOS 26) and next to the branch's name.
 - **Network git that prints nothing for 120 seconds** is stopped with an error that says so. It is usually a credential prompt nobody sees. Activity can cancel it too.
@@ -680,7 +688,7 @@ Any local branch has the same Pull and Push on its context menu, going by the la
 - **Stash**: a message, all changes or only the staged ones (git 2.35), Keep the staged changes in the working tree (`--keep-index`), and Include untracked files. Stash… on files in Working Copy takes only those.
 - **Pop** takes the latest, naming it and its message. A chosen one is applied in Stashes.
 - **Undo** names the operation and what it puts back: HEAD and branches, files, a stash, or a branch name. A deleted branch comes back with its upstream, archived and favorite state.
-- **Refresh** stays although changes are detected. Detection can miss on network file systems, on SSH hosts, or when a tool rewrites `.git` directly. The button spins while it reads. Its menu has:
+- **Refresh** stays although changes are detected. Detection can miss on network file systems, on SSH hosts, or when a tool rewrites `.git` directly. Its menu has:
   - Rebuild History, which discards the History cache, the shared daemon's too.
   - Verify Signatures Again, for after a key was added or its trust changed outside the app.
 - **Deleting a branch and dropping a stash** ask first, and both can be undone. A branch whose commits are in neither the current branch nor its upstream lists them, and needs Delete Anyway (git's `-D`).
@@ -809,13 +817,13 @@ The ⊟ button above the list switches between Mixed (one list) and the sections
 
 | Feature | Details |
 | --- | --- |
-| Character count | Show how much of the subject is left, with a caution color at 50 and a warning color at 72. A guide line at column 72 for the body |
+| Character count | Show the subject's length, in yellow over 50 and orange over 72. A guide line at column 72 for the body |
 | Draft | Saved automatically per repository. Not lost until committed. Starts from `commit.template` if there is one |
-| Past messages | ⌥↑ / ⌥↓ in the subject field recalls recent messages. ▾ for a list |
-| Completion | `Co-authored-by:` (from past authors), `#123` (GitHub issues), Conventional Commits types (`feat:` and so on), the issue number in the branch name |
+| Past messages | ⌥↑ / ⌥↓ in the subject field recalls recent messages. The clock button lists them |
+| Completion | `#` lists the open issues and pull requests on GitHub. The ⊕ button puts in a Conventional Commits type (`feat:` and so on), `Co-authored-by:` (from recent authors) or `Signed-off-by:` |
 | Commit ▾ | Commit and Push (⌘⇧↩; Commit and Publish… when the branch has no upstream), Amend Last Commit, Fixup Commit For ▸ and Squash Commit For ▸ (choosing a recent commit fills in a fixup! or squash! subject) |
-| Amend | When turned on, fill in the previous message and show "the difference from HEAD" above the diff. Warn if already pushed |
-| hooks | Show the progress of pre-commit and other output in a sheet; on failure, keep the output and do not clear the message |
+| Amend | When turned on, fill in the previous message and show "the difference from HEAD" above the diff |
+| hooks | When the commit ends, show what pre-commit and the others printed in a sheet. On failure, do not clear the message |
 | AI | "Suggest a message" (from the staged diff). See below |
 | Reason when disabled | When Commit cannot be clicked, its tooltip says why ("No files are checked", "Write a commit message", "Committing…") |
 
@@ -893,10 +901,10 @@ In addition to today's "choose a file to show only its diff", offer a view that 
 
 ```
 ┌ Changed files (tree) ┬ Diff (all files stacked) ──────────────────────────────┐
-│ ▾ src                │ ▾ src/lib.rs                       +12 −3  ☐ Viewed  ⋯ │ ← headers stick to the top
+│ ▾ src                │ ▾ src/lib.rs                       +12 −3            ⋯ │ ← headers stick to the top
 │    lib.rs   +12 −3   │   @@ fn main @@                                        │
 │    main.rs  +1  −0   │   …                                                    │
-│ ▾ docs               │ ▾ src/main.rs                      +1 −0   ☐ Viewed  ⋯ │
+│ ▾ docs               │ ▾ src/main.rs                      +1 −0             ⋯ │
 │    design.md +40     │   …                                                    │
 │ 3 files +53 −3       │ ▸ Cargo.lock (collapsed: generated file)  +210 −180    │
 └──────────────────────┴────────────────────────────────────────────────────────┘
@@ -904,9 +912,7 @@ In addition to today's "choose a file to show only its diff", offer a view that 
 
 - Clicking a file in the tree jumps to it, and the tree's selection follows scrolling.
 - Each file can be collapsed. A commit's first files are open, as many as Settings > Diff & Merge > Files to open together (20 by default). A file with more than 1000 changed lines stays collapsed.
-- Marking a file "Viewed" collapses it and puts a ✓ in the tree. It is remembered per commit, for reviews that span several.
-- The header's ⋯ has blame, file history, the contents as of this commit, and Open in Editor.
-- The single-file view stays, chosen with a switch in the header.
+- The header's ⋯ has blame, file history, Open File at This Commit, and Open in Editor.
 
 How it works:
 
@@ -918,12 +924,12 @@ How it works:
 
 | Selection | What is shown |
 | --- | --- |
-| A contiguous range (⇧-click, on a single first-parent line) | The diff from the parent of the oldest to the newest (the same as the squashed result). On top, "5 commits · 2 authors · 3 days · +120 −40" and the list of included commits (click one to show it alone) |
-| Two (⌘-click) | The diff between the two (A..B). ⇄ swaps the direction, and "from merge-base" (A...B) can also be chosen |
+| A contiguous range (⇧-click, on a single first-parent line) | The diff from the parent of the oldest to the newest (the same as the squashed result). On top, "5 commits selected", what the diff compares, and the list of the commits |
+| Two (⌘-click) | The diff between the two (A..B). Reverse swaps the direction, and From the merge-base (A...B) can also be chosen |
 | Three or more, scattered | Group each commit's diff by file (under the file header, a subheading says which commit the change is from) |
 
 - Right-click while selected: cherry-pick (keeping the order), revert, squash (when contiguous), copy the IDs together, save as a patch.
-- When the ends of the range span a merge, treat it as a first-parent range and say so.
+- When the ends of the range span a merge, treat it as a first-parent range.
 - How it works: the core's `Selection::of` follows the first-parent chain in the History graph, and `selection_diff` builds the diffs of all files with the backend's `changes_between` (the tree diff between two commits). When scattered, each commit's diff is laid out under a "path — short ID" header, ordered by path and then oldest first.
 
 ## 7a. Patches
@@ -1210,7 +1216,7 @@ Settings > AI > Show conversations in chooses, and so does the Conversations men
 
 #### Conversations
 
-- **Each window has its own pane** with its last twenty conversations, newest first. An explanation starts a new one. So does opening the pane with none.
+- **Each window has its own pane** with the repository's last twenty conversations, newest first. An explanation starts a new one. So does opening the pane with none.
 - **They are kept on the Mac** per repository, local ones only, in `~/Library/Application Support/Amon Hen/conversations`. They come back even after the app is quit.
 - **Close Conversation** deletes one. Delete Saved Conversations… in Settings > AI deletes all, after asking, as it can’t be undone. When none is left, the pane hides.
 - **Use** also closes the conversation it was in. It isn't offered on a conversation opened again.
@@ -1256,14 +1262,14 @@ One is chosen in Settings > AI for every purpose.
 
 - **Started as child processes**, with the prompt and diff on standard input, and the streamed JSON read back. The CLI's login handles the keys. On an SSH host's repository too, the CLI runs locally.
 - **The commands**:
-  - Claude Code: `claude -p --output-format stream-json --verbose --include-partial-messages --tools "" --no-session-persistence`, in an empty temporary directory, so it doesn't read the repository's CLAUDE.md.
+  - Claude Code: `claude -p --output-format stream-json --verbose --include-partial-messages --tools "" --no-session-persistence --setting-sources user`, in an empty temporary directory, so it doesn't read the repository's CLAUDE.md.
   - Codex: `codex exec --json --sandbox read-only --skip-git-repo-check -`.
   - In the AI pane they run in the repository, with reading allowed (above). Nothing else here needs to write files or run commands.
 - **The model** is remembered per CLI and passed with `--model` (`-m` for Codex).
   - Claude Code: Haiku 5.5, Sonnet 5.5, Opus 5.5 or Fable 5.1. It starts from the fast `claude-haiku-5-5`.
   - Codex: the ones in `~/.codex/models_cache.json`.
   - Both: CLI default, and Other… for any name.
-- **In the code**, the calls are behind the `Assistant` trait in `amonhen-assist`, a small crate outside the core, with one implementation per CLI. Each reads its own output and checks the version, as the shape of Codex's events changes easily.
+- **In the code**, the calls are behind the `Assistant` trait in `amonhen-assist`, a small crate outside the core, with one implementation per CLI. Each reads its own output and checks the version, as the shape of Codex's events changes easily. GTK4 and Windows use that crate. macOS has its own implementation in Swift (`Assistant.swift`).
 
 #### Apple Intelligence
 
@@ -1283,34 +1289,35 @@ Translates commit messages without an AI and without leaving the Mac, from macOS
 
 ### Prompts (Settings > AI > Prompts by Purpose)
 
-- **Purposes**: Translate Commit Message, Explain Commit, Explain Hunk, Suggest Commit Message, Suggest Pull Request (macOS), Resolve Conflict and Explain Conflict. They are tabs with short names.
+- **Purposes**: Translate Commit Message, Explain Commit, Explain Hunk, Suggest Commit Message, Suggest Pull Request (macOS), Resolve Conflict, Explain Conflict and Question. They are tabs with short names.
 - **Editing** is in place, in a monospaced text area, saved as it is typed. Under it are the variables, Customized (while it is edited), Restore Default and Try. Text equal to the built-in prompt removes the file.
 - **Try** sends the prompt with a sample diff and message, without the cache.
-- **Variables**: `{{diff}}`, `{{message}}`, `{{files}}`, `{{language}}`, `{{path}}`, `{{hunk}}`, `{{base}}`, `{{ours}}`, `{{theirs}}` and `{{recent_messages}}`. Each purpose lists its own, and an unknown one is an error.
+- **Variables**: `{{diff}}`, `{{message}}`, `{{files}}`, `{{language}}`, `{{path}}`, `{{hunk}}`, `{{base}}`, `{{ours}}`, `{{theirs}}`, `{{recent_messages}}`, `{{branch}}`, `{{commits}}`, `{{template}}`, `{{recent_pull_requests}}` and `{{question}}`. Each purpose lists its own, and an unknown one is an error.
 - **The response's format** is the app's. It is added at the end, and editing can't change it.
 - **Saved in** `~/Library/Application Support/Amon Hen/prompts/<purpose>.md`, so it can be edited by hand and kept with dotfiles.
-- **A repository's own** `.amonhen/prompts/<purpose>.md` comes first. As it arrives with a clone, its contents are shown for confirmation the first time and whenever they change. Settings and the button's tooltip say which one is in use.
+- **A repository's own** `.amonhen/prompts/<purpose>.md` comes first. As it arrives with a clone, its contents are shown for confirmation the first time and whenever they change.
 
 ### Asking first, and the cache
 
 - **Before sending**, the app shows what will be sent (the diff's size, the number of files), and offers Don't Use in This Repository. It also says that the AI can read the repository's files.
 - **Forget Per-Repository Permissions** clears these answers. It doesn't ask, since the next use only asks again.
-- **Large diffs** are trimmed to the list of files with line counts, and the diffs of the visible files.
+- **Large diffs** are cut at 60,000 bytes, with a note that the rest is left out.
 - **Results** are kept in the persistent cache by commit ID, kind, language, CLI, model and the prompt's hash. The second time is instant, and editing a prompt fetches again.
 
 ## 10. Activity (internal operations, history, performance)
 
-Window > Activity (⌥⌘A). Also opens from the toolbar spinner. One for the whole app, not per repository (repositories can be filtered on the left).
+Window > Activity (⌥⌘A). Also opens from the toolbar spinner. One for the whole app, not per repository.
 
 | Tab | Details |
 | --- | --- |
-| Operations | Running and finished operations. The git command line, start time, duration, exit code, standard output and error. Running ones show progress (bytes received for fetch and clone) and can be cancelled. Failed ones are red, and the bar notification jumps here |
+| Operations | Running and finished operations. The git command line, start time, duration, exit code, standard output and error. Running ones show progress (bytes received for fetch and clone) and can be cancelled. Failed ones are red, and the bar notification jumps here. All, git or Commands, Failures Only and a filter field narrow the list, which keeps up to 1,000 |
 | History | The operation log (oplog). Operation name, HEAD before and after, changed refs. Choose a row and Undo to Here |
-| Performance | Histograms and latest values of input-to-display time (History scrolling and selection, showing diffs), dropped frames, time per core Intent, memory of History chunks, persistent cache hit rate. Shows the same values as `FrameProfile` and os_signpost |
-| Events | FSEvents notifications, status recomputation, traffic with the daemon (over SSH) |
+| Performance | A table of times: the count, p50, p95, the longest and the last, over the last 500 of each. p95 is orange past two frames (16.7 ms). Below it, what each repository's History cache wrote |
+| Events | File change notices and the reloads they cause, up to 500 |
+| Daemon | The shared daemon's repositories, and this app's connections to daemons with the bytes sent and received |
 
 - The core records operations and measurements in a ring buffer (with a size limit), and the FE reads it only while Activity is open (no drawing cost when closed).
-- Right-click to export as JSON (for bug reports and comparing measurements).
+- Export JSON… on Operations writes them to a file (for bug reports and comparing measurements).
 
 ## 11. Menus
 
@@ -1322,6 +1329,7 @@ Make every operation available from the menus. Shortcuts do not follow other cli
 | ⌃⌘ + letter | Syncing with remotes (Fetch, Pull, Push) and Clone (⌃⌘C); Show Sidebar (⌃⌘S) is macOS's |
 | ⌥⌘ + letter | Local writes (Stash, Pop ⌥⌘⇧S, New Branch, New Tag, Merge, Rebase, Undo ⌥⌘Z), plus Filter Branches (⌥⌘F), Activity (⌥⌘A) and Go to Parent / Child (⌥⌘↓ / ⌥⌘↑) |
 | ⌘⇧ + letter | Opening and finding (Quick Open, Find in History, Switch Branch, Go to HEAD, Repositories), plus Commit and Push (⌘⇧↩) |
+| Exceptions | Show AI (⌥⌘0), Wrap Long Lines (⌥Z) and Show the Message Translated (⌃⌘T) fit none of the rows above |
 | No modifier | Only when a list or diff has focus (Space, `D`, `J`, `K` and so on) |
 
 - Use the initial letter (F for Fetch, P for Push). When initials collide, the more frequently used one gets it.
@@ -1333,13 +1341,13 @@ Items from `crates/commands` keep its sections. The rest are the standard ones.
 
 **Amon Hen**
 
-- About Amon Hen; Settings… ⌘,; Services ▸.
+- About Amon Hen; Check for Updates… (only in the apps we distribute); Settings… ⌘,; Services ▸.
 - Hide Amon Hen ⌘H, Hide Others ⌥⌘H, Show All; Quit Amon Hen ⌘Q.
 
 **File**
 
 - New Tab ⌘T, New Window ⌘N, Open… ⌘O, Quick Open… ⌘⇧O, Clone… ⌃⌘C, Open Recent ▸.
-- Close ⌘W.
+- Pair iPhone or iPad…; Close ⌘W.
 
 **Edit**
 
@@ -1351,12 +1359,12 @@ Items from `crates/commands` keep its sections. The rest are the standard ones.
 
 - Working Copy ⌘1, History ⌘2, Stashes ⌘4, Reflog ⌘5.
 - Refresh ⌘R, Rebuild History, Verify Signatures Again.
-- Show Sidebar ⌃⌘S, Show Tab Bar ⌘⇧T, Show AI ⌥⌘0.
+- Show Sidebar ⌃⌘S, Show Tab Bar ⌘⇧T, Wrap Long Lines ⌥Z, Show AI ⌥⌘0, Show the Message Translated ⌃⌘T.
 - History's display menu, the same as on its bar and header:
   - Order: Date Order, Topological Order.
   - Items: Branches and Tags, Author, Date, Commit ID, Signature, CI Status.
   - One Line per Commit, Highlight Ancestors, Fold All Merged Commits, Show All Merged Commits.
-  - Commit Details: Monospaced Commit Message, Show Avatars, All Files in One Diff, Changed Files as Tree.
+  - Commit Details: Monospaced Commit Message, Show Avatars, Changed Files as Tree.
 
 **Navigate**
 
@@ -1455,7 +1463,7 @@ It goes by experience, not by whether it can be undone.
   - What moves HEAD, a branch or the working tree: Checkout, Pull, Merge, Rebase, Reset, Cherry-pick, Revert, Apply, Pop, Undo, Fast-Forward.
   - What deletes: branches, tags, stashes, commits, file changes, a worktree.
 - **What stays inside the window doesn't**: Refresh, Stage, Unstage, discarding selected lines, Favorites, Archive.
-- **One exception**: Fetch on rows of the Repositories list runs at once. It is a quick way to refresh many repositories, and moves no branch of yours.
+- **Two exceptions** run at once. Fetch on rows of the Repositories list is a quick way to refresh many repositories, and moves no branch of yours. Choosing a branch in the branch switcher checks it out.
 - **The same operation asks the same way** from the toolbar, the menu bar, a context menu, a drag or a page's own button. A sidebar Merge or Rebase shows the toolbar's sheet without the choice of what to merge.
 - **One sheet per operation**, attached to the window, never an app-modal alert. Anything to choose first is in it: the upstream, Soft / Mixed / Hard, the message.
 - **No dialog to say no.** For "Nothing to push", "No branch is checked out" and "No remote to publish to", the control is disabled and its tooltip says why. What is known only after looking, such as no branches to clean up, is said in the sheet that looked.
@@ -1476,7 +1484,7 @@ In Japanese:
 
 - **git's verbs stay in English**: capitalized in titles, menus and buttons ("feature を Merge しますか？"), and lower case when a text explains git itself. A title reads target, then verb ("vendor/tree を Pull").
 - **One word for each**:
-  - Removing is 削除, and clearing a cache is 消去. Adding is 追加, and Rename is 名前を変更.
+  - Deleting is 削除, removing a remote, a worktree and the like is 取り除く (above), and clearing a cache is 消去. Adding is 追加, and Rename is 名前を変更.
   - A window is ウインドウ, as in macOS.
   - Getting contents or history is 取得, while the remote operation stays Fetch.
   - 片付ける is only Clean Up Branches. An optional field says （任意）.
@@ -1487,7 +1495,7 @@ In Japanese:
 | Feature | Details |
 | --- | --- |
 | Remote detection | From the URL of origin and others |
-| Pull Requests | A list in the sidebar: mine, review requests, all. Each has its state (draft, review, CI), and can be checked out or opened in the browser |
+| Pull Requests | A list of the open ones in the sidebar, newest first, up to 50. In a fork, those sent from it. Each has its state (draft, review, CI), and can be checked out or opened in the browser |
 | CI status | ✓ / ✗ / ● on branch heads and each commit in History |
 | Avatars | GitHub's with a GitHub account, otherwise Gravatar |
 | Clone | Choose from the list of your own repositories |
@@ -1560,7 +1568,7 @@ Tools such as Claude Code create worktrees all the time, for example under `.cla
 
 - **✎** is the edited worktree, **⌂** the main one, and **⑂** a linked one. They are the same everywhere.
 - **"The current branch"** is the edited worktree's: bold with an accent icon in Branches, the filled label in History, and Branch in the toolbar.
-- **In Branches**, a branch checked out in a linked worktree has ⑂ with a green icon, and the worktree in its tooltip. The branch switcher says "in the worktree …".
+- **In Branches**, a branch checked out in a linked worktree has ⑂ with a green icon, and the worktree in its tooltip. The main working tree's branch has ⌂, and the current branch has ✎ when there are two or more worktrees. The branch switcher says "in the worktree …".
 - **In History**, each worktree's HEAD has a label with its mark and the number of changed files, before the branch labels. A linked worktree's branch label is green.
 - **On a detached HEAD** there is no branch, so the worktree shows only in the list of worktrees and in History.
 
@@ -1592,7 +1600,7 @@ It is done with git (`git worktree add`, `remove`, `prune`, and `list --porcelai
 - **Remove Worktree…** asks when there are changes, then uses `--force`. For a locked one it is Unlock and Remove Worktree…, and the sheet gives the lock's reason.
 - **Lock…**, with a reason, keeps git from pruning, removing or moving it. **Move…** is `git worktree move`.
 - **When its folder is gone**, a worktree is shown as prunable, with Locate Moved Folder… (`git worktree repair`, git 2.29). Prune never takes locked ones.
-- Reveal in Finder, Open in Terminal and Open in Editor are there too.
+- Show in Finder, Open in Terminal and Open in Editor are there too.
 
 ### Counting the changes
 
@@ -1618,7 +1626,7 @@ One line per step. What each step built was recorded here until 2026-12-31 and i
 - [x] U3. Rearrange Working Copy's left column (commit input on top, List / Tree / Flat, filter) and strengthen the commit input
 - [x] U4. A single HEAD → working tree diff with per-line checks, line selection in the gutter, and key operations
 - [x] U5. Show History details in full, and drag the boundaries
-- [x] U6. A PR-style diff in History (all files stacked vertically, Viewed)
+- [x] U6. A PR-style diff in History (all files stacked vertically; Viewed isn't there)
 - [x] U7. Multiple selection in History (range, two, scattered)
 - [x] U8. Embedding the merge editor, the three-column layout and bands, Magic Merge (the core's word-level merge)
 - [x] U9. Window tabs, and restoring the open tabs
@@ -1634,15 +1642,15 @@ One line per step. What each step built was recorded here until 2026-12-31 and i
 - [x] U19. History's labels at each worktree's HEAD, kept up to date
 - [x] U20. Repository settings redone from the person using it (chapter 4)
 - [x] U21. The Settings window in the shape of chapter 3
-- [x] U22. Settings… > SSH Hosts (chapter 3)
+- [x] U22. Settings… > SSH Hosts, now in Settings… > Git (chapter 3)
 - [x] U23. Range Diff (section 5d)
 
 ## Decisions
 
 | Question | Decision |
 | --- | --- |
-| Working Copy list | A single checkbox list (shows the index state as is; ▣ when partial) |
-| Default History diff | All files stacked vertically. Huge commits (over 200 files or so) automatically switch to the single-file view (going ahead with the proposal and revisiting after use) |
+| Working Copy list | A single checkbox list (shows the index state as is; ▣ when partial). Staged and Unstaged sections can be chosen instead (chapter 4) |
+| Default History diff | All files stacked vertically. Huge commits (over 200 files or so) automatically switch to the single-file view (going ahead with the proposal and revisiting after use). Now always stacked, with files over 1000 changed lines collapsed |
 | Merge editor layout | Only the three columns Current, Result, Incoming (Base can be added on the left) |
 | AI backend | A local CLI (Claude Code or Codex) or Apple Intelligence on the Mac, chosen in settings (by default Apple Intelligence where it is available, otherwise none; a CLI is never chosen on its own; not split per purpose) |
 | Shortcuts | Decided by our own rules (not matching other clients) |
