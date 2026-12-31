@@ -583,6 +583,8 @@ if CommandLine.arguments.contains("--print-environment") {
 }
 // コアが作る文（エラーなど）も、画面と同じ言語にする（リポジトリを開く前に）。
 CoreLanguage.set(L10n.language ?? "en")
+// リポジトリ自身の設定・フックのプログラムは、許可されるまで止める（確認は ProgramsConsent）。
+RepositoryPrograms.askBeforeRunning()
 HangWatch.startIfRequested()
 let app = NSApplication.shared
 let delegate = AppDelegate()

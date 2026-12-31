@@ -350,6 +350,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             self, selector: #selector(gitHubSettingsChanged), name: .gitHubSettingsChanged, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(autoFetchSettingChanged), name: .autoFetchChanged, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(programsChanged), name: .repositoryProgramsChanged, object: nil)
         wire(editing)
         sidebar.actions = actions
         sidebar.repository = repository
@@ -358,6 +360,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         reflog.actions = actions
         connectSettings()
         loadForm()
+        loadPrograms()
         toolbar.trackedSplitView = mainSplit?.splitView
         window.toolbar = toolbar.toolbar
         toolbar.setRepository(window.title)
@@ -665,7 +668,10 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     private func activate(_ slot: WorktreeSlot) {
         wantedSlot = nil
         editing = slot
-        defer { loadForm() }
+        defer {
+            loadForm()
+            loadPrograms()
+        }
         if slot !== opened {
             let key = WorktreeInfo.canonical(slot.path)
             slotOrder.removeAll { $0 == key }
@@ -1844,6 +1850,7 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             guard rest.rawValue != 0 else { return }
             return repositoryDidChange(rest)
         }
+        loadPrograms()
         // .mailmap（作業ツリー・HEAD の）や log.mailmap・mailmap.file が変わったかもしれない。
         checkMailmap()
         if !changes.intersection([.refs, .config]).isEmpty {
@@ -1862,6 +1869,37 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
             // ツールバーの Undo が次に戻すものを映すよう、読み直す。
             actions.refreshUndo()
         }
+    }
+
+    // MARK: - リポジトリのプログラム
+
+    private var programsRequest = 0
+    /// 帯に出しているもの。
+    private var bandPrograms: [RepositoryProgram] = []
+
+    /// リポジトリ自身の設定・フックのプログラムを止めているかを読み、止めていればツールバーの下に帯を出す。
+    private func loadPrograms() {
+        programsRequest += 1
+        let request = programsRequest
+        let repository = editing.repository
+        Task {
+            let state = try? await Task.detached(priority: .utility) { try repository.programs() }.value
+            guard request == programsRequest, let state else { return }
+            guard state.held else { return statusBar.topBand = nil }
+            // 同じものなら作り直さない（変化のたびに読み直すので）。
+            guard state.programs != bandPrograms || statusBar.topBand == nil else { return }
+            bandPrograms = state.programs
+            let window = self.window
+            statusBar.topBand = (ProgramsBand(count: state.programs.count) { [weak window] in
+                Task { await ProgramsConsent.review(state, repository, op: nil, in: window) }
+            }, ProgramsBand.height)
+        }
+    }
+
+    /// 許可した・取り消した（ほかの窓で同じリポジトリを開いていることもある）。止めていたものが動くと、変更の一覧や
+    /// 署名も変わる。
+    @objc private func programsChanged() {
+        refreshRepository(nil)
     }
 
     /// 最後に見た mailmap の指紋。
@@ -2485,7 +2523,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         guard let target = pullRequestTarget, isLocal, let dir = editing.repository.workdir else { return NSSound.beep() }
         Task { @MainActor in
             guard await actions.confirm(L("Checkout #%ld?", pr.number), message: L("“%@” is checked out as a local branch.", pr.title),
-                                        ok: "Checkout") else { return }
+                                        ok: "Checkout"),
+                  await ProgramsConsent.require(editing.repository, op: "checkout", in: window) else { return }
             RunningOperations.begin()
             defer { RunningOperations.end() }
             do {
@@ -2675,6 +2714,8 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
                 // ref が変わらなくても、リモートのタグは読み直している。
                 reloadTagRemotes()
                 updateCommitGraph()
+            } catch where AmonhenError.isProgramsHeld(error) {
+                // 許可するまでは黙って見送る（帯が出ている。頼まれていないのに確認を出さない）。
             } catch {
                 EventLog.add(repo: name, L("Automatic fetch failed: %@", "\(error)"))
                 showFailure(OperationFailure(error, command: ["op": "fetch"]), title: L("Couldn’t Fetch Automatically"))

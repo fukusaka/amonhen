@@ -16,6 +16,14 @@ final class StatusBarController: NSViewController {
     private let stack = NSStackView()
     private var rows: [Row: NSView] = [:]
     private var messageTimer: Timer?
+    /// ツールバーの下、中身の上に出す帯（リポジトリのプログラムを止めている知らせ）。
+    var topBand: (view: NSView, height: CGFloat)? {
+        didSet {
+            oldValue?.view.removeFromSuperview()
+            if let topBand { view.addSubview(topBand.view) }
+            view.needsLayout = true
+        }
+    }
 
     init(content: NSViewController) {
         self.content = content
@@ -50,7 +58,11 @@ final class StatusBarController: NSViewController {
         let height = stack.arrangedSubviews.isEmpty ? 0 : stack.fittingSize.height
         stack.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
         // 窓はツールバーの下に潜るので、中身はツールバーの下から。
-        let top = view.safeAreaInsets.top
+        var top = view.safeAreaInsets.top
+        if let topBand {
+            topBand.view.frame = NSRect(x: 0, y: bounds.height - top - topBand.height, width: bounds.width, height: topBand.height)
+            top += topBand.height
+        }
         content.view.frame = NSRect(x: 0, y: height, width: bounds.width, height: max(0, bounds.height - height - top))
     }
 

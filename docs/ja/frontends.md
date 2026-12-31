@@ -163,6 +163,7 @@ iOS のアプリ（iPhone と iPad）は、SSH 先のリポジトリに限って
 | Working Copy: 改行・実行ビット・`.git/info/exclude` の編集 | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | CLI: `amonhen run` から。 |
 | Remotes: 表と、つながるか確かめるシート | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | VSCode: 表と行ごとのボタン（Edit URL…・Push URL…・Check・Prune・Rename…・Remove…）と Add…。値はシートでなく入力欄で聞く。<br>CLI: `amonhen run` から。<br>iOS: 一覧で、リモートを押すとシート（名前・URL・指す先・Check Connection）。スワイプかコンテキストメニューで Prune・Remove。 |
 | Hooks: 表・Enabled・スクリプト・Create Hook… | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | VSCode: Open で VSCode のエディターにスクリプトを開く。<br>CLI: `amonhen run` から。<br>Windows: Windows ではフックを止められない（git が実行の許可にかかわらず動かす）。Edit With はない<br>iOS: フックを押すとスクリプトを編集できる。Save しても Enabled はそのまま。 |
+| リポジトリが設定するプログラム（フック・`.git/config`）を許可するまで止める: 帯・確認のシート・Hooks・LFS のスイッチ | ✓ | — | — | n/a | ✓ | — | — | VSCode: VSCode の Workspace Trust に任せる。<br>CLI: `amonhen programs [allow \| revoke]`。`status`・`diff` は、止めているときにそう言う。 |
 | LFS: 入っているか・パターン・Track Pattern…・ファイルの数 | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | CLI: `amonhen run` から。<br>iOS: パターンはスワイプで外す。 |
 | Keys and Values（git config の表、Basic / Customized / All、Combined / Levels） | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ | VSCode: Basic / Customized / All、Combined / Levels と検索。section ごとの組、列での並べ替え、いくつもある値はすべて出す。値は入力欄で変える。<br>CLI: `amonhen run`（`configList`・`configSet`）から。<br>iOS: Basic / Customized / All と検索、Combined（効いている値と出どころ）か Levels（段ごとの列の代わりに段ごとの行と値、効いている値は太字）。行を押してこのリポジトリの値を書き、スワイプで消し、+ でキーを足す。 |
 | 要る git の版を添えて行を無効にする | ✓ | ✓ | ✓ | ✓ | n/a | n/a | ✓ | Windows: 取得とフォルダの行（partial clone・sparse checkout・maintenance） |

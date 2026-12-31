@@ -568,6 +568,8 @@ enum Assistant {
         process.currentDirectoryURL = reads ? URL(fileURLWithPath: repository ?? "") : emptyDir
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
+        // CLI が中で動かす git にも、許可していないプログラムを動かさせない。
+        if reads, let repository { env.merge(try RepositoryPrograms.heldEnvironment(workdir: repository)) { $1 } }
         process.environment = env
         let input = Pipe(), output = Pipe(), errors = Pipe()
         process.standardInput = input
