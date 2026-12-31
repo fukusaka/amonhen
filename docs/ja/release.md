@@ -14,7 +14,7 @@
 
 **アプリとエンジンの Release に載せるファイル:**
 
-- アプリの zip
+- アプリの zip と、自動更新のためのその署名（`.zip.sparkle`）
 - GTK4 のアプリの tar.gz・.deb・.rpm（Linux x86_64・aarch64）
 - エンジンだけの tar.gz（macOS arm64・Linux x86_64・Linux aarch64）と zip（Windows x86_64・aarch64）
 
@@ -30,7 +30,8 @@
 
 - **タグではコンパイルし直さない。** main のコミットが版を上げ、その版のタグがまだなければ、main の CI が snapshot の代わりに、正式版を署名せずにコンパイルする（`scripts/ci-release-commit.sh`）。タグのワークフローは、承認のあとで、それを組み立てて署名・公証する。
 - **ほかのコミットに打つか**、30 日を過ぎると、コンパイルからやり直す。
-- **macOS のジョブが実際に走ったコミット**か、PR で tree を試したコミットにする。main の CI は、これを飛ばすことがある（下を参照）。
+
+**macOS の試験が走ったかを確かめる。** これは自動では確かめない。main が先に進んで macOS の試験を飛ばしたときも、CI は通る（下を参照）。main の先端か、macOS のジョブが走ったか PR で同じ tree を試したコミットに、タグを打つ。
 
 ### CI が飛ばすもの
 
@@ -89,8 +90,8 @@ snapshot は、次の patch（版を上げてからタグを打つまでは、�
 
 ランディングページ（<https://fukusaka.github.io/amonhen/>、英語と日本語）は `site/` にある。
 
-- **出す**: main の `site/` が変わると、`.github/workflows/pages.yml` が GitHub Pages に出す。
-- **ダウンロードのリンク**: `scripts/build-site.sh` が、アプリと VSCode 拡張の最新の正式版の版を埋め込む。2 つのリリースのワークフローも最後にこれを動かすので、リンクは正式版についていく。
+- **出す**: main の `site/`・`docs/images/`・`scripts/build-site.sh` が変わったときと、snapshot・リリースのたびに、`.github/workflows/pages.yml` が GitHub Pages に出す。自動更新のフィード（`appcast.xml`・`appcast-snapshot.xml`）も一緒に出す。
+- **ダウンロードのリンク**: `scripts/build-site.sh` が、アプリと VSCode 拡張の最新の正式版の版を埋め込む。2 つのリリースのワークフローも最後にページを出し直すので、リンクは正式版についていく。
 - **手元で見る**: `scripts/build-site.sh /tmp/site && python3 -m http.server -d /tmp/site`
 
 ## ライセンス

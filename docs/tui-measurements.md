@@ -4,7 +4,7 @@
 
 The log of what was measured in the terminal front end, oldest first. The targets, how to measure and the short conclusions are in [tui.md](tui.md#speed). For the core and the apps, see [measurements.md](measurements.md).
 
-Each table compares two builds run in turn unless it says otherwise. Numbers from different tables don't compare, as the machine's load moves them.
+A table with before and after columns compares two builds run in turn. The others measure one build. Numbers from different tables don't compare, as the machine's load moves them.
 
 ## First version (T1)
 
@@ -56,7 +56,7 @@ T1b, the same Mac, this repository (3,541 commits), `--measure-scroll` with the 
 - Where History has the whole width nothing was skipped before either, and the time is the same. What is left is History itself: 58 rows rebuilt and compared on every step, since every row moves.
 - The bytes per step are the same (about 5,000 at 200 × 60), since they were already only the cells that changed.
 - The slowest frames are the thread being descheduled: a frame that took 6 to 33 ms used 1.0 to 1.2 ms of CPU time (`CLOCK_THREAD_CPUTIME_ID`), in three runs out of three. Nothing in the TUI is slow in those frames.
-- Terminal scroll regions were not built at this point. They are now, for a pane that has the full width: see the last table of this log.
+- Terminal scroll regions were not built at this point. They are now, for a pane that has the full width: see [Terminal scroll regions](#terminal-scroll-regions).
   - A region scrolls whole lines (`DECSTBM`), so it fits only when History has the full width. Beside the sidebar or the details it needs left and right margins (`DECSLRM`), which many terminals lack.
   - It would cut the bytes of a step (what an SSH session carries), not the time. The graph's columns are packed from the visible rows, so the rows that stay can change, and are rebuilt and compared anyway.
 - Checked in a real terminal emulator: the TUI run in tmux at 200 × 60, with keys that move the History selection and scroll the details, ends on the same screen as `--snapshot` with the same keys.
@@ -122,7 +122,7 @@ The diff's lines kept from the last frame, in the Working Copy diff and in a com
 
 ## Panning a diff
 
-Panning a diff sideways, 8 cells a step (`--measure-diff-pan` and `--measure-changes-pan`, which press `l` and turn back with `h` after 20 steps), the same Mac, diffs of this document, whose lines run to 3,000 characters (a commit's, 119 lines, and an uncommitted one of 355 lines in a copy of the repository), five runs each:
+Panning a diff sideways, 8 cells a step (`--measure-diff-pan` and `--measure-changes-pan`, which press `l` and turn back with `h` after 20 steps), the same Mac, diffs of `tui.md`, whose lines then ran to 3,000 characters (a commit's, 119 lines, and an uncommitted one of 355 lines in a copy of the repository), five runs each:
 
 | Size | Commit's diff, machine busy (median of a run) | Machine quieter | Bytes per frame (mean) |
 | --- | --- | --- | --- |

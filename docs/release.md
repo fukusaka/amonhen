@@ -14,7 +14,7 @@ How releases are made, and signing, notarization and build provenance attestatio
 
 **Files in an app and engine Release:**
 
-- the app's zip
+- the app's zip, and its signature for the updater (`.zip.sparkle`)
 - the GTK4 app's tar.gz, .deb and .rpm (Linux x86_64, aarch64)
 - the engine alone, as tar.gz (macOS arm64, Linux x86_64, Linux aarch64) and zip (Windows x86_64, aarch64)
 
@@ -30,7 +30,8 @@ Once those are checked, the release waits for approval in the `release-approval`
 
 - **The release isn't compiled again on the tag.** When a commit on main raises the version, and it has no tag yet, main's CI compiles the stable release instead of a snapshot, without signing it (`scripts/ci-release-commit.sh`). After approval the tag's workflow assembles, signs and notarizes that.
 - **A tag on any other commit**, or after 30 days, compiles the release again.
-- **Its macOS jobs must have run**, or its tree been tested in its PR. main's CI can skip them (see below).
+
+**Check that its macOS tests ran.** Nothing does this for you: CI also passes when it skipped them because main had moved on (see below). Tag main's tip, or a commit whose macOS jobs ran or whose tree was tested in its PR.
 
 ### What CI skips
 
@@ -89,8 +90,8 @@ A snapshot is treated as a pre-release of the next patch, or of the version itse
 
 The landing page (<https://fukusaka.github.io/amonhen/>, English and Japanese) is in `site/`.
 
-- **Publishing**: `.github/workflows/pages.yml` publishes it to GitHub Pages when `site/` changes on main.
-- **The download links**: `scripts/build-site.sh` fills in the latest stable versions of the app and the VSCode extension. Both release workflows run it again at the end, so the links follow each stable release.
+- **Publishing**: `.github/workflows/pages.yml` publishes it to GitHub Pages when `site/`, `docs/images/` or `scripts/build-site.sh` changes on main, and after each snapshot and release. It publishes the updater's feeds (`appcast.xml`, `appcast-snapshot.xml`) too.
+- **The download links**: `scripts/build-site.sh` fills in the latest stable versions of the app and the VSCode extension. The links follow each stable release, as both release workflows publish the page again at the end.
 - **Looking at it locally**: `scripts/build-site.sh /tmp/site && python3 -m http.server -d /tmp/site`
 
 ## Licenses

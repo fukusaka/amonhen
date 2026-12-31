@@ -10,7 +10,7 @@
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 scripts/build-core.sh && (cd apps/macos && swift test)
-scripts/build-engine.sh          # dist/engine にエンジン、dist/render に VSCode の絵の手伝い（macOS・Linux。Linux 用は brew install zig が要る）
+scripts/build-engine.sh          # dist/engine にエンジン、dist/render に VSCode の絵の手伝い（macOS・Linux。Linux 用のエンジンには zig か、Linux なら musl-tools が要る）
 scripts/build-app.sh snapshot   # dist/ に .app と zip を作る（compile-app.sh・Linux のエンジン・package-app.sh）
 scripts/check-engine.sh dist/engine/amonhen-darwin-aarch64   # 作ったエンジンと dist/render の絵の手伝いを一度動かす（版、このリポジトリを読めるか、描けるか）
 scripts/third-party-notices.sh   # dist/THIRD-PARTY-NOTICES.md（cargo install --locked cargo-about --features cli）
@@ -72,8 +72,8 @@ actionlint && zizmor --persona=pedantic .
 | `--menu-ref NAME`・`--menu-row N` | その ref・行の右クリックのメニューを開く。`--menu-item TITLE` なら項目を選ぶ。サブメニューは ` > ` でつなぐ |
 | `--open-menu repository\|primary\|history-display\|repository-name` | そのメニューを開く。`repository-name` では、`AMONHEN_CHOOSE_REPOSITORY=NAME` でその表示名の行を開く |
 | `--ci-row N` | CI の状態を読んだら、その行の CI の印を押す |
-| `--drop-commit FROM:TO` | そのコミットを、TO の行の上へドラッグする |
-| `--toggle-viewed N`・`--diff-file-menu N`・`--signature-popover` | 出しているコミットのファイル・署名を操作する |
+| `--drop-commit FROM:TO` | そのコミットを、TO の行の上、その行そのもの（`@N`）、一覧の外（`out`）へドラッグする |
+| `--diff-file-menu N`・`--signature-popover` | 出しているコミットのファイル・署名を操作する |
 | `--edit-commits ID` | 編集モードを開く。`--edit-range N`・`--edit-plan pick,squash,drop,...`・`--edit-move FROM:ABOVE`・`--edit-apply` と使う |
 
 **サイドバー**
@@ -167,11 +167,11 @@ npm run test:e2e   # 実際の VSCode で（VSCode 1.120.0 を .vscode-test/ に
 
 `npm run test:e2e`（`e2e/run.mjs`）は、VSCode を落としたあとなら 1 回 10 秒ほど。画面のない Linux では、CI と同じく `xvfb-run -a npm run test:e2e`。
 
-- **用意するもの**: 一時ディレクトリに、拡張を `.vsix` と同じ形で並べる（`bin/` にルートで作ったエンジン）。そこに `core.autocrlf=true` でリポジトリを clone するので、ファイルは CRLF になる。それを、拡張を読み込んだ VSCode で開く（`@vscode/test-cli`、設定は `.vscode-test.mjs`）。
+- **用意するもの**: 拡張をビルドし、一時ディレクトリに `.vsix` と同じ形で並べる（`bin/` にルートで作ったエンジン）。そこに `core.autocrlf=true` でリポジトリを clone するので、ファイルは CRLF になる。それを、拡張を読み込んだ VSCode で開く（`@vscode/test-cli`、設定は `.vscode-test.mjs`）。
 - **手元で動いている daemon やアプリには触らない**: エンジンの置き場所、共有の daemon のソケットとキャッシュ、`HOME` は、一時ディレクトリの中に向ける。
 - **テストの動き方**（`e2e/*.test.ts`、mocha）: 拡張ホストで動く。メインビューの Webview が送るはずのメッセージを渡し（`activate` がパネルを返す）、送り返されるメッセージと、リポジトリの様子を git で確かめる。
 
-確かめること:
+確かめることなど:
 
 - 同梱のエンジンでの起動と、共有の daemon を通した History
 - CRLF のファイルでの、行単位の stage・行の破棄・Undo・commit。daemon でと、`amonhen.daemon.enabled` を切って

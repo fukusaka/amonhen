@@ -2,7 +2,7 @@
 
 [English](../icons.md)
 
-どの FE も同じアイコンを描く。形は 1 組で、`crates/icons/svg` に SVG として置き、各 FE が自分の描画で描く。このページには、決まりと各形の意味、どう決めたかを残す。
+どの FE も同じアイコンを描く。形は 1 組で、`crates/icons/svg` に SVG として置き、各 FE が自分の描画で描く。例外は、SF Symbols を使う iOS のアプリと、文字を使う端末の FE。このページには、決まりと各形の意味、どう決めたかを残す。
 
 ## なぜ
 
@@ -70,7 +70,7 @@ FE は `Icon::strokes(size, pixel_scale, stroke)` を描く。描く大きさ・
 
 ### GTK4
 
-`apps/gtk4/src/icon.rs` が、名前・大きさ・画面の倍率ごとに GSK のパスを作る。色は文字の色そのまま。前からのアイコンは 70% の濃さ。
+`apps/gtk4/src/icon.rs` が、名前・大きさ・画面の倍率ごとに GSK のパスを作る。色は文字の色そのまま。
 
 ### macOS
 
@@ -86,7 +86,7 @@ FE は `Icon::strokes(size, pixel_scale, stroke)` を描く。描く大きさ・
 
 ### VSCode
 
-使うのは、ブランチの行と、サイドバーの見出しのボタン。Fetch・Pull・Push / Publish・Undo・Select Repository・Refresh・Switch Branch・New Branch・Stash。
+使うのは、サイドバーの行、選ぶための一覧、サイドバーの見出しのボタン。見出しのボタンは、Fetch・Pull・Push / Publish・Undo・Select Repository・Refresh・Switch Branch・New Branch・Stash。
 
 - **アイコンのフォント**: 形は `media/amonhen-icons.ttf` の字にし、`package.json` の `contributes.icons` に `amonhen-<名前>` で登録して、codicon と同じように描かせる。
   - VSCode は拡張の SVG を画像として描くので、テーマの色を受け継げない。`currentColor` は黒になる。

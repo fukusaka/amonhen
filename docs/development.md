@@ -10,7 +10,7 @@ Building, testing, and launch options for checking. For the design see [design.m
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 scripts/build-core.sh && (cd apps/macos && swift test)
-scripts/build-engine.sh          # engines into dist/engine and the VSCode drawing helper into dist/render (macOS, Linux; Linux needs brew install zig)
+scripts/build-engine.sh          # engines into dist/engine and the VSCode drawing helper into dist/render (macOS, Linux; the Linux engines need zig, or musl-tools on Linux)
 scripts/build-app.sh snapshot   # build the .app and zip into dist/ (compile-app.sh, Linux engines, package-app.sh)
 scripts/check-engine.sh dist/engine/amonhen-darwin-aarch64   # run a built engine and its drawing helper in dist/render once (version, reads this repository, draws)
 scripts/third-party-notices.sh   # dist/THIRD-PARTY-NOTICES.md (cargo install --locked cargo-about --features cli)
@@ -72,8 +72,8 @@ A development build (the app run from `apps/macos/.build`, or `target/*/amonhen`
 | `--menu-ref NAME`, `--menu-row N` | Open that ref's or row's right-click menu. `--menu-item TITLE` picks an item instead, with ` > ` joining submenu titles |
 | `--open-menu repository\|primary\|history-display\|repository-name` | Open that menu. With `repository-name`, `AMONHEN_CHOOSE_REPOSITORY=NAME` opens the row with that display name |
 | `--ci-row N` | Click that row's CI mark once the CI status is read |
-| `--drop-commit FROM:TO` | Drag that commit above row TO |
-| `--toggle-viewed N`, `--diff-file-menu N`, `--signature-popover` | Act on the shown commit's file or signature |
+| `--drop-commit FROM:TO` | Drag that commit above row TO, onto it (`@N`) or out of the list (`out`) |
+| `--diff-file-menu N`, `--signature-popover` | Act on the shown commit's file or signature |
 | `--edit-commits ID` | Open the edit mode, with `--edit-range N`, `--edit-plan pick,squash,drop,...`, `--edit-move FROM:ABOVE` and `--edit-apply` |
 
 **Sidebar**
@@ -95,7 +95,7 @@ A development build (the app run from `apps/macos/.build`, or `target/*/amonhen`
 | `--reflog` | Show the Reflog |
 | `--range-diff[=RANGES]` | With `--select-pair N` and `--menu-pair N` |
 | `--repository-settings PAGE` | Show that page |
-| `--edit-worktree PATH` | Edit that worktree |
+| `--edit-worktree PATH` | Make that worktree the one the window writes to |
 | `--tab LOCATION` | Add a background tab to the first window. It can be repeated, and the other flags act on the first tab |
 | `--blame PATH`, `--file-history PATH` | Open that tab next to the repository's |
 | `--connecting` | Capture the Connecting page after 1.5 s, with a slow `AMONHEN_SSH` |
@@ -167,11 +167,11 @@ npm run test:e2e   # in a real VSCode (downloads VSCode 1.120.0 into .vscode-tes
 
 `npm run test:e2e` (`e2e/run.mjs`) takes about 10 seconds once VSCode is downloaded. On Linux without a display, use `xvfb-run -a npm run test:e2e`, as CI does.
 
-- **What it sets up**: the extension laid out like the `.vsix` in a temporary directory, with the engine built at the root in `bin/`. A repository is cloned there with `core.autocrlf=true`, so its files are CRLF. VSCode opens it with the extension (`@vscode/test-cli`, settings in `.vscode-test.mjs`).
+- **What it sets up**: it builds the extension and lays it out like the `.vsix` in a temporary directory, with the engine built at the root in `bin/`. A repository is cloned there with `core.autocrlf=true`, so its files are CRLF. VSCode opens it with the extension (`@vscode/test-cli`, settings in `.vscode-test.mjs`).
 - **A daemon or app already running is left alone**: the engine's data directory, the shared daemon's socket and cache, and `HOME` point into the temporary directory.
 - **How the tests work** (`e2e/*.test.ts`, mocha): they run in the extension host. They hand it the messages the main view's Webview would send (`activate` returns the panel), and check the messages sent back, and the repository with git.
 
-What they cover:
+What they cover, among others:
 
 - activation with the bundled engine, and History through the shared daemon
 - line staging, discarding lines, Undo and commit on a CRLF file, both through the daemon and with `amonhen.daemon.enabled` off

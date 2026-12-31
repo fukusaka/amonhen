@@ -18,7 +18,7 @@ Status: what is built and what is left is in [Implementation order](#implementat
 Not planned:
 
 - Avatars, window backdrops and themes with images, the GitHub and AI features, and the settings pages (the apps and `amonhen run` change settings; the TUI reads them).
-- Drag and drop. Operations the apps offer by dragging (merge, rebase, reorder) are commands on the selection.
+- Dragging branches. Merge and rebase are commands on the selection. In History, a commit can be dragged onto another to move or combine it.
 - Terminals without Unicode box drawing or with fewer than 256 colors.
 
 ## Where it lives
@@ -120,7 +120,7 @@ The core gets no terminal code, and `amonhen-front` gets no new commands for the
   - A check per file: `[x]` staged, `[-]` partly, `[ ]` not. At the right, the lines added and removed since HEAD, read in the background (`workingStats`).
   - The row under the mouse pointer shows ↶ at its right edge, which discards that file's changes after asking.
   - In a sparse checkout, a note above it says how many folders are checked out.
-- **Sheets** (confirmations, Branch, Merge, Rebase, Push…) are boxes over the view, with the apps' fields and wording. Destructive ones ask first, and say whether Undo can bring it back.
+- **Confirmations and names** are asked on the bottom line, and the before and after drawing is a box over the view. Sheets with the apps' fields and wording are still to come (T5). Destructive operations ask first, and say whether Undo can bring it back.
 
 ## Keys
 
@@ -132,11 +132,12 @@ The core gets no terminal code, and `amonhen-front` gets no new commands for the
 | --- | --- |
 | arrows, `j` `k`, `g` `G`, PageUp, PageDown, `Ctrl-d` `Ctrl-u` | Move |
 | `Tab`, `Shift-Tab` | Go round the panes |
-| `1`…`5` | The Workspace rows: `1` Changes, `2` History |
+| `1` `2` `3` | Changes, History, Reflog |
 | `0`, or `h` and ← from a list | The sidebar. Enter or Space opens a row: a branch or tag selects its commit in History |
 | `/`, then `n` `N` | Search in History, or filter in the sidebar and the Working Copy list. Next and previous match |
 | `:` | The command list: every shared operation the TUI has, filtered as you type, with its key |
-| `f` `p` `P` `b` `m` `r` `s` `u` | Fetch, pull, push, branch, merge, rebase, stash, undo |
+| `f` `p` `P` `b` `s` `u` | Fetch, pull, push, branch, stash, undo |
+| `m` `r` on a ref in the sidebar | Merge it, rebase onto it |
 | `Alt-z` | Wrap the long lines of every diff, for this run |
 | `Ctrl-r` | Read the working copy, refs and History again (Refresh) |
 | `Ctrl-l` | Clear the terminal and write the screen again, for when something else wrote over it |
