@@ -1769,7 +1769,29 @@ impl Repository {
             })
             .collect();
         let mut parents = branches::parents(graph, &in_base, &candidates);
-        let merged_into = branches::merged_into(graph, &in_base, &candidates, &mut parents);
+        // rebase で取り込んだかを見るための、コミットの作者・作者の日時・件名（要る行だけを 1 回で読む）。
+        let backend = self.backend();
+        let mut keys = |rows: &[u32]| -> Vec<Option<u64>> {
+            use std::hash::{Hash, Hasher};
+            let ids: Vec<Oid> = rows.iter().map(|&r| graph.ids()[r as usize]).collect();
+            match backend.commit_texts(&ids) {
+                Ok(texts) if texts.len() == rows.len() => texts
+                    .iter()
+                    .map(|t| {
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        t.author_name().hash(&mut h);
+                        t.raw[t.author_email.start as usize..t.author_email.end as usize]
+                            .hash(&mut h);
+                        t.author_time.hash(&mut h);
+                        t.subject().hash(&mut h);
+                        Some(h.finish())
+                    })
+                    .collect(),
+                _ => vec![None; rows.len()],
+            }
+        };
+        let merged_into =
+            branches::merged_into(graph, &in_base, &candidates, &mut parents, &mut keys);
         // 取り込んでいないが、PR が今の先端を head にしてマージされたもの（squash・rebase で取り込んだ）。
         let pull_request_of = |e: &RefEntry, merged: bool| {
             let tip = e.target.map(|t| t.to_string())?;
