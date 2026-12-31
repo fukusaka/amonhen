@@ -10458,6 +10458,7 @@ impl Root {
                                 submodules: &self.submodules,
                                 subtrees: &self.subtrees["subtrees"],
                                 pull_requests: &self.github.pull_requests,
+                                other_worktrees: self.other_worktree_branches(),
                             },
                             &self.sidebar_filter,
                         )),
@@ -16738,6 +16739,30 @@ impl Root {
         });
     }
 
+    /// ほかの worktree が checkout しているブランチ（名前 → メインの作業ツリーか・ツールチップ）。サイドバーの印。
+    fn other_worktree_branches(&self) -> std::collections::HashMap<String, (bool, String)> {
+        let editing_dir = self.repo.as_ref().and_then(|r| r.paths().workdir);
+        self.worktrees
+            .iter()
+            .filter(|w| {
+                !editing_dir
+                    .as_ref()
+                    .is_some_and(|d| same_path(&d.display().to_string(), &w.path))
+            })
+            .filter_map(|w| {
+                let folder = std::path::Path::new(&w.path)
+                    .file_name()
+                    .map_or(w.path.clone(), |n| n.to_string_lossy().into_owned());
+                let tip = tr!(
+                    "Checked out in the worktree “{name}” ({path})",
+                    name = folder,
+                    path = &w.path
+                );
+                Some((w.branch.clone()?, (w.main, tip)))
+            })
+            .collect()
+    }
+
     /// ローカルブランチ `name` の、いちばん大事な様子（GTK4 版の `refmarks::branch` の見出し）。言うことがなければ
     /// None（メニューに行を出さない）。
     fn branch_state(&self, name: &str) -> Option<BranchState> {
@@ -17158,6 +17183,19 @@ impl Root {
                 }
             };
             rows.push((tr!("Upstream"), text, item.gone.then_some(orange), 1.0));
+        }
+        // 見出しが取り込み済み・gone・上流との差でも、ほかの worktree にあることは残す（macOS 版と同じ）。
+        let editing_dir = self.repo.as_ref().and_then(|r| r.paths().workdir);
+        if let Some(w) = self.worktrees.iter().find(|w| {
+            w.branch.as_deref() == Some(name)
+                && !editing_dir
+                    .as_ref()
+                    .is_some_and(|d| same_path(&d.display().to_string(), &w.path))
+        }) {
+            let folder = std::path::Path::new(&w.path)
+                .file_name()
+                .map_or(w.path.clone(), |n| n.to_string_lossy().into_owned());
+            rows.push((tr!("Worktree"), folder, None, 1.0));
         }
         let merged_into = fact.and_then(|f| f.merged_into.clone()).filter(|_| !merged);
         if let Some(parent) = fact.and_then(|f| f.parent.clone())

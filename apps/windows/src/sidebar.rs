@@ -26,6 +26,9 @@ thread_local! {
         const { std::cell::Cell::new((0, None)) };
     /// 取り込み済みのブランチ（名前 → 印のツールチップ）。`branch_rows` が作る間だけ。
     static MERGED: std::cell::RefCell<HashMap<String, String>> = std::cell::RefCell::new(HashMap::new());
+    /// ほかの worktree が checkout しているブランチ（名前 → メインの作業ツリーか・ツールチップ）。`nodes` が作る間だけ。
+    static OTHER_WORKTREES: std::cell::RefCell<HashMap<String, (bool, String)>> =
+        std::cell::RefCell::new(HashMap::new());
 }
 
 /// 行の後ろの、押すと吹き出しを出す印（macOS 版・GTK4 版の行の右端の印）。
@@ -348,6 +351,8 @@ pub struct Marks<'a> {
     pub tag_signatures: &'a std::collections::HashMap<String, (crate::signature::Status, String)>,
     /// 開いているプルリクエスト（GitHub から読んだもの。Branches の後に見出しを出す）。
     pub pull_requests: &'a [crate::github::PullRequest],
+    /// ほかの worktree が checkout しているブランチ（名前 → メインの作業ツリーか・ツールチップ）。
+    pub other_worktrees: HashMap<String, (bool, String)>,
 }
 
 /// サイドバーの木。`refs` がまだなければ Workspace だけ。
@@ -372,7 +377,9 @@ pub fn nodes(
         subtrees,
         tag_signatures,
         pull_requests,
+        other_worktrees,
     } = marks;
+    OTHER_WORKTREES.with(|o| *o.borrow_mut() = other_worktrees);
     TIPS.with(|t| t.borrow_mut().clear());
     ROWS.with(|m| m.borrow_mut().clear());
     BUILT.with(|b| b.set((b.get().0 + 1, Some(std::time::Instant::now()))));
@@ -883,6 +890,19 @@ fn branch_node(
             icon: Icon::Text(counts),
             color: None,
             tip: String::new(),
+        });
+    }
+    // ほかの worktree が checkout している: 上の印の後ろに ⌂（メインの作業ツリー）か ⑂（追加した worktree、緑）。
+    // 押すとブランチの様子（そこに worktree の名前と Open Worktree）。macOS 版・GTK4 版と同じ。
+    if let Some((main, tip)) = OTHER_WORKTREES.with(|o| o.borrow().get(&e.name).cloned()) {
+        let key = ref_key(e);
+        let before = TIPS.with(|t| t.borrow().get(&key).cloned());
+        set_tooltip(&key, std::iter::once(tip.clone()).chain(before).collect());
+        marks.push(RowMark {
+            mark: Some(Mark::Branch),
+            icon: Icon::Text(if main { "⌂" } else { "⑂" }.to_owned()),
+            color: (!main).then(|| "#2b9a45".to_owned()),
+            tip,
         });
     }
     let current = head == Some(e.name.as_str());
