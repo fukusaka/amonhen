@@ -264,11 +264,18 @@ pub fn parents(
 ///
 /// A を B の上に作ったもの（A を作った点が B から辿れる、または A の土台を辿ると B）は対象外。積んだブランチに
 /// 土台を取り込んで追いつかせただけで、B は A の土台のまま。
+///
+/// rebase・cherry-pick で取り込むと、B のコミットは書き直されて A から辿れない。そこで B の先端が A から辿れない
+/// ときは、B だけにあるコミットを A だけにあるコミットと `keys` で比べる。B のコミットがすべて A にあり、A に B に
+/// ないコミットもあれば、B は A に取り込み済み。`keys` は行ごとに、作者・作者の日時・件名から作った値を返す
+/// （rebase は作者と作者の日時を変えず、衝突を直して中身が変わっても件名は残る）。要る行だけをまとめて 1 回で聞く。
+/// 取り込んだ先が何本もあれば、上流のあるもの、幹、B にないコミットが少ないもの（いちばん近いもの）の順。
 pub fn merged_into(
     graph: &CommitGraph,
     in_base: &[bool],
     candidates: &[Candidate],
     parents: &mut [Option<usize>],
+    keys: &mut dyn FnMut(&[u32]) -> Vec<Option<u64>>,
 ) -> Vec<Option<usize>> {
     let n = candidates.len();
     let in_base = |row: u32| in_base.get(row as usize).copied().unwrap_or(false);
@@ -310,6 +317,40 @@ pub fn merged_into(
             Some(Reach { all, chain })
         })
         .collect();
+    // A を B の上に作った: A を作った点が B のコミット（B を作った点より新しいもの）。B を A の上に作ったなら、A を
+    // 作った点は B から辿れるが、B を作った点からも辿れる（A の上に積んだ C の上に B を積んでも同じ）。B を作った点が
+    // 分からなければ、A を作った点が B から辿れるかだけで見る。
+    let reach_from = |row: u32| {
+        let mut bits = vec![0u64; words];
+        let mut stack = vec![row];
+        let mut walked = 0;
+        while let Some(row) = stack.pop() {
+            if in_base(row) || has(&bits, row) || walked >= PARENT_WALK {
+                continue;
+            }
+            set(&mut bits, row);
+            walked += 1;
+            stack.extend(graph.parents(row as usize));
+        }
+        bits
+    };
+    let made_reach: Vec<Option<Vec<u64>>> = candidates
+        .iter()
+        .map(|c| {
+            c.created_at
+                .filter(|_| c.tip.is_some() && !c.merged)
+                .map(reach_from)
+        })
+        .collect();
+    let built_on = |a: usize, b: usize, rb: &Reach| {
+        candidates[a].created_at.is_some_and(|s| {
+            has(&rb.all, s)
+                && match (&made_reach[b], candidates[b].created_at) {
+                    (Some(made), Some(pb)) => s != pb && !has(made, s),
+                    _ => true,
+                }
+        })
+    };
     let mut found = vec![None; n];
     for b in 0..n {
         let (Some(tip), Some(rb)) = (candidates[b].tip, reach[b].as_ref()) else {
@@ -327,7 +368,7 @@ pub fn merged_into(
                     return false;
                 }
                 // A を B の上に作った。
-                if c.created_at.is_some_and(|s| has(&rb.all, s)) {
+                if built_on(a, b, rb) {
                     return false;
                 }
                 if c.tip == Some(tip) {
@@ -344,23 +385,253 @@ pub fn merged_into(
         let Some(a) = into else {
             continue;
         };
-        // A の土台を辿って B に当たるなら、A は B の上に積んだもの。
-        let mut cur = parents[a];
-        let mut steps = 0;
-        while let Some(p) = cur {
-            if p == b || steps > n {
-                break;
-            }
-            cur = parents[p];
-            steps += 1;
+        if !stacked_on(parents, a, b) {
+            parents[b] = Some(a);
+            found[b] = Some(a);
         }
-        if cur == Some(b) {
+    }
+    // rebase・cherry-pick で取り込んだもの。まず先端から辿れる行の作者・日時・件名をまとめて聞き、B の先端と同じ
+    // 値のコミット（書き直したもの）を持つブランチだけを A の候補にする。
+    let rows_of = |bits: &[u64]| {
+        bits.iter()
+            .enumerate()
+            .flat_map(|(w, &word)| {
+                (0..64)
+                    .filter(move |b| word & (1 << b) != 0)
+                    .map(move |b| (w * 64 + b) as u32)
+            })
+            .collect::<Vec<u32>>()
+    };
+    let pending: Vec<usize> = (0..n)
+        .filter(|&b| found[b].is_none() && candidates[b].tip.is_some() && reach[b].is_some())
+        .collect();
+    if pending.is_empty() {
+        return found;
+    }
+    let mut wanted = vec![0u64; words];
+    for r in reach.iter().flatten() {
+        for (w, x) in wanted.iter_mut().zip(&r.all) {
+            *w |= x;
+        }
+    }
+    let wanted_rows = rows_of(&wanted);
+    let mut key_of: std::collections::HashMap<u32, u64> = wanted_rows
+        .iter()
+        .zip(keys(&wanted_rows))
+        .filter_map(|(&row, key)| Some((row, key?)))
+        .collect();
+    let mut rows_with: std::collections::HashMap<u64, Vec<u32>> = std::collections::HashMap::new();
+    for (&row, &key) in &key_of {
+        rows_with.entry(key).or_default().push(row);
+    }
+    // 写しは元より後にできる（下の向きの確かめと同じ）。
+    let times = graph.commit_times();
+    let mut pairs = Vec::new();
+    for &b in &pending {
+        let tip = candidates[b].tip.unwrap();
+        let rb = reach[b].as_ref().unwrap();
+        let Some(copies) = key_of.get(&tip).and_then(|k| rows_with.get(k)) else {
+            continue;
+        };
+        for a in 0..n {
+            let Some(ra) = reach[a].as_ref() else {
+                continue;
+            };
+            let c = &candidates[a];
+            // 上流のあるブランチ（長く使うもの）を、上流のないブランチの下には置かない（上流のあるブランチの上に
+            // 作って、上流の rebase の前の形を写したまま rebase したもの）。
+            if a != b
+                && (c.has_upstream || !candidates[b].has_upstream)
+                && c.created_at != c.tip
+                && !built_on(a, b, rb)
+                && !has(&ra.all, tip)
+                && copies.iter().any(|&r| {
+                    r != tip && has(&ra.all, r) && times[r as usize] >= times[tip as usize]
+                })
+            {
+                pairs.push((b, a));
+            }
+        }
+    }
+    // 組ごとに、B だけにある行と A だけにある行を正しく求める（辿れる行は上限で切れているので、それでは比べない）。
+    // 上流のある幹、上流のあるもの、そのほかの順に段を分け、前の段で決まった B は後の段で比べない（写しを持つ
+    // 退避用のブランチが多くても、辿る組を増やさない）。
+    let level = |a: usize| {
+        let c = &candidates[a];
+        (!c.has_upstream) as u8 * 2 + (!c.trunk) as u8
+    };
+    let mut best: Vec<Option<(usize, (usize, usize))>> = vec![None; n];
+    for step in 0..4u8 {
+        let group: Vec<(usize, usize)> = pairs
+            .iter()
+            .copied()
+            .filter(|&(b, a)| level(a) == step && best[b].is_none())
+            .collect();
+        if group.is_empty() {
             continue;
         }
-        parents[b] = Some(a);
-        found[b] = Some(a);
+        let sides: Vec<Option<(Vec<u32>, Vec<u32>)>> = group
+            .iter()
+            .map(|&(b, a)| {
+                only_each(
+                    graph,
+                    &in_base,
+                    candidates[b].tip.unwrap(),
+                    candidates[a].tip.unwrap(),
+                )
+            })
+            .collect();
+        let mut missing: Vec<u32> = sides
+            .iter()
+            .flatten()
+            .flat_map(|(x, y)| x.iter().chain(y))
+            .copied()
+            .filter(|r| !key_of.contains_key(r))
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        if !missing.is_empty() {
+            let got = keys(&missing);
+            key_of.extend(
+                missing
+                    .iter()
+                    .zip(got)
+                    .filter_map(|(&row, key)| Some((row, key?))),
+            );
+        }
+        for (&(b, a), side) in group.iter().zip(&sides) {
+            let Some((only_b, only_a)) = side else {
+                continue;
+            };
+            if let Some(extra) = rewritten_in(only_b, only_a, &key_of, times)
+                && best[b].is_none_or(|(_, r)| (extra, a) < r)
+            {
+                best[b] = Some((a, (extra, a)));
+            }
+        }
+    }
+    for b in pending {
+        if let Some((a, _)) = best[b]
+            && !stacked_on(parents, a, b)
+        {
+            parents[b] = Some(a);
+            found[b] = Some(a);
+        }
     }
     found
+}
+
+/// B だけにあるコミット（`only_b`）がすべて、A だけにあるコミット（`only_a`）に書き直されて入っているなら、A に
+/// あって B にないコミットの数（1 以上）。書き直したのが A のほう（A の写しが B の元より後にできた）であること
+/// も見る。B のほうを後から書き直したなら、A は B の前の形を持っているだけ（B の上に作った A を、B の rebase の
+/// 後に残したもの）。
+fn rewritten_in(
+    only_b: &[u32],
+    only_a: &[u32],
+    key_of: &std::collections::HashMap<u32, u64>,
+    times: &[i64],
+) -> Option<usize> {
+    // 値ごとの、A の写しのいちばん新しいコミットの日時。
+    let mut newest: std::collections::HashMap<u64, i64> = std::collections::HashMap::new();
+    for &row in only_a {
+        let t = times[row as usize];
+        let e = newest.entry(*key_of.get(&row)?).or_insert(t);
+        *e = (*e).max(t);
+    }
+    let mut mine = std::collections::HashSet::new();
+    for &row in only_b {
+        let key = *key_of.get(&row)?;
+        if newest.get(&key).is_none_or(|&t| t < times[row as usize]) {
+            return None;
+        }
+        mine.insert(key);
+    }
+    let extra = newest.keys().filter(|k| !mine.contains(k)).count();
+    (!mine.is_empty() && extra > 0).then_some(extra)
+}
+
+/// `b` の先端からだけ辿れる行と、`a` の先端からだけ辿れる行（既定のブランチの履歴は除く）。行はトポロジカル順
+/// （子が先）なので、小さい行から順に印を親へ移し、片方だけの印の行がなくなったら止める。どちらかが
+/// `PARENT_WALK` を超えたら `None`。
+fn only_each(
+    graph: &CommitGraph,
+    in_base: &dyn Fn(u32) -> bool,
+    b: u32,
+    a: u32,
+) -> Option<(Vec<u32>, Vec<u32>)> {
+    use std::cmp::Reverse;
+    use std::collections::{BinaryHeap, HashMap};
+    struct Walk {
+        mark: HashMap<u32, u8>,
+        heap: BinaryHeap<Reverse<u32>>,
+        // 待っている行のうち、片方だけの印のものの数。
+        single: usize,
+    }
+    impl Walk {
+        fn add(&mut self, row: u32, m: u8) {
+            let e = self.mark.entry(row).or_insert(0);
+            let old = *e;
+            let new = old | m;
+            if old == 0 {
+                self.heap.push(Reverse(row));
+                if new != 3 {
+                    self.single += 1;
+                }
+            } else if old != 3 && new == 3 {
+                self.single -= 1;
+            }
+            *e = new;
+        }
+    }
+    let mut walk = Walk {
+        mark: HashMap::new(),
+        heap: BinaryHeap::new(),
+        single: 0,
+    };
+    for (tip, m) in [(b, 1), (a, 2)] {
+        if !in_base(tip) {
+            walk.add(tip, m);
+        }
+    }
+    let (mut only_b, mut only_a) = (Vec::new(), Vec::new());
+    while walk.single > 0 {
+        let Reverse(row) = walk.heap.pop()?;
+        let m = walk.mark[&row];
+        if m != 3 {
+            walk.single -= 1;
+            if m == 1 {
+                only_b.push(row);
+            } else {
+                only_a.push(row);
+            }
+            if only_b.len() > PARENT_WALK || only_a.len() > PARENT_WALK {
+                return None;
+            }
+        }
+        for &p in graph.parents(row as usize) {
+            if !in_base(p) {
+                walk.add(p, m);
+            }
+        }
+    }
+    Some((only_b, only_a))
+}
+
+/// A の土台を辿って B に当たる（A は B の上に積んだもの）。
+fn stacked_on(parents: &[Option<usize>], a: usize, b: usize) -> bool {
+    let mut cur = parents[a];
+    let mut steps = 0;
+    while let Some(p) = cur {
+        if p == b {
+            return true;
+        }
+        if steps > parents.len() {
+            return false;
+        }
+        cur = parents[p];
+        steps += 1;
+    }
+    false
 }
 
 /// コミットのオブジェクトの `author` の行のメールアドレス（小文字）。
@@ -705,7 +976,9 @@ mod tests {
         cands: &[Candidate],
     ) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
         let mut p = parents(g, in_base, cands);
-        let into = merged_into(g, in_base, cands, &mut p);
+        let into = merged_into(g, in_base, cands, &mut p, &mut |rows| {
+            vec![None; rows.len()]
+        });
         (p, into)
     }
 
@@ -762,6 +1035,45 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_branch_under_a_stacked_branch_it_was_merged_into() {
+        // c の上に a、a の上に b を積み、b を a に取り込んだ。0（a の先、merge。親 1 と 2）、1（a、親 3）、2（b の先、
+        // 親 3）、3（a の最初。ここで b を作った。親 4）、4（c の先。ここで a を作った。親 5）、5（main）。a を作った
+        // 点は b から辿れるが、b を作った点からも辿れるので、a は b の上に作ったものではない。
+        let mut builder = CommitGraphBuilder::with_capacity(6);
+        builder.push(id(6), 60, [id(5), id(4)]);
+        builder.push(id(5), 50, [id(3)]);
+        builder.push(id(4), 40, [id(3)]);
+        builder.push(id(3), 30, [id(2)]);
+        builder.push(id(2), 20, [id(1)]);
+        builder.push(id(1), 10, []);
+        let g = builder.build();
+        let in_base = reachable(&g, &[5]);
+        let main = Candidate {
+            merged: true,
+            ..trunk(5)
+        };
+        let a = Candidate {
+            created_at: Some(4),
+            ..topic(0)
+        };
+        let b = Candidate {
+            created_at: Some(3),
+            ..topic(2)
+        };
+        let c = Candidate {
+            created_at: Some(5),
+            ..topic(4)
+        };
+        assert_eq!(
+            stack(&g, &in_base, &[a, b, c, main]),
+            (
+                vec![Some(2), Some(0), None, None],
+                vec![None, Some(0), None, None]
+            )
+        );
+    }
+
+    #[test]
     fn picks_the_nearest_branch_and_handles_fast_forward() {
         // 0（c の先、a を取り込んだ merge。親 1 と 2）、1（c、親 5）、2（a の先、b を取り込んだ merge。親 3 と 4）、
         // 3（a、親 5）、4（b の先、親 5）、5（main）。b は a にも c にも入っているが、取り込んだのは a。
@@ -804,6 +1116,58 @@ mod tests {
         assert_eq!(
             stack(&g, &in_base, &[a, b, main]),
             (vec![None, Some(0), None], vec![None, Some(0), None])
+        );
+    }
+
+    #[test]
+    fn keeps_a_branch_under_the_branch_it_was_rebased_into() {
+        // 0（a の先。a 自身のコミット、親 1）、1・2（b の 3・4 を書き直したもの、親 2・5）、3（b の先、親 4）、
+        // 4（b の最初、親 5）、5（main）。a は b を rebase で取り込んだ（作者・日時・件名が同じ）。
+        let build = |copy_time: i64| {
+            let mut builder = CommitGraphBuilder::with_capacity(6);
+            builder.push(id(6), copy_time + 1, [id(5)]);
+            builder.push(id(5), copy_time, [id(4)]);
+            builder.push(id(4), copy_time, [id(1)]);
+            builder.push(id(3), 30, [id(2)]);
+            builder.push(id(2), 20, [id(1)]);
+            builder.push(id(1), 10, []);
+            builder.build()
+        };
+        // 行 → 作者・日時・件名の値。
+        let key = |row: u32| [Some(100), Some(3), Some(4), Some(3), Some(4), Some(1)][row as usize];
+        let run = |g: &CommitGraph, cands: &[Candidate], keys: &dyn Fn(u32) -> Option<u64>| {
+            let in_base = reachable(g, &[5]);
+            let mut p = parents(g, &in_base, cands);
+            merged_into(g, &in_base, cands, &mut p, &mut |rows| {
+                rows.iter().map(|&r| keys(r)).collect()
+            })
+        };
+        let main = Candidate {
+            merged: true,
+            ..trunk(5)
+        };
+        let g = build(50);
+        assert_eq!(
+            run(&g, &[topic(0), topic(3), main.clone()], &key),
+            vec![None, Some(0), None]
+        );
+        // b に a にないコミットがあれば、取り込み済みではない。
+        let partial = |row: u32| if row == 4 { Some(9) } else { key(row) };
+        assert_eq!(
+            run(&g, &[topic(0), topic(3), main.clone()], &partial),
+            vec![None, None, None]
+        );
+        // 写しのほうが古い（b を後から書き直した）なら、a は b の前の形を持っているだけ。
+        let g = build(15);
+        assert_eq!(
+            run(&g, &[topic(0), topic(3), main.clone()], &key),
+            vec![None, None, None]
+        );
+        // 上流のある b を、上流のない a の下には置かない。
+        let g = build(50);
+        assert_eq!(
+            run(&g, &[topic(0), trunk(3), main], &key),
+            vec![None, None, None]
         );
     }
 

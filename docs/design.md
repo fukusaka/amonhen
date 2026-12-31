@@ -920,6 +920,10 @@ Three rules keep unrelated branches apart:
 - **Merged** means its tip is reachable from that branch, but not along its first parents. After a fast-forward the tips are the same, so the branch must have been created on that branch's first-parent chain, after that branch was.
 - **The nearest one wins** when several hold it: the one with the oldest tip, which merged it first.
 - **A branch built on it doesn't count.** Merging the base to catch up doesn't make the base sit under it.
+- **A rebase or cherry-pick counts too.** It rewrites the commits, so they are matched by author, author date and subject, which a rebase keeps even when it resolves conflicts.
+  - All of the branch's own commits must be in the other one, which must also have commits of its own.
+  - The copies must be newer than the originals. Otherwise the branch itself was rewritten later.
+  - A branch with an upstream never goes under one without, and branches with an upstream are tried first.
 
 ### Clean Up Branches
 
