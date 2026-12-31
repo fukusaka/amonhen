@@ -317,9 +317,9 @@ On the host, `amonhen --stdio` does the git processing and nothing else. It is l
 
 `AMONHEN_PUSH=0` turns off sending, and `AMONHEN_REMOTE_ENGINE` says where the engine is.
 
-### Settings > SSH Hosts
+### An SSH host's settings
 
-It lists the hosts in Places and any you add with +. Settings… on a host in Places opens it too, as does the git line under a repository's Settings list. A host has these settings:
+They are in Settings > Git. The list on the left has Local, the hosts in Places and any you add with +. Settings… on a host in Places opens it too, as does the git line under a repository's Settings list. A host has these settings:
 
 - **Connection**: its state and Check Connection.
 - **Engine**: the one in use, which one to run, and whether to send one when none fits.
@@ -329,7 +329,7 @@ It lists the hosts in Places and any you add with +. Settings… on a host in Pl
 - **Programs**: [the git that runs there](#which-git-runs).
 - **Environment Variables**: the engine's environment. It can start with the environment of the host's login shell.
 
-Settings… on This Mac opens Settings > Git.
+Settings… on This Mac opens Local there.
 
 ### Windows hosts
 
@@ -357,7 +357,7 @@ Amon Hen runs the git chosen in Settings > Git > Programs. The choice belongs to
 The folder is `$XDG_CONFIG_HOME/amonhen/` when that is set, and `%APPDATA%\amonhen\` on Windows.
 
 - **Who follows it**: the app, the CLI, the shared daemon and the VSCode extension on that machine.
-- **On an SSH host**, the file on that host counts. The host's Programs page in Settings > SSH Hosts writes it.
+- **On an SSH host**, the file on that host counts. The host's Programs page in Settings > Git writes it.
 - **Without a choice**, the first `git` on the PATH runs. The VSCode extension tries VSCode's `git.path` before that.
 - **`AMONHEN_GIT`** in the environment overrides the file for that process.
 - **If the chosen git isn't there**, operations stop with an error saying so. Another git is never run instead.

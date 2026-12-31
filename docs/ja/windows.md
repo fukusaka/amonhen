@@ -2,7 +2,7 @@
 
 [English](../windows.md)
 
-Windows の PC を開発と確認に使えるように整え、Mac から操作する。エンジンと VSCode 拡張のビルドとテストは CI が Windows でも行う（[development.md](development.md)）。実機は CI では分からないことのためにある。実際の VSCode での拡張、複数の窓から使う共有の daemon、一瞬開くコンソールの窓、CRLF で取り出したファイル、SmartScreen、のちの Windows の FE。
+Windows の PC を開発と確認に使えるように整え、Mac から操作する。エンジンと VSCode 拡張のビルドとテストは CI が Windows でも行う（[development.md](development.md)）。実機は CI では分からないことのためにある。実際の VSCode での拡張、複数の窓から使う共有の daemon、一瞬開くコンソールの窓、CRLF で取り出したファイル、SmartScreen、Windows のアプリ。
 
 実機は手元の LAN の中だけに置き、次の 3 つで操作する。
 
@@ -128,13 +128,14 @@ ssh windows-pc "powershell -NoProfile -NonInteractive -EncodedCommand $(iconv -f
 - Windows PowerShell 5.1 で `npm` は `npm.ps1` になり、既定の実行ポリシー（Restricted）で実行を断られる。何も動かず、`$LASTEXITCODE` は前の値のまま（0 のことが多い）。`npm.cmd` を呼ぶ。`r` は別名（Invoke-History）なので、関数の名前にしない。
 - ssh のセッションにはデスクトップがない。そこから起動した窓は画面に出ず、撮れない。画面は実機かリモート デスクトップで見る。
 
-CI と同じ確認:
+CI が行う主な確認:
 
 ```powershell
 cd C:\src\amonhen
+cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
-cargo build -p amonhen-cli
+cargo build -p amonhen-cli -p amonhen-render
 cd apps\vscode; npm.cmd ci; npm.cmd run typecheck; npm.cmd test
 ```
 
@@ -151,17 +152,17 @@ cd apps\vscode; npm.cmd ci; npm.cmd run typecheck; npm.cmd test
 
 ```powershell
 cd C:\src\amonhen
-cargo build -p amonhen-cli
+cargo build -p amonhen-cli -p amonhen-render
 cd apps\vscode; npm.cmd ci
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\e2e-windows.ps1 -Desktop
 ```
 
 ## ブランチから作ったエンジンを VSCode で試す
 
-拡張は、`current` のエンジンの protocol が同梱のエンジンと同じときだけそれで共有の daemon を起動し、違えば同梱のエンジンそのもので起動する。同じ protocol の daemon が動いていれば、それを使う。そのため、protocol が新しいエンジンは、同梱のエンジンにしたときだけ使われる。
+拡張は、`current` のエンジンが同梱のものと同じビルドのときだけそれで共有の daemon を起動し、違えば同梱のエンジンそのもので起動する。もう動いている daemon に拡張の要るものがそろっていれば、それを使う。そのため、ブランチのエンジンは、同梱のエンジンにしたときだけ使われる。
 
 1. ビルドする。`$env:AMONHEN_VERSION = "<入っているものより上の版>"; cargo build --release -p amonhen-cli` のあと `target\release\amonhen.exe install`。
-2. protocol が変わったなら、拡張の `%USERPROFILE%\.vscode\extensions\fukusaka.amonhen-<版>\bin\amonhen-windows-x86_64.exe` に上書きする（元は残す）。拡張のコードも同じように試せる。`apps\vscode` で `node esbuild.mjs --production` のあと、`dist` を入っている拡張の `dist` に上書きする。
+2. 拡張の `%USERPROFILE%\.vscode\extensions\fukusaka.amonhen-<版>\bin\amonhen-windows-x86_64.exe` に上書きする（元は残す）。拡張のコードも同じように試せる。`apps\vscode` で `node esbuild.mjs --production` のあと、`dist` を入っている拡張の `dist` に上書きする。
 3. 動いている daemon を、それが動かしているエンジンで止め（`amonhen daemon stop`。版は `amonhen daemon status` で分かる）、VSCode で「Developer: Reload Window」。
 
 次の snapshot かリリースの `.vsix` を入れれば、すべて元に戻る。
@@ -194,7 +195,7 @@ ssh windows-pc 'powershell -NoProfile -ExecutionPolicy Bypass -File check-window
 | `-Release` | `stable`（既定）・`snapshot`・タグ |
 | `-ExpectVersion` | zip の名前から読む版の、代わりを指定する |
 | `-SkipInstall` | 入っているエンジンをそのまま確かめる |
-| `-Verify require\|skip` | 入れるスクリプトに渡す |
+| `-Verify auto\|require\|skip` | 入れるスクリプトに渡す。既定は `auto` |
 | `-KeepTemp` | 一時リポジトリを残す |
 
 - **どちらのスクリプトも**、Windows PowerShell 5.1 と PowerShell 7 で動く。5.1 は BOM のない UTF-8 のファイルを ANSI のコードページで読むので、ASCII だけで書く。

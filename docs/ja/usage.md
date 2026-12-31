@@ -14,12 +14,12 @@ macOS のアプリ、SSH 先のリポジトリ、共有の daemon、コマンド
 
 ## リポジトリ
 
-起動すると、リポジトリのページが出る。Window > Repositories（⇧⌘R）と File > 開く…（⌘O）でも出る。
+起動すると、リポジトリのページが出る。ウインドウ > Repositories（⇧⌘R）と ファイル > 開く…（⌘O）でも出る。
 
 - **一覧**: 左に「すべて」「お気に入り」「場所」と自分のグループ、右にリポジトリが並ぶ。名前・ブランチ・状態・最後のコミット・開いた日時の列で並べ替えられる。
 - **追加**: 「追加」（＋）か「場所」の見出しの右クリックから、「手元のリポジトリを追加…」か「SSH 接続を追加…」。
 - **外す**: 「一覧から外す」。フォルダには触れない。
-- **名前で探す**: File > Quick Open…（⇧⌘O）。
+- **名前で探す**: ファイル > Quick Open…（⇧⌘O）。
 
 終了したときに開いていたリポジトリは、次の起動で開き直す。最後のウインドウを閉じてもアプリは残り、Dock のアイコンを押すと一覧が出る。
 
@@ -63,7 +63,7 @@ GTK4 と Windows のアプリは、まだ前のエディタのまま。コンフ
 
 ## History
 
-History は、コミットをグラフ付きで並べる。行には、件名とブランチ・タグのラベル、その下に作者・日時・ID が出る。View > 「コミットを 1 行で表示」で、1 行にできる。
+History は、コミットをグラフ付きで並べる。行には、件名とブランチ・タグのラベル、その下に作者・日時・ID が出る。表示 > 「コミットを 1 行で表示」で、1 行にできる。
 
 - **出す範囲**: 上で「すべてのブランチ」「現在のブランチ」と、選んだ ref を切り替える。
 - **merge をたたむ**: 右クリックか ←。取り込んだコミットを隠して「+N」の札を出す。札を押すか → で戻る。表示のメニューでは、すべての merge をたたむ・出す。たたみはリポジトリごとに覚える。
@@ -156,8 +156,8 @@ File History は、新しい方の 100 コミットをすぐに出し、残り�
 タブを動かすには:
 
 - 引き出すと、別のウインドウになる。
-- 戻すのは Window > Move Tab to Window ▸。前に出ているタブを、選んだウインドウへ移す。リポジトリのウインドウが先頭に出る。
-- ほかのウインドウのタブバーに落としてもよい。タブが 1 つのウインドウでは、View > Show Tab Bar（⇧⌘T）でタブバーを出す。
+- 戻すのは ウインドウ > タブをウインドウに移動 ▸。前に出ているタブを、選んだウインドウへ移す。リポジトリのウインドウが先頭に出る。
+- ほかのウインドウのタブバーに落としてもよい。タブが 1 つのウインドウでは、表示 > タブバーを表示（⇧⌘T）でタブバーを出す。
 
 ## プレビュー
 
@@ -236,8 +236,8 @@ Markdown は、整形（プレビュー）かテキストで見る。整形は�
 
 ## パッチ
 
-- **保存**: History でコミットを右クリックし、Save as Patch…。いくつか選べば、ひと続きのパッチになる。
-- **当てる**: Repository > Apply Patch…、または .patch・.diff・.mbox・.eml をウインドウにドロップする。何を変えるかと、そのまま当たるかを先に見せる。
+- **保存**: History でコミットを右クリックし、「パッチとして保存…」。いくつか選べば、ひと続きのパッチになる。
+- **当てる**: Repository > 「パッチを当てる…」、または .patch・.diff・.mbox・.eml をウインドウにドロップする。何を変えるかと、そのまま当たるかを先に見せる。
   - メールの形のパッチは、コミットになる（`git am`）。
   - diff は、作業ツリーに当てる（`git apply`）。
 - **当たらないとき**: `git am` が止まり、ツールバーの下の帯に理由が出る。3-way merge での当て直し・続ける・Skip・Abort を選べる。
@@ -248,14 +248,14 @@ Markdown は、整形（プレビュー）かテキストで見る。整形は�
 
 **アーカイブ**は、1 つのコミットのファイルを書き出した zip・tar.gz・tar（`git archive`）。何を外すかは `.gitattributes` に従う。
 
-- Commit > Export Archive…、または History のコミットやサイドバーのブランチ・タグの右クリックから。1 つのフォルダだけにもできる。
+- Commit > 「アーカイブとして書き出す…」、または History のコミットやサイドバーのブランチ・タグの右クリックから。1 つのフォルダだけにもできる。
 - CLI では `amonhen archive`。
 
 **bundle** は、git が clone や fetch できる、コミットの入った 1 つのファイル（`git bundle`）。
 
-- **保存**: Repository > Save Repository as Bundle…、またはサイドバーのブランチ・タグの Save as Bundle…。履歴の全体か、受け取る側が持っているコミットより後だけかを選べる。
+- **保存**: Repository > 「リポジトリを bundle として保存…」、またはサイドバーのブランチ・タグの「bundle として保存…」。履歴の全体か、受け取る側が持っているコミットより後だけかを選べる。
 - **clone**: Clone のシートの URL にファイルを入れるか、「bundle を選ぶ…」。
-- **fetch**: Repository > Fetch from Bundle…。bundle のブランチを、リモートのブランチのように、それ用の名前の下に取り込む。
+- **fetch**: Repository > 「bundle から取り込む…」。bundle のブランチを、リモートのブランチのように、それ用の名前の下に取り込む。
 - CLI では `amonhen bundle create`・`amonhen clone`・`amonhen bundle fetch`。
 
 ## submodule と subtree
@@ -264,11 +264,11 @@ Markdown は、整形（プレビュー）かテキストで見る。整形は�
 
 - **Update**: git と同じく、記録したコミットを取り出す。
 - **オプションを付けて Update…**: 中の submodule も、または追うブランチの最新のコミットを。
-- **URL の編集…** と **追うブランチ…**
+- **URL を編集…** と **追うブランチ…**
 - **取り除く…**: `.git/modules` のリポジトリのデータは、消すと選ばなければ残す。
 - 別のウインドウで開く。
 
-「submodule を追加…」と Update Submodules… は、Submodules の見出しと Repository のメニューにある。Clone のシートで submodule も取り出せる。CLI では `amonhen submodule` と `amonhen clone --recurse-submodules`。
+「submodule を追加…」と「submodule を Update…」は、Submodules の見出しと Repository のメニューにある。Clone のシートで submodule も取り出せる。CLI では `amonhen submodule` と `amonhen clone --recurse-submodules`。
 
 **subtree** は、別のリポジトリのブランチをフォルダに取り込む。この機械の git に `git subtree` が要る。Repository のメニューの「subtree を追加…」で始める。サイドバーの Subtrees に Pull…・Push…・Split… が出て、前に使ったリポジトリ・ブランチ・squash から始まる。CLI では `amonhen subtree`。
 
@@ -277,12 +277,12 @@ Markdown は、整形（プレビュー）かテキストで見る。整形は�
 clone のとき、「取得する範囲」を選ぶ。
 
 - **すべて**
-- **ファイルの中身は必要なときに取る**: partial clone（`--filter=blob:none`）
+- **ファイルの中身は必要なときに取得**: partial clone（`--filter=blob:none`）
 - **最近の履歴だけ**: 1・100・1,000・10,000 か、好きな数のコミットの shallow clone
 
 「一部のフォルダだけ取り出す」で、sparse checkout にできる。
 
-後からは、Repository Settings の「取得とフォルダ」で、持っているものを見て変えられる。履歴やファイルの中身をさらに取る、取り出すフォルダを選ぶ、git maintenance を入れる・切る。shallow clone の History の終わりには、古いコミットを取り足す帯が出る。こうしたリポジトリでは、サイドバーの History と Working Copy に印が付く。
+後からは、「リポジトリの設定」の「取得とフォルダ」で、持っているものを見て変えられる。履歴やファイルの中身をさらに取る、取り出すフォルダを選ぶ、git maintenance を入れる・切る。shallow clone の History の終わりには、古いコミットを取り足す帯が出る。こうしたリポジトリでは、サイドバーの History と Working Copy に印が付く。
 
 partial clone で、差分の中身がまだこの機械にないときは、それを取るボタンの付いた帯が出る。
 
@@ -317,9 +317,9 @@ SSH 先では、`amonhen --stdio` が git の処理だけを行う。次の順�
 
 `AMONHEN_PUSH=0` で送らなくなり、`AMONHEN_REMOTE_ENGINE` でエンジンの場所を指定できる。
 
-### Settings > SSH ホスト
+### SSH 先の設定
 
-「場所」にある SSH 先と、＋ で加えたものが並ぶ。「場所」の SSH 先の「設定…」と、リポジトリの Settings の一覧の下の git の行からも開ける。SSH 先ごとに、次のものを決める。
+Settings > Git にある。左の一覧に、ローカルと、「場所」にある SSH 先、＋ で加えたものが並ぶ。「場所」の SSH 先の「設定…」と、リポジトリの Settings の一覧の下の git の行からも開ける。SSH 先ごとに、次のものを決める。
 
 - **接続**: 状態と「接続を確認」。
 - **エンジン**: 使っているもの、どれを動かすか、合うものがなければ送るか。
@@ -329,7 +329,7 @@ SSH 先では、`amonhen --stdio` が git の処理だけを行う。次の順�
 - **プログラム**: [そこで動かす git](#使う-git)。
 - **環境変数**: エンジンの環境。SSH 先のログインシェルの環境で起動することもできる。
 
-「この Mac」の「設定…」は、Settings > Git を開く。
+「この Mac」の「設定…」は、そのローカルを開く。
 
 ### Windows の SSH 先
 
@@ -357,7 +357,7 @@ Amon Hen は、Settings > Git > プログラムで選んだ git を動かす。�
 フォルダは、`$XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/amonhen/`、Windows では `%APPDATA%\amonhen\`。
 
 - **従うもの**: その機械のアプリ・CLI・共有の daemon・VSCode 拡張。
-- **SSH 先では**、SSH 先のファイルに従う。Settings > SSH ホストの、その SSH 先のプログラムのページが書く。
+- **SSH 先では**、SSH 先のファイルに従う。Settings > Git の、その SSH 先のプログラムのページが書く。
 - **選んでいなければ**、PATH で最初に見つかる `git`。VSCode 拡張は、その前に VSCode の `git.path` を見る。
 - **環境変数 `AMONHEN_GIT`** は、そのプロセスだけ、ファイルより優先する。
 - **選んだ git がなければ**、操作はそう書いたエラーで止まる。別の git で代わりに動かすことはない。
@@ -379,7 +379,7 @@ Amon Hen は、Settings > Git > プログラムで選んだ git を動かす。�
 - **1 つだけ**: リポジトリのページの右クリックの「共有の daemon 越しに開く」。
 - **場所で指定**: `daemon:/path` か `daemon:ssh://host/path`。
 
-様子は、Window > Activity の Daemon のタブか `amonhen daemon status` で見る。
+様子は、ウインドウ > Activity の Daemon のタブか `amonhen daemon status` で見る。
 
 ## CLI
 

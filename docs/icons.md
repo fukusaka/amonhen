@@ -2,7 +2,7 @@
 
 [日本語](ja/icons.md)
 
-Every front end draws the same icons: one set of shapes, kept as SVG in `crates/icons/svg`, drawn by each front end with its own renderer. This page records the rules, what each shape means, and how the set was decided.
+The front ends draw the same icons: one set of shapes, kept as SVG in `crates/icons/svg`, drawn by each front end with its own renderer. The exceptions are the iOS app, which uses SF Symbols, and the terminal front end, which uses characters. This page records the rules, what each shape means, and how the set was decided.
 
 ## Why
 
@@ -70,7 +70,7 @@ Front ends draw `Icon::strokes(size, pixel_scale, stroke)`: the shape at the dra
 
 ### GTK4
 
-`apps/gtk4/src/icon.rs` builds a GSK path per name, size and scale factor. The color is the text color itself. The older icons are drawn at 70%.
+`apps/gtk4/src/icon.rs` builds a GSK path per name, size and scale factor. The color is the text color itself.
 
 ### macOS
 
@@ -86,7 +86,7 @@ Front ends draw `Icon::strokes(size, pixel_scale, stroke)`: the shape at the dra
 
 ### VSCode
 
-They are on the branch rows, and on the sidebar's title buttons: Fetch, Pull, Push / Publish, Undo, Select Repository, Refresh, Switch Branch, New Branch and Stash.
+They are on the sidebar's rows, in the lists to pick from, and on the sidebar's title buttons: Fetch, Pull, Push / Publish, Undo, Select Repository, Refresh, Switch Branch, New Branch and Stash.
 
 - **An icon font**: the shapes are glyphs of `media/amonhen-icons.ttf`, registered as `amonhen-<name>` in `package.json`'s `contributes.icons`, and drawn like codicons.
   - VSCode draws an extension's SVG icons as images, which can't take the theme's colors. `currentColor` comes out black.

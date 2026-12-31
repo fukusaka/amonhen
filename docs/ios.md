@@ -42,24 +42,28 @@ restrict,command="'<engine>' paired <fingerprint>" <type> <key> amonhen:<name>
 **The gate** (`amonhen paired`, `crates/daemon/src/paired.rs`) reads what the device asked for from `SSH_ORIGINAL_COMMAND`, without a shell. It knows two things, and anything else ends with an error:
 
 - `amonhen-paired places`: the repositories the device can open
-- `amonhen-paired open <path>`
+- `amonhen-paired open <path>`, with the path as a JSON string (`open "/Users/me/repo"`)
 
 **The repositories** are chosen on the Mac, for each device: after pairing, in Settings > Git > Local > iPhone & iPad, or with `amonhen devices`. None is allowed at first.
 
 - **They are kept** in `paired.json` next to Amon Hen's settings, under the key's fingerprint, by their real paths. If the file is broken, nothing is allowed.
 - **Submodules and worktrees elsewhere** are allowed one by one. Others look as if they don't exist.
-- **The device can't change the list.** A folder that contains `~/.ssh`, Amon Hen's settings or the engine can't be allowed.
+- **The device can't change the list.** A folder that contains `~/.ssh`, Amon Hen's settings, its data folder or the engine can't be allowed.
 
-**Inside an allowed repository**, every request passes `Guard` (`crates/remote/src/guard.rs`). Fetch, pull and push work with the remotes that are already there. These are refused from a device:
+**Inside an allowed repository**, every request passes `Guard` (`crates/remote/src/guard.rs`). Fetch, pull and push work with the remotes that are already there. These, among others, are refused from a device:
 
 - AI, `gh`, and environment variables
-- git settings other than a branch's upstream
+- git settings other than a branch's own (`branch.<name>.*`, such as its upstream)
 - changing remotes, submodules and worktrees
 - rewriting across a merge
-- files in `.git`, and paths that leave the working tree through a link
+- writing files in `.git`, other than Amon Hen's own records, and reading its `config*` files
+- paths that leave the working tree through a link
 
-**Hooks, filters and other scripts** don't run by default, the hooks Git LFS installs included. An operation that would run one stops and says which. It isn't skipped silently.
+**Hooks, and scripts in the repository that its git settings run** (filters and so on), don't run by default. This includes the hooks Git LFS installs.
 
+- **An operation that would run a hook** stops and says which. It isn't skipped silently.
+- **A repository whose git settings can run a script in it** doesn't open until it is allowed.
+- **Programs outside the repository**, such as `git-lfs` and `gpg`, still run.
 - "Allow hooks and other scripts to run" on the Mac turns them on for one repository. The device can edit files there, so scripts it changed can then run as the user.
 
 ### SSH hosts of the Mac
@@ -80,5 +84,5 @@ A Mac doesn't connect to its own SSH hosts for the device. "Allow an SSH Host…
 Settings > Git > Local > iPhone & iPad lists the devices in `authorized_keys`, and warns about lines without the limit.
 
 - **Remove…** first takes away the device's repositories, which closes its open connections within a second or two. Then it shows the lines to delete and a command for it, and sees when they are gone.
-- **For an SSH host**, it takes away the access on the host the same way. Removing the device does this for each of its hosts, and one that can't be reached stays listed until it is done.
-- **Forgetting the host on the device** drops it from the list.
+- **For an SSH host**, it takes away the access on the host the same way. Removing the device does this for each of its hosts, and one that can't be reached stays listed until it is done, or until you choose to forget it without checking.
+- **Forgetting the Mac on the device** drops it from the device's list, with the SSH hosts it gave. The lines on the Mac stay until they are removed there. An SSH host that is only forgotten on the device comes back at the next refresh.

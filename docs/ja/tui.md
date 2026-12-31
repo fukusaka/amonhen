@@ -18,7 +18,7 @@
 作らないもの:
 
 - アバター、窓の背景と画像つきのテーマ、GitHub と AI の機能、設定のページ（設定はアプリと `amonhen run` で変える。TUI は読むだけ）。
-- ドラッグ＆ドロップ。アプリがドラッグで行う操作（merge・rebase・並べ替え）は、選択に対する命令にする。
+- ブランチのドラッグ。merge・rebase は、選択に対する命令にする。History のコミットは、別のコミットへドラッグして移動・統合できる。
 - Unicode の罫線が出ない端末と、256 色に満たない端末。
 
 ## 置き場所
@@ -120,7 +120,7 @@
   - ファイルごとのチェック: `[x]` stage 済み、`[-]` 一部、`[ ]` まだ。右の端に、HEAD から足した・消した行の数を、裏で読んで出す（`workingStats`）。
   - マウスのポインタを重ねた行の右端に ↶ を出す。押すと、確かめてからそのファイルの変更を捨てる。
   - sparse checkout なら、取り出しているフォルダの数を一覧の上に出す。
-- **シート**（確認・Branch・Merge・Rebase・Push…）は画面に重ねる枠で、欄と文言はアプリと同じ。壊す操作は先に尋ね、Undo で戻せるかを書く。
+- **確認と名前**は一番下の行で聞き、前と後の絵は画面に重ねる枠で見せる。欄と文言をアプリと同じにしたシートは、これから作る（T5）。壊す操作は先に尋ね、Undo で戻せるかを書く。
 
 ## キー
 
@@ -132,11 +132,12 @@
 | --- | --- |
 | 矢印、`j` `k`、`g` `G`、PageUp、PageDown、`Ctrl-d` `Ctrl-u` | 移動 |
 | `Tab`、`Shift-Tab` | 枠を順に回る |
-| `1`…`5` | Workspace の行。`1` は Changes、`2` は History |
+| `1` `2` `3` | Changes・History・Reflog |
 | `0`、一覧からは `h` と ← も | サイドバーへ。Enter か Space で行を開く。ブランチやタグなら History でそのコミットを選ぶ |
 | `/`、続けて `n` `N` | History の検索、サイドバーと Working Copy の一覧の絞り込み。次と前の一致 |
 | `:` | 命令の一覧。共通の操作のうち TUI にあるものを、打った文字で絞り、キーを添える |
-| `f` `p` `P` `b` `m` `r` `s` `u` | fetch・pull・push・branch・merge・rebase・stash・undo |
+| `f` `p` `P` `b` `s` `u` | fetch・pull・push・branch・stash・undo |
+| サイドバーの ref の上で `m` `r` | merge する、そこへ rebase する |
 | `Alt-z` | すべての差分の長い行を折り返す。この TUI の間だけ |
 | `Ctrl-r` | Working Copy・ref・History を読み直す（Refresh） |
 | `Ctrl-l` | 端末を消して画面を書き直す。ほかのものが上に書いて乱れたとき |

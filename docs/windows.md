@@ -2,7 +2,7 @@
 
 [日本語](ja/windows.md)
 
-Setting up a Windows PC for development and checks, and driving it from a Mac. CI builds and tests the engines and the VSCode extension on Windows (see [development.md](development.md)); a real machine is for what CI can't show: the extension in a real VSCode, the shared daemon used from several windows, console windows that flash, files checked out with CRLF, SmartScreen, and later a Windows FE.
+Setting up a Windows PC for development and checks, and driving it from a Mac. CI builds and tests the engines and the VSCode extension on Windows (see [development.md](development.md)); a real machine is for what CI can't show: the extension in a real VSCode, the shared daemon used from several windows, console windows that flash, files checked out with CRLF, SmartScreen, and the Windows app.
 
 The machine stays on the local network. It is driven three ways:
 
@@ -128,13 +128,14 @@ ssh windows-pc "powershell -NoProfile -NonInteractive -EncodedCommand $(iconv -f
 - In Windows PowerShell 5.1, `npm` resolves to `npm.ps1`, which the default execution policy (Restricted) refuses to run: nothing runs and `$LASTEXITCODE` keeps its earlier value, often 0. Call `npm.cmd`. `r` is an alias (Invoke-History), so don't name a function `r`.
 - An ssh session has no desktop: windows started from it don't appear on the screen and can't be captured. Look at the screen in person or through Remote Desktop.
 
-The same checks as CI:
+The main checks CI runs:
 
 ```powershell
 cd C:\src\amonhen
+cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
-cargo build -p amonhen-cli
+cargo build -p amonhen-cli -p amonhen-render
 cd apps\vscode; npm.cmd ci; npm.cmd run typecheck; npm.cmd test
 ```
 
@@ -151,17 +152,17 @@ cd apps\vscode; npm.cmd ci; npm.cmd run typecheck; npm.cmd test
 
 ```powershell
 cd C:\src\amonhen
-cargo build -p amonhen-cli
+cargo build -p amonhen-cli -p amonhen-render
 cd apps\vscode; npm.cmd ci
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\e2e-windows.ps1 -Desktop
 ```
 
 ## Trying an engine built from a branch in VSCode
 
-The extension starts the shared daemon with the `current` engine only when its protocol matches the bundled engine's, and otherwise with the bundled engine itself. An already running daemon of the same protocol is reused. So an engine with a new protocol is used only when it is also the bundled one:
+The extension starts the shared daemon with the `current` engine only when it is the same build as the bundled one, and otherwise with the bundled engine itself. A daemon already running is reused when it has what the extension needs. So an engine from a branch is used only when it is also the bundled one:
 
 1. Build it: `$env:AMONHEN_VERSION = "<a version above the installed one>"; cargo build --release -p amonhen-cli`, then `target\release\amonhen.exe install`.
-2. If the protocol changed, copy it over the extension's `%USERPROFILE%\.vscode\extensions\fukusaka.amonhen-<version>\bin\amonhen-windows-x86_64.exe` (keep the original). The extension's own code can be tried the same way: `node esbuild.mjs --production` in `apps\vscode`, then copy `dist` over the installed extension's `dist`.
+2. Copy it over the extension's `%USERPROFILE%\.vscode\extensions\fukusaka.amonhen-<version>\bin\amonhen-windows-x86_64.exe` (keep the original). The extension's own code can be tried the same way: `node esbuild.mjs --production` in `apps\vscode`, then copy `dist` over the installed extension's `dist`.
 3. Stop the running daemon with the engine it runs (`amonhen daemon stop`; `amonhen daemon status` shows the version), then Developer: Reload Window in VSCode.
 
 Installing the next snapshot or release `.vsix` puts everything back.
@@ -194,7 +195,7 @@ ssh windows-pc 'powershell -NoProfile -ExecutionPolicy Bypass -File check-window
 | `-Release` | `stable` (the default), `snapshot` or a tag |
 | `-ExpectVersion` | Overrides the version expected from the zip's name |
 | `-SkipInstall` | Checks the engine already installed |
-| `-Verify require\|skip` | Is passed to the installer |
+| `-Verify auto\|require\|skip` | Is passed to the installer. `auto` by default |
 | `-KeepTemp` | Keeps the temporary repository |
 
 - **Both scripts** run on Windows PowerShell 5.1 and PowerShell 7. They stay ASCII-only, as 5.1 reads a UTF-8 file without a BOM in the ANSI code page.

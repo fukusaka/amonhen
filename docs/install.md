@@ -73,7 +73,7 @@ The extension includes the engine, so there is nothing else to install. When you
 
 ## Install or update in one line
 
-These scripts find the latest release, download it and install it (or replace the one you have). They only need `curl`:
+These scripts find the latest release, download it and install it (or replace the one you have). They need `curl`, and the one for the extension needs VSCode:
 
 ```sh
 # App (macOS)
