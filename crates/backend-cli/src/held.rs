@@ -712,7 +712,9 @@ mod tests {
         fn init(&self, name: &str) {
             let repo = self.dir.path().join(name);
             std::fs::create_dir_all(&repo).unwrap();
-            self.git(name, &["init", "-q", "-b", "main"]);
+            // `init -b` は git 2.28 から。
+            self.git(name, &["init", "-q"]);
+            self.git(name, &["symbolic-ref", "HEAD", "refs/heads/main"]);
             for (k, v) in [
                 ("user.name", "a"),
                 ("user.email", "a@example.com"),
@@ -777,8 +779,8 @@ mod tests {
 
     /// 見るだけの操作（status・差分・コミット・予測・blame・署名）。
     fn look(git: &Git) {
-        // stat だけで同じと決めず、中身を比べさせる。
-        std::fs::write(git.workdir().join("f.txt"), "one!\n").unwrap();
+        // 大きさは同じにして、中身を比べさせる（違えば、フィルターを動かさずに変更と決まる）。
+        std::fs::write(git.workdir().join("f.txt"), "other\n").unwrap();
         git.status().unwrap();
         git.read(&["diff"]).unwrap();
         git.read(&["log", "-p", "--all"]).unwrap();
@@ -797,14 +799,20 @@ mod tests {
         s.git("repo", &["switch", "-q", "main"]);
         std::fs::write(s.repo().join("f.txt"), "three\n").unwrap();
         s.git("repo", &["commit", "-qam", "three"]);
+        // 属性の名前に `=` は書けるので、設定の名前にもあってよい（`-c` では打ち消せないので、git 2.31 から）。
+        let filter = if crate::git_at_least(2, 31) {
+            "a=b"
+        } else {
+            "a"
+        };
         std::fs::write(
             s.repo().join(".git/info/attributes"),
-            "*.txt filter=a=b diff=x merge=x\n",
+            format!("*.txt filter={filter} diff=x merge=x\n"),
         )
         .unwrap();
-        // 属性の名前に `=` は書けるので、設定の名前にもあってよい（`-c` では打ち消せない）。
+        let clean = format!("filter.{filter}.clean");
         for (key, name) in [
-            ("filter.a=b.clean", "clean"),
+            (clean.as_str(), "clean"),
             ("diff.x.textconv", "textconv"),
             ("diff.x.command", "command"),
             ("diff.external", "external"),
@@ -814,7 +822,10 @@ mod tests {
         ] {
             s.config(key, name);
         }
-        s.git("repo", &["config", "filter.a=b.required", "true"]);
+        s.git(
+            "repo",
+            &["config", &format!("filter.{filter}.required"), "true"],
+        );
         s.hook("post-index-change");
         s.hook("pre-commit");
     }
@@ -826,7 +837,7 @@ mod tests {
         s.ran();
         // 確かめない FE では、これまでどおり動く（仕込んだものが本当に動くことの確かめでもある）。
         s.run(false, |git| {
-            std::fs::write(git.workdir().join("f.txt"), "one!\n").unwrap();
+            std::fs::write(git.workdir().join("f.txt"), "other\n").unwrap();
             git.status().unwrap();
         });
         let ran = s.ran();
