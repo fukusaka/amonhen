@@ -72,6 +72,9 @@ final class RepositorySettingsModel {
     private(set) var gitVersion: String?
     /// rebase で積み重ねたブランチを一緒に動かせるか（git 2.38 から）。
     private(set) var updateRefsSupported = true
+    /// `branch.autoSetupMerge` に `inherit`（git 2.35 から）・`simple`（git 2.37 から）を書けるか。
+    private(set) var autoSetupMergeInherit = true
+    private(set) var autoSetupMergeSimple = true
     /// `rr-cache` があるか（`rerere.enabled` が書かれていなければ、git はこれがあるとき rerere を使う）。
     private(set) var rerereCache = false
     /// リポジトリの形の一言（shallow clone など）と、その説明。
@@ -117,7 +120,10 @@ final class RepositorySettingsModel {
     // MARK: 読む
 
     private struct List: Decodable { let entries: [ConfigEntry] }
-    private struct Version: Decodable { let version: String?; let updateRefs: Bool?; let rerereCache: Bool? }
+    private struct Version: Decodable {
+        let version: String?; let updateRefs: Bool?; let rerereCache: Bool?
+        let autoSetupMergeInherit: Bool?; let autoSetupMergeSimple: Bool?
+    }
     private struct Groups: Decodable { struct Branch: Decodable { let name: String }; let branches: [Branch]?; let base: String? }
     private struct Ignore: Decodable { let exclude: String? }
     private struct Keys: Decodable { let keys: [String] }
@@ -156,6 +162,8 @@ final class RepositorySettingsModel {
                 }
                 gitVersion = version?.version
                 updateRefsSupported = version?.updateRefs ?? true
+                autoSetupMergeInherit = version?.autoSetupMergeInherit ?? true
+                autoSetupMergeSimple = version?.autoSetupMergeSimple ?? true
                 rerereCache = version?.rerereCache ?? false
                 self.form = Self.items(form)
                 shape = form
@@ -589,16 +597,21 @@ struct ChoiceRow: View {
     /// 真偽値のキー（yes・on なども true として選ぶ）。
     var bool = false
     var disabledReason: String?
+    /// 選べない値と、その理由（項目は灰色にし、理由は説明に添える）。
+    var unavailable: [(value: String, reason: String)] = []
 
     var body: some View {
         let raw = model.effective(key)?.value ?? defaultValue
         let value = bool ? (normalizedBool(raw) ?? raw) : raw.lowercased()
         let known = options.contains { $0.value == value }
-        SettingRow(model: model, help: help, keys: [key],
+        SettingRow(model: model, help: ([help] + unavailable.map(\.reason)).filter { !$0.isEmpty }.joined(separator: " "), keys: [key],
                    describe: { v in options.first { $0.value == (bool ? normalizedBool(v) ?? v : v.lowercased()) }?.label ?? v },
                    disabledReason: disabledReason) {
             Picker(question, selection: Binding(get: { value }, set: { model.set(key, $0) })) {
-                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                ForEach(options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                        .selectionDisabled(unavailable.contains { $0.value == option.value })
+                }
                 if !known { Text(raw).tag(value) }
             }
             .pickerStyle(.menu)
@@ -698,7 +711,16 @@ private struct OperationsPage: View {
 
     var body: some View {
         let deciding = pull == .ffOnly ? "pull.ff" : "pull.rebase"
+        let version = "\(model.gitVersion ?? "?")\(model.host.map { " (\($0))" } ?? "")"
         Form {
+            Section("Branch") {
+                ChoiceRow(model: model, question: L("Upstream of a branch made from another branch"),
+                          help: L("Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."),
+                          key: "branch.autoSetupMerge",
+                          options: ["true", "simple", "false", "inherit", "always"].map { ($0, $0) }, defaultValue: "true",
+                          unavailable: (model.autoSetupMergeSimple ? [] : [("simple", L("simple needs git 2.37 or later; this git is %@.", version))])
+                              + (model.autoSetupMergeInherit ? [] : [("inherit", L("inherit needs git 2.35 or later; this git is %@.", version))]))
+            }
             Section("Pull") {
                 SettingRow(model: model, help: "", keys: [deciding, deciding == "pull.ff" ? "pull.rebase" : "pull.ff"]) {
                     Picker("When pulling, how are the changes brought in?",
@@ -849,7 +871,7 @@ private struct KeysAndValuesPage: View {
 
     private static let basicKeys = [
         "user.name", "user.email", "commit.gpgsign", "gpg.format", "user.signingkey", "gpg.ssh.allowedsignersfile",
-        "commit.template", "amonhen.defaultbranch", "pull.rebase", "pull.ff", "fetch.prune", "rebase.autostash",
+        "commit.template", "amonhen.defaultbranch", "branch.autosetupmerge", "pull.rebase", "pull.ff", "fetch.prune", "rebase.autostash",
         "rebase.updaterefs", "merge.conflictstyle", "rerere.enabled", "rerere.autoupdate", "core.autocrlf", "core.filemode",
         "log.mailmap", "mailmap.file",
     ]
