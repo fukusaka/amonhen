@@ -17,8 +17,14 @@ pub use session::Session;
 use amonhen_model::tr;
 use serde_json::Value;
 
-/// 取り決めの版。変えたら上げる（`hello` の答えで確かめる）。
+/// 取り決めの版。前の版の FE が使えなくなる変更をしたら上げ、`amonhen_remote::features::SHARED` の `Front.<版>` も
+/// 替える（足すだけならそのまま）。`hello` の答えの features で確かめる。
 pub const VERSION: u32 = 6;
+
+/// この版の Feature の名前。
+pub fn feature() -> String {
+    format!("Front.{VERSION}")
+}
 
 /// 共有の daemon につないで最初に送る場所が、この文字で始まれば FE 向けの窓口。
 pub const PREAMBLE: char = '\u{1}';

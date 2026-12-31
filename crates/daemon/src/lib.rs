@@ -60,9 +60,14 @@ pub fn run(args: &[String]) -> i32 {
             }
             return 0;
         }
-        // 共有の daemon のソケットの場所（VSCode 拡張などが、通信の形の版を知らずにつなげるように）。
-        [flag] if flag == "--socket" => {
-            println!("{}", amonhen_remote::endpoint::endpoint());
+        // 共有の daemon のソケットの場所（VSCode 拡張などが、どの daemon を使えるかを知らずにつなげるように）。
+        // `--take-over` なら、古い版の daemon は交代させる（リポジトリを開くとき）。
+        [flag, rest @ ..]
+            if flag == "--socket"
+                && matches!(rest, [] | [_])
+                && rest.iter().all(|a| a == "--take-over") =>
+        {
+            println!("{}", amonhen_remote::local::endpoint(!rest.is_empty()));
             return 0;
         }
         // 版と Feature リスト（SSH 先につなぐ側が、別のビルドのこのエンジンを使えるかを、起動する前に決める）。

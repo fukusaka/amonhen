@@ -423,7 +423,7 @@ fn daemon(args: &[String]) -> Result<ExitCode> {
                     "{}",
                     tr!(
                         "The shared daemon isn’t running ({endpoint})",
-                        endpoint = amonhen_remote::endpoint::endpoint()
+                        endpoint = amonhen_remote::local::endpoint(false)
                     )
                 );
                 return Ok(ExitCode::from(1));
@@ -538,7 +538,7 @@ fn daemon(args: &[String]) -> Result<ExitCode> {
                 "{}",
                 tr!(
                     "Started the shared daemon ({endpoint})",
-                    endpoint = amonhen_remote::endpoint::endpoint()
+                    endpoint = amonhen_remote::local::endpoint(false)
                 )
             );
             Ok(ExitCode::SUCCESS)

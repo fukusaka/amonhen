@@ -64,6 +64,8 @@ pub struct Connection {
     host: Mutex<Option<String>>,
     /// 手元の共有の daemon とのつながりか（History を用意してもらえる）。
     local: AtomicBool,
+    /// 手元の共有の daemon の History の形式が、このビルドと違う（用意してもらわずに、こちらで作る）。
+    other_history: AtomicBool,
     /// daemon（や ssh）が標準エラーに書いた最後の部分。つながらなかったときの理由に添える。
     stderr: Arc<Mutex<String>>,
     /// SSH 先で使っているエンジンと、その用意のしかた。
@@ -93,6 +95,7 @@ impl Connection {
             host: Mutex::default(),
             stderr: Arc::default(),
             local: AtomicBool::new(false),
+            other_history: AtomicBool::new(false),
             remote_engine: Mutex::default(),
             held: Mutex::default(),
             peer: OnceLock::new(),
@@ -169,6 +172,11 @@ impl Connection {
     /// 手元の共有の daemon とのつながりにする（`crate::local::connect`）。
     pub fn mark_local(&self) {
         self.local.store(true, Ordering::Relaxed);
+    }
+
+    /// daemon が用意した History を読めるか（`crate::local::Found::history`）。
+    pub(crate) fn set_reads_history(&self, reads: bool) {
+        self.other_history.store(!reads, Ordering::Relaxed);
     }
 
     pub fn is_local(&self) -> bool {
@@ -736,8 +744,8 @@ impl GitBackend for RemoteBackend {
     }
 
     fn prepared_history(&self) -> Result<Option<amonhen_model::PreparedHistory>> {
-        // SSH 先のファイルは手元で読めないので、手元の共有の daemon だけ。
-        if !self.conn.is_local() {
+        // SSH 先のファイルは手元で読めないので、手元の共有の daemon だけ。形式が違えば、こちらで作る。
+        if !self.conn.is_local() || self.conn.other_history.load(Ordering::Relaxed) {
             return Ok(None);
         }
         let reply: Option<crate::wire::PreparedReply> =

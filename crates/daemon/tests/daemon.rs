@@ -540,6 +540,90 @@ fn runs_git_with_the_client_environment_and_its_updates() {
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "first\nsecond\n");
 }
 
+/// 新しい版に交代するよう頼まれた daemon は、待つところをすぐ空け、つないでいる相手には答え続け、離れたら終わる。
+/// 同じ場所で待ち始めた新しい daemon のソケットには触らない。
+#[cfg(unix)]
+#[test]
+fn retires_when_asked_and_keeps_serving_its_clients() {
+    use amonhen_remote::{endpoint, frame, local};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir(&dir).unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let socket = tmp.path().join("d.sock").display().to_string();
+    let home = tmp.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let serve = || {
+        Daemon(
+            Command::new(env!("CARGO_BIN_EXE_amonhend"))
+                .env("AMONHEN_LANG", "en")
+                .arg("--serve")
+                .arg(&socket)
+                .env("HOME", &home)
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let started = std::time::Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(5), "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let ask = |duplex: &mut endpoint::Duplex, command: &str| {
+        let text = format!("{}{command}", local::CONTROL);
+        local::write_preamble(&mut duplex.writer, &text).unwrap();
+        let answer = frame::read(&mut duplex.reader).unwrap().unwrap();
+        assert_eq!(answer.kind, frame::Kind::Ok);
+        String::from_utf8(answer.payload).unwrap()
+    };
+
+    let mut old = serve();
+    wait("the daemon starts", &mut || {
+        endpoint::connect(&socket).is_ok()
+    });
+    // 場所を確かめるだけの接続は、様子の数に入らない。
+    let probe = endpoint::connect(&socket).unwrap();
+    let mut asked = endpoint::connect(&socket).unwrap();
+    ask(&mut asked, local::AGREE);
+    let connections = || {
+        let status = ask(&mut endpoint::connect(&socket).unwrap(), "status");
+        serde_json::from_str::<serde_json::Value>(&status).unwrap()["connections"].clone()
+    };
+    assert_eq!(connections(), 0);
+    drop((probe, asked));
+    // 版と Feature リストを聞いたつながりで、そのままリポジトリを開ける。
+    let mut duplex = endpoint::connect(&socket).unwrap();
+    let greeting: local::Greeting = serde_json::from_str(&ask(&mut duplex, local::AGREE)).unwrap();
+    assert_eq!(greeting.build, amonhen_remote::BUILD_ID);
+    local::write_preamble(&mut duplex.writer, &dir.display().to_string()).unwrap();
+    let conn = Connection::new(duplex.reader, std::io::BufWriter::new(duplex.writer));
+    conn.mark_local();
+    let repo = Repository::new(RemoteBackend::connect(conn).unwrap());
+    assert_eq!(repo.load_history().unwrap().graph.len(), 1);
+
+    let mut other = endpoint::connect(&socket).unwrap();
+    assert_eq!(ask(&mut other, local::RETIRE), "retiring");
+    drop(other);
+    assert!(endpoint::connect(&socket).is_err());
+    let _new = serve();
+    wait("the new daemon starts", &mut || {
+        endpoint::connect(&socket).is_ok()
+    });
+
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    assert_eq!(repo.load_history().unwrap().graph.len(), 2);
+    assert!(old.0.try_wait().unwrap().is_none());
+    drop(repo);
+    wait("the old daemon ends", &mut || {
+        old.0.try_wait().unwrap().is_some()
+    });
+    assert!(endpoint::connect(&socket).is_ok());
+}
+
 #[test]
 fn shares_one_daemon_between_clients() {
     let tmp = tempfile::tempdir().unwrap();

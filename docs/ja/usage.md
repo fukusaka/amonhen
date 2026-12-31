@@ -28,7 +28,7 @@
 
 ## SSH 先のリポジトリ
 
-リポジトリのページの「SSH 接続を追加…」で接続先とパスを入れるか、`AmonHen ssh://[user@]host[:port]/path/to/repo`（ホームからなら `/~/src/repo`）。鍵か ssh-agent でパスワードなしにつながること。SSH 先では git の処理だけを `amonhen --stdio` が行う。SSH 先の `PATH` に同じビルドの `amonhen` があるか、同じビルドのものが前に置かれていればそれを使い、なければ同梱のエンジン（Linux x86_64・aarch64、macOS arm64、Windows x86_64・arm64）を `~/.local/share/amonhen/engine/<中身のハッシュ>/` に送り込む（送ったら中身を確かめる。`AMONHEN_PUSH=0` で送らない、`AMONHEN_REMOTE_ENGINE` で場所を指定）。
+リポジトリのページの「SSH 接続を追加…」で接続先とパスを入れるか、`AmonHen ssh://[user@]host[:port]/path/to/repo`（ホームからなら `/~/src/repo`）。鍵か ssh-agent でパスワードなしにつながること。SSH 先では git の処理だけを `amonhen --stdio` が行う。SSH 先の `PATH` に同じビルドの `amonhen` があるか、同じビルドのものが前に置かれていればそれを使い、それもなければ、この版に要るものがそろった中でいちばん新しいものを使う。どれもなければ同梱のエンジン（Linux x86_64・aarch64、macOS arm64、Windows x86_64・arm64）を `~/.local/share/amonhen/engine/<中身のハッシュ>/` に送り込む（送ったら中身を確かめる。`AMONHEN_PUSH=0` で送らない、`AMONHEN_REMOTE_ENGINE` で場所を指定）。
 
 Windows の SSH 先（その OpenSSH サーバ）にもつながり、既定のシェルは cmd.exe・PowerShell・pwsh のどれでもよい。ドライブの上のパスは `ssh://host/C:/src/repo`、ホームからなら `/~/src/repo`。エンジンは scp で `%LOCALAPPDATA%\amonhen\engine\<中身のハッシュ>\` に送り、既定のシェルが起動する。SSH 先のことは Windows PowerShell（Windows 10・11 にはいつもある）で読む。SSH 先の環境変数のページのログインシェルのスイッチは、Windows の SSH 先には当てはまらない。
 

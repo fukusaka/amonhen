@@ -8,7 +8,7 @@ macOS のアプリは、同じプロセスのコアを C ABI（`crates/ffi-c`）
 
 ## つなぐ
 
-1. Unix ドメインソケット（Windows は名前付きパイプ `\\.\pipe\amonhen-<利用者の SID のハッシュ>-<ビルドの指紋>`。Node は `net.connect` でそのままつなげる）につなぐ。場所は `amonhen --socket` が出す（macOS は `$TMPDIR/amonhend-<ビルドの指紋の頭 8 文字>.sock`、ほかは `$XDG_RUNTIME_DIR` か `/tmp/amonhen-<uid>`。`AMONHEN_DAEMON_DIR` で変えられる）。つながらなければ `amonhen --serve <socket>` を、親から切り離して起動し、つながるまで待つ。
+1. Unix ドメインソケット（Windows は名前付きパイプ `\\.\pipe\amonhen-<利用者の SID のハッシュ>`。Node は `net.connect` でそのままつなげる）につなぐ。場所は `amonhen --socket` が出す（macOS は `$TMPDIR/amonhend.sock`、ほかは `$XDG_RUNTIME_DIR` か `/tmp/amonhen-<uid>`。`AMONHEN_DAEMON_DIR` で変えられる。開発中のビルドか、動いている daemon を使えないビルドでは、名前の終わりにビルドの指紋が付く）。場所は自分で組み立てず、毎回エンジンに聞く。リポジトリを開くときは `amonhen --socket --take-over` で聞く（古い版の daemon に交代も頼む）。つながらなければ `amonhen --serve <socket>` を、親から切り離して起動し、つながるまで待つ。その間、ときどき場所を聞き直す（Windows では、daemon が別のパイプで待つことがある）。
 2. 最初に、開く場所を送る: 長さ（u32、LE）と UTF-8 の文字列 `"\u0001" + 場所`。続けて `"\u0000"` と、FE の環境（`NAME=value` を `"\u0000"` で区切ったもの）を送ってもよい。場所は手元のリポジトリの絶対パスか `ssh://host/path`。daemon は、このつながりで動かす git・ssh（`ssh://` を開くときも）を、自分の環境ではなくこの環境で動かす。受け取るのは、git と ssh がいつも使うもの（`PATH`・`SSH_AUTH_SOCK`・`SSH_AGENT_PID`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`GIT_*` と、`AMONHEN_ASKPASS`・`AMONHEN_GIT`・`AMONHEN_FALLBACK_GIT`・`AMONHEN_PASS_ENV`）と、`AMONHEN_PASS_ENV`（`NAME1,NAME2`）に並べた名前で、リポジトリを指すもの（`GIT_DIR` など）・`GIT_ASKPASS`・ほかの `AMONHEN_*` は受け取らない。ほかは捨てる（`amonhen_model::process::ClientEnv`）。FE の環境が変わったら、同じつながりで送り直せ、次の要求から効く（アプリは `Request::Environment`、この窓口の FE は `environment`。VSCode 拡張は `git.path` を変えたときに送る）。
 3. その後はフレームでやりとりする。最初の要求は `{"op":"hello","language":"ja"}` にする（開けなければ、その答えが理由つきの失敗になる）。`language` は FE の表示の言語（`en`・`ja`・`ja-JP` など）で、daemon はこの接続のエラーの文をその言語で作る（訳がないとき・渡さないときは英語）。
 
@@ -46,7 +46,7 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 | 命令 | 引数 | 答え（JSON） | レコード |
 |---|---|---|---|
-| `hello` | language | version・workdir・gitDir | |
+| `hello` | language | version・features・workdir・gitDir | |
 | `activity` | | records（git を動かしている側の Activity の操作: seq・kind・repo・label・started（ミリ秒）・duration・ok・error・progress・cancellable・output）・remote（SSH 先のものなら true。取り消しは `cancelActivity` の remote で） | |
 | `environment` | env（FE の環境。開くときと同じく `NAME=value` を `"\u0000"` で区切ったもの） | | |
 | `history` | rebuild?・fold?（merge をすべてたたむ）・expanded?（ID の配列。fold のときに開いておく merge）・collapsed?（ID の配列。fold でなければ、これらの merge だけたたむ）・tips?（ID の配列。そこから辿れるものだけ） | history・generation・rows・head・headRow・folded・shallow（shallow clone の History か）・boundaryRows（shallow clone の境界の、親を取得していないコミットの行） | |
@@ -105,6 +105,6 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 ## 版
 
-窓口の形を変えたら `amonhen_front::VERSION` を上げる（`hello` の答えの version で確かめる）。ソケットの名前にはビルドの指紋（`amonhen_remote::BUILD_ID`。ワークスペースのソースのハッシュ）が入るので、ビルドの違う daemon にはつながらない。
+daemon は FE より新しい版のことがあるが、古いことはない（古ければ交代する。[design.md](design.md) の「一緒に動くビルド」）。`hello` の答えの `features` に、その FE が使う版の `Front.<版>` があることを確かめる。命令・省ける欄・答えの項目を足すだけなら、版は変えない。前の版の FE が使えなくなる変更では、`amonhen_front::VERSION` と、`amonhen_remote::features::SHARED` の `Front.<版>` を上げる。なくなった名前は `crates/front/tests/shared.rs` のテストが見つける。
 
 FE が共有の daemon を自分で起動するときは、言語を `AMONHEN_LANG` で渡す（daemon が自分で行うことに使う）。SSH 先からのエラーの文は、その SSH 先へのつながりを何人の FE で使っていても、頼んだ FE の言語になる。

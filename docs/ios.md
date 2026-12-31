@@ -44,7 +44,7 @@ its repositories are read again over SSH each time the list is refreshed.
 - Hooks, filters and other scripts don't run by default. An operation that would run one stops and says which; it isn't
   skipped silently. This includes the hooks Git LFS installs. "Allow hooks and other scripts to run" on the Mac turns them
   on for one repository. The device can edit files there, so scripts it changed can then run as the user.
-- The device and the Mac need the same build of Amon Hen, as with any SSH host; otherwise the error says so.
+- The device and the Mac can run different versions of Amon Hen, as with any SSH host, as long as the Mac's has what the device needs (both newer than 0.5.0); otherwise the error says so.
 - A Mac doesn't connect to its own SSH hosts for the device. "Allow an SSH Host…" on the same page lets the device
   connect to such a host directly, with the same limits (`crates/remote/src/ssh/paired_host.rs`):
   - The Mac, over the user's own SSH, copies its engine to `~/.local/share/amonhen/paired/amonhen` on the host (asking
