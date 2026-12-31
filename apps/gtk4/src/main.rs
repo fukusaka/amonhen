@@ -3154,7 +3154,7 @@ fn connect_sidebar(
             }
             _ => {}
         }
-        // ブランチ・タグを選ぶと、その履歴に絞り込む（上流と分かれていれば上流も一緒に辿り、先にある・
+        // ブランチ・タグを選ぶと、その履歴に絞り込む（ローカルブランチは上流も一緒に辿り、先にある・
         // 遅れているコミットを両方出す。macOS 版の `sidebar.onSelect`）。プルリクエストは、そのブランチが
         // 手元にあればその履歴に。
         let entry = match &data.item {
@@ -3164,7 +3164,7 @@ fn connect_sidebar(
         };
         if let Some(e) = entry
             && let Some(shaper) = shaper.upgrade()
-            && shaper.scope_to_ref(e, true)
+            && shaper.scope_to_ref(e)
         {
             pages.set_visible_child_name("history");
             return;

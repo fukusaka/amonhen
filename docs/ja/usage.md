@@ -27,6 +27,7 @@ macOS のアプリ、SSH 先のリポジトリ、共有の daemon、コマンド
 
 サイドバーには、Working Copy と History、ブランチ（フォルダに分ける）、リモート、タグ、stash、submodule が並ぶ。ブランチには、上流との差（↑↓）か、上流がなくなったことを出す。
 
+- **ブランチを選ぶ**と、History をその履歴だけにする。ローカルブランチは上流も一緒に辿るので、↑↓ のどちらの側のコミットも出る（選んだあとに fetch しても）。
 - **右クリック**で、checkout・merge・rebase・作成・名前の変更・削除と、stash や submodule の操作ができる。
 - **チェックアウトしていないブランチを上流に合わせる**のも、同じメニューから。後ろにだけあれば Fast-Forward、先にだけあれば Push、上流がなければ Publish が出る。
 - **ブランチを別のブランチにドロップ**すると、merge か rebase。fast-forward で済めば checkout しない。リモートにドロップすると push。

@@ -35,6 +35,8 @@ becomes the GitHub Release notes.
   selected before.
 - A branch merged into another branch stays under it in the sidebar, with the merged mark, even when that branch isn't
   pushed.
+- Selecting a branch shows its upstream's commits in History even when the two were even at that moment, and keeps up
+  after a fetch. Windows, iOS and the TUI now bring the upstream along too.
 
 ### [0.5.0] - 2026-12-30
 

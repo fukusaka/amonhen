@@ -361,8 +361,8 @@ pub struct Shaper {
     request: Rc<Cell<u64>>,
     /// 表示する範囲（macOS 版の `HistoryViewController.Scope`）。
     scope: RefCell<Scope>,
-    /// `Scope::Ref` で一緒に辿る起点（選んだブランチの上流。先にある・遅れているコミットを両方見せる）。
-    companions: RefCell<Vec<Oid>>,
+    /// `Scope::Ref` で一緒に辿った、ブランチの上流の先端（上流が動いたら作り直す）。
+    scope_upstream: Cell<Option<Oid>>,
     /// HEAD のコミット（`Scope::Current` で使う）。
     head: Cell<Option<Oid>>,
     /// 最後に受け取った ref の一覧（選んだブランチの上流を引く）。
@@ -377,7 +377,7 @@ pub struct Shaper {
     /// History の上で編集している（今のブランチの全部の行を出し、たたまない。範囲は選ばせない）。
     editing: Cell<bool>,
     /// 編集を始める前の範囲・一緒に辿る起点・一致だけを出していたか（終えたら戻す）。
-    before_edit: RefCell<Option<(Scope, Vec<Oid>, bool)>>,
+    before_edit: RefCell<Option<(Scope, bool)>>,
     /// 次に作り直した History を出したらすること（編集を終えて、一致だけの表示に戻すとき）。
     after_shape: AfterShape,
 }
@@ -429,7 +429,7 @@ impl Shaper {
             shaped: RefCell::default(),
             request: Rc::default(),
             scope: RefCell::default(),
-            companions: RefCell::default(),
+            scope_upstream: Cell::default(),
             head: Cell::default(),
             refs: RefCell::default(),
             scope_bar,
@@ -455,7 +455,7 @@ impl Shaper {
             let weak = Rc::downgrade(&s);
             glib::idle_add_local_once(move || {
                 if let Some(s) = weak.upgrade() {
-                    s.set_scope(scope, None, Vec::new());
+                    s.set_scope(scope, None);
                 }
             });
         });
@@ -570,15 +570,14 @@ impl Shaper {
         self.updating_scope.set(false);
     }
 
-    /// 表示する範囲を変えて作り直す。`select` は作り直したら選ぶコミット、`companions` は `Scope::Ref` のときに
-    /// 一緒に辿る起点（ブランチの上流）。
-    pub fn set_scope(&self, scope: Scope, select: Option<Oid>, companions: Vec<Oid>) {
+    /// 表示する範囲を変えて作り直す。`select` は作り直したら選ぶコミット。ローカルブランチの `Scope::Ref` は、その
+    /// 上流も一緒に辿る。
+    pub fn set_scope(&self, scope: Scope, select: Option<Oid>) {
         // 編集の間は今のブランチのまま（範囲を選ぶものも押せない。macOS 版と同じ）。
         if self.editing.get() {
             return;
         }
         self.scope.replace(scope);
-        self.companions.replace(companions);
         self.update_scope_bar();
         self.reshape(select, true);
     }
@@ -601,18 +600,14 @@ impl Shaper {
         }
         let only = self.search.pause_only_matching();
         let reshape = *self.scope.borrow() != Scope::Current || self.folds_any();
-        self.before_edit.replace(Some((
-            self.scope.borrow().clone(),
-            self.companions.borrow().clone(),
-            only,
-        )));
+        self.before_edit
+            .replace(Some((self.scope.borrow().clone(), only)));
         self.editing.set(true);
         self.scope_bar.set_sensitive(false);
         // History で p・r・s・f・d・e を押したら、することを替える（文字で検索の欄を開かない）。
         self.search.capture_keys(false);
         if reshape {
             self.scope.replace(Scope::Current);
-            self.companions.replace(Vec::new());
             self.update_scope_bar();
             self.reshape(self.selected_commit(), false);
         }
@@ -625,7 +620,7 @@ impl Shaper {
         }
         self.scope_bar.set_sensitive(true);
         self.search.capture_keys(true);
-        let Some((scope, companions, only)) = self.before_edit.take() else {
+        let Some((scope, only)) = self.before_edit.take() else {
             return;
         };
         let reshape = scope != *self.scope.borrow() || self.folds();
@@ -637,7 +632,6 @@ impl Shaper {
         };
         if reshape {
             self.scope.replace(scope);
-            self.companions.replace(companions);
             self.update_scope_bar();
             self.after_shape.replace(Some(Box::new(resume)));
             self.reshape(self.selected_commit(), false);
@@ -664,38 +658,46 @@ impl Shaper {
         if self.editing.get() || *self.scope.borrow() == Scope::All {
             return false;
         }
-        self.set_scope(Scope::All, Some(id), Vec::new());
+        self.set_scope(Scope::All, Some(id));
         true
     }
 
     /// サイドバー・詳細で選んだブランチ・タグの History に絞り込み、指すコミットを選ぶ（macOS 版の
     /// `sidebar.onSelect`・`selectRef(named:)`）。`with_upstream` なら、上流と分かれたローカルブランチは上流も
     /// 一緒に辿る。ブランチ・リモートブランチ・タグでなければ false。
-    pub fn scope_to_ref(&self, entry: &RefEntry, with_upstream: bool) -> bool {
+    pub fn scope_to_ref(&self, entry: &RefEntry) -> bool {
         let Some(target) = entry.target else {
             return false;
         };
         if !matches!(entry.kind, RefKind::Local | RefKind::Remote | RefKind::Tag) {
             return false;
         }
-        let upstream = (with_upstream
-            && entry.kind == RefKind::Local
-            && (entry.ahead > 0 || entry.behind > 0))
-            .then(|| {
-                self.refs
-                    .borrow()
-                    .entries
-                    .iter()
-                    .find(|e| e.kind == RefKind::Remote && Some(&e.name) == entry.detail.as_ref())
-                    .and_then(|e| e.target)
-            })
-            .flatten();
         self.set_scope(
             Scope::Ref((entry.kind, entry.name.clone(), target)),
             Some(target),
-            upstream.into_iter().collect(),
         );
         true
+    }
+
+    /// ローカルブランチの上流の先端。先にある・遅れているコミットを両方見せるため、一緒に辿る。選んだときの
+    /// コミットではなく今の ref から引く（選んだあとの fetch で遅れたもの・進んだものも出す。macOS 版の
+    /// `upstreamTip`）。
+    fn upstream_tip(refs: &Refs, kind: RefKind, name: &str) -> Option<Oid> {
+        if kind != RefKind::Local {
+            return None;
+        }
+        let entry = refs
+            .entries
+            .iter()
+            .find(|e| e.kind == RefKind::Local && e.name == name)?;
+        let upstream = entry.detail.as_ref().filter(|_| !entry.gone)?;
+        let find = |kind: RefKind| {
+            refs.entries
+                .iter()
+                .find(|e| e.kind == kind && &e.name == upstream)
+                .and_then(|e| e.target)
+        };
+        find(RefKind::Remote).or_else(|| find(RefKind::Local))
     }
 
     /// 名前の ref（ブランチ・リモートブランチ・タグ）の History に絞り込む（詳細の欄の ref のリンク）。なければ
@@ -710,7 +712,7 @@ impl Shaper {
                 e.name == name && matches!(e.kind, RefKind::Local | RefKind::Remote | RefKind::Tag)
             })
             .cloned();
-        entry.is_some_and(|e| self.scope_to_ref(&e, false))
+        entry.is_some_and(|e| self.scope_to_ref(&e))
     }
 
     /// ref の一覧が変わった。絞り込んだ ref がほかのプログラムで動いた（rebase・commit・fetch）なら、新しい
@@ -735,9 +737,16 @@ impl Shaper {
             ),
             other => other.clone(),
         };
+        // 上流だけが動いた（fetch）ときも、遅れたコミットを出すために作り直す。
+        let upstream_moved = match &moved {
+            Scope::Ref((kind, name, _)) => {
+                Self::upstream_tip(refs, *kind, name) != self.scope_upstream.get()
+            }
+            _ => false,
+        };
         self.refs.replace(refs.clone());
         let head_moved = self.head.replace(refs.head) != refs.head;
-        let scope_moved = moved != *self.scope.borrow();
+        let scope_moved = moved != *self.scope.borrow() || upstream_moved;
         if scope_moved {
             self.scope.replace(moved);
         }
@@ -751,9 +760,11 @@ impl Shaper {
         match &*self.scope.borrow() {
             Scope::All => Vec::new(),
             Scope::Current => self.head.get().into_iter().collect(),
-            Scope::Ref((_, _, target)) => std::iter::once(*target)
-                .chain(self.companions.borrow().iter().copied())
-                .collect(),
+            Scope::Ref((kind, name, target)) => {
+                let upstream = Self::upstream_tip(&self.refs.borrow(), *kind, name);
+                self.scope_upstream.set(upstream);
+                std::iter::once(*target).chain(upstream).collect()
+            }
             Scope::Refs(list) => list.iter().map(|(_, _, t)| *t).collect(),
         }
     }
@@ -1012,7 +1023,7 @@ pub fn connect_select_many(
             .iter()
             .filter_map(|e| Some((e.kind, e.name.clone(), e.target?)))
             .collect();
-        shaper.set_scope(Scope::Refs(scope), None, Vec::new());
+        shaper.set_scope(Scope::Refs(scope), None);
     });
 }
 

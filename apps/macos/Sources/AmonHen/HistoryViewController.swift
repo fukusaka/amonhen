@@ -616,13 +616,22 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
         }
     }
 
-    /// `.ref` の範囲に一緒に出すコミット（選んだブランチの上流。先にある・遅れているコミットを両方見せる）。
-    private var companionTips: [Data] = []
+    /// `.ref` の範囲に一緒に出した、ブランチの上流の先端（上流が動いたら絞り込み直す）。
+    private var scopeUpstream: Data?
 
-    /// 表示する範囲を変えて読み直す。`companions` は `.ref` のときに一緒に辿る起点（ブランチの上流）。
-    func set(scope: Scope, select commit: Data? = nil, companions: [Data] = []) {
+    /// `.ref` のローカルブランチの上流の先端。先にある・遅れているコミットを両方見せるため、一緒に辿る。選んだときの
+    /// コミットではなく今の ref から引く（選んだあとの fetch で遅れたもの・進んだものも出す）。
+    private func upstreamTip(_ kind: RefKind, _ name: String) -> Data? {
+        guard kind == .local, let refs = lastRefs,
+              let item = refs.items.first(where: { $0.kind == .local && $0.name == name }),
+              !item.gone, let upstream = item.detail else { return nil }
+        return (refs.items.first { $0.kind == .remote && $0.name == upstream }
+            ?? refs.items.first { $0.kind == .local && $0.name == upstream })?.target
+    }
+
+    /// 表示する範囲を変えて読み直す。ローカルブランチの `.ref` は、その上流も一緒に辿る。
+    func set(scope: Scope, select commit: Data? = nil) {
         self.scope = scope
-        companionTips = companions
         updateScopePopup()
         reloadScope(select: commit)
     }
@@ -647,10 +656,11 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
         scopeWork?.cancel()
         scopeWork = nil
         let repository = self.repository
+        if case let .ref(kind, name, _) = scope { scopeUpstream = upstreamTip(kind, name) } else { scopeUpstream = nil }
         let tips: [Data]? = switch scope {
         case .all: nil
         case .current: head.map { [$0] }
-        case let .ref(_, _, target): [target] + companionTips
+        case let .ref(_, _, target): [target] + [scopeUpstream].compactMap { $0 }
         case let .refs(list): list.map(\.target)
         }
         let fold = foldsMerges, folded = foldsByDefault, except = Array(foldExceptions)
@@ -1137,8 +1147,10 @@ final class HistoryViewController: NSViewController, NSTableViewDataSource, NSTa
         refreshFirstParentLine()
         // 絞り込んだ ref がほかのプログラムで動いた（rebase・commit・fetch）。前のコミットのままだと、消えた
         // コミットから辿ることになり空になるので、新しいコミットに付け替えて絞り込み直す。
+        // 上流だけが動いた（fetch）ときも、遅れたコミットを出すために絞り込み直す。
         if case let .ref(kind, name, target) = scope,
-           let now = refs.items.first(where: { $0.kind == kind && $0.name == name })?.target, now != target {
+           let now = refs.items.first(where: { $0.kind == kind && $0.name == name })?.target,
+           now != target || upstreamTip(kind, name) != scopeUpstream {
             scope = .ref(kind, name, now)
             scheduleReloadScope()
         }
