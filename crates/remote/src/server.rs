@@ -161,6 +161,9 @@ impl Server {
                             .store(Lang::parse(language) as u8, Ordering::Relaxed);
                     }
                     let asked = asked.unwrap_or_else(|| self.language.load(Ordering::Relaxed));
+                    // 頼んだ FE が、リポジトリのプログラムを動かす前に確かめるか。
+                    let asks = asked & crate::wire::ASKS != 0;
+                    let asked = asked & !crate::wire::ASKS;
                     let lang = if asked == Lang::Ja as u8 {
                         Lang::Ja
                     } else {
@@ -187,7 +190,7 @@ impl Server {
                     let client_env = self.client_env.read().unwrap().clone();
                     std::thread::spawn(move || {
                         let result = amonhen_model::process::with_client_env(&client_env, || {
-                            i18n::with(lang, || {
+                            let run = || {
                                 // 通したら、終わるまで `_permit` を持つ。
                                 let _permit = match guard.as_ref().map(|g| g.admit(&request)) {
                                     None => None,
@@ -226,7 +229,8 @@ impl Server {
                                     (Request::RemoteEngine, Some(h)) => encode(&h.remote_engine()),
                                     (request, _) => handle(&*backend, &search, request, &cancel),
                                 }
-                            })
+                            };
+                            i18n::with(lang, || amonhen_model::repo_programs::with_asks(asks, run))
                         });
                         cancels.lock().unwrap().remove(&f.id);
                         write_reply(&writer, f.id, result, compress);
@@ -666,6 +670,8 @@ fn handle_op(backend: &dyn GitBackend, op: Op, cancel: &AtomicBool) -> Result<Ve
         Op::ConfigSetAll(key, values, global) => {
             encode(&ops.config_set_all(&key, &values, global)?)
         }
+        Op::RepositoryPrograms => encode(&ops.repository_programs()?),
+        Op::AllowRepositoryPrograms(allow) => encode(&ops.allow_repository_programs(allow)?),
         Op::GitVersion => encode(&ops.git_version()?),
         Op::RepositoryForm => encode(&ops.repository_form()?),
         Op::SparseCheckout(folders) => encode(&ops.sparse_checkout(folders.as_deref())?),

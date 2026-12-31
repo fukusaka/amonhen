@@ -160,6 +160,7 @@ pub fn missing_required(features: &[String]) -> Vec<&'static str> {
 pub struct Peer {
     requests: Vec<Option<u32>>,
     ops: Vec<Option<u32>>,
+    asks: bool,
 }
 
 impl Peer {
@@ -182,7 +183,13 @@ impl Peer {
                 .iter()
                 .map(|n| find(&ops, &format!("{OP}{n}")))
                 .collect(),
+            asks: ops.contains(&"Op.RepositoryPrograms"),
         }
+    }
+
+    /// リポジトリのプログラムを止めて動かせる相手か（`wire::ASKS` を読む）。
+    pub fn asks(&self) -> bool {
+        self.asks
     }
 
     /// 自分の番号で書いた要求を、相手の番号に書き換える。相手にない要求なら、その名前を返す。

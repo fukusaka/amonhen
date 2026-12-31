@@ -534,6 +534,8 @@ impl Guard {
             | Op::SparseCheckout(_)
             | Op::Maintenance(_)
             | Op::SetMachineGit(_)
+            | Op::RepositoryPrograms
+            | Op::AllowRepositoryPrograms(_)
             | Op::SaveExcludesFile(_)
             | Op::ExcludesFile
             | Op::ProcessEnvironment
