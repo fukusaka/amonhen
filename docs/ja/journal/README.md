@@ -9,6 +9,7 @@
 - [グラフの魚眼のレーン](2026-10-15-fisheye-lanes.md)（2026-10-15）
 - [読み取りは gix、書き込みは git](2026-10-15-gix-reads-git-writes.md)（2026-10-15）
 - [共有の daemon は XPC ではなく Unix ドメインソケット](2026-10-16-daemon-unix-socket.md)（2026-10-16）
+- [VSCode 拡張は共有の daemon に直接つなぐ](2026-10-17-vscode-front-api.md)（2026-10-17）
 - [Windows のアプリは Rust からの WinUI 3](2026-11-16-windows-winui3.md)（2026-11-16）
 - [絵を描く機能はエンジンに入れない](2026-11-25-drawing-helper.md)（2026-11-25）
 

@@ -9,6 +9,7 @@ Why things are the way they are: what was chosen, what was turned down, what was
 - [Fisheye lanes in the graph](2026-10-15-fisheye-lanes.md) (2026-10-15)
 - [gix for reading, git for writing](2026-10-15-gix-reads-git-writes.md) (2026-10-15)
 - [Unix domain sockets for the shared daemon, not XPC](2026-10-16-daemon-unix-socket.md) (2026-10-16)
+- [The VSCode extension talks to the shared daemon directly](2026-10-17-vscode-front-api.md) (2026-10-17)
 - [WinUI 3 from Rust for the Windows app](2026-11-16-windows-winui3.md) (2026-11-16)
 - [Drawing kept out of the engine](2026-11-25-drawing-helper.md) (2026-11-25)
 
