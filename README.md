@@ -51,6 +51,7 @@ extension, development builds and install scripts, see [Installation](docs/insta
 - [Icons](docs/icons.md): the icons every front end shares, and how they were decided
 - [Design](docs/design.md), and how [the VSCode extension](docs/vscode.md) and
   [the engine's protocol](docs/front.md) are built
+- [Measurements](docs/measurements.md): what was measured, and what it led to
 - [Development](docs/development.md), [a Windows machine](docs/windows.md) and [making a release](docs/release.md)
 - [Changelog](CHANGELOG.md)
 

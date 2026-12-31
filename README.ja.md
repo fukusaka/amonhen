@@ -51,6 +51,7 @@ Linux（x86_64・arm64。Ubuntu 24.04・Debian 13・Fedora 40 以降）では、
 - [FE ごとの機能](docs/ja/frontends.md): macOS のアプリ・GTK4 のアプリ・VSCode 拡張・CLI のそれぞれにあるもの
 - [アイコン](docs/ja/icons.md): どの FE も同じに描くアイコンと、それをどう決めたか
 - [設計](docs/ja/design.md)と、[VSCode 拡張](docs/ja/vscode.md)・[エンジンのやりとりの決まり](docs/ja/front.md)の作り
+- [計測の記録](docs/ja/measurements.md): 何を測り、何を決めたか
 - [開発](docs/ja/development.md)、[Windows の実機](docs/ja/windows.md)と[リリースの出し方](docs/ja/release.md)
 - [変更履歴](CHANGELOG.md)（英語）
 
