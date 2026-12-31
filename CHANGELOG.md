@@ -1879,6 +1879,8 @@ First release.
 
 #### Fixed
 
+- All Files in Working Copy has the Unstaged, Staged and All switch, so a file whose changes can't be shown in one diff
+  is no longer a dead end.
 - A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with
   Options….
 - Branch to Follow… says what an empty field means: the remote's default branch.
