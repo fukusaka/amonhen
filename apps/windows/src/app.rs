@@ -1866,8 +1866,10 @@ enum Message {
     RepoDetectedBase(Option<String>),
     /// Repository Settings のリポジトリの形を読んだ（`repositoryForm` の info）。
     RepoFormLoaded(Value),
-    /// rerere が覚えた解決（`rr-cache`）があるか。
-    RepoRerereCache(bool),
+    /// Repository Settings の git の版を読んだ（`gitVersion` の info）。
+    RepoGitVersion(Value),
+    /// Settings > Git の git の版を読んだ（`gitVersion` の info）。
+    SettingsGitVersion(u64, Value),
     /// Repository Settings のフック・LFS を読んだ（`hooksAndLfs` の info）。
     RepoHooksLoaded(Value),
     /// Repository Settings で見るフックの中身を読んだ（名前と中身）。
@@ -8283,9 +8285,18 @@ impl Root {
                     state.form = Some(info);
                 }
             }
-            Message::RepoRerereCache(on) => {
+            Message::RepoGitVersion(info) => {
                 if let Some(state) = self.repo_settings.as_mut() {
-                    state.rerere_cache = on;
+                    state.rerere_cache = info["rerereCache"].as_bool() == Some(true);
+                    state.set_git_version(&info);
+                }
+            }
+            Message::SettingsGitVersion(epoch, info) => {
+                if let Some(state) = self.settings.as_mut().filter(|s| s.git_epoch == epoch) {
+                    state
+                        .global
+                        .get_or_insert_with(crate::reposettings::State::new)
+                        .set_git_version(&info);
                 }
             }
             Message::HookEnabled(name, on) => {
@@ -18459,7 +18470,7 @@ impl Root {
             context.spawn_background(move |_| {
                 let reply: Value = serde_json::from_str(&repo.run_json(r#"{"op":"gitVersion"}"#))
                     .unwrap_or_default();
-                Message::RepoRerereCache(reply["info"]["rerereCache"].as_bool() == Some(true))
+                Message::RepoGitVersion(reply["info"].clone())
             });
         }
         // フックと LFS も。
@@ -25256,6 +25267,13 @@ fn load_programs(repo: Arc<Repository>, epoch: u64, context: &ComponentContext<R
 fn load_git_settings(repo: Arc<Repository>, epoch: u64, context: &ComponentContext<Root>) {
     load_signing_keys(repo.clone(), Some(epoch), context);
     load_programs(repo.clone(), epoch, context);
+    // git の版（古い git で書けない値を選べなくする）。
+    let r = repo.clone();
+    context.spawn_background(move |_| {
+        let reply: Value =
+            serde_json::from_str(&r.run_json(r#"{"op":"gitVersion"}"#)).unwrap_or_default();
+        Message::SettingsGitVersion(epoch, reply["info"].clone())
+    });
     // `--global` の段の値（いくつもあれば最後のもの。git と同じ）。
     context.spawn_background(move |_| {
         let reply: Value =

@@ -67,6 +67,11 @@ pub struct State {
     pub editor: String,
     /// rerere が覚えた解決（`rr-cache`）がある（Forget All Recorded Resolutions… を出す）。
     pub rerere_cache: bool,
+    /// この設定を扱う git の版（読めなければ None）。
+    pub git_version: Option<String>,
+    /// `branch.autoSetupMerge` に `inherit`（git 2.35 から）・`simple`（git 2.37 から）を書けるか。
+    pub auto_setup_merge_inherit: bool,
+    pub auto_setup_merge_simple: bool,
     /// コアが集めた署名の鍵（形式ごと。`SIGNING_FORMATS` の順）。
     pub signing_keys: Vec<(&'static str, Vec<SigningKey>)>,
     /// 鍵の「その他…」で打っている値（出していなければ None）。
@@ -114,10 +119,45 @@ pub fn signing_keys_of(info: &Value) -> Vec<SigningKey> {
         .collect()
 }
 
+/// `branch.autoSetupMerge` の値（選ぶ欄の順。言葉にせず git の値のまま出す）。
+pub const AUTO_SETUP_MERGE: [&str; 5] = ["true", "simple", "false", "inherit", "always"];
+
 /// 鍵の選ぶ欄で「その他…」を表す値。
 const OTHER_KEY: &str = "\u{0}other";
 
 impl State {
+    /// `gitVersion` の info から、git の版と書ける値を読む（読めなければ書けるとみなす）。
+    pub fn set_git_version(&mut self, info: &Value) {
+        self.git_version = info["version"].as_str().map(str::to_owned);
+        self.auto_setup_merge_inherit = info["autoSetupMergeInherit"].as_bool().unwrap_or(true);
+        self.auto_setup_merge_simple = info["autoSetupMergeSimple"].as_bool().unwrap_or(true);
+    }
+
+    /// `branch.autoSetupMerge` の選べない値（`AUTO_SETUP_MERGE` の位置）と、その理由。
+    pub fn auto_setup_merge_unavailable(&self) -> Vec<(usize, String)> {
+        let version = self.git_version.as_deref().unwrap_or("?");
+        let mut off = Vec::new();
+        if !self.auto_setup_merge_simple {
+            off.push((
+                1,
+                tr!(
+                    "simple needs git 2.37 or later; this git is {version}.",
+                    version = version
+                ),
+            ));
+        }
+        if !self.auto_setup_merge_inherit {
+            off.push((
+                3,
+                tr!(
+                    "inherit needs git 2.35 or later; this git is {version}.",
+                    version = version
+                ),
+            ));
+        }
+        off
+    }
+
     pub fn new() -> Self {
         Self {
             entries: None,
@@ -143,6 +183,9 @@ impl State {
             template_saved: String::new(),
             template_path: String::new(),
             rerere_cache: false,
+            git_version: None,
+            auto_setup_merge_inherit: true,
+            auto_setup_merge_simple: true,
             signing_keys: Vec::new(),
             signing_other: None,
             file_epoch: 0,
@@ -657,6 +700,7 @@ const BASIC_KEYS: &[&str] = &[
     "gpg.ssh.allowedSignersFile",
     "commit.template",
     "amonhen.defaultBranch",
+    "branch.autoSetupMerge",
     "pull.rebase",
     "pull.ff",
     "fetch.prune",
@@ -995,6 +1039,7 @@ pub fn choice_views(
                       help: String,
                       keys: &[&str],
                       labels: Vec<String>,
+                      disabled: Vec<usize>,
                       selected: usize| {
         let source = keys
             .iter()
@@ -1045,7 +1090,7 @@ pub fn choice_views(
                 .spacing(8.0)
                 .children((
                     ComboBox::new()
-                        .items_source(labels)
+                        .items_source_with_disabled(labels, &disabled)
                         .selected_index(selected)
                         .on_selection_changed(choice(id)),
                     revert,
@@ -1069,19 +1114,51 @@ pub fn choice_views(
         ))
     };
     let pull = ["merge", "rebase", "ffOnly"];
-    let mut operations = vec![(
-        "pull".to_owned(),
-        choice_row(
-            "pull",
-            tr!("When pulling, how are the changes brought in?"),
-            String::new(),
-            &["pull.ff", "pull.rebase"],
-            vec![tr!("Merge"), tr!("Rebase"), tr!("Fast-forward")],
-            pull.iter()
-                .position(|m| *m == pull_method(state))
-                .unwrap_or(0),
+    // 先頭は Branch（ブランチを作るときに git が付ける上流）。古い git で書けない値は灰色にする。
+    let off = state.auto_setup_merge_unavailable();
+    let current = state
+        .effective("branch.autoSetupMerge")
+        .map_or_else(|| "true".to_owned(), |(v, _)| v.to_lowercase());
+    let mut operations = vec![
+        (
+            // 選べない値が変わったら作り直す（ComboBox の項目は後から差し替えない）。
+            format!(
+                "branch.autoSetupMerge:{:?}",
+                off.iter().map(|(i, _)| *i).collect::<Vec<_>>()
+            ),
+            choice_row(
+                "branch.autoSetupMerge",
+                tr!("Upstream of a branch made from another branch"),
+                std::iter::once(tr!(
+                    "Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."
+                ))
+                .chain(off.iter().map(|(_, r)| r.clone()))
+                .collect::<Vec<_>>()
+                .join(" "),
+                &["branch.autoSetupMerge"],
+                AUTO_SETUP_MERGE.iter().map(|v| (*v).to_owned()).collect(),
+                off.iter().map(|(i, _)| *i).collect(),
+                AUTO_SETUP_MERGE
+                    .iter()
+                    .position(|v| *v == current)
+                    .unwrap_or(0),
+            ),
         ),
-    )];
+        (
+            "pull".to_owned(),
+            choice_row(
+                "pull",
+                tr!("When pulling, how are the changes brought in?"),
+                String::new(),
+                &["pull.ff", "pull.rebase"],
+                vec![tr!("Merge"), tr!("Rebase"), tr!("Fast-forward")],
+                Vec::new(),
+                pull.iter()
+                    .position(|m| *m == pull_method(state))
+                    .unwrap_or(0),
+            ),
+        ),
+    ];
     let row_of = |(id, title, help, key, options, default): OperationRow| {
         let value = state
             .effective(key)
@@ -1100,6 +1177,7 @@ pub fn choice_views(
                 help,
                 &[key],
                 options.into_iter().map(|(_, l)| l).collect(),
+                Vec::new(),
                 selected,
             ),
         )
@@ -1146,6 +1224,7 @@ pub fn choice_views(
                         }
                     })
                     .collect(),
+                Vec::new(),
                 signing
                     .iter()
                     .position(|v| *v == state.signing_value())
@@ -1161,6 +1240,7 @@ pub fn choice_views(
                 mismatch,
                 &["user.signingkey"],
                 key_options.iter().map(|(_, l)| l.clone()).collect(),
+                Vec::new(),
                 key_options.iter().position(|(v, _)| *v == key).unwrap_or(0),
             ),
         ),
@@ -1184,6 +1264,7 @@ pub fn choice_views(
                 help,
                 &[id],
                 labels,
+                Vec::new(),
                 usize::from(!current.is_empty()),
             ),
         );
@@ -1358,6 +1439,17 @@ pub fn choice_commands(state: &State, id: &str, index: usize, scope: &str) -> Op
         // 「なし」はこの段の上書きを消す（上の段にあればそれが効く）。今のファイルはそのまま。
         let has = state.at(scope, id).is_some();
         return (index == 0 && has).then(|| vec![config_set(id, None, scope)]);
+    }
+    if id == "branch.autoSetupMerge" {
+        let value = AUTO_SETUP_MERGE.get(index).copied()?;
+        let now = state
+            .effective(id)
+            .map_or_else(|| "true".to_owned(), |(v, _)| v.to_lowercase());
+        let off = state.auto_setup_merge_unavailable();
+        if value == now || off.iter().any(|(i, _)| *i == index) {
+            return None;
+        }
+        return Some(vec![config_set(id, Some(value), scope)]);
     }
     if id == "pull" {
         let method = ["merge", "rebase", "ffOnly"][index.min(2)];
