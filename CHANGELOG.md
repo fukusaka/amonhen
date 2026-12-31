@@ -25,6 +25,8 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- macOS: A Markdown, SVG or VectorDrawable file in History's Changes switched to Diff keeps its Diff and Preview switch
+  above the diff, and its header menu has Show Preview, so it can go back to the preview.
 - All Files in Working Copy has the Unstaged, Staged and All switch on macOS, GTK4 and Windows, so a file whose changes
   can't be shown in one diff is no longer a dead end. On macOS, lines and hunks can be staged there from the bar and
   the right-click menu too.
