@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.5.1] - 2026-12-31
+
+Programs a repository's hooks and settings make git run are now held until you allow them, in the CLI and on macOS.
+Engines of another version are reused on SSH hosts and paired Macs, so an update no longer resends them, and apps of
+different versions share one daemon. Branch tracking in the sidebar and History, and several previews, are fixed.
 
 #### Added
 
