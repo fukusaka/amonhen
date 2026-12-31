@@ -2,7 +2,7 @@
 
 [日本語](ja/measurements.md)
 
-What was measured, under which conditions, and what the numbers led to. The targets and how to measure are in [design.md](design.md#speed-targets-and-measurement). The terminal front end has [a log of its own](tui.md#measurement-log).
+What was measured, under which conditions, and what the numbers led to. The targets and how to measure are in [design.md](design.md#speed-targets-and-measurement). The terminal front end has [a log of its own](tui-measurements.md).
 
 Taken by hand, on release builds and an Apple Silicon Mac unless a section says otherwise. CI doesn't run them.
 

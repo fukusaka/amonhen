@@ -4,15 +4,16 @@
 
 A front end that runs in a terminal: `amonhen tui`. It is for the places the apps don't reach (an SSH session, a machine without a desktop, a terminal pane beside an editor) and it keeps the same aim as the apps: nothing on screen waits for git.
 
-Status: stages T1 and T2 are built (History, the selected commit's details and diff, scrolling, `--snapshot`, `--measure-scroll`), and T3 (the Working Copy list and diff, staging by file, hunk and line, discard, the message field, commit and amend, change notifications) and T4 (the sidebar with Branches, Remotes and Tags and its filter, History search, ancestor emphasis, the key help and the command list) and the everyday operations of T5 (fetch, pull, push, checkout, new branch, merge, rebase, stash, undo, and continuing or aborting what stopped) and part of T6 (resolving conflicts by side, Stashes). The rest is design.
+Status: what is built and what is left is in [Implementation order](#implementation-order).
 
 ## Overview
 
-- Rust, with ratatui (the cell buffer and diffing of frames; `ratatui-core` and `ratatui-crossterm` only, since every screen is drawn by hand and the widgets crate isn't needed) and crossterm (input, colors, the alternate screen; Unix and Windows).
-- Part of the engine: `amonhen tui [<path> | ssh://host/path | daemon:<path>]`. No second executable, so a host that has the engine has the TUI.
-- It reaches the core only through the front API (`amonhen-front`, [front.md](front.md)), as the CLI does: in-process for a local path, the shared daemon for `daemon:` and `ssh://`. When the connection to the daemon is lost, the bottom line says so and keeps saying it, as the apps' bar does, and `R` opens the same location again (the apps' Reconnect) while `q` quits. History uses the same persistent cache as the apps.
-- Keyboard first. The mouse is an addition (wheel, click to select, drag the dividers: the sidebar's right edge and, side by side, the main view's, kept per repository in `amonhen/tui.json`).
-- Screens, names and wording follow [ux.md](ux.md). Where a terminal can't do what the apps do, the TUI has its own form, and [frontends.md](frontends.md) gets a TUI column that says so.
+- **Rust, with ratatui and crossterm.** ratatui gives the cell buffer, and crossterm the input, colors and alternate screen on Unix and Windows. Only `ratatui-core` and `ratatui-crossterm` are used, as every screen is drawn by hand.
+- **Part of the engine**: `amonhen tui [<path> | ssh://host/path | daemon:<path>]`. A host that has the engine has the TUI.
+- **It reaches the core only through the front API** (`amonhen-front`, [front.md](front.md)), as the CLI does. A local path is in-process, and `daemon:` and `ssh://` go through the shared daemon. History uses the same persistent cache as the apps.
+- **When the daemon's connection is lost**, the bottom line says so and keeps saying it. `R` opens the same location again, as the apps' Reconnect does, and `q` quits.
+- **Keyboard first.** The mouse is an addition: the wheel, clicking to select, and dragging the dividers. Their widths are kept per repository in `amonhen/tui.json`.
+- **Screens, names and wording follow [ux.md](ux.md).** Where a terminal can't do what the apps do, the TUI has its own form, and the TUI column of [frontends.md](frontends.md) says so.
 
 Not planned:
 
@@ -27,7 +28,7 @@ Not planned:
 | The TUI | `crates/tui` (`amonhen-tui`, a library) | Takes an `Arc<dyn Front>`; knows nothing about how the repository was opened. Depends on `amonhen-front`, `amonhen-layout`, `amonhen-model`, `amonhen-projection`, ratatui and crossterm (`amonhen-commands` from T4) |
 | The entry | `crates/cli`, the `tui` subcommand | Opens the repository as every other subcommand does (`open_repository`) and hands the front to `amonhen_tui::run` |
 | The switch | The `tui` feature of `amonhen-cli`, on by default | Cross-target checks that build with `--no-default-features` leave it out, like `syntax` |
-| The graph in cells | `amonhen-projection::terminal` | The lane-to-column packing and the box-drawing grid now in `crates/cli/src/graph.rs` move here, so `amonhen log` and the TUI draw the same graph. The CLI keeps turning the grid into ANSI text; the TUI writes it into ratatui's buffer |
+| The graph in cells | `amonhen-projection::terminal` | The lane-to-column packing and the box-drawing grid, so `amonhen log` and the TUI draw the same graph. The CLI keeps turning the grid into ANSI text; the TUI writes it into ratatui's buffer |
 
 The core gets no terminal code, and `amonhen-front` gets no new commands for the first stages (what the TUI needs is already there for the VSCode extension and the CLI).
 
@@ -40,35 +41,55 @@ The core gets no terminal code, and `amonhen-front` gets no new commands for the
                                              └─▶ workers: front.call (blocking), cancelled when stale
 ```
 
-- One main thread owns the state and the terminal. It blocks on one channel and wakes for input, a reply from a worker, a change notification, or a timer (only while something animates or a search reports progress). No frame is drawn when nothing changed.
-- `Front::call` blocks, so every call runs on a worker thread and its reply comes back through the channel. Each kind of request (History rows, a diff, status, a search) carries a generation; a reply older than the current one is dropped, and a running search is cancelled through `call_until`.
-- The state is plain data (which view, the selection, the scroll position, the caches below). Drawing is a function of the state, as ratatui expects. There is no retained widget tree.
-- A frame is written inside a synchronized update (`CSI ? 2026`), so a terminal that supports it shows the frame whole. Only the cells that changed are sent.
-- The frame output is our own (`canvas`), over `ratatui-core`'s cell buffers and ratatui's crossterm backend, in place of ratatui's `Terminal`, which clears, rebuilds and compares every cell on every frame. An event marks what it changed: everything, or one pane (the sidebar, the main view, or the details and diff) when it can only have changed that pane, which is the wheel over a pane, moving the selection in History, scrolling the details, moving the selected line in the Working Copy diff or panning it, and the replies that fill History rows, ancestors, a commit and syntax colors. Only the marked panes are cleared, rebuilt and compared; the top and bottom lines are redrawn with any of them, and the key help, which lies over the panes, redraws everything. Anything not listed marks everything, so a pane is never left stale by an event nobody classified. A pane that scrolled is scrolled in the terminal with a scrolling region, so only the lines that came into view are sent: always when it has the full width, and beside other panes when the terminal has left and right margins.
+- **One main thread** owns the state and the terminal. It blocks on one channel, and wakes for input, a worker's reply, a change notification, or a timer. The timer runs only while something animates or a search reports progress. No frame is drawn when nothing changed.
+- **`Front::call` blocks**, so every call runs on a worker thread, and its reply comes back through the channel. Each kind of request has a generation, and a reply older than the current one is dropped. A running search is cancelled through `call_until`.
+- **The state is plain data**: the view, the selection, the scroll position, and the caches below. Drawing is a function of it, as ratatui expects. There is no retained widget tree.
+
+### Drawing a frame
+
+- **A frame is written inside a synchronized update** (`CSI ? 2026`), so a terminal that supports it shows the frame whole. Only the cells that changed are sent.
+- **The frame output is our own** (`canvas`), over ratatui's buffers and crossterm backend. ratatui's `Terminal` clears, rebuilds and compares every cell on every frame.
+- **An event marks what it changed**: everything, or one pane (the sidebar, the main view, or the details and diff). Only the marked panes are rebuilt and compared. These mark one pane:
+  - The wheel over a pane, and moving the selection in History.
+  - Scrolling the details, and moving or panning in the Working Copy diff.
+  - Replies that fill History rows, ancestors, a commit or syntax colors.
+- **Anything else marks everything**, so no pane is left stale by an event nobody classified. The top and bottom lines are redrawn with any pane, and the key help, which lies over the panes, redraws everything.
+- **A pane that scrolled is scrolled in the terminal** with a scrolling region, so only the lines that came into view are sent. With other panes beside it, the terminal must have left and right margins.
 
 ### History
 
-- `history` gives a numbered History and its row count; the number stays valid while the user scrolls, even if a refresh arrives.
-- Rows are fetched by range with `historyRows` (nodes, edges, IDs, times, subject and author). The TUI keeps a window of rows around the visible range (a few screens each way) and asks for the next window before the edge is reached, so a scroll step draws from memory. Rows not there yet (after a jump to the far end) stay blank until the reply arrives; one request is in flight at a time, and the next is decided when it returns.
-- One terminal line per commit, always. A row is found from a line by subtraction, and scrolling by a page never has to measure rows. Curves that `amonhen log` puts on a connector line between commits are drawn on a commit's own line: a curve leaving a commit turns on that commit's line, a curve arriving at a parent turns on the parent's line, and a curve straight to the next row turns on the parent's line for a first parent (a branch returning to where it forked) and on the child's for a merge. A line crossing other lanes shows as `┼`.
-- The graph column takes what it needs up to a share of the width (a third by default); lanes that only pass through are packed into one thin column, as `amonhen log` does.
-- Ref labels come from `refs`, joined to rows by commit ID. The selected commit's ancestors are emphasized with `historyLineage` (dimming the rest), as in the apps. `historyLineage` answers for the whole History (a bit per row: 185 KB on linux), where the apps compute only as far as they draw; one request is in flight at a time, and what this costs over SSH is not measured.
-- Several commits are selected as in the apps (⌘-click, ⇧-click): `m` marks or unmarks the selected commit, Shift-↑↓ marks it and the next one, and Ctrl- or Alt-click marks a clicked row (Shift-click, or Option-click in iTerm2, is left to the terminal for selecting text); Esc clears the marks. With two or more marked, the details show `commitDiff` of the marked rows, which the core reads as a range, a pair or scattered commits, under the counts, how the diff is taken and the marked commits; with two, `x` swaps the direction and `.` diffs from where they diverged. A reload of History marks the same commits again (`historyRowOf`).
-- On the marked commits, as in the apps' menu for a selection: `y` cherry-picks them oldest first and `v` reverts them newest first (one command, so a stop at conflicts goes on with Continue and Skip; the before-and-after drawing first), `E` opens edit mode from the oldest with the newer ones combined into it (only when they follow each other on the first-parent line), and Save as Patch in the command list saves them oldest first. `Y` copies the IDs, or the selected commit's, to the terminal's clipboard with OSC 52 (tmux needs `set-clipboard`); keys that work on one commit say to clear the marks first.
-- Search uses the History search syntax with `historySearch`, showing matches as they come (`historySearchPartial`). As built: `/` takes the query on the bottom line, the search runs on its own worker and is cancelled when another starts or Esc clears it, matching rows get a colored subject, and the bottom line shows which match is selected and how many there are. Matches are shown only when the search ends (no partial results yet), and a reload of History searches again.
+- **Numbered.** `history` gives a numbered History and its row count. The number stays valid while the user scrolls, even if a refresh arrives.
+- **Rows are fetched by range** (`historyRows`).
+  - The TUI keeps a few screens of rows each way, and asks for more before the edge is reached, so a scroll step draws from memory.
+  - Rows not there yet, after a jump to the far end, stay blank. One request is in flight at a time.
+- **One terminal line per commit, always.** A row is found by subtraction, and scrolling never has to measure rows.
+- **Curves are on a commit's own line**, where `amonhen log` has a connector line between commits.
+  - A curve leaving a commit turns on that commit's line, and one arriving at a parent on the parent's.
+  - One straight to the next row turns on the parent's line for a first parent, and on the child's for a merge.
+  - A line crossing other lanes shows as `┼`.
+- **The graph column** takes what it needs, up to a third of the width by default. Lanes that only pass through are packed into one thin column, as in `amonhen log`.
+- **Ref labels** come from `refs`, joined to rows by commit ID.
+- **The selected commit's ancestors** are emphasized with `historyLineage`, dimming the rest. It answers for the whole History, a bit per row (185 KB on linux), where the apps compute only as far as they draw. One request is in flight at a time. The cost over SSH is not measured.
+- **Search** uses the History search syntax with `historySearch`, on a worker of its own. Matches show as they come (`historySearchPartial`), and a reload of History searches again.
 
 ### Diffs
 
-- `commitDiff` and `workingDiff` return line records and a text table; the TUI keeps the reply and draws the visible lines from it without building a string per line.
-- Changed words use the `highlights` section. Syntax colors are asked for after the diff is shown (`diffSyntax`) and painted when they arrive. Positions in both are UTF-16 units within the line, as the window gives them to every front end.
-- The details load on their own worker, apart from History's rows, so a large commit's diff doesn't hold up scrolling. One request is in flight; when it returns and the selection has moved on, the reply is dropped and the selected commit is asked for.
-- Long lines are cut at the pane's edge and the diff pans sideways (`h` `l`; at the left edge `h` goes back to the list); tabs advance to multiples of 8, as `git diff` shows them in a terminal.
-- Colors follow the terminal, not the theme chosen in the apps (that theme is the apps' setting, not the core's, and a terminal already has a palette its user picked). Syntax kinds and the `+` `-` signs use the terminal's 16 colors. The backgrounds of added and removed lines and of changed words are fixed 256-color tints, a dark set or a light set chosen from `COLORFGBG` (dark when the terminal doesn't say).
-- Unified view only at first. Side by side needs about 160 columns and comes later.
+- **`commitDiff` and `workingDiff`** return line records and a text table. The TUI keeps the reply and draws the visible lines from it, without building a string per line.
+- **Changed words** use the `highlights` section. **Syntax colors** are asked for after the diff is shown (`diffSyntax`), and painted when they arrive. Positions in both are UTF-16 units within the line.
+- **The details load on their own worker**, so a large commit doesn't hold up scrolling. One request is in flight. If the selection has moved on when it returns, it is dropped and the selected commit is asked for.
+- **Long lines** are cut at the pane's edge, and the diff pans sideways or wraps. Tabs advance to multiples of 8, as `git diff` shows them.
+- **Colors follow the terminal**, not the theme chosen in the apps, which is the apps' own setting. A terminal already has a palette its user picked.
+  - Syntax kinds and the `+` `-` signs use its 16 colors.
+  - Added and removed lines and changed words have fixed 256-color tints, a dark or a light set chosen from `COLORFGBG` (dark when the terminal doesn't say).
+- **Unified view only.** Side by side needs about 160 columns and comes later.
 
 ### Changes
 
-`front.subscribe` delivers the change bits (refs, index, working tree, config). Bits arriving close together are merged, then only what the bits name is reloaded (`status` for index and working tree; `refs` and `history` for refs). The History on screen keeps its number until the new one is ready, then the selection is carried over by commit ID (`historyRowOf`). A refs change reloads History in place and selects the same commit again (`historyRowOf`); the rows are still blank until they arrive. After the TUI's own staging it reloads the status without waiting for the notification.
+`front.subscribe` delivers what changed: refs, index, working tree or config.
+
+- **Bits arriving close together are merged**, and only what they name is reloaded: `status` for index and working tree, `refs` and `history` for refs.
+- **History is reloaded in place**, and the same commit is selected again (`historyRowOf`). Its rows are blank until they arrive.
+- **After the TUI's own staging**, it reloads the status without waiting for the notification.
 
 ## Screen
 
@@ -88,38 +109,131 @@ The core gets no terminal code, and `amonhen-front` gets no new commands for the
  Rebase 3/7 · 2 conflicts   c continue  s skip  a abort                    ? help  : commands
 ```
 
-- Three columns when the terminal is wide enough (about 140 columns and up): the sidebar, the main view, the details. Narrower, the details open in place of the main view (Enter or Space in History to go in, Esc to come back); narrower still (under about 80), the sidebar opens over the main view on demand. As built: the sidebar (26 columns) shows from 100 columns; the main view and the details sit side by side when 116 columns are left for them (about 142 in all), the main view taking two fifths (60 columns at least). Under 100 columns `0` opens the sidebar in place of the main view.
-- The sidebar has the same sections as the apps (Workspace rows that switch the main view, with the stashes as a group that Enter folds, then Tags, Branches, Remotes, Worktrees, Subtrees, Submodules), with the filter field.
-- The top line is the repository, the current branch with ahead and behind, and what is running. The bottom line is the state of a merge, rebase or cherry-pick with its actions, and otherwise hints for the focused pane.
-- Working Copy is the apps' single list with a check per file (`[x]` staged, `[-]` partly, `[ ]` not; Space stages or unstages) and, at the right, the lines added and removed since HEAD (`workingStats`, read in the background as the apps do); the row under the mouse pointer shows ↶ at its right edge, which discards that file's changes after asking, as the apps' button on hover does, the diff on the right with staging by hunk and by line (`stageRows`, `discardRows`), and the message field above the list, as in the apps.
-- Sheets (confirmations, Branch, Merge, Rebase, Push…) are boxes over the view with the same fields and wording as the apps. Destructive ones ask first and say whether Undo can bring it back.
+- **The columns depend on the width.**
+  - From about 142 columns: the sidebar, the main view and the details. The main view takes two fifths, 60 columns at least.
+  - From 100: the sidebar (26 columns) and the main view. The details open in place of the main view, with Enter or Space, and Esc comes back.
+  - Below 100: one at a time. `0` opens the sidebar.
+- **The sidebar** has the apps' sections and the filter field. The Workspace rows switch the main view, with the stashes as a group that Enter folds. Then come Tags, Branches, Remotes, Worktrees, Subtrees and Submodules.
+- **The top line** is the repository, the current branch with ahead and behind, and what is running. [shallow] or [partial] after the branch marks such a clone. Without the sidebar, it lists the main views with their keys and the number of changed files.
+- **The bottom line** is a merge, rebase or cherry-pick in progress with its actions, and otherwise hints for the focused pane.
+- **Working Copy** is the apps' single list, with the message field above it and the diff on the right.
+  - A check per file: `[x]` staged, `[-]` partly, `[ ]` not. At the right, the lines added and removed since HEAD, read in the background (`workingStats`).
+  - The row under the mouse pointer shows ↶ at its right edge, which discards that file's changes after asking.
+  - In a sparse checkout, a note above it says how many folders are checked out.
+- **Sheets** (confirmations, Branch, Merge, Rebase, Push…) are boxes over the view, with the apps' fields and wording. Destructive ones ask first, and say whether Undo can bring it back.
 
 ## Keys
 
-- Moving: arrows and `j` `k`, `g` `G`, PageUp and PageDown, `Ctrl-d` `Ctrl-u`; `Tab` and `Shift-Tab` between panes; `1`…`5` for the Workspace rows.
-- Alt-z (or Wrap Long Lines in the command list) wraps the long lines of every diff (the details, the Working Copy diff and All Files' contents), the rest of a line continuing below with the line numbers left blank, as the apps' Wrap Long Lines does; for this run of the TUI.
-- In the details of a repository on an SSH host, `S` switches where commit signatures are checked, with this machine's keys (the default, as in the apps) or the host's, as the apps' SSH Hosts choice does; the signature line says which, and the choice is kept in `amonhen/tui.json`.
-- Passwords and passphrases: on Unix the bottom line asks for them (askpass); on Windows the TUI leaves them to git's credential helpers, ssh-agent and pinentry, and when git or ssh stops for lack of an answer, the failure says so.
-- In the details: the header of the file in view sticks at the top of the diff, `o` (or a click on a header) folds the file in view and opens it again (generated files, such as lock files or what `linguist-generated` marks, and files with over 1,000 changed lines are folded at first, as in the apps), `[` `]` to the previous and next file, `t` the changed files as a tree or a list (a click folds a folder or goes to a file's diff, `z` folds the top folders and opens them again), `w` the whitespace the diff ignores (at line ends, its amount, all, then none again), `+` widens the context of the file in view by 20 lines and `F` shows the whole file (again to go back), `h` `l` (and the left and right arrows) to pan the diff, Esc back to History.
-- In the Working Copy diff a line is selected (`j` `k`; `[` `]` to the hunk headers): Space stages or unstages it, `d` discards it; on a hunk header both act on the whole hunk. In the list, `d` discards the file's changes, and `+` stages every file with unstaged changes except the conflicted ones (the apps' Stage All). Discarding asks first on the bottom line (`y` to go on, any other key to cancel) and says that Undo brings the change back; this stands in for the sheets until T5.
-- The message field sits above the Working Copy list, as in the apps; its heading shows the length of the summary line, yellow past 50, and what goes past the apps' guides (50 characters in the summary, 72 in a body line) is yellow. `c` goes into it, Esc or Tab comes back, and while typing every plain key is text. `Ctrl-s` commits (also from the list; Alt-Enter in the field too, where the terminal sends it), since a terminal can't tell Ctrl-Enter from Enter. `a` in the list turns amend on and off; turning it on fills an empty field with the last commit's message. `F` there lists the subjects of the current branch's recent commits, narrowed by what is typed, and Enter puts `fixup! <subject>` in the field (the apps' Fixup Commit For); Tab switches to `squash! <subject>`, which keeps the body already written (Squash Commit For). Subjects that are already `fixup!` or `squash!` aren't offered, so they don't stack. `R` lists the recent commits' messages the same way and Enter puts the chosen one in the field; in the field, Alt-↑ and Alt-↓ recall them one by one, newest first, and going back past the newest restores what was written (the apps' ⌥↑ / ⌥↓). `I` lists what the apps' Insert ▾ offers: a Conventional Commits type, which replaces the one at the start of the summary, Co-authored-by for the recent commits' authors and Signed-off-by with `user.name` and `user.email`; a trailer goes at the end of the body, after a blank line unless the line before is a trailer, and isn't added twice. What is written in the field is kept as a draft in `<git dir>/amonhen/commit-draft` when focus leaves the field and when the TUI ends, and comes back in the field the next time; a commit removes it. Being in the repository, it works the same on SSH hosts (the apps keep their drafts on their own). With no draft, an empty field starts with `commit.template` without its `#` lines: the repository's own template is read through the core, on SSH hosts too, and another file only for a repository on this machine; the apps' shared template library isn't used. The template becomes a draft only once something is written to it. `v` in the list cycles its form, as the apps' List / Tree / File Name do: paths, a folder tree (a folder row's check stands for what is under it, Space stages or unstages all of that, and Enter folds or opens it) and file names first with the folder dimmed after; the form lasts while the TUI runs. `/` narrows the list to the paths that contain every typed word, as it does in the sidebar. `i` on an untracked file asks whether to add its path (`p`) or its extension (`e`, `*.log`) to the `.gitignore` at the top of the working tree, as the apps' context menu does; a pattern already there isn't added again. A commit that can't be made says why on the bottom line (no message, nothing staged), as the apps' Commit button does in its tooltip. What the hooks write shows on the bottom line by its first line; when there is more, it says `! shows all`, and `!` shows all of it in a box, `j` `k` scrolling it (the apps' sheet of the hooks' output). A failure whose answer from git has more lines than the first, or whose git command is found in the Activity records, works the same way: the bottom line adds `! shows all`, and `!` shows the git command (`$ git …`) and the whole answer (the apps' Details).
-- `0` goes to the sidebar (also `h` or the left arrow from a list, and Tab goes round the panes); Enter or Space opens the selected row: a Workspace row switches the main view, a branch, remote branch or tag selects its commit in History. `1` and `2` switch to Changes and History from anywhere. When the sidebar is not showing, the top line lists the main views with their keys and the number of changed files.
-- In History, `@` goes to HEAD, `]` to the selected commit's parent (the first parent) and `[` to its nearest child, as the apps' Go to HEAD, Go to Parent and Go to Child; `]` moves down and `[` up, as in the details. The top line marks a shallow or partial clone ([shallow], [partial]) after the branch, and a sparse checkout puts a note above the Working Copy list (how many folders are checked out, as the apps say it). `W` in the Working Copy picks the folders to check out (git 2.25): the current ones are filled in, Tab completes a folder from HEAD's tree, and an empty line checks out all of them again, after asking. In a shallow clone, a line below History's last row says the older history isn't fetched, a boundary commit (its parents not fetched) has ┄ before its subject, and `+` fetches more: 100, 1,000 or 10,000 commits, up to a date (`d`, typed) or all of it (the apps' band); in a partial clone, `+` then `c` fetches all of its contents (git 2.36). `o` switches History between date order and topological order (a branch's commits kept together under its merge), kept per repository: what the apps keep in their own settings, the TUI keeps in the repository's `<common dir>/amonhen/tui.json` (the order, the row items, the pane widths and where signatures are checked; `tuiState`), read when it opens. `a` opens the selected commit's All Files over the screen, as the apps' All Files does: the tree at that commit on the left (folders read as they are opened with Enter, the files the commit changed marked), and the selected file's contents on the right, with the commit's changes marked when it changed the file (`treeFile`); Tab moves between them and Esc closes it. `I` shows or hides the row items, as the apps' Items do (`r` branches and tags, `a` author, `d` date, `i` the commit ID, `s` the signature mark; the commit ID is hidden at first), kept the same way. `z` folds merged branches (the apps' Fold Merged Branches: the trunk followed through first parents, with the number of commits a merge brought in before its subject), and `Z` on a merge opens or closes the side it brought in (with nothing folded, it folds just that merge); the folding is kept per repository in `<git dir>/amonhen/fold.json`, the same as the apps'.
-- `/` search (History, or the filter in the sidebar), `n` `N` next and previous match, and `&` shows only the matching commits in History and brings back all of them (the apps' Show Only Matching Commits; a new search narrows again, Esc shows all).
-- `:` opens the command list: every operation in the shared table (`amonhen-commands`) that the TUI has, filtered as you type, with its key beside it. `?` lists the keys of the focused pane.
-- Operations have single keys where the apps have toolbar buttons (`f` fetch, `p` pull, `P` push, `b` branch, `m` merge, `r` rebase, `s` stash, `u` undo) and go through a sheet when the apps do.
-- The command table's shortcuts are written for windowed apps (`Primary+Shift+B`) and mostly can't be typed in a terminal, so the table gets a column for the TUI's key, as it has one for GTK.
-- Not built yet: the kitty keyboard protocol is turned on when the terminal answers for it (for keys a plain terminal can't tell apart); nothing depends on it.
+`?` lists the keys of the focused pane. The choices kept per repository are in `<common dir>/amonhen/tui.json` (`tuiState`): the order, the row items, the panes' widths, and where signatures are checked. The apps keep these in their own settings.
+
+### Everywhere
+
+| Key | What it does |
+| --- | --- |
+| arrows, `j` `k`, `g` `G`, PageUp, PageDown, `Ctrl-d` `Ctrl-u` | Move |
+| `Tab`, `Shift-Tab` | Go round the panes |
+| `1`…`5` | The Workspace rows: `1` Changes, `2` History |
+| `0`, or `h` and ← from a list | The sidebar. Enter or Space opens a row: a branch or tag selects its commit in History |
+| `/`, then `n` `N` | Search in History, or filter in the sidebar and the Working Copy list. Next and previous match |
+| `:` | The command list: every shared operation the TUI has, filtered as you type, with its key |
+| `f` `p` `P` `b` `m` `r` `s` `u` | Fetch, pull, push, branch, merge, rebase, stash, undo |
+| `Alt-z` | Wrap the long lines of every diff, for this run |
+| `Ctrl-r` | Read the working copy, refs and History again (Refresh) |
+| `Ctrl-l` | Clear the terminal and write the screen again, for when something else wrote over it |
+| `!` | All of a hook's output or of a failure, with the git command, when the bottom line says `! shows all` |
+
+### History
+
+| Key | What it does |
+| --- | --- |
+| `@`, `]`, `[` | HEAD, the first parent, the nearest child |
+| `&` | Only the matching commits, then all of them again. Esc shows all too |
+| `o` | Date order or topological order, kept per repository |
+| `I`, then `r` `a` `d` `i` `s` | Show or hide a row's items: labels, author, date, commit ID (hidden at first), signature. Kept per repository |
+| `z` | Fold merged branches: only the first parents, with the number of commits each merge brought in |
+| `Z` | On a merge, open or close what it brought in |
+| `a` | All Files at the selected commit, over the screen |
+| `m`, Shift-↑↓, Ctrl- or Alt-click | Mark commits. Esc clears the marks |
+| `Y` | Copy the ID, or the marked ones, with OSC 52 (tmux needs `set-clipboard`) |
+| `+` | In a shallow clone, fetch more history. In a partial clone, `+` then `c` fetches all contents (git 2.36) |
+
+- **Folding** is kept in `<git dir>/amonhen/fold.json`, the same as the apps'.
+- **All Files** has the tree on the left, with folders read as they are opened and changed files marked. The file's contents are on the right, with the commit's changes marked (`treeFile`). Tab moves between them, and Esc closes it.
+- **A shallow clone** has a line below the last row that says older history isn't fetched, and ┄ before the subject of a boundary commit. `+` offers 100, 1,000 or 10,000 commits, a date (`d`), or all.
+- **With commits marked**, the details show their `commitDiff`, which the core reads as a range, a pair or scattered commits. Above it are the counts, how the diff is taken, and the marked commits.
+  - With two: `x` swaps the direction, and `.` diffs from where they diverged.
+  - `y` cherry-picks them oldest first, and `v` reverts them newest first, after the before-and-after drawing. Each is one command, so a stop at conflicts goes on with Continue and Skip.
+  - `E` opens edit mode with the newer ones combined into the oldest, when they follow each other on the first-parent line.
+  - Save as Patch in the command list saves them oldest first.
+  - Keys that work on one commit say to clear the marks first. A reload of History marks the same commits again.
+- **Shift-click** (Option-click in iTerm2) is left to the terminal, for selecting text.
+
+### The details
+
+| Key | What it does |
+| --- | --- |
+| `[` `]` | The previous and next file |
+| `o`, or a click on a header | Fold or open the file in view |
+| `t`, `z` | The changed files as a tree or a list. Fold or open the top folders |
+| `w` | The whitespace ignored: at line ends, its amount, all, none |
+| `+`, `F` | 20 more lines of context, or the whole file |
+| `h` `l`, ← → | Pan the diff |
+| `S` | On an SSH host, check signatures with this machine's keys (the default) or the host's. Kept per repository |
+| Esc | Back to History |
+
+The header of the file in view stays at the top. Generated files and those with over 1,000 changed lines are folded at first, as in the apps.
+
+### Working Copy
+
+In the list:
+
+| Key | What it does |
+| --- | --- |
+| Space | Stage or unstage the file, or everything under a folder |
+| `+` | Stage every file with unstaged changes, except conflicted ones |
+| `d` | Discard the file's changes |
+| `v` | Paths, a folder tree, or file names first |
+| `i`, then `p` or `e` | On an untracked file, add its path or its extension to the top `.gitignore` |
+| `W` | In a sparse checkout, choose the folders (git 2.25). Tab completes one, and an empty line checks out all |
+| `c` | Go into the message field |
+| `a` | Amend on and off. An empty field gets the last commit's message |
+| `F`, `R`, `I` | Fill the message (below) |
+
+In the diff, a line is selected. `[` `]` go to the hunk headers. Space stages or unstages the line and `d` discards it, and on a header both act on the whole hunk. Discarding asks first on the bottom line, where `y` goes on and any other key cancels, and says that Undo brings it back.
+
+### The commit message
+
+- **In the field**, every plain key is text. Esc or Tab comes back. `Ctrl-s` commits, from the list too, as a terminal can't tell Ctrl-Enter from Enter. Alt-Enter does too, where the terminal sends it.
+- **Its length** is in the heading. What goes past 50 characters in the summary or 72 in a body line is yellow.
+- **`F`** lists the current branch's recent subjects, and Enter puts `fixup! <subject>` in. Tab switches to `squash! <subject>`, which keeps the body. Subjects already `fixup!` or `squash!` aren't offered.
+- **`R`** lists recent commits' messages. In the field, Alt-↑ and Alt-↓ recall them one by one, and going back past the newest restores what was written.
+- **`I`** is the apps' Insert ▾:
+  - A Conventional Commits type, which replaces the one at the start.
+  - Co-authored-by for recent authors, and Signed-off-by. They go at the end of the body, never twice.
+- **A draft** is kept in `<git dir>/amonhen/commit-draft` when focus leaves the field and when the TUI ends. A commit removes it. Being in the repository, it works on SSH hosts too.
+- **With no draft**, the field starts with `commit.template`, without its `#` lines. The repository's own is read through the core, on SSH hosts too, and another file only on this machine. The apps' shared templates aren't used.
+- **A commit that can't be made** says why on the bottom line: no message, or nothing staged.
+
+### In the code
+
+- The command table's shortcuts are for windowed apps (`Primary+Shift+B`), and mostly can't be typed in a terminal. So it has a column for the TUI's keys, as it has one for GTK.
+- The kitty keyboard protocol isn't used yet. It will be turned on when the terminal answers for it, and nothing will depend on it.
 
 ## What a terminal makes different
 
-- Passwords and passphrases: git and ssh run without the terminal (the TUI owns it), so the TUI sets `AMONHEN_ASKPASS` to a small script that runs `amonhen tui --askpass`. That process connects to a socket the running TUI listens on (its path is written into the script, since the daemon passes on `AMONHEN_ASKPASS` but not other `AMONHEN_*` variables), the TUI asks in a sheet, and the answer goes back. This also works when the shared daemon runs git, because the daemon uses the front end's `AMONHEN_ASKPASS`.
-- The commit message: a multi-line field in the TUI for the usual case; `Ctrl-e` leaves the alternate screen, runs git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`) on the message and comes back.
-- The mouse: capturing it stops the terminal's own text selection (most terminals still select with Shift held; iTerm2 with Option, VSCode on macOS with Option only when
-`terminal.integrated.macOptionClickForcesSelection` is on, and Terminal.app turns the capture off with ⌘R). On by default, with a key to turn it off and a setting.
-- Conflicts: the TUI lists them, shows each file's conflicts (`conflict`) and offers the per-conflict and per-file choices the apps have (the core gives them as `resolveConflict` and `takeSide`); the three-pane editor is not planned. `e` opens the file in the editor.
-- The before and after drawings of the sheets (rebase, merge, reset) are drawn with the same graph cells, without animation. Later stage.
-- Suspend (`Ctrl-z`) and a resized terminal restore and redraw the screen. `Ctrl-l` clears the terminal and writes the whole screen again, without reloading anything, for when something else wrote over it. `Ctrl-r` reads the working copy, the refs and History again (the apps' Refresh), and Rebuild History in the command list discards the History cache and builds it again first. Verify Signatures Again in the command list forgets the signature results and verifies the visible ones again (after adding a key or changing its trust outside Amon Hen). A panic restores the terminal before printing.
+- **Passwords and passphrases.** git and ssh run without the terminal, as the TUI owns it.
+  - The TUI sets `AMONHEN_ASKPASS` to a small script that runs `amonhen tui --askpass`. That connects to the running TUI's socket, which asks on the bottom line and sends the answer back.
+  - The socket's path is in the script, as the daemon passes on `AMONHEN_ASKPASS` but no other `AMONHEN_*`. So it also works when the shared daemon runs git.
+  - On Windows this is left to git's credential helpers, ssh-agent and pinentry. When git or ssh stops for lack of an answer, the failure says so.
+- **The commit message in an editor.** `Ctrl-e` leaves the alternate screen, runs git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`) and comes back.
+- **The mouse.** Capturing it stops the terminal's own text selection. It is on by default, with a key and a setting to turn it off. To select text while it is on:
+  - Hold Shift in most terminals, and Option in iTerm2.
+  - VSCode on macOS uses Option, only when `terminal.integrated.macOptionClickForcesSelection` is on.
+  - Terminal.app turns the capture off with ⌘R.
+- **Conflicts.** The TUI lists them, shows each file's (`conflict`), and offers the apps' choices per conflict and per file (`resolveConflict`, `takeSide`). `e` opens the file in the editor. The three-pane editor is not planned.
+- **The before and after drawings** of the sheets use the same graph cells, without animation.
+- **Suspending** (`Ctrl-z`) and resizing restore and redraw the screen. A panic restores the terminal before printing.
+- **In the command list only**: Rebuild History discards the History cache and builds it again. Verify Signatures Again forgets the results, after adding a key or changing its trust elsewhere.
 
 ## Speed
 
@@ -132,151 +246,25 @@ The targets of [design.md](design.md) apply up to the point the TUI controls: th
 | Bytes per scroll step | Measured and kept from growing (it is what an SSH session carries) |
 | Launch to the first screen of History | A few ms more than `amonhen log` (same persistent cache) |
 
-- `amonhen tui --measure-scroll` scrolls History through the real event path with the output going to a counter, and prints the time and the bytes per frame (the apps' flag of the same name). `--measure-move` does the same pressing `j` (and `k` at the end) to move the selection, `--measure-diff` going into the selected commit's details and scrolling the diff with `j`, `--measure-changes` going into the selected file's diff in the Working Copy and moving the selected line, and `--measure-diff-pan` and `--measure-changes-pan` panning those two diffs sideways with `l`; `--keys` are pressed first, to select the commit.
-- `amonhen tui --snapshot <file>` draws through the same frame output as the real screen (a frame after each key, redrawing only what that key marked) and writes the last frame as text. It fails if that screen differs from one drawn whole, so every screen test also checks that no pane was left stale. It takes `--size <cols>x<rows>` and, to reach another screen first, `--keys <keys>` (one key per character; a newline is Enter, a tab is Tab, other control characters are Ctrl with the letter). Tests compare such frames; CI needs no terminal.
-- `--measure-scroll` also checks its last screen against one drawn whole, and prints how much CPU time the slowest frame used.
-- `cargo bench -p amonhen-tui --bench frames` takes the same steps without waiting between frames, on a repository of 5,000 commits with a 3,000-line diff at 200 × 60. Compare only runs made at the same time.
+How to measure:
 
-### Measurement log
+- **`amonhen tui --measure-scroll`** scrolls History through the real event path, with the output going to a counter. It prints the time and bytes per frame, and the CPU time of the slowest one, and checks its last screen against one drawn whole. `--keys` are pressed first, to select the commit. The others press keys the same way:
+  - `--measure-move` moves the selection with `j`.
+  - `--measure-diff` scrolls the selected commit's diff.
+  - `--measure-changes` moves through the selected file's diff in the Working Copy.
+  - `--measure-diff-pan` and `--measure-changes-pan` pan those two with `l`.
+- **`amonhen tui --snapshot <file>`** draws through the same frame output as the real screen, a frame after each key, and writes the last one as text.
+  - It fails if that screen differs from one drawn whole, so every screen test also checks that no pane was left stale. CI needs no terminal.
+  - `--size <cols>x<rows>` sets the size. `--keys <keys>` reaches another screen first: one key per character, where a newline is Enter, a tab is Tab, and other control characters are Ctrl with the letter.
+- **`cargo bench -p amonhen-tui --bench frames`** takes the same steps without waiting between frames, on a repository of 5,000 commits with a 3,000-line diff at 200 × 60.
+- **Compare only runs made at the same time.**
 
-T1, a release build on an Apple Silicon Mac, the linux repository (1,485,021 commits), `--measure-scroll` (600 frames, one wheel notch of 3 rows every 8.3 ms):
+What was measured is in [TUI measurements](tui-measurements.md). In short, at 200 × 60 on this repository:
 
-| Size | Frame time (median / 95% / max) | Bytes per frame (mean / max) | Frames with rows missing |
-| --- | --- | --- | --- |
-| 200 × 60 | 1.48 ms / 3.49 ms / 12.3 ms | 25,974 / 52,601 | 0 |
-| 120 × 40 | 0.81 ms / 2.18 ms / 13.2 ms | 12,828 / 23,813 | 0 |
-
-- Within 8.3 ms except for the slowest frames, but the 1 ms target at 200 × 60 is not met, and the slowest frames (12 to 13 ms) are over. Where the time goes has not been profiled.
-- A scroll step repaints almost every cell, because every row moves. Sending the terminal a scroll of the History region and only the rows that come into view would cut both the bytes and the time. ratatui's `Terminal` keeps the previous frame to itself, so this needs our own frame output over `ratatui-core`'s buffers (T1b).
-- `--snapshot` of the first screen takes 0.34 s on linux with the cache warm (the whole process, most of it opening the repository), not yet compared with `amonhen log`.
-
-T2, the same Mac, this repository (3,438 commits), with the details beside History at 200 × 60:
-
-| Size | Frame time (median / 95% / max) | Bytes per frame (mean / max) | Frames with rows missing |
-| --- | --- | --- | --- |
-| 200 × 60 | 1.62 ms / 2.93 ms / 19.3 ms | 5,786 / 8,743 | 0 |
-| 100 × 40 | 0.90 ms / 1.38 ms / 17.5 ms | 4,741 / 7,978 | 0 |
-
-- Not comparable with the T1 rows (a different repository, and at 200 × 60 History is now 80 columns wide). The slowest frames are still over 8.3 ms and still unprofiled. Scrolling the diff itself is not measured yet.
-
-Where the time goes (the same Mac, this repository, 200 × 60 with the sidebar, History and the details; `--measure-scroll` now prints the parts):
-
-- Building the cells takes a median of 1.1 to 1.2 ms and diffing and writing the frame 0.5 ms; handling the wheel event is a few µs. Of the build, History's 58 rows take about 0.6 ms (10 µs a row), the details 0.4 ms and the sidebar 0.16 ms, though only History changes on a scroll step. Packing the graph into columns is 6 to 8 µs of it.
-- Keeping the sidebar's and the details' cells from the last frame and copying them when nothing in them changed was tried: the build fell to about 0.8 ms and the whole frame from 1.6 to 1.5 ms. That is too little for a second copy of the state to keep in step, so it was not kept.
-- Within a History row, writing the labels, subject, author and date is nearly all of the time (about 0.45 ms a frame); building the graph line and its cells is under 0.05 ms. Writing ASCII strings straight into the cells instead of through `set_stringn` was tried and changed nothing measurable (1.5 to 1.8 ms a frame, the same spread as before), so it was not kept either. The measurement sleeps 8 ms between frames, so each frame starts with cold caches, as real scrolling does.
-- The slowest frames (8 to 24 ms) are not one part: in some runs the time is in the build, in others in the diff and write, with no worker reply handled in that frame. That looks like the thread being descheduled, but it is not confirmed.
-- So the 1 ms target still needs T1b: not rebuilding and not diffing what did not move.
-
-T1b, the same Mac, this repository (3,541 commits), `--measure-scroll` with the build before and the build after run in turn, five times each (the machine was not idle, and one build's medians spread by 20% from run to run, so only a difference seen in every pair counts):
-
-| Size | Before (median of a run) | After | Build / diff and write, before | After |
-| --- | --- | --- | --- | --- |
-| 200 × 60 (sidebar, History, details) | 1.45 to 1.74 ms | 0.85 to 1.00 ms | 0.93 to 1.08 / 0.43 to 0.57 ms | 0.56 to 0.63 / 0.30 to 0.35 ms |
-| 120 × 40 (sidebar, History) | 0.61 to 0.82 ms | 0.43 to 0.63 ms | 0.40 to 0.54 / 0.19 to 0.27 ms | 0.29 to 0.40 / 0.15 to 0.22 ms |
-| 80 × 60 (History alone) | 0.93 to 1.46 ms | 0.93 to 1.39 ms | 0.63 to 0.93 / 0.29 to 0.51 ms | 0.63 to 0.89 / 0.31 to 0.46 ms |
-
-- With the panes that did not move left alone, a scroll step at 200 × 60 costs what History alone costs: about 0.9 ms a frame in these runs, and 0.70 to 0.80 ms in runs taken while the machine was quieter (1.29 ms before, then). That is under the 1 ms target, but without room; the 95% frame is 1.7 to 1.9 ms (2.8 to 3.2 ms before).
-- Where History has the whole width nothing was skipped before either, and the time is the same. What is left is History itself: 58 rows rebuilt and compared on every step, since every row moves.
-- The bytes per step are the same (about 5,000 at 200 × 60), since they were already only the cells that changed.
-- The slowest frames are the thread being descheduled: a frame that took 6 to 33 ms used 1.0 to 1.2 ms of CPU time (`CLOCK_THREAD_CPUTIME_ID`), in three runs out of three. Nothing in the TUI is slow in those frames.
-- Terminal scroll regions were not built at this point (they are now, for a pane that has the full width: see the last table of this log). A region scrolls whole lines (`DECSTBM`), so it fits only when History has the full width; beside the sidebar or the details it needs left and right margins (`DECSLRM`), which many terminals lack. It would cut the bytes of a step (what an SSH session carries), not the time: the graph's columns are packed from the visible rows, so the rows that stay can change and are rebuilt and compared anyway.
-- Checked in a real terminal emulator: the TUI run in tmux at 200 × 60, with keys that move the History selection and scroll the details, ends on the same screen as `--snapshot` with the same keys.
-
-History's rows kept from the last frame, the same Mac and repository, the build before and the build after run in turn, five times each (the machine not idle, as above). `--measure-move` presses `j` where `--measure-scroll` turns the wheel:
-
-| Size | Scroll, before (median of a run) | After | Move, before | After |
-| --- | --- | --- | --- | --- |
-| 200 × 60 (sidebar, History, details) | 0.65 to 0.99 ms | 0.30 to 0.56 ms | 0.56 to 0.59 ms | 0.40 to 0.45 ms |
-| 80 × 60 (History alone) | 0.32 to 0.36 ms | 0.16 to 0.35 ms | 0.32 to 0.45 ms | 0.16 to 0.25 ms |
-| 120 × 40 (sidebar, History) | 0.29 to 0.84 ms | 0.24 to 0.60 ms | 0.52 to 0.67 ms | 0.34 to 0.61 ms |
-
-- A scroll step rebuilt every visible row, though all but the rows coming into view only moved. History keeps the cells to the right of the graph (labels, subject, author, date) of the rows it built, for twice the visible rows, and copies them while the width, the graph's width and the content stay the same. The graph, the selection and the ancestor dimming are drawn every frame, as they change from frame to frame. The check against a full redraw (`--snapshot`, the measurements) rebuilds every row, so a stale row fails it.
-- Building a frame fell in every pair (at 200 × 60 from 0.44 to 0.62 ms to 0.11 to 0.19 ms a scroll step). Diffing and writing did not, and at 120 × 40 it rose (0.10 to 0.31 ms to 0.14 to 0.40 ms), so part of what the build no longer pays shows up there; the whole frame was still faster in 29 of the 30 pairs and 3% slower in the other (at 120 × 40, scrolling).
-- What is left of a scroll step is mostly comparing the cells and writing them (0.2 to 0.3 ms at 200 × 60), and the bytes are the same.
-- Moving the selection with `j` costs about what a scroll step does. Redrawing only the two rows the selection touches was not built: the ancestor dimming arrives a moment later and changes rows all over the pane.
-- The numbers of this table are lower than the T1b table's for the same build because the machine was quieter; only the pairs compare.
-
-Scrolling a commit's diff a line at a time (`--measure-diff`, which goes into the details of the commit that `--keys` selected and presses `j`, `k` at the end), the same Mac and repository, a commit whose details are 943 lines, five runs each:
-
-| Size | Frame time (median of a run) | 95% | Build / diff and write | Bytes per frame (mean / max) |
-| --- | --- | --- | --- | --- |
-| 200 × 60 (the details beside the sidebar and History) | 0.44 to 0.74 ms | 1.6 to 2.0 ms | 0.26 to 0.38 / 0.18 to 0.36 ms | 9,997 / 12,226 |
-| 80 × 60 (the details alone) | 0.40 to 0.57 ms | 1.3 to 1.5 ms | 0.25 to 0.34 / 0.15 to 0.23 ms | 8,880 / 10,354 |
-| 120 × 40 (the details alone, beside the sidebar) | 0.22 to 0.40 ms | 0.6 to 1.5 ms | 0.13 to 0.22 / 0.09 to 0.18 ms | 6,186 / 7,784 |
-
-- Under the 1 ms target in the median at every size, with only the details pane rebuilt and compared. The slowest frames (2 to 36 ms) used 0.2 to 1.5 ms of CPU time, so they are the thread descheduled again.
-- A step sends about twice the bytes of a History step (10,000 against 5,000 at 200 × 60): every line of the diff moves and its colors go with it. This is where a scroll region saves the most, for an SSH session.
-
-Moving through the Working Copy diff (`--measure-changes`, which goes into the selected file's diff and presses `j`, `k` at the end; the diff scrolls once the selected line leaves the pane, which is all but the first screenful of steps), the same Mac, a copy of this repository with one file changed (a diff of 2,804 lines), the build before and the build after run in turn, five times each:
-
-| Size | Before (median of a run) | After | Bytes per frame (mean / max) |
-| --- | --- | --- | --- |
-| 200 × 60 (sidebar, the list, the diff) | 0.66 to 1.52 ms | 0.84 to 1.18 ms | 10,343 / 15,016 |
-| 80 × 60 (the diff alone) | 0.74 to 1.02 ms | 0.72 to 0.98 ms | 9,101 / 12,920 |
-| 120 × 40 (sidebar, the diff) | 0.80 to 1.01 ms | 0.61 to 0.72 ms | 6,601 / 9,223 |
-
-- Before, a move of the selected line redrew the whole screen; after, the moving keys (`j` `k`, the page keys, `g` `G`, `[` `]`) mark only the diff pane. That was faster in 4 of 5 pairs at 200 × 60 and in all 5 at 120 × 40; at 80 × 60 the diff is the whole screen and nothing changed.
-- At 200 × 60 this is about the 1 ms target, not under it, and slower than a commit's diff: the Working Copy diff has the pane to itself beside the list (more cells), and every line carries two line numbers and the staging mark. Building it takes 0.41 to 0.60 ms and diffing and writing 0.40 to 0.56 ms. The 95% frame is 2.1 to 2.4 ms.
-- What would cut it is what History got: keeping the lines that only moved.
-
-The diff's lines kept from the last frame, in the Working Copy diff and in a commit's details (the same Mac, repository and diffs as the two tables above), the build before and the build after run in turn, five times each:
-
-| Size | Working Copy diff, before (median of a run) | After | Commit's diff, before | After |
-| --- | --- | --- | --- | --- |
-| 200 × 60 | 0.76 to 0.87 ms | 0.45 to 0.62 ms | 0.73 to 1.08 ms | 0.44 to 0.66 ms |
-| 80 × 60 | 0.63 to 0.75 ms | 0.37 to 0.50 ms | 0.66 to 1.09 ms | 0.37 to 0.63 ms |
-| 120 × 40 | 0.63 to 0.72 ms | 0.36 to 0.43 ms | 0.59 to 0.74 ms | 0.32 to 0.47 ms |
-
-- Both panes keep the cells of the diff lines they built, for twice the visible lines, and copy them while the diff (its content and syntax colors) and the sideways position stay the same. The mark of the selected line is drawn every frame. Faster in all 30 pairs.
-- Building a frame of the Working Copy diff at 200 × 60 fell from 0.35 to 0.40 ms to 0.07 to 0.08 ms. Diffing and writing stayed at 0.38 to 0.50 ms, and is now most of the frame, as in History; the bytes are the same.
-- The 95% frame of the Working Copy diff at 200 × 60 is 0.9 to 2.4 ms (1.8 to 3.6 ms before).
-
-Panning a diff sideways, 8 cells a step (`--measure-diff-pan` and `--measure-changes-pan`, which press `l` and turn back with `h` after 20 steps), the same Mac, diffs of this document, whose lines run to 3,000 characters (a commit's, 119 lines, and an uncommitted one of 355 lines in a copy of the repository), five runs each:
-
-| Size | Commit's diff, machine busy (median of a run) | Machine quieter | Bytes per frame (mean) |
-| --- | --- | --- | --- |
-| 200 × 60 | 0.97 to 1.17 ms | 0.33 to 0.53 ms | 8,477 |
-| 80 × 60 | 0.32 to 0.88 ms | not run | 6,282 |
-| 120 × 40 | 0.42 to 0.54 ms | 0.20 to 0.37 ms | 4,211 |
-
-- A pan rebuilds every line, since the kept lines are for one sideways position. Building is about three fifths of the frame (0.20 to 0.31 ms of 0.33 to 0.53 ms at 200 × 60).
-- The machine's load moves these numbers by a factor of three: the same build, minutes apart, took 0.97 to 1.17 ms and then 0.33 to 0.53 ms a step at 200 × 60. So the first column is at the 1 ms target and the second well under it, and neither is the number; only runs taken in turn compare.
-- In the Working Copy diff a pan redrew the whole screen. `l` and `h` now mark only the diff pane. The build before and the build after run in turn, five times each: at 200 × 60 0.45 to 1.04 ms before and 0.33 to 0.72 ms after, faster in all 5 pairs; at 120 × 40 0.24 to 0.30 ms and 0.20 to 0.27 ms, faster in 4 of 5. Before that change, with the machine busy, it was 1.17 to 1.49 ms at 200 × 60, 0.69 to 0.93 ms at 80 × 60 and 0.52 to 0.65 ms at 120 × 40.
-
-Terminal scroll regions, the same Mac, repository and diffs, the build before and the build after run in turn, five times each. Mean bytes a step, and the median frame time of a run:
-
-| Size and step | Bytes, before | After | Time, before | After |
-| --- | --- | --- | --- | --- |
-| 80 × 60, History, wheel | 6,180 | 1,261 | 0.16 to 0.27 ms | 0.14 to 0.21 ms |
-| 80 × 60, History, `j` | 5,695 | 1,122 | 0.15 to 0.35 ms | 0.14 to 0.52 ms |
-| 80 × 60, a commit's diff | 8,880 | 248 | 0.26 to 0.51 ms | 0.28 to 0.41 ms |
-| 80 × 60, the Working Copy diff | 9,093 | 242 | 0.13 to 0.29 ms | 0.10 to 0.30 ms |
-| 80 × 24, History, wheel | 2,425 | 1,052 | 0.08 to 0.21 ms | 0.07 to 0.09 ms |
-| 80 × 24, a commit's diff | 3,342 | 247 | 0.06 to 0.09 ms | 0.05 to 0.07 ms |
-| 80 × 24, the Working Copy diff | 3,678 | 254 | 0.07 ms | 0.05 to 0.06 ms |
-
-- When a pane that has the full width of the terminal scrolled, the frame output sets the scrolling region to its lines (`DECSTBM`), scrolls it (`SU`, `SD`) and resets the region, does the same to its own copy of the screen, and then writes the cells that still differ: the lines that came into view, and whatever else changed. A pane says how far it moved since it was last drawn; if that is wrong, the cells differ and are written, so the screen is right either way.
-- A step of a diff falls to about 250 bytes, whatever the height: one new line and the position at the bottom. History falls less (to about 1,100 to 1,300 bytes), because the graph's columns are packed from the visible rows and the selection and the ancestor dimming move, so rows that stay still change.
-- The time is a little lower where the bytes fell (the History wheel step in all 5 pairs at 80 × 60, the diffs at 80 × 24 in all 5); it was never what a region was for.
-- Only a pane with the full width qualifies: under 100 columns, where there is no sidebar. At 200 × 60 the bytes and the time are the same as before (0.31 to 0.37 ms against 0.32 to 0.39 ms for `j` in History, six pairs). Scrolling a pane that has other panes beside it needs left and right margins (`DECSLRM`), which many terminals lack; see below.
-- Checked against a small terminal model in the tests (the bytes written, replayed, give the same screen as the frame output's copy, through scrolls up and down, a scroll of more than the height, and a wrong count), and in tmux at 80 × 30: scrolling History and a commit's diff ends on the same screens as `--snapshot` with the same keys. Not checked in other terminal emulators.
-
-Left and right margins, for a pane with others beside it:
-
-- When it takes the terminal, the TUI asks whether the terminal knows mode 69 (`DECLRMM`, by `DECRQM`) and then sends the question every terminal answers (`DA1`); the mode's answer has to come before that one. It waits 300 ms at most, on Unix only (elsewhere it does not ask, and only full-width panes scroll in the terminal).
-- If the terminal knows the mode, a pane that scrolled is scrolled there too: the mode on, the region's lines (`DECSTBM`) and its left and right margins (`DECSLRM`), the scroll, and everything reset, with the mode on only for that long because it changes what `CSI s` means.
-- Checked against the terminal model in the tests (the pane's cells move, the cells beside it do not, the margins and the mode end reset), and in tmux, which answers that it does not know the mode: the question at startup leaves nothing on the screen or in the input, and nothing is scrolled with margins. **Not checked in any terminal that has margins**, and not measured. GNOME Terminal on Ubuntu 24.04 (VTE 0.76), iTerm2
-3.7.9 and WezTerm 20240203 have them (each answers that it knows the mode, and text wraps at the margins), so it can be
-checked there; Terminal.app has none. `Ctrl-l` redraws if a terminal gets it wrong.
-
-Lighting the graph's lines along the ancestry, the same Mac, this repository (3,748 commits), 200 × 60, the build before and the build after run in turn, five times each (median and 95% frame time, the range over the five runs):
-
-| | Before | After |
-| --- | --- | --- |
-| `--measure-scroll` | 467 to 657 µs / 1,272 to 1,461 µs | 431 to 686 µs / 1,352 to 1,613 µs |
-| `--measure-move` | 399 to 428 µs / 724 to 984 µs | 388 to 428 µs / 680 to 952 µs |
-
-The runs overlap, so no difference shows at this size of repository. The TUI now also keeps the engine's number for every line of History (4 bytes each), copied on the loader's thread for each selected commit; that was not measured in a large repository.
+- A scroll step takes 0.3 to 0.6 ms in the median, under the 1 ms target. The slowest frames are the thread being descheduled.
+- What led there: rebuilding only the panes that changed, and keeping the rows and lines that only moved.
+- Terminal scroll regions cut the bytes, not the time: a diff's step from about 9,000 to 250 at 80 × 60.
+- Left and right margins, for a pane with others beside it, are not yet checked in a terminal that has them.
 
 ## Distribution
 
