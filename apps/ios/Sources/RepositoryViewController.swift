@@ -1029,6 +1029,8 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
     struct Mark: Hashable {
         let symbol: String
         let help: String
+        /// 緑で出す（追加した worktree が checkout しているブランチの印）。
+        var green = false
     }
 
     var onSelect: ((Data) -> Void)?
@@ -1207,9 +1209,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
 
     func show(worktrees: [WorktreeInfo], changes: [String: Int]) {
         guard isViewLoaded, worktrees != self.worktrees || changes != worktreeChanges else { return }
+        // ブランチの行の worktree の印（⌂・⑂）は、どの worktree が何を checkout しているかで変わる。
+        let branchesChanged = worktrees.map { [$0.branch, $0.current ? "1" : "0"] } != self.worktrees.map { [$0.branch, $0.current ? "1" : "0"] }
         self.worktrees = worktrees
         worktreeChanges = changes
         applyWorkspace()
+        if branchesChanged { applyBranches() }
     }
 
     /// worktree の行: 印（✎ ⌂ ⑂）と名前、ブランチと変更の数（macOS のサイドバーと同じ）。
@@ -1296,7 +1301,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let stack = UIStackView(arrangedSubviews: marks.map { mark in
             let image = UIImageView(image: UIImage(systemName: mark.symbol,
                                                    withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)))
-            image.tintColor = .tertiaryLabel
+            image.tintColor = mark.green ? .systemGreen : .tertiaryLabel
             return image
         })
         stack.spacing = 6
@@ -1738,7 +1743,7 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
         let buttons = item.marks.map { mark in
             let button = UIButton(type: .system)
             button.setImage(UIImage(systemName: mark.symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .footnote)), for: .normal)
-            button.tintColor = .tertiaryLabel
+            button.tintColor = mark.green ? .systemGreen : .tertiaryLabel
             button.accessibilityLabel = mark.help
             button.addAction(UIAction { [weak self, weak button] _ in
                 if let self, let button { showBranchStatus(item.name, from: button) }
@@ -1910,6 +1915,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
                                       ?? L("Merged into %@", into ?? groups?.base ?? "main")))
             }
             if ref.gone { marks.append(Mark(symbol: "icloud.slash", help: "Its upstream \(ref.detail ?? "") no longer exists on the remote")) }
+            // ほかの worktree が checkout している: ほかの印の後ろに、メインの作業ツリーは家、追加した worktree は緑の枝
+            // （macOS の ⌂・⑂ と同じ）。
+            if let w = worktrees.first(where: { $0.branch == ref.name && !$0.current }) {
+                marks.append(Mark(symbol: w.main ? "house" : "arrow.triangle.branch",
+                                  help: L("Checked out in the worktree “%@”", "\(w.name)"), green: !w.main))
+            }
             return Item(section: .branches, name: ref.name, target: ref.target, isHead: ref.name == head, detail: detail,
                         marks: marks, title: title, stackedOn: stackedOn, isPinned: pinned)
         }
