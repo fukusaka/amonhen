@@ -425,6 +425,37 @@ How these work as built:
     engine). The CLI's `diff` and `show` fetch first, as `git diff` and `git show` do. Counting, then asking with a
     sheet, stays for what can't be bounded beforehand (`contents:` search, archives, bundles).
 
+## Programs a repository sets
+
+A repository can make git run programs: hooks in `.git/hooks`, and settings in `.git/config` such as
+`core.fsmonitor`, `filter.<name>.clean`, `diff.<name>.textconv` or `gpg.program`. git doesn't copy them when cloning,
+but a repository received whole (an archive, a shared folder) brings them along, and looking at its status or a diff is
+enough to run some. So the macOS app and the CLI hold them until the user allows them.
+
+- **Opening never waits.** The repository opens at once with its programs held. When there are any, a band under the
+  toolbar says how many, and Review… lists them: when each runs, what it is and where it's written. The default button
+  keeps them held. Repositories opened before are treated the same as new ones.
+- **Looking works while they are held; writing asks.** git gets settings that cancel each program (`GIT_CONFIG_COUNT`,
+  or `-c` before git 2.31), no hooks, and `--no-ext-diff --no-textconv` for diffs. Operations that write or use the
+  network are refused (`errorKind` `programsHeld`), because going on without the programs would skip a hook's checks
+  or a file's conversion; the app then shows the same sheet, and allowing there continues the operation. Automatic
+  fetching waits silently. As filters are held too, a file can look changed when it isn't.
+- **What counts** (`crates/backend-cli/src/held.rs`): settings in the repository's own files, including what they
+  include and `config.worktree`, its executable hooks, and the same inside its submodules. The user's global and
+  system settings don't count, nor does exactly what `git lfs install` writes. The found settings are kept until one of
+  the files changes; listing submodules reads the index only when it can contain one, so a repository of 90,000 files
+  takes about 5 ms after a change of its index and under 0.1 ms otherwise.
+- **The choice** is one per repository (its common git directory, so its worktrees and submodules share it) and isn't
+  asked again when the settings change. It is kept in `~/.config/amonhen/allowed-programs.json` on the machine where git
+  runs, never in the repository, and the app and the CLI share it. Repository Settings > Hooks · LFS has the switch to
+  take it back, and `amonhen programs` lists, allows and revokes. A paired device can't change it. A repository that had
+  no programs is allowed when the user adds one from Amon Hen (Create Hook…, a setting).
+- **Only front ends that can ask hold programs.** The front end says so when it starts (`set_asks`,
+  `amonhen_set_asks_programs`, `asksPrograms` in `hello`), and each request carries it to the shared daemon and to SSH
+  hosts. The GTK4, Windows and iOS apps and the terminal front end don't have the sheet yet and run programs as before.
+  The VSCode extension leaves this to VSCode's Workspace Trust.
+- `gh` and the AI CLIs, which run git themselves, get the same cancelling settings in their environment.
+
 ## Window background and themes
 
 The macOS app's look of the window as a whole is a setting (Settings > Theme), with a per-repository override kept in the

@@ -24,6 +24,7 @@ mod archive;
 mod bundle;
 mod devices;
 mod graph;
+mod held;
 mod install;
 mod open;
 mod patch;
@@ -79,6 +80,7 @@ usage: amonhen [<path>]
        amonhen engine   (the engine to start as the shared daemon)
        amonhen find-repositories <dir> [--depth <n>] [--exclude <name>]…   (repositories under a folder; used to scan SSH hosts)
        amonhen places   (this machine's bookmarks, folders to scan and recent repositories as JSON; used by paired devices)
+       amonhen programs [allow | revoke] [--json]   (programs the repository's own settings and hooks make git run)
        amonhen devices [list [--json] | name <key fingerprint> <name> | allow [--scripts] <key fingerprint> <path> | revoke <key fingerprint> [<path>]]   (repositories paired devices can open on this machine)
        amonhen devices host [add <key fingerprint> <ssh://host> | remove <key fingerprint> <ssh://host>]   (SSH hosts a paired device connects to directly)
        amonhen devices --host <ssh://host> status | install [--send-engine] | list | name | allow | revoke …   (the same on an SSH host; install puts the engine paired devices use there)
@@ -108,6 +110,9 @@ merge-file applies only the rules that can't go wrong by default (--all for ever
 code is 1, so it also works as git's mergetool:
   git config mergetool.amonhen.cmd 'amonhen merge-file \"$MERGED\"'
   git config mergetool.amonhen.trustExitCode true
+programs lists what the repository's own .git/config and hooks make git run. Until they're allowed on this machine,
+commands that only look run without them and commands that write or use the network stop. Hooks and settings of
+Git LFS and your own global settings aren't counted.
 merge-check lists the files that merging <rev> into HEAD (or --into <branch>) would conflict in, without touching the
 worktree. With several revs it checks merging them all in one commit (an octopus merge), each on top of the ones before.
 The exit code is 1 if there are conflicts, and 2 if it can't tell (git older than 2.38).
@@ -184,6 +189,8 @@ fn main() -> ExitCode {
         args.remove(i);
         SEND_ENGINE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    // リポジトリ自身の設定やフックのプログラムは、許可されるまで動かさない（`held`）。TUI にはまだ確認の画面がない。
+    amonhen_model::repo_programs::set_asks(args.first().is_none_or(|a| a != "tui"));
     let result = match args.first().map(String::as_str) {
         None => open::run(&[]),
         Some("-h" | "--help" | "help") => {
@@ -212,6 +219,7 @@ fn main() -> ExitCode {
         Some("find-repositories") => find_repositories(&args[1..]),
         Some("places") => places(&args[1..]),
         Some("devices") => devices::devices(&args[1..]),
+        Some("programs") => held::programs(&args[1..]),
         Some("daemon") => daemon(&args[1..]),
         Some("install") => install::install(&args[1..]),
         Some("engine") => install::engine(&args[1..]),
@@ -236,6 +244,12 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(e) => {
             eprintln!("amonhen: {e}");
+            if amonhen_model::ProgramsHeld::is(&e.to_string()) {
+                eprintln!(
+                    "{}",
+                    tr!("See them: amonhen programs. Allow them: amonhen programs allow")
+                );
+            }
             ExitCode::from(2)
         }
     }
