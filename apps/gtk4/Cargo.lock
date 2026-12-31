@@ -19,7 +19,7 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "amonhen-assist"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-model",
  "serde_json",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-backend-cli"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-model",
  "amonhen-watch",
@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-backend-gix"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-backend-cli",
  "amonhen-model",
@@ -48,11 +48,11 @@ dependencies = [
 
 [[package]]
 name = "amonhen-commands"
-version = "0.5.1"
+version = "0.5.2"
 
 [[package]]
 name = "amonhen-core"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-dot",
  "amonhen-layout",
@@ -77,7 +77,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-dot"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-pele",
 ]
@@ -107,18 +107,18 @@ dependencies = [
 
 [[package]]
 name = "amonhen-icons"
-version = "0.5.1"
+version = "0.5.2"
 
 [[package]]
 name = "amonhen-layout"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "memmap2",
 ]
 
 [[package]]
 name = "amonhen-math"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "ratex-font",
  "ratex-katex-fonts",
@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-model"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-layout",
  "libc",
@@ -139,11 +139,11 @@ dependencies = [
 
 [[package]]
 name = "amonhen-pele"
-version = "0.5.1"
+version = "0.5.2"
 
 [[package]]
 name = "amonhen-projection"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-layout",
  "amonhen-model",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-remote"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-layout",
  "amonhen-model",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-syntax"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-layout",
  "tree-sitter",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "amonhen-watch"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "amonhen-model",
  "notify",
