@@ -88,7 +88,10 @@ final class ConnectingTab: NSObject, NSWindowDelegate {
     }
 
     private func pathLabel() -> NSTextField {
-        let path = NSTextField(labelWithString: RepositoryLocation.path(location))
+        // SSH 先のパスは URL のパス（`/~/prj`）ではなく、ほかの画面と同じ `~/prj` の形で見せる。
+        let shown = RepositoryLocation.path(location)
+        let path = NSTextField(labelWithString: RepositoryBrowser.sshHost(location) == nil
+            ? shown : RepositoryBrowser.remoteTitle(shown))
         path.textColor = .secondaryLabelColor
         path.lineBreakMode = .byTruncatingMiddle
         return path

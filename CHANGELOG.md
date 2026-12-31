@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- The tab shown while a repository on an SSH host opens gives a path from home as `~/prj`, not `/~/prj` (macOS, GTK4 and
+  Windows).
+
 ### [0.5.1] - 2026-12-31
 
 Programs a repository's hooks and settings make git run are now held until you allow them, in the CLI and on macOS.

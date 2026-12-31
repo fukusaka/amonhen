@@ -31,6 +31,16 @@ pub fn path(location: &str) -> String {
     location.to_owned()
 }
 
+/// 見せるパス。SSH 先は URL のパス（`/~/prj`）ではなく、ほかの画面と同じ `~/prj` の形にする。
+fn shown_path(location: &str) -> String {
+    let inner = location.strip_prefix("daemon:").unwrap_or(location);
+    if inner.starts_with("ssh://") {
+        crate::repobrowser::remote_title(&path(location))
+    } else {
+        path(location)
+    }
+}
+
 /// つないでいる間・つなげなかったときのタブの中身。
 pub struct Connecting {
     /// 真ん中に縦に並べる。
@@ -102,7 +112,7 @@ impl Connecting {
     }
 
     fn path_label(&self) -> gtk::Label {
-        let label = gtk::Label::new(Some(&path(&self.location)));
+        let label = gtk::Label::new(Some(&shown_path(&self.location)));
         label.add_css_class("dim-label");
         label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         label.set_max_width_chars(70);
@@ -205,5 +215,10 @@ mod tests {
         assert_eq!(path("ssh://box/srv/repo"), "/srv/repo");
         assert_eq!(path("daemon:ssh://box/srv/repo"), "/srv/repo");
         assert_eq!(path("/home/me/repo"), "/home/me/repo");
+        assert_eq!(shown_path("ssh://box/~/prj"), "~/prj");
+        assert_eq!(shown_path("daemon:ssh://box/~/prj"), "~/prj");
+        assert_eq!(shown_path("ssh://box/C:/src"), "C:/src");
+        assert_eq!(shown_path("ssh://box/srv/repo"), "/srv/repo");
+        assert_eq!(shown_path("daemon:/home/me/repo"), "/home/me/repo");
     }
 }
