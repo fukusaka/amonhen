@@ -3067,8 +3067,29 @@ impl Inner {
         } else {
             // 一覧を作り直して、差分に出していたファイルの行を選び直す（なければ最初の行。差分も読み直す）。
             this.diff.set_file_mode(false);
+            this.keep_shown_row();
             Inner::rebuild_list(this);
         }
+    }
+
+    /// すべてのファイルから戻るとき、一覧で選んだままの行を、差分に出していたファイルの行だけにする（木で別の
+    /// ファイルを開いても一覧の選びは変わらないので、そのままだと作り直しが前の行も選び直す。macOS 版と同じく
+    /// 1 つだけ選ぶ）。
+    fn keep_shown_row(&self) {
+        let extra = {
+            let rows = self.rows.borrow();
+            let picked: Vec<(usize, RowKey)> = self
+                .selected_positions()
+                .into_iter()
+                .filter_map(|p| rows.get(p).map(|r| (p, r.key())))
+                .collect();
+            rows_to_leave(&picked, self.selected.borrow().as_deref())
+        };
+        self.rebuilding.set(true);
+        for row in extra {
+            self.selection.unselect_item(row as u32);
+        }
+        self.rebuilding.set(false);
     }
 
     /// すべてのファイルの木を、今の HEAD と status で作り直す。
@@ -5651,6 +5672,23 @@ fn rows_to_reselect(kept: &[RowKey], rows: &[Row]) -> Vec<usize> {
         .collect()
 }
 
+/// 選んでいる行 `picked` のうち、差分に出していたファイル `shown` のほかの行。変えていないファイルを開いていた
+/// （`shown` がない）なら、最初に選んでいたファイルのほかの行。
+fn rows_to_leave(picked: &[(usize, RowKey)], shown: Option<&str>) -> Vec<usize> {
+    let file = |key: &RowKey| match key {
+        RowKey::File(path, _) => Some(path.clone()),
+        _ => None,
+    };
+    let shown = shown
+        .map(str::to_owned)
+        .or_else(|| picked.iter().find_map(|(_, key)| file(key)));
+    picked
+        .iter()
+        .filter(|(_, key)| file(key) != shown || shown.is_none())
+        .map(|(row, _)| *row)
+        .collect()
+}
+
 /// 読み直した後に選び直す、パス `path` の行の節の好み: 見る側 `side` の節。All なら前に選んでいた行 `kept` の
 /// うち同じパスの節（読み直しで選んだ行を別の節へ動かさない）。macOS 版の `WorkingCopyReselect.preferredSection`。
 fn reselect_section(side: Side, path: &str, kept: &[RowKey]) -> Option<Side> {
@@ -6090,6 +6128,23 @@ mod tests {
         // 木: src/・a・b・z。ディレクトリの行も選び直す。
         let (rows, _) = list_rows(&[a, b, c], Layout::Tree, &none);
         assert_eq!(rows_to_reselect(&kept, &rows), vec![0, 1, 3]);
+    }
+
+    /// すべてのファイルから戻ると、差分に出していたファイルの行だけを選んだままにする。
+    #[test]
+    fn leaves_the_rows_of_other_files() {
+        let picked = vec![
+            (0, RowKey::Dir("src".into())),
+            (1, RowKey::File("a".into(), Some(Side::Staged))),
+            (3, RowKey::File("b".into(), None)),
+            (5, RowKey::File("a".into(), Some(Side::Unstaged))),
+        ];
+        assert_eq!(rows_to_leave(&picked, Some("a")), vec![0, 3]);
+        // 一覧で選んでいないファイルを開いていた: どれも外す。
+        assert_eq!(rows_to_leave(&picked, Some("c")), vec![0, 1, 3, 5]);
+        // 変えていないファイルを開いていた: 最初に選んでいたファイルだけ。
+        assert_eq!(rows_to_leave(&picked, None), vec![0, 3]);
+        assert_eq!(rows_to_leave(&[], None), Vec::<usize>::new());
     }
 
     /// 節分けでは、stage して別の節へ移ったファイルも選び直す（パスで選び直す。macOS 版と同じ）。
