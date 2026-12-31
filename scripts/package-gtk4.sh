@@ -20,7 +20,9 @@ AMONHEN_VERSION=${version:-$(scripts/version.sh snapshot)}
 export AMONHEN_VERSION
 arch=$(uname -m | sed 's/arm64/aarch64/')
 name="amonhen-gtk-linux-$arch"
-cargo build --release --manifest-path apps/gtk4/Cargo.toml
+# 配るものからはデバッグ情報（DWARF）を外す。194MB のうち 130MB ほどがそれで、外すと 64MB ほどになる。関数名の表は
+# 残すので、パニックのバックトレースに関数名は出る（ファイルと行は出ない）。手元のビルドは line-tables-only のまま。
+CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --release --manifest-path apps/gtk4/Cargo.toml
 out="dist/$name"
 rm -rf "$out"
 mkdir -p "$out"

@@ -412,6 +412,7 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）。前
 - 送るのは、いつもこのビルドのもの。SSH 先の OS と CPU 向けに同梱したものか、SSH 先が手元と同じ種類なら動いているもの。送ったら、`sha1sum` か `shasum` で中身を確かめる。
 - `.app` は、ほかの OS と CPU のエンジンを gzip で圧縮して持ち（`amonhen-<os>-<cpu>.gz`。1 つ 40MB ほどが 9MB ほどに）、送るときだけ展開する。gzip は gix がもう使っている zlib-rs で読む。macOS の SSH 先には `Helpers/amonhen` を送るので、macOS のものは置かない。
 - GTK4 のパッケージも、もう一方の CPU の Linux のエンジンを同じように圧縮して持つ。その機械の CPU のものは、置き場所に置いて共有の daemon にするので、そのまま。
+- GTK4 のパッケージは、`amonhen-gtk` をデバッグ情報なしで作る（`CARGO_PROFILE_RELEASE_STRIP=debuginfo`）。194MB の実行ファイルのうち 130MB ほどがそれだった。関数名の表は残すので、パニックのバックトレースには関数名が出る（ファイルと行は出ない）。手元の release のビルドは、測るために `line-tables-only` のまま。
 - ほかの版は消さないので、違う版の Amon Hen が同じ SSH 先を使える。使うたびに `used` の印を新しくし、30 日使われていないものだけを消す。
 - 使っているエンジンと、用意のしかたは、`amonhen daemon status` と Activity に出す。
 
