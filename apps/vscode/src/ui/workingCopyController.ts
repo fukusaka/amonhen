@@ -6,6 +6,7 @@ import { parseCommitObject } from '../git/commitObject.ts';
 import { groupChanges, type Change, type ChangeGroup } from '../state/changes.ts';
 import { conflictStates } from '../state/conflicts.ts';
 import type { Repository } from '../state/repository.ts';
+import { worktreeStamp } from '../git/stamp.ts';
 import { daemonFor } from '../daemon/connection.ts';
 import { applySyntax, changedRows, readRowsOf, readWorkingDiff, selectedRows, textSyntaxByLine, type DaemonDiff } from '../daemon/diff.ts';
 import { applyDiffSelection, computeDiff, type ComputedDiff } from '../diff/fileDiff.ts';
@@ -67,6 +68,8 @@ export class WorkingCopyController implements vscode.Disposable {
   /** いくつか選んで差分を並べているファイル（一覧の順。エンジンがあるときだけ） */
   private stack: string[] | undefined;
   private timer: NodeJS.Timeout | undefined;
+  /** 差分と行数を読む前の、一覧のファイルの作業ツリーの様子（`worktreeStamp`） */
+  private contents: string | undefined;
   /** amend のときにメッセージ欄へ入れる、HEAD のメッセージ */
   private head: { oid: string; message: string } | undefined;
   /**
@@ -90,6 +93,7 @@ export class WorkingCopyController implements vscode.Disposable {
   setRepository(repo: Repository | undefined): void {
     vscode.Disposable.from(...this.listeners).dispose();
     this.repo = repo;
+    this.contents = undefined;
     this.selected = undefined;
     this.stack = undefined;
     // 見る側は Working Copy で 1 つ。開き直したら Unstaged から（アプリと同じく覚えない）
@@ -106,6 +110,9 @@ export class WorkingCopyController implements vscode.Disposable {
           // コンフリクトのファイルは、status が UU のままでもマーカーが消えることがある（ほかのエディタ・rerere）。
           // 取り直すたびに読み直す（アプリと同じ）。コンフリクトがなければ何もしない
           repo.onDidRefresh(() => this.files.some((f) => f.group === 'conflicts') && this.schedule()),
+          // 変更済みのファイルを外でさらに書き換えても、status は同じまま（M など）。中身が変わったときだけ、差分と
+          // 行数を読み直す（アプリと同じ）
+          repo.onDidRefresh(() => void this.checkContents(repo).catch(showError)),
         ]
       : [];
     this.schedule();
@@ -117,6 +124,15 @@ export class WorkingCopyController implements vscode.Disposable {
     const draft = repo && commitDraft(repo.root);
     const parts = draft ?? (repo ? await commitTemplate(repo) : undefined) ?? { summary: '', body: '' };
     if (repo === this.repo) this.post({ type: 'wcMessage', ...parts });
+  }
+
+  /** 一覧のファイルの作業ツリーの中身が、前に読んだときから変わっていれば読み直す */
+  private async checkContents(repo: Repository): Promise<void> {
+    const before = this.contents;
+    if (before === undefined) return;
+    const now = await worktreeStamp(repo.root, this.files.map((f) => f.path));
+    // 調べる間に読み直していれば、それが新しい中身を読んでいる
+    if (repo === this.repo && before === this.contents && now !== before) this.schedule();
   }
 
   /** 変更が続けて来てもまとめて 1 回送る */
@@ -134,6 +150,10 @@ export class WorkingCopyController implements vscode.Disposable {
     const repo = this.repo;
     const status = repo?.current.status;
     this.files = groupChanges(status?.entries ?? []).flatMap(([, changes]) => changes);
+    // 読む前に覚える（読む間に書き換えられたら、次の取り直しで読み直す）
+    const contents = repo ? await worktreeStamp(repo.root, this.files.map((f) => f.path)) : undefined;
+    if (repo !== this.repo) return;
+    this.contents = contents;
     // マーカーの残っていないコンフリクト（rerere が解決を当てた、ほかのエディタで直した）を見分ける
     if (repo && status && this.files.some((f) => f.group === 'conflicts')) {
       const states = await conflictStates(repo.root, repo.backend.dirs.gitDir, status.entries);

@@ -31,6 +31,8 @@ becomes the GitHub Release notes.
 - A Windows SSH host that has never had an engine can be opened: looking for one there no longer counts as an error.
 - iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
 - iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
+- GTK4: Going back from All Files to Changes in Working Copy selects only the file that was open, not also the one
+  selected before.
 
 ### [0.5.0] - 2026-12-30
 
@@ -1893,6 +1895,7 @@ First release.
 - Branch to Follow… says what an empty field means: the remote's default branch.
 - Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
   colors, in light and dark.
+- Working Copy reads the diff and the line counts again when a changed file is edited further outside VSCode.
 
 ### [0.3.2] - 2026-12-19
 

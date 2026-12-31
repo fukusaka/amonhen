@@ -2847,6 +2847,11 @@ async function workingAllFilesFlow(): Promise<void> {
     await wc.handle({ type: 'wcSelect', group: 'unstaged', path: 'allfiles/changed.txt', side: 'unstaged' });
     const folded = (await waitPosted('wcDiff', mark, (m) => m.diff?.path === 'allfiles/changed.txt')).diff!;
     assert.equal(folded.folded, true);
+    // 外でさらに書き換えても status は同じ。中身が変わったので、差分を読み直す
+    mark = posted.length;
+    writeFileSync(join(root, 'allfiles/changed.txt'), readFileSync(join(root, 'allfiles/changed.txt'), 'utf8').replace('LINE 11', 'LINE eleven'));
+    await vscode.commands.executeCommand('amonhen.refresh');
+    await waitPosted('wcDiff', mark, (m) => m.diff?.path === 'allfiles/changed.txt' && changedLines(m.diff).some((l) => l.text === 'LINE eleven'));
   } finally {
     await wc.handle({ type: 'wcContent', allFiles: false, side: 'unstaged' });
     await wc.handle({ type: 'wcSide', side: 'unstaged' });
