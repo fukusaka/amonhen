@@ -7,7 +7,10 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.5.2] - 2027-01-01
+
+A branch rebased or cherry-picked into another branch now stays under it in the sidebar, as a merged one does. The tab
+shown while a repository on an SSH host opens gives a path from home correctly.
 
 #### Fixed
 
