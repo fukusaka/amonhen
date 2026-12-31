@@ -23359,12 +23359,25 @@ fn load_daemon_status(context: &ComponentContext<Root>) {
 }
 
 /// つないでいる間（`error` が None）と、つなげなかったとき（GTK4 版の `Connecting`）。
+/// `ssh://host/<path>` の `<path>` の見せ方: `/~/prj` は `~/prj`、`/C:/src` は `C:/src`、ほかはそのまま。
+fn shown_remote_path(path: &str) -> String {
+    let rest = path.strip_prefix('/').unwrap_or(path);
+    let b = rest.as_bytes();
+    let drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    if drive || rest == "~" || rest.starts_with("~/") {
+        rest.to_owned()
+    } else {
+        path.to_owned()
+    }
+}
+
 fn connecting_view(location: &str, error: Option<&String>, context: &ViewContext<Root>) -> View {
     let host = crate::remote::host_of(location).unwrap_or_else(|| "daemon".to_owned());
     // SSH 先ならその上のパス、手元の daemon 越しなら手元のパス。
     let inner = location.strip_prefix("daemon:").unwrap_or(location);
+    // SSH 先のパスは URL のパス（`/~/prj`・`/C:/src`）ではなく `~/prj`・`C:/src` の形で見せる。
     let path = amonhen_remote::ssh::Target::parse(inner)
-        .map(|t| t.path)
+        .map(|t| shown_remote_path(&t.path))
         .unwrap_or_else(|_| inner.to_owned());
     let button = |text: String, id: &'static str, accent: bool| -> View {
         let b = Button::new()
@@ -27906,6 +27919,15 @@ fn picked_date(date: windows_reactor::DateTime) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_connecting_tab_shows_remote_paths_as_typed() {
+        assert_eq!(super::shown_remote_path("/~/prj"), "~/prj");
+        assert_eq!(super::shown_remote_path("/~"), "~");
+        assert_eq!(super::shown_remote_path("/C:/src"), "C:/src");
+        assert_eq!(super::shown_remote_path("/srv/repo"), "/srv/repo");
+        assert_eq!(super::shown_remote_path("/~user/x"), "/~user/x");
+    }
+
     #[test]
     fn a_typed_hash_offers_issues_and_takes_the_number() {
         assert_eq!(super::typed_hash("Fix ", "Fix #"), Some(5));

@@ -13,6 +13,8 @@ becomes the GitHub Release notes.
 
 - Sidebar: A branch rebased or cherry-picked into another branch now stays under it with the merged mark, instead of
   moving under the branch it was first created on. This also works when that branch is itself stacked on another.
+- The tab shown while a repository on an SSH host opens gives a path from home as `~/prj`, not `/~/prj` (macOS, GTK4 and
+  Windows).
 
 ### [0.5.1] - 2026-12-31
 
