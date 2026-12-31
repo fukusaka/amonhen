@@ -2727,7 +2727,7 @@ async function workingAllFilesFlow(): Promise<void> {
     let mark = posted.length;
     await vscode.commands.executeCommand('amonhen.refresh');
     const filesMessage = await waitPosted('wcFiles', mark, (m) => m.engine && m.head === head && m.files.some((f) => f.path === 'allfiles/new/u.txt'));
-    await wc.handle({ type: 'wcContent', allFiles: true });
+    await wc.handle({ type: 'wcContent', allFiles: true, side: 'all' });
 
     // 木: HEAD のフォルダの中身に、untracked のフォルダ・ファイルを重ねる
     const entries = async (path: string) => {
@@ -2802,6 +2802,25 @@ async function workingAllFilesFlow(): Promise<void> {
     assert.ok(again.hunks.every((h) => (h.gap?.hidden ?? 0) === 0), '読み直してもファイル全体');
     assert.deepEqual(changedLines(again).map((l) => [l.text, l.staged === true]), [['line 2', true], ['LINE 2', true], ['line 11', false], ['LINE 11', false]]);
 
+    // stage した行をもう一度変えると All では出せない。見る側を Staged・Unstaged に替えれば、ファイル全体で見られる
+    mark = posted.length;
+    writeFileSync(join(dir, 'changed.txt'), `${lines.map((l) => (l === 'line 2' ? 'again 2' : l === 'line 11' ? 'LINE 11' : l)).join('\n')}\n`);
+    await wc.handle({ type: 'wcTreeOpen', path: 'allfiles/changed.txt' });
+    const note = await waitPosted('wcDiffNote', mark, (m) => m.path === 'allfiles/changed.txt');
+    assert.deepEqual([note.side, note.note], ['all', 'allUnavailable']);
+    const sideDiffs = [
+      ['staged', ['line 2', 'LINE 2']],
+      ['unstaged', ['LINE 2', 'again 2', 'line 11', 'LINE 11']],
+    ] as const;
+    for (const [side, texts] of sideDiffs) {
+      mark = posted.length;
+      await wc.handle({ type: 'wcSide', side });
+      const shown = await waitPosted('wcDiff', mark, (m) => m.diff?.path === 'allfiles/changed.txt' && m.side === side);
+      assert.deepEqual(changedLines(shown.diff!).map((l) => l.text), texts);
+      assert.equal(shown.diff!.hunks.flatMap((h) => h.lines).filter((l) => l.kind !== '-').length, 12, 'ファイル全体');
+    }
+    await wc.handle({ type: 'wcSide', side: 'all' });
+
     // 変えた画像は前（HEAD）と後（作業ツリー）、変えていない画像は 1 枚の絵
     mark = posted.length;
     await wc.handle({ type: 'wcTreeOpen', path: 'allfiles/pic.png' });
@@ -2815,9 +2834,10 @@ async function workingAllFilesFlow(): Promise<void> {
     assert.equal(same.view.kind, 'image');
 
     // Changes に戻ると、変更の一覧の見る側（Unstaged）で比べる: 前は index、後は作業ツリー
-    await wc.handle({ type: 'wcContent', allFiles: false });
+    await wc.handle({ type: 'wcContent', allFiles: false, side: 'unstaged' });
     mark = posted.length;
-    await wc.handle({ type: 'wcSelect', group: 'unstaged', path: 'allfiles/pic.png', side: 'unstaged' });
+    // 側を渡さなくても、All Files で選んだ側にはならない
+    await wc.handle({ type: 'wcSelect', group: 'unstaged', path: 'allfiles/pic.png' });
     const unstagedPic = await waitPosted('wcImage', mark, (m) => m.path === 'allfiles/pic.png');
     assert.equal(unstagedPic.side, 'unstaged');
     assert.equal(unstagedPic.before?.url, `data:image/png;base64,${red.toString('base64')}`);
@@ -2828,7 +2848,7 @@ async function workingAllFilesFlow(): Promise<void> {
     const folded = (await waitPosted('wcDiff', mark, (m) => m.diff?.path === 'allfiles/changed.txt')).diff!;
     assert.equal(folded.folded, true);
   } finally {
-    await wc.handle({ type: 'wcContent', allFiles: false });
+    await wc.handle({ type: 'wcContent', allFiles: false, side: 'unstaged' });
     await wc.handle({ type: 'wcSide', side: 'unstaged' });
     git('reset', '-q', '--hard', start);
     rmSync(dir, { recursive: true, force: true });

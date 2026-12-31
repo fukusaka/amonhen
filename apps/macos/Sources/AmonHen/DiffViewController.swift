@@ -152,7 +152,7 @@ final class DiffViewController: NSViewController, NSSearchFieldDelegate {
     var onStageRows: (([Int]) -> Void)?
     /// 変更のかたまりにボタンを出すか。
     /// Working Copy の差分で、行を stage・unstage できるか。
-    fileprivate var stagesRows: Bool { foldsGaps && (showsStageChecks || splitStageTitle != nil) }
+    fileprivate var stagesRows: Bool { showsStageChecks || splitStageTitle != nil }
     /// 行の左に帯の欄を置くか（All なら staged かを示す。「変更の帯」の形なら、押して stage する所）。
     fileprivate var showsBarColumn: Bool { showsStageChecks || (stagesRows && stageStyle == .bar) }
     /// 行の Stage の仕方（`Settings.lineStageStyle`）。
@@ -4911,8 +4911,10 @@ extension DiffViewController {
         let selected = selectedChangeRows
         if !selected.isEmpty { add(selected, lines: true, suffix: L("%ld Selected Lines", selected.count)) }
         let isGap = gapOfRow[row] != nil
-        if let header = isGap ? row : hunkHeader(of: row) {
-            let changes = hunkChanges(below: header)
+        // 畳まない差分（すべてのファイル）は全体で 1 つの hunk なので、続いた変更のかたまりを hunk として扱う。
+        let block = foldsGaps ? nil : changeBlock(containing: row)
+        if let header = isGap ? row : foldsGaps ? hunkHeader(of: row) : block?.lowerBound {
+            let changes = block.map(Array.init) ?? hunkChanges(below: header)
             if !changes.isEmpty {
                 if menu.numberOfItems > 0 { menu.addItem(.separator()) }
                 add(changes, lines: false, suffix: "")

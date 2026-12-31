@@ -211,7 +211,7 @@ export type WorkingCopyWebviewMessage =
   | { type: 'wcCommitRefused'; reason: string }
   | { type: 'wcResolve'; path: string; action: 'merge' | 'current' | 'incoming' }
   /** 一覧の上の Changes・All Files を切り替えた（エンジンがあるとき。覚えない。アプリと同じ） */
-  | { type: 'wcContent'; allFiles: boolean }
+  | { type: 'wcContent'; allFiles: boolean; side: DiffSide }
   /** All Files の木で、HEAD のフォルダ path の中身を求める */
   | { type: 'wcTreeEntries'; path: string }
   /** All Files のリストのために、HEAD の木のすべてのものを 1 回で求める（SSH 先でも往復が 1 回） */

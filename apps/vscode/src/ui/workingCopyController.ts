@@ -94,6 +94,7 @@ export class WorkingCopyController implements vscode.Disposable {
     this.stack = undefined;
     // 見る側は Working Copy で 1 つ。開き直したら Unstaged から（アプリと同じく覚えない）
     this.side = 'unstaged';
+    this.treeSide = 'all';
     this.allFiles = false;
     this.treeFile = undefined;
     this.head = undefined;
@@ -304,6 +305,8 @@ export class WorkingCopyController implements vscode.Disposable {
   private whitespace: DiffWhitespace = 'exact';
   /** 差分で見る側（エンジンがあるときだけ。ファイルを替えても同じ、覚えない） */
   private side: DiffSide = 'unstaged';
+  /** All Files で変えたファイルの差分を見る側（変更の一覧の side とは別に持つ。アプリと同じ） */
+  private treeSide: DiffSide = 'all';
   /** 差分を頼んだ回数（読む間に選び直したら、古い差分を送らない） */
   private diffRequest = 0;
 
@@ -371,7 +374,6 @@ export class WorkingCopyController implements vscode.Disposable {
     // 読んでいる間に空白の扱い・見る側・ファイルを選び直したら、この差分は送らない（選び直しで読み直した方を送る。
     // 古い差分に新しい扱いの札を付けない）
     const whitespace = this.whitespace;
-    // All Files では、見る側によらず HEAD → 作業ツリー（見る側は替えない）
     const allFiles = this.allFiles;
     const side = this.effectiveSide();
     const request = ++this.diffRequest;
@@ -548,17 +550,17 @@ export class WorkingCopyController implements vscode.Disposable {
     const ws = mode !== 'combined' && whitespace !== 'exact' ? { whitespace } : {};
     // All Files では、変えたファイルをファイル全体で見せる（変更のない所もすべて。隙間の行の Stage Hunk と帯は
     // Changes と同じ。アプリと同じ）
-    if (this.allFiles && mode === 'combined') {
-      return readWorkingDiff(await client.call({ op: 'workingDiff', path: change.path, mode, context: 'all', open: [] }), true);
+    if (this.allFiles) {
+      return readWorkingDiff(await client.call({ op: 'workingDiff', path: change.path, mode, ...ws, context: 'all', open: [] }), true);
     }
     // 変更のない所は隙間の行にたたみ、開いた分だけ見せる（stage・破棄の前の読み直しも、見せた差分と同じ開き方で）
     const open = this.gapsOf(mode, change.path);
     return readWorkingDiff(await client.call({ op: 'workingDiff', path: change.path, mode, ...ws, open }), true);
   }
 
-  /** 差分で見る側（All Files では HEAD → 作業ツリー） */
+  /** 差分で見る側（変更の一覧と All Files とで別） */
   private effectiveSide(): DiffSide {
-    return this.allFiles ? 'all' : this.side;
+    return this.allFiles ? this.treeSide : this.side;
   }
 
   /** All Files で path を開いたときの変更（コンフリクトが先、次に作業ツリーの側、なければ index の側） */
@@ -896,6 +898,8 @@ export class WorkingCopyController implements vscode.Disposable {
     switch (message.type) {
       case 'wcContent':
         this.allFiles = message.allFiles;
+        // Webview を作り直した後でも、出しているボタンと同じ側で読む
+        if (message.allFiles) this.treeSide = message.side;
         // 並べた差分・開いていたファイルはやめる（Webview が選び直す。変更の一覧に戻ったら、そこで選んでいたもの）
         this.stack = undefined;
         this.treeFile = undefined;
@@ -939,8 +943,9 @@ export class WorkingCopyController implements vscode.Disposable {
         await this.sendDiff();
         break;
       case 'wcSide':
-        if (message.side !== this.side) {
-          this.side = message.side;
+        if (message.side !== this.effectiveSide()) {
+          if (this.allFiles) this.treeSide = message.side;
+          else this.side = message.side;
           await this.sendDiff();
         }
         break;

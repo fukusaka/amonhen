@@ -468,7 +468,7 @@ Reference: Tower and JetBrains (one list of changed files), git status and Fork 
 ```
 
 - The list of changed files takes the left column from top to bottom. The commit input sits at the top right, above the diff, so "what to write" is next to "what goes in". ⌄ collapses it to the subject line (the count and Commit move onto that line), and the divider between it and the diff is remembered.
-- Changes and All Files at the top of the list. All Files lists every file of the working tree (HEAD's tree with the status laid over it: changed files are marked, folders that contain changes have ●, deleted files and the old names of renamed files are struck through in red), in the same three layouts. A changed file shows its diff over the whole file; an unchanged one shows its contents.
+- Changes and All Files at the top of the list. All Files lists every file of the working tree (HEAD's tree with the status laid over it: changed files are marked, folders that contain changes have ●, deleted files and the old names of renamed files are struck through in red), in the same three layouts. A changed file shows its diff over the whole file, with the same Unstaged, Staged and All switch (All at first, kept apart from the side of Changes); an unchanged one shows its contents.
 - The band above the diff: the side (Unstaged, Staged, All), Show Whole File, whitespace, wrapping, find, and the view options (Show Whole File, Wrap, and the commit message's Summary Only). Images are compared as in History (2-up, swipe, onion skin, difference); SVG can switch to its text.
 
 ### The list: one list, or Staged and Unstaged

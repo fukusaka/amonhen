@@ -257,8 +257,10 @@ export function createWorkingCopyView(): View {
   /** 見た目の好みを、拡張から最初に受け取った（後は Webview で変えたものが正しい） */
   let lookApplied = false;
   const sectioned = () => !engine || sectionsWanted;
-  /** 差分で見る側（エンジンがあるとき。Working Copy で 1 つ、ファイルを替えても同じ） */
+  /** 差分で見る側（エンジンがあるとき。ファイルを替えても同じ） */
   let side: DiffSide = 'unstaged';
+  /** 出していないほうの一覧（Changes と All Files）の見る側。All Files は初めは All（アプリと同じ） */
+  let otherSide: DiffSide = 'all';
   /** 差分に出している行 */
   let selected: RowKey | undefined;
   /**
@@ -808,11 +810,18 @@ export function createWorkingCopyView(): View {
     if (content === 'all') listHead.hidden = true;
   }
 
+  /** 出す一覧を替え、見る側もその一覧のものにする */
+  function switchContent(next: 'changes' | 'all'): void {
+    if (next === content) return;
+    content = next;
+    [side, otherSide] = [otherSide, side];
+  }
+
   /** Changes・All Files を切り替える */
   function setContent(next: 'changes' | 'all'): void {
     if (next === content || (next === 'all' && !engine)) return;
-    content = next;
-    post({ type: 'wcContent', allFiles: next === 'all' });
+    switchContent(next);
+    post({ type: 'wcContent', allFiles: next === 'all', side });
     treeView = undefined;
     image = undefined;
     if (next === 'changes') {
@@ -1085,7 +1094,7 @@ export function createWorkingCopyView(): View {
     if (next === side) return;
     side = next;
     // 節分けでは、一覧の選択もその側の節の行に移す（その節になければ、そのまま。アプリと同じ）
-    if (sectioned() && selected && marked.size <= 1) {
+    if (content !== 'all' && sectioned() && selected && marked.size <= 1) {
       const row = listed.find((r) => r.path === selected!.path && r.section === next);
       if (row) {
         selected = keyOf(row);
@@ -1122,8 +1131,7 @@ export function createWorkingCopyView(): View {
     // Markdown・SVG・VectorDrawable の見せ方（Diff | Preview など。選びは覚える。アプリと同じ）
     const kind = image?.path === path ? image.preview?.kind : diff?.path === path ? diffPreview : undefined;
     if (kind && group !== 'conflicts') head.append(previewSwitch(kind, true, image?.preview?.choice ?? previewChoice(kind)));
-    // All Files では見る側を出さない（いつも HEAD → 作業ツリー。アプリと同じ）
-    if (engine && group !== 'conflicts' && content !== 'all') head.append(sideBand());
+    if (engine && group !== 'conflicts') head.append(sideBand());
     if (lineEndings?.notable) {
       head.append(lineEndingsBadge(lineEndings));
     }
@@ -2452,7 +2460,7 @@ export function createWorkingCopyView(): View {
         // （開いたフォルダ・選んだファイルは保つ。アプリと同じ）
         if (m.root !== repoRoot) {
           repoRoot = m.root;
-          content = 'changes';
+          switchContent('changes');
           treeOpen.clear();
           treeSelected = undefined;
           treeCursor = undefined;
@@ -2467,13 +2475,13 @@ export function createWorkingCopyView(): View {
           treeWhole = undefined;
         }
         if (content === 'all' && !engine) {
-          content = 'changes';
+          switchContent('changes');
           treeView = undefined;
         }
         if (content === 'all') {
           // 拡張が All Files のつもりでなければ（開き直したなど）、伝え直す
           if (!m.allFiles) {
-            post({ type: 'wcContent', allFiles: true });
+            post({ type: 'wcContent', allFiles: true, side });
             if (treeSelected) post({ type: 'wcTreeOpen', path: treeSelected });
           }
           reloadTree();
@@ -2609,7 +2617,7 @@ export function createWorkingCopyView(): View {
         diffGroup = m.group;
         whitespace = m.whitespace;
         gapOpen = m.open ?? [];
-        // All Files の差分（HEAD → 作業ツリー）は、変更の一覧の見る側を替えない
+        // All Files の差分は、変更の一覧の見る側を替えない
         if (m.side && content !== 'all') side = m.side;
         followShown(m.diff.path, m.group);
         renderFiles();

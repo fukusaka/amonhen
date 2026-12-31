@@ -25,6 +25,9 @@ becomes the GitHub Release notes.
 
 #### Fixed
 
+- All Files in Working Copy has the Unstaged, Staged and All switch on macOS, GTK4 and Windows, so a file whose changes
+  can't be shown in one diff is no longer a dead end. On macOS, lines and hunks can be staged there from the bar and
+  the right-click menu too.
 - A Windows SSH host that has never had an engine can be opened: looking for one there no longer counts as an error.
 - iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
 - iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
@@ -1883,6 +1886,8 @@ First release.
 
 #### Fixed
 
+- All Files in Working Copy has the Unstaged, Staged and All switch, so a file whose changes can't be shown in one diff
+  is no longer a dead end.
 - A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with
   Options….
 - Branch to Follow… says what an empty field means: the remote's default branch.
