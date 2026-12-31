@@ -22664,6 +22664,91 @@ impl windows_core::RuntimeName for ListViewBase {
 }
 unsafe impl Send for ListViewBase {}
 unsafe impl Sync for ListViewBase {}
+// Added by hand (not generated): the ComboBoxItem a disabled item of a ComboBox is made of. IIDs from
+// Microsoft.UI.Xaml.winmd.
+windows_core::imp::define_interface!(
+    IComboBoxItem,
+    IComboBoxItem_Vtbl,
+    0xdf65f6f4_863f_558d_bc4e_82c12f28062f
+);
+impl windows_core::RuntimeType for IComboBoxItem {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct IComboBoxItem_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_interface!(
+    IComboBoxItemFactory,
+    IComboBoxItemFactory_Vtbl,
+    0x8540b906_c96b_592d_88d7_0c23a3386d93
+);
+impl windows_core::RuntimeType for IComboBoxItemFactory {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_interface::<Self>();
+}
+#[repr(C)]
+pub struct IComboBoxItemFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ComboBoxItem(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ComboBoxItem,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    ComboBoxItem,
+    SelectorItem,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl ComboBoxItem {
+    pub(crate) fn new() -> windows_core::Result<Self> {
+        Self::IComboBoxItemFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::Type::from_abi(result__))
+        })
+    }
+    fn IComboBoxItemFactory<R, F: FnOnce(&IComboBoxItemFactory) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<ComboBoxItem, IComboBoxItemFactory> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for ComboBoxItem {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IComboBoxItem>();
+}
+unsafe impl windows_core::Interface for ComboBoxItem {
+    type Vtable = <IComboBoxItem as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IComboBoxItem as windows_core::Interface>::IID;
+}
+impl windows_core::RuntimeName for ComboBoxItem {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.ComboBoxItem";
+}
+unsafe impl Send for ComboBoxItem {}
+unsafe impl Sync for ComboBoxItem {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ListViewItem(windows_core::IUnknown);
