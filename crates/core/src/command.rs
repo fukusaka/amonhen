@@ -469,6 +469,7 @@ pub enum Command {
     /// `branches` はブランチごとの `name`・`time`（先端のコミットの日時）・`merged`（既定のブランチに取り込み済み）・
     /// `atBase`（既定のブランチの先端と同じ）・
     /// `mine`（取り込んでいない自分のコミットがある）・`parent`（その上に積んであるブランチ）・
+    /// `mergedInto`（既定のブランチではなく、ほかのブランチに取り込み済み。`parent` もそのブランチ）・
     /// `archived`（`branch.<name>.amonhenArchived`）・`pinned`（お気に入りの順位。`branch.<name>.amonhenPinned`）・
     /// `pullRequest`（取り込んでいないが、`pullRequests` の PR が今の先端を head にしてマージされた。squash・rebase。
     /// その番号）。
@@ -1767,7 +1768,8 @@ impl Repository {
                 created_at,
             })
             .collect();
-        let parents = branches::parents(graph, &in_base, &candidates);
+        let mut parents = branches::parents(graph, &in_base, &candidates);
+        let merged_into = branches::merged_into(graph, &in_base, &candidates, &mut parents);
         // 取り込んでいないが、PR が今の先端を head にしてマージされたもの（squash・rebase で取り込んだ）。
         let pull_request_of = |e: &RefEntry, merged: bool| {
             let tip = e.target.map(|t| t.to_string())?;
@@ -1779,8 +1781,8 @@ impl Repository {
         let branches: Vec<serde_json::Value> = locals
             .iter()
             .zip(&facts)
-            .zip(tips.iter().zip(&parents))
-            .map(|((e, f), (&row, parent))| {
+            .zip(tips.iter().zip(parents.iter().zip(&merged_into)))
+            .map(|((e, f), (&row, (parent, into)))| {
                 let unique = f.as_ref().map_or(&[][..], |f| &f.unique[..]);
                 serde_json::json!({
                     "name": e.name,
@@ -1790,6 +1792,8 @@ impl Repository {
                     "atBase": row.is_some_and(|r| roots.contains(&r)),
                     "mine": unique.iter().any(|r| mine_rows.contains(r)),
                     "parent": parent.map(|p| &locals[p].name),
+                    // 既定のブランチではなく、ほかのブランチに取り込み済み（その下に置く）。
+                    "mergedInto": into.map(|p| &locals[p].name),
                     "archived": config_value(&format!("branch.{}.amonhenarchived", e.name)).is_some_and(|v| v == "true"),
                     // お気に入り（サイドバーの一番上に出す）の順位。小さいほど上。
                     "pinned": config_value(&format!("branch.{}.amonhenpinned", e.name)).and_then(|v| v.parse::<i64>().ok()),

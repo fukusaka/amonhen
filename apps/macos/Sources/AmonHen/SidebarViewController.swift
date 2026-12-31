@@ -1237,9 +1237,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             // （行の右端。意味はツールチップ）。
             // squash・rebase でマージされたプルリクエストのブランチも、取り込み済みと同じ印で（意味はツールチップ）。
             let pullRequest = branchFacts[item.name]?.pullRequest
-            let merged = branchFacts[item.name].map { ($0.merged && !$0.atBase) || $0.pullRequest != nil } ?? false
+            // ほかのブランチ（積んだ土台）に取り込み済みのものも、同じ印で（その土台の下に出る）。
+            let mergedInto = branchFacts[item.name]?.mergedInto
+            let merged = branchFacts[item.name].map { ($0.merged && !$0.atBase) || $0.pullRequest != nil || $0.mergedInto != nil } ?? false
                 && !node.isHead && item.name != defaultBranchName
-            let mergedTip = pullRequest.map { L("Merged by pull request #%ld", $0) } ?? L("Merged into %@", branchGroups?.base ?? "main")
+            let mergedTip = pullRequest.map { L("Merged by pull request #%ld", $0) }
+                ?? L("Merged into %@", mergedInto ?? branchGroups?.base ?? "main")
             marks = [merged ? ("arrow.triangle.merge", mergedTip, .secondaryLabelColor) : nil,
                      item.gone ? ("icloud.slash", L("Its upstream %@ no longer exists on the remote", item.detail ?? ""), .secondaryLabelColor) : nil]
                 .compactMap { $0 }
@@ -1278,7 +1281,10 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                       plain: badge)
         cell.toolTip = node === cleanWorktreesNode ? L("Worktrees with no changes (click to show)")
             : node.branchGroup.flatMap(Self.branchGroupHelp)
-            ?? node.stackedOn.map { L("Built on %@ (its commits are on top of that branch)", $0) }
+            ?? node.stackedOn.map { parent in
+                node.item.flatMap { branchFacts[$0.name]?.mergedInto } == parent
+                    ? L("Merged into %@", parent) : L("Built on %@ (its commits are on top of that branch)", parent)
+            }
             ?? node.item?.detail
         if let subtree = node.subtree {
             cell.toolTip = [subtree.url.map { [$0, subtree.ref].compactMap { $0 }.joined(separator: " ") },

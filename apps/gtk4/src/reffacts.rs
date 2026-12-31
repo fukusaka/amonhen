@@ -21,6 +21,8 @@ pub struct Branch {
     pub at_base: bool,
     /// その上に積んであるブランチ（土台）。既定のブランチの上なら None。
     pub parent: Option<String>,
+    /// 既定のブランチではなく、ほかのブランチに取り込み済み（`parent` もそのブランチ）。
+    pub merged_into: Option<String>,
     /// 手でアーカイブした（`branch.<name>.amonhenArchived`）。
     pub archived: bool,
     /// お気に入りの順位（`branch.<name>.amonhenPinned`。小さいほど上）。
@@ -50,6 +52,7 @@ impl BranchGroups {
                     merged: b["merged"].as_bool().unwrap_or(false),
                     at_base: b["atBase"].as_bool().unwrap_or(false),
                     parent: b["parent"].as_str().map(str::to_owned),
+                    merged_into: b["mergedInto"].as_str().map(str::to_owned),
                     archived: b["archived"].as_bool().unwrap_or(false),
                     pinned: b["pinned"].as_i64(),
                     pull_request: b["pullRequest"].as_u64(),
@@ -72,6 +75,11 @@ impl BranchGroups {
     pub fn is_merged(&self, name: &str) -> bool {
         self.get(name)
             .is_some_and(|b| (b.merged && !b.at_base) || b.pull_request.is_some())
+    }
+
+    /// 既定のブランチではなく、ほかのブランチに取り込み済みなら、そのブランチ。
+    pub fn merged_into(&self, name: &str) -> Option<&str> {
+        self.get(name).and_then(|b| b.merged_into.as_deref())
     }
 
     pub fn is_archived(&self, name: &str) -> bool {

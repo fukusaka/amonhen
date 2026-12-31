@@ -2951,15 +2951,22 @@ fn ref_data(
         data.badge = parts.join(" ");
     }
     // 取り込み済み（既定のブランチの先端と同じ、作ったばかりのものは除く）と gone は、文字でなくアイコンで。
+    // ほかのブランチ（積んだ土台）に取り込み済みのものも、同じ印で（その土台の下に出る）。
     if let Some(groups) = groups
-        && groups.is_merged(&e.name)
+        && (groups.is_merged(&e.name) || groups.merged_into(&e.name).is_some())
         && !is_head
         && Some(e.name.as_str()) != groups.local_base()
     {
         // squash・rebase でマージされたプルリクエストのブランチも、同じ印で（意味はツールチップ）。
         let tooltip = match groups.get(&e.name).and_then(|b| b.pull_request) {
             Some(number) => tr!("Merged by pull request #{number}", number = number),
-            None => tr!("Merged into {base}", base = groups.base_name()),
+            None => tr!(
+                "Merged into {base}",
+                base = groups
+                    .merged_into(&e.name)
+                    .filter(|_| !groups.is_merged(&e.name))
+                    .unwrap_or(groups.base_name())
+            ),
         };
         data.marks.push(Mark {
             icon: icon::Kind::Merge,
@@ -3046,10 +3053,15 @@ fn finish_branch(data: &mut Data) {
         };
     }
     if let Some(parent) = &data.stacked_on {
-        data.tooltip = Some(tr!(
-            "Built on {branch} (its commits are on top of that branch)",
-            branch = parent
-        ));
+        // 取り込んだ先の下に置いたものは、取り込み済みの印のツールチップがその説明になる。
+        let merged_tip = tr!("Merged into {base}", base = parent);
+        let merged_into = data.marks.iter().any(|m| m.tooltip == merged_tip);
+        data.tooltip = (!merged_into).then(|| {
+            tr!(
+                "Built on {branch} (its commits are on top of that branch)",
+                branch = parent
+            )
+        });
     }
     if !data.marks.is_empty() {
         let mut lines: Vec<String> = data.marks.iter().map(|m| m.tooltip.clone()).collect();

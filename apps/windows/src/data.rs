@@ -2586,20 +2586,35 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// 起点のコミット（ref がなくなっていれば、その分は除く）。
+    /// 起点のコミット（ref がなくなっていれば、その分は除く）。ブランチを 1 つだけ選んでいれば、その上流も。
     pub fn tips(&self, refs: &Refs) -> Vec<amonhen_model::Oid> {
         match self {
             Scope::All => Vec::new(),
             Scope::Current => refs.head.into_iter().collect(),
-            Scope::Refs(list) => list
-                .iter()
-                .filter_map(|(kind, name)| {
+            Scope::Refs(list) => {
+                let find = |kind: RefKind, name: &str| {
                     refs.entries
                         .iter()
-                        .find(|e| e.kind == *kind && &e.name == name)
+                        .find(|e| e.kind == kind && e.name == name)
+                };
+                let mut tips: Vec<amonhen_model::Oid> = list
+                    .iter()
+                    .filter_map(|(kind, name)| find(*kind, name).and_then(|e| e.target))
+                    .collect();
+                // ブランチを 1 つ選んだら、その上流も一緒に辿る（先にある・遅れているコミットを両方見せる。今の ref
+                // から引くので、選んだあとの fetch で動いたものも出る。macOS 版・GTK4 版と同じ）。
+                if let [(RefKind::Local, name)] = list.as_slice()
+                    && let Some(entry) = find(RefKind::Local, name)
+                    && !entry.gone
+                    && let Some(upstream) = entry.detail.as_deref()
+                    && let Some(target) = find(RefKind::Remote, upstream)
+                        .or_else(|| find(RefKind::Local, upstream))
                         .and_then(|e| e.target)
-                })
-                .collect(),
+                {
+                    tips.push(target);
+                }
+                tips
+            }
         }
     }
 }

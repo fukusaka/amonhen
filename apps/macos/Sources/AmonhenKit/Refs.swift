@@ -187,6 +187,8 @@ public struct BranchGroups: Decodable, Equatable, Sendable {
         public let mine: Bool
         /// その上に積んであるブランチ（土台）。既定のブランチの上なら nil。
         public let parent: String?
+        /// 既定のブランチではなく、ほかのブランチに取り込み済み（`parent` もそのブランチ）。
+        public let mergedInto: String?
         /// 手でアーカイブした（`branch.<name>.amonhenArchived`）。
         public let archived: Bool
         /// お気に入りの順位（`branch.<name>.amonhenPinned`。小さいほど上）。お気に入りでなければ nil。

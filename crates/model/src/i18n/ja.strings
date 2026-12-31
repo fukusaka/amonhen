@@ -2715,3 +2715,4 @@
 "runs in other operations" = "ほかの操作で動く";
 "programs set by this repository are held, so files may look changed when they aren’t (see amonhen programs)" = "このリポジトリが設定したプログラムを止めているので、変わっていないファイルが変更に見えることがあります（amonhen programs で確認）";
 "See them: amonhen programs. Allow them: amonhen programs allow" = "確認: amonhen programs。許可: amonhen programs allow";
+"All of this branch’s commits are reachable from {branch} (found in the local history), but not yet from {base}. It is listed under {branch}." = "このブランチのコミットはすべて {branch} から辿れます（手元の履歴で分かったもの）。{base} からはまだ辿れません。{branch} の下に出しています。";

@@ -17,6 +17,8 @@ export interface BranchFacts {
   mine: boolean;
   /** その上に積んであるブランチ */
   parent: string | null;
+  /** 既定のブランチではなく、ほかのブランチに取り込み済み（`parent` もそのブランチ） */
+  mergedInto?: string | null;
   /** `branch.<name>.amonhenArchived` */
   archived: boolean;
   /** お気に入りの順位（`branch.<name>.amonhenPinned`。小さいほど上） */

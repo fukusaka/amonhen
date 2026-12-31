@@ -1902,9 +1902,12 @@ final class SidebarViewController: UICollectionViewController, UIPopoverPresenta
             if !ref.gone, ref.ahead > 0 || ref.behind > 0 { detail = "↑\(ref.ahead) ↓\(ref.behind)" }
             var marks: [Mark] = []
             let f = facts[ref.name]
-            if let f, (f.merged && !f.atBase) || f.pullRequest != nil, ref.name != head, ref.name != baseName {
+            // ほかのブランチ（積んだ土台）に取り込み済みのものも、同じ印で（その土台の下に出る）。
+            if let f, (f.merged && !f.atBase) || f.pullRequest != nil || f.mergedInto != nil, ref.name != head, ref.name != baseName {
+                let into = (f.merged && !f.atBase) ? nil : f.mergedInto
                 marks.append(Mark(symbol: "arrow.triangle.merge",
-                                  help: f.pullRequest.map { L("Merged by pull request #%ld", Int($0)) } ?? "Merged into \(groups?.base ?? "main")"))
+                                  help: f.pullRequest.map { L("Merged by pull request #%ld", Int($0)) }
+                                      ?? L("Merged into %@", into ?? groups?.base ?? "main")))
             }
             if ref.gone { marks.append(Mark(symbol: "icloud.slash", help: "Its upstream \(ref.detail ?? "") no longer exists on the remote")) }
             return Item(section: .branches, name: ref.name, target: ref.target, isHead: ref.name == head, detail: detail,

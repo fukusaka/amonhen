@@ -290,11 +290,14 @@ impl Sidebar {
         inactive.sort_by_key(|n| (std::cmp::Reverse(time(n)), n.clone()));
         archive.sort();
         // 行に印（★ ↳）と字下げを付けて、積んだブランチを下に続ける。
-        // 既定のブランチに取り込み済みのもの（今のブランチと既定のブランチのほか。アプリの印）。
+        // 既定のブランチか、ほかのブランチ（積んだ土台）に取り込み済みのもの（今のブランチと既定のブランチの
+        // ほか。アプリの印）。
         let merged: Vec<&str> = facts
             .iter()
             .filter(|(n, f)| {
-                f["merged"] == true && Some(**n) != head && Some(**n) != base.as_deref()
+                (f["merged"] == true || f["mergedInto"].is_string())
+                    && Some(**n) != head
+                    && Some(**n) != base.as_deref()
             })
             .map(|(n, _)| *n)
             .collect();
@@ -766,17 +769,33 @@ impl Sidebar {
     /// 印をつけた ref が今指すコミット（なくなった ref は除く）。
     pub fn marked_targets(&self) -> Vec<String> {
         let entries = self.refs["entries"].as_array();
-        self.marked
+        let find = |name: &str, kinds: &[&str]| {
+            entries?.iter().find(|e| {
+                e["name"] == name && e["kind"].as_str().is_some_and(|k| kinds.contains(&k))
+            })
+        };
+        let mut tips: Vec<String> = self
+            .marked
             .iter()
             .filter_map(|name| {
-                entries?.iter().find(|e| {
-                    e["name"] == name.as_str()
-                        && matches!(e["kind"].as_str(), Some("branch" | "remote" | "tag"))
-                })?["target"]
+                find(name, &["branch", "remote", "tag"])?["target"]
                     .as_str()
                     .map(str::to_owned)
             })
-            .collect()
+            .collect();
+        // ブランチを 1 つ選んだら、その上流も一緒に辿る（先にある・遅れているコミットを両方見せる。今の ref から
+        // 引くので、選んだあとの fetch で動いたものも出る。アプリと同じ）。
+        if let [name] = self.marked.as_slice()
+            && let Some(entry) = find(name, &["branch"])
+            && entry["gone"] != true
+            && let Some(upstream) = entry["detail"].as_str()
+            && let Some(target) = find(upstream, &["remote"])
+                .or_else(|| find(upstream, &["branch"]))
+                .and_then(|e| e["target"].as_str())
+        {
+            tips.push(target.to_owned());
+        }
+        tips
     }
 
     /// submodule の様子の印（パス → 印と色）。

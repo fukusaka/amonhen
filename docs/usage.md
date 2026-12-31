@@ -27,6 +27,7 @@ Repositories that were open when you quit are reopened on the next launch. Closi
 
 The sidebar has Working Copy and History, then branches (in folders), remotes, tags, stashes and submodules. A branch shows how far it is ahead of or behind its upstream (↑↓), or that the upstream is gone.
 
+- **Select a branch** to show only its history in History. A local branch brings its upstream along, so commits on either side of ↑↓ show, also after a fetch.
 - **Right-click** for checkout, merge, rebase, create, rename, delete, and the operations on stashes and submodules.
 - **Sync a branch that isn't checked out** with its upstream from the same menu: Fast-Forward when it is only behind, Push when it is only ahead, Publish when it has no upstream.
 - **Drop a branch onto another** to merge or rebase. Nothing is checked out if a fast-forward is enough. Drop it onto a remote to push.

@@ -318,13 +318,12 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         sidebar.onCleanUpBranches = { [weak self] in self?.cleanUpBranches(nil) }
         sidebar.onSubtreeAction = { [weak self] dir, action in self?.subtreeAction(dir, action) }
         // ブランチ・タグを選ぶと、その履歴に絞り込む。
-        sidebar.onSelect = { [weak self, weak history, weak detail] item in
+        sidebar.onSelect = { [weak history] item in
             guard let history, let target = item.target else { return }
             if [.local, .remote, .tag].contains(item.kind) {
-                // 上流と分かれていれば上流も一緒に辿り、先にある・遅れているコミットを両方 History に出す。
-                let upstream = item.kind == .local && (item.ahead > 0 || item.behind > 0)
-                    ? self?.latestRefs?.items.first { $0.kind == .remote && $0.name == item.detail }?.target : nil
-                history.set(scope: .ref(item.kind, item.name, target), select: target, companions: upstream.map { [$0] } ?? [])
+                // ローカルブランチは上流も一緒に辿り、先にある・遅れているコミットを両方 History に出す（History が
+                // 今の ref から上流を引く）。
+                history.set(scope: .ref(item.kind, item.name, target), select: target)
             } else if let row = history.currentHistory?.row(of: target) {
                 history.select(row: row)
             }

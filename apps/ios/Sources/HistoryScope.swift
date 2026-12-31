@@ -20,7 +20,17 @@ enum HistoryScope: Equatable {
         case .all: return nil
         case .current: return refs.head.map { [$0] }
         case let .refs(keys):
-            return keys.compactMap { key in refs.items.first { $0.kind == key.kind && $0.name == key.name }?.target }
+            var tips = keys.compactMap { key in refs.items.first { $0.kind == key.kind && $0.name == key.name }?.target }
+            // ブランチを 1 つ選んだら、その上流も一緒に辿る（先にある・遅れているコミットを両方見せる。今の ref から
+            // 引くので、選んだあとの fetch で動いたものも出る。macOS と同じ）。
+            if keys.count == 1, let key = keys.first, key.kind == .local,
+               let item = refs.items.first(where: { $0.kind == .local && $0.name == key.name }),
+               !item.gone, let upstream = item.detail,
+               let target = (refs.items.first { $0.kind == .remote && $0.name == upstream }
+                   ?? refs.items.first { $0.kind == .local && $0.name == upstream })?.target {
+                tips.append(target)
+            }
+            return tips
         }
     }
 

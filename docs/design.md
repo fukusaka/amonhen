@@ -912,6 +912,12 @@ Three rules keep unrelated branches apart:
 - **A branch's own commits are those newer than where it was created**, read from its reflog. Once the base moves on, the graph alone can't tell the base from the branch built on it.
 - **The default branch's history counts for no branch.** Otherwise a new branch would land under any pushed branch that shares it.
 
+**A branch merged into another one** stays nested under it, with the merged mark (`mergedInto`). The default branch is left out here: a branch merged into it is just merged.
+
+- **Merged** means its tip is reachable from that branch, but not along its first parents. After a fast-forward the tips are the same, so the branch must have been created on that branch's first-parent chain, after that branch was.
+- **The nearest one wins** when several hold it: the one with the oldest tip, which merged it first.
+- **A branch built on it doesn't count.** Merging the base to catch up doesn't make the base sit under it.
+
 ### Clean Up Branches
 
 One sheet lists the branches under the reason they can go:

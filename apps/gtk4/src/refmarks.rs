@@ -291,8 +291,20 @@ pub fn branch(
         .map_or("main", |g| g.base_name())
         .to_owned();
     let upstream = item.detail.clone().unwrap_or_default();
+    // 既定のブランチではなく、ほかのブランチに取り込み済み。
+    let merged_into = fact.and_then(|f| f.merged_into.clone()).filter(|_| !merged);
     // 見出し: いちばん大事な状態。
     let (kind, css, title, text) = match (merged, item.gone) {
+        _ if let Some(into) = &merged_into => (
+            icon::Kind::Merge,
+            Some("success"),
+            tr!("Merged into {base}", base = into),
+            tr!(
+                "All of this branch’s commits are reachable from {branch} (found in the local history), but not yet from {base}. It is listed under {branch}.",
+                branch = into,
+                base = base
+            ),
+        ),
         _ if let Some(number) = pull_request => (
             icon::Kind::Merge,
             Some("success"),
@@ -412,11 +424,18 @@ pub fn branch(
         let css = item.gone.then_some("warning");
         p.row(&tr!("Upstream"), &state, false, css);
     }
-    if let Some(parent) = fact.and_then(|f| f.parent.as_deref()) {
+    if let Some(parent) = fact.and_then(|f| f.parent.as_deref())
+        && merged_into.as_deref() != Some(parent)
+    {
         p.row(&tr!("Built on"), parent, false, None);
     }
-    if merged {
-        p.row(&tr!("Merged into"), &base, false, Some("success"));
+    if merged || merged_into.is_some() {
+        p.row(
+            &tr!("Merged into"),
+            merged_into.as_deref().unwrap_or(&base),
+            false,
+            Some("success"),
+        );
     }
     // 既定のブランチに取り込んだらコンフリクトするか。既定のブランチが分からない・取り込み済み・既定のブランチ
     // そのものなら調べない（macOS 版と同じ）。

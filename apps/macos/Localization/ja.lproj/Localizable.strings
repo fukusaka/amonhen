@@ -2652,3 +2652,4 @@
 "Chosen for this Mac, and not written to the repository." = "この Mac での選択で、リポジトリには書きません。";
 "%@ %@" = "%@%@";
 "When reading or writing files" = "ファイルを読み書きするとき";
+"All of this branch’s commits are reachable from %1$@ (found in the local history), but not yet from %2$@. It is listed under %1$@." = "このブランチのコミットはすべて %1$@ から辿れます（手元の履歴で分かったもの）。%2$@ からはまだ辿れません。%1$@ の下に出しています。";
