@@ -54,5 +54,5 @@ WinUI 3 の窓が前にあると、プログラムから送ったクリックは
 ## 出典
 
 - [#396](https://github.com/fukusaka/amonhen/pull/396)
-- [design.md](../design.md) の「実装順序」の 19
+- [2026-12-31 の design.md](https://github.com/fukusaka/amonhen/blob/ba7dd70c86f98840d6228edc52cbe2388238e9e2/docs/ja/design.md#実装順序) の「実装順序」の 19
 - 計測は `apps/windows/measure.ps1` と `measure-input.ps1`

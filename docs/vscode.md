@@ -52,8 +52,8 @@ are sent in chunks.
 The default path. `src/daemon/` finds the bundled engine for the host (`bin/amonhen-<os>-<cpu>`), installs it with
 `amonhen install`, and talks to the shared daemon (`amonhen --serve`; a Unix domain socket, or a named pipe on Windows)
 through the front API: commands and answers in JSON, large data (History rows, graph, diffs) as records. The protocol
-is in [front.md](front.md), and the design in item 18 of
-[design.md](design.md).
+is in [front.md](front.md), and why it connects this way in
+[the journal](journal/2026-10-17-vscode-front-api.md).
 
 - History, diffs, the Working Copy and writes go through the daemon. The daemon keeps the History, the search index and
   SSH connections, and shares them with the app and the CLI.
@@ -223,6 +223,8 @@ On the git execution layer, the time taken by a small git command is almost enti
 
 Build the Working Copy and staging from the diff view, which are used every day, early on, to check how it feels.
 
+One line per step. What each step built was recorded here until 2026-12-31 and is in [that version of this page](https://github.com/fukusaka/amonhen/blob/ba7dd70c86f98840d6228edc52cbe2388238e9e2/docs/vscode.md#implementation-order). The reasons behind choices are in [the journal](journal/README.md).
+
 - [x] 1. The git execution layer, state management, and the sidebar TreeView
 - [x] 2. Working Copy and diff display, hunk- and line-level staging
 - [x] 3. Merge / rebase / push by drag and drop, and the Undo foundation
@@ -240,8 +242,7 @@ Bringing the UI into one Webview (see "Bringing the UI into one Webview"):
 
 Using the engine:
 
-- [x] 12. History, diffs, the Working Copy and writes through the shared daemon. Tracked as item 18 of
-  [design.md](design.md)
+- [x] 12. History, diffs, the Working Copy and writes through the shared daemon. Tracked as item 18 of [design.md](design.md)
 
 Catching up with the macOS app (one feature per pull request, through the engine; [frontends.md](frontends.md) tracks
 what is still missing). GitHub, AI, Activity beyond the Undo log, the machine-wide git settings and localization are
@@ -277,7 +278,7 @@ left out for now: VSCode has its own extensions and settings for them.
 - [x] 40. Export Archive, Save as Bundle, Fetch from Bundle, Clone from Bundle
 - [x] 41. Switch Branch: recent branches first, a remote branch gets a tracking branch, a typed name a new one
 - [x] 42. Fetch asks first: all remotes or one, saying which prune
-- [x] 43. Pull asks first: the commits, how to integrate (git's settings, merge, rebase, fast-forward only), the upstream when missing
+- [x] 43. Pull asks first: the commits, how to integrate, the upstream when missing
 - [x] 44. Push asks first: warnings, the commits, Pull… or Force Push over what it showed when the upstream moved on
 - [x] 45. Rebase's confirmation shows the commits now and after, with the branches
 - [x] 46. Rebuild History
@@ -303,36 +304,36 @@ left out for now: VSCode has its own extensions and settings for them.
 - [x] 66. Write the commit-graph automatically (`amonhen.writeCommitGraph`)
 - [x] 67. Choose how to merge (fast-forward only, always a merge commit, squash)
 - [x] 68. The Daemon page (status, Start and Stop, connections), as the app's Activity > Daemon
-- [x] 69. History's details as the app's: the file headers are the changed files (folded at first, a ⋯ for their menu), a list or a tree whose folders fold, one bar to switch and to expand or collapse all; Viewed and one file at a time are gone
-- [x] 70. History's details: widen a file's context (⇕ on a hunk header) or show the whole file, and ignore whitespace (with the engine)
+- [x] 69. History's details as the app's: file headers as the changed files, a list or a foldable tree
+- [x] 70. History's details: widen a file's context or show the whole file, and ignore whitespace
 - [x] 71. History's details compare images and SVGs: side by side with their sizes, swipe, onion skin and differing pixels
-- [x] 72. History's details: All Files (the tree at the commit and a file's contents with the commit's lines marked; zoomable images, SVG picture and mobile check, formatted Markdown, other binaries in the editor), with the engine
-- [x] 73. Wrap long lines (`amonhen.wrapLongLines`, Alt+Z, the ↩︎ above the diff), keep the dragged height of the commit details, and GitHub's image-only emoji as dim chips in Markdown
+- [x] 72. History's details: All Files (the tree at the commit and each file's contents and previews)
+- [x] 73. Wrap long lines, keep the dragged height of the commit details, GitHub's image-only emoji as chips
 - [x] 74. Ignore whitespace in the Working Copy diff (with the engine; lines and hunks aren't staged or discarded meanwhile)
-- [x] 75. The app menus' Commit, Commit and Push, Stage All, Set Upstream…, Rebase…, Go to HEAD and Find in History… as commands; Merge Branches… and Rebase… offer the commit selected in History
-- [x] 76. The commit details' right-click (copy the ID, short ID, subject, message or git show command; Edit Message…) and names that search History by that person
-- [x] 77. The commit message's URLs and commit IDs as links, trailers listed apart, git notes (with the engine) and History's search terms marked
-- [x] 78. Tag and Merged Tag rows in the commit details (tagger, subject and signature), the merged commits' count, and the signature's format and fingerprint
-- [x] 79. Fold or show any merge on its own (context menu, ←/→), Fold All / Show All Merged Commits, kept per repository in the file the apps and the TUI use
-- [x] 80. Drop a commit on another in History or the edit mode to squash it into that one (the edit mode opens with it moved above and marked squash)
-- [x] 81. Select several files in the Working Copy (⌘- or Ctrl-click, Shift-click, Shift+↑↓); Space, ⌫, the row buttons and Stash… act on all of them
-- [x] 82. The in-progress row says what is being done where and the step, and why it stopped with what to do next (with the engine), as the app's band; no Skip for a revert
-- [x] 83. Known failures said in plain words with the app's next steps (Pull…, Open Working Copy, Set Upstream…, Open Worktree, Open in Terminal, Try Again) and advice in Details
-- [x] 84. The details bar's View Options: Details Shown (Brief, Standard, Full), Fit Height Automatically, Show Only Commit Details and Wrap Long Lines, as in the app
-- [x] 85. In the edit mode, p, r, s, f, d and e choose a row's action, and the line under the rows is dragged to take in older commits or leave out the unchanged oldest ones
-- [x] 86. History as the app's: All Branches first, a branch's History with its upstream, "N branches", the search ▾, "3 / 10" counts, ancestors highlighted at first, and Open Fetching and Folders from a too-large contents search
-- [x] 87. History's menus as the app's: Copy Branch or Tag Name…, Copy Short IDs, Squash into Previous… and Interactive Rebase from Here…, Cherry-pick on every commit, Split and the selection's Merge and Save Patches only where they work, Go to Parent / Child keys, the edit mode's "drop — Remove", patch form and cover letter combined, and the Reflog's worktree
-- [x] 88. History's labels as the app's (three, +N, middle-cut names, the names on a click) and the commit frequency and branch activity strip beside the list
-- [x] 89. Image comparison as the app's: 2-Up, zoom (−, %, +, Fit, ⌘-scroll), the differing pixels' share, and an SVG as a picture with Show as Text
-- [x] 90. All Files as the app's: a list or a tree, changed folders open, a deleted file's version before, "@ commit", Show This Change, Open in Editor for any file, remembered views, the mobile check's renderer switch, and relative Markdown links
-- [x] 91. The details' small differences: a file header's Expand / Collapse, Open File at This Commit and Show Changes Only, the selection's file menu, parents not fetched, the bar's "All Folders" / "All Diffs", the empty text, and the display menu's Monospaced Commit Message and Changed Files as Tree
-- [x] 92. Working Copy's small differences: List and "File Name" for the file layouts, the file menu's items and order, "Delete …" for an untracked file, discarding lines without asking, a commit with only a description, "Amend Commit", the diff's read error in the pane, and Take Current / Incoming File asking only when something is lost
-- [x] 93. Stashes, Restore, File History and sequence banners' small differences: Stash's combinable choices, a stash row's time, base ID and Copy Name, File History's Restore This Version… and Copy Short ID, and Skip / Abort without asking (no Skip for a revert)
-- [x] 94. The sidebar's small differences: Copy Branch / Tag Name and Copy Names, Push / Replace / Delete for several tags, tags in folders, groups only when not empty and built like the app's (Remotes from remote branches), flat filter results, Open Worktree for a branch checked out elsewhere, the branch marks, Prune asking first, Edit Push URL… and Check Connection on a remote, a submodule's Open in New Window only when checked out, and a push by dragging confirmed with the upstream set as in the app
-- [x] 95. Sync and branch operations' small differences: Fast-Forward asks without the main view, deleting several asks once with the unmerged commits, Force Push publishes a branch without an upstream, Rename Branch… for the current branch, and Change the Order… for an octopus merge
-- [x] 96. All Files draws Mermaid and DOT diagrams, math and Android VectorDrawable pictures, with the drawing helper `amonhen-render` bundled next to the engine (the engine has no drawing features)
-- [x] 97. The checkerboard behind pictures and Find in the formatted Markdown: a light or dark checkerboard chosen from the picture's colors with a button to switch it, and ⌘F in All Files' Markdown preview with key caps and table cells included
-- [x] 98. Working Copy laid out as the app's (with the engine where noted): the list takes the left column and the commit box sits at the top right, above the diff, collapsible to the subject line with its height remembered; ⊟ switches the list between Mixed (one list with ☑ ▣ ☐) and the Staged and Unstaged sections (with each side's line counts); the diff's band chooses Unstaged, Staged or All, one side for the Working Copy, and says when the chosen side has nothing or All can't be shown
-- [x] 99. Working Copy's diff folded as the app's (with the engine): unchanged lines fold into a dashed row with the function name and a centered label, opened 20 lines at a time, all, or collapsed again from its buttons or the context menu (kept per file and side while the extension runs), Show Whole File; the row carries Stage Hunk and Discard Hunk (Stage Lines and Discard Lines for lines selected in it, by click, drag, Shift and ⌘); or, with `amonhen.diff.lineStaging` set to `bar`, the change bar and line numbers stage; All shows filled and outlined bars; J / K select blocks of changes; a line's right-click has the selected lines, its hunk and that line
-- [x] 100. Several selected files stacked in the Working Copy diff (with the engine) and a commit's first files opened in History, up to `amonhen.diff.filesToOpenTogether` (5, 10, 20, 50 or 100; 20 at first): the stack shows the chosen side's changed files with sticky headers that fold and unfold, ⋯ and right-click with Stage (Unstage when only staged) and Discard…, "N files (showing the first M)" past the limit, the folded lines, hunk-row staging and line selection per file, and stays stacked with the same side when the status changes; History leaves generated files and very large changes folded
-- [x] 101. Working Copy's All Files (with the engine): Changes / All Files above the list, every file of the working tree as HEAD's tree with the status laid over it (the list's marks, ⚠ for a conflict, ● on folders with changes, deleted files and old names struck through in red), as a List, a Tree or by File Name with changed folders open at first; a changed file's whole HEAD → working tree diff with line staging, an unchanged file's contents (`treeFile` with `plain`) with syntax colors or one picture, the conflict as in the list, and the list's diff back on Changes; changed images compared as in History on the side in view, an SVG with Show as Text
+- [x] 75. The app menus' commit, branch and History items as commands
+- [x] 76. The commit details' right-click, and names that search History by that person
+- [x] 77. Links, trailers, git notes and search terms marked in the commit message
+- [x] 78. Tag and Merged Tag rows, the merged commits' count, and signature details in the commit details
+- [x] 79. Fold or show any merge on its own, or all of them, kept per repository
+- [x] 80. Drop a commit on another in History or the edit mode to squash it into that one
+- [x] 81. Select several files in the Working Copy and act on all of them
+- [x] 82. The in-progress row says what is being done, where it stopped and what to do next, as the app's band
+- [x] 83. Known failures said in plain words with the app's next steps
+- [x] 84. The details bar's View Options, as in the app
+- [x] 85. Edit mode keys for a row's action, and dragging the line under the rows to change the range
+- [x] 86. History as the app's: the branches shown, counts, the search ▾ and ancestors highlighted
+- [x] 87. History's menus as the app's
+- [x] 88. History's labels as the app's, and the commit frequency and branch activity strip
+- [x] 89. Image comparison as the app's: 2-Up, zoom, the differing pixels' share, SVG as a picture
+- [x] 90. All Files as the app's
+- [x] 91. The details' small differences from the app
+- [x] 92. Working Copy's small differences from the app
+- [x] 93. Stashes, Restore, File History and sequence banners' small differences from the app
+- [x] 94. The sidebar's small differences from the app
+- [x] 95. Sync and branch operations' small differences from the app
+- [x] 96. All Files draws diagrams, math and VectorDrawable pictures with the bundled `amonhen-render`
+- [x] 97. The checkerboard behind pictures, and Find in the formatted Markdown
+- [x] 98. Working Copy laid out as the app's (list on the left, commit box top right, Mixed or Staged / Unstaged)
+- [x] 99. Working Copy's diff folded as the app's, with staging from the fold rows or the change bar
+- [x] 100. Several selected files stacked in the Working Copy diff, and a commit's first files opened in History
+- [x] 101. Working Copy's All Files: every file of the working tree with its status, contents and diff

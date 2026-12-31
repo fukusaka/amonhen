@@ -54,5 +54,5 @@ No condition was recorded. The drawing and History handling were kept independen
 ## Sources
 
 - [#396](https://github.com/fukusaka/amonhen/pull/396)
-- [design.md](../design.md), step 19 of "Implementation order"
+- Step 19 of "Implementation order" in [design.md as of 2026-12-31](https://github.com/fukusaka/amonhen/blob/ba7dd70c86f98840d6228edc52cbe2388238e9e2/docs/design.md#implementation-order)
 - `apps/windows/measure.ps1` and `measure-input.ps1` take the measurements
