@@ -341,6 +341,7 @@ fn a_change_notice_while_asking_for_the_mailmap_does_not_stall() {
                 Request::Hello { .. } => postcard::to_stdvec(&Hello {
                     version: HELLO_VERSION,
                     build: BUILD_ID.to_owned(),
+                    features: amonhen_remote::features::own().to_vec(),
                 }),
                 Request::Paths => postcard::to_stdvec(&amonhen_model::RepoPaths {
                     git_dir: "/r/.git".into(),
@@ -462,4 +463,67 @@ fn the_whole_tree_comes_in_one_request() {
         }
     }
     assert_eq!(walked, whole);
+}
+
+/// 要求の並びが違い、いくつかの要求がないエンジンとも、共通の要求でやりとりできる。ない要求は、送らずに断る。
+#[test]
+fn another_build_is_used_through_the_requests_it_has() {
+    use amonhen_remote::frame::{self, Kind};
+    use amonhen_remote::wire::{HELLO_VERSION, Hello, Request};
+
+    // `Op` を先頭に近い所へ動かした、`TreePaths` のないエンジン。
+    let mut theirs: Vec<String> = amonhen_remote::features::own()
+        .iter()
+        .filter(|f| *f != "TreePaths" && *f != "Op")
+        .cloned()
+        .collect();
+    theirs.insert(1, "Op".into());
+    let at = |name: &str| theirs.iter().position(|f| f == name).unwrap() as u8;
+    let (head, paths) = (at("Head"), at("Paths"));
+    let serve = |features: Vec<String>| {
+        let (client_read, mut server_write) = std::io::pipe().unwrap();
+        let (mut server_read, client_write) = std::io::pipe().unwrap();
+        std::thread::spawn(move || {
+            while let Ok(Some(f)) = frame::read(&mut server_read) {
+                let reply = match f.kind {
+                    Kind::Request => {
+                        let hello = postcard::from_bytes(&f.payload).unwrap();
+                        assert!(matches!(hello, Request::Hello { .. }));
+                        postcard::to_stdvec(&Hello {
+                            version: HELLO_VERSION,
+                            build: "another".into(),
+                            features: features.clone(),
+                        })
+                    }
+                    _ if f.payload[1..] == [paths] => {
+                        postcard::to_stdvec(&amonhen_model::RepoPaths {
+                            git_dir: "/r/.git".into(),
+                            common_dir: "/r/.git".into(),
+                            workdir: Some("/r".into()),
+                        })
+                    }
+                    _ if f.payload[1..] == [head] => {
+                        postcard::to_stdvec(&Some(amonhen_model::Oid::default()))
+                    }
+                    _ => panic!("知らない要求: {:?}", f.payload),
+                };
+                frame::write(&mut server_write, Kind::Ok, f.id, &reply.unwrap()).unwrap();
+            }
+        });
+        Connection::new(client_read, client_write)
+    };
+    let backend = RemoteBackend::connect(serve(theirs.clone())).unwrap();
+    let oid = amonhen_model::Oid::default();
+    assert_eq!(backend.head().unwrap(), Some(oid));
+    let err = backend.tree_paths(&oid).unwrap_err().to_string();
+    assert!(err.contains("TreePaths"), "{err}");
+    // 断ったあとも、つながりは使える。
+    assert_eq!(backend.head().unwrap(), Some(oid));
+
+    // 画面を出すのに要る要求がなければ、つながない。
+    theirs.retain(|f| f != "Refs");
+    let Err(err) = RemoteBackend::connect(serve(theirs)) else {
+        panic!("必須の要求がないのにつながった");
+    };
+    assert!(err.to_string().contains("Refs"), "{err}");
 }

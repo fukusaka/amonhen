@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use amonhen_model::{
@@ -20,6 +20,7 @@ use amonhen_model::{
 };
 use serde::de::DeserializeOwned;
 
+use crate::features::{self, Peer};
 use crate::frame::{self, Kind};
 use crate::wire::{
     BUILD_ID, Bytes, CommitTextWire, GraphWire, HELLO_VERSION, Hello, Notification, Op, Request,
@@ -67,6 +68,8 @@ pub struct Connection {
     stderr: Arc<Mutex<String>>,
     /// SSH 先で使っているエンジンと、その用意のしかた。
     remote_engine: Mutex<Option<EngineNote>>,
+    /// 別のビルドの相手なら、その番号への読み替え（同じビルドなら空のまま）。
+    peer: OnceLock<Peer>,
     /// つながっている間だけ持っておくもの（SSH の接続の上のセッションの数え。`crate::ssh`）。
     held: Mutex<Option<Box<dyn Send>>>,
 }
@@ -92,6 +95,7 @@ impl Connection {
             local: AtomicBool::new(false),
             remote_engine: Mutex::default(),
             held: Mutex::default(),
+            peer: OnceLock::new(),
         });
         let weak = Arc::downgrade(&conn);
         let reader = Counting {
@@ -280,17 +284,21 @@ impl Connection {
             }
             .into());
         }
+        // 挨拶のほかは、いまの利用者の言語を添える（共有の daemon では、要求ごとに頼んだ利用者が違う）。
+        let lang = vec![amonhen_model::i18n::current() as u8];
+        let (kind, payload) = match (request, self.peer.get()) {
+            (Request::Hello { .. }, _) => (Kind::Request, postcard::to_allocvec(request)?),
+            (_, None) => (Kind::LangRequest, postcard::to_extend(request, lang)?),
+            (_, Some(peer)) => {
+                let body = peer
+                    .translate(&postcard::to_allocvec(request)?)
+                    .map_err(|name| self.lacks(&name))?;
+                (Kind::LangRequest, [lang, body].concat())
+            }
+        };
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, tx);
-        // 挨拶のほかは、いまの利用者の言語を添える（共有の daemon では、要求ごとに頼んだ利用者が違う）。
-        let (kind, payload) = match request {
-            Request::Hello { .. } => (Kind::Request, postcard::to_allocvec(request)?),
-            _ => (
-                Kind::LangRequest,
-                postcard::to_extend(request, vec![amonhen_model::i18n::current() as u8])?,
-            ),
-        };
         match frame::write(&mut *self.writer.lock().unwrap(), kind, id, &payload) {
             Ok(n) => {
                 self.sent.fetch_add(n as u64, Ordering::Relaxed);
@@ -303,6 +311,34 @@ impl Connection {
         Ok((id, rx))
     }
 
+    /// 相手のエンジンが古く（か新しく）、要求 `name` を受け取れないことの文。
+    fn lacks(&self, name: &str) -> String {
+        match self.host.lock().unwrap().as_deref() {
+            Some(host) => tr!(
+                "The engine on {host} is another version of Amon Hen and can’t do this ({name}). Update it to use this",
+                host = host,
+                name = name
+            ),
+            None => tr!(
+                "The engine is another version of Amon Hen and can’t do this ({name}). Update it to use this",
+                name = name
+            ),
+        }
+    }
+
+    /// 相手の挨拶の答えから、要求の番号を合わせる。画面を出すのに要る要求が相手になければ失敗。
+    fn agree(&self, hello: &Hello) -> Result<()> {
+        if hello.build == BUILD_ID {
+            return Ok(());
+        }
+        if let Some(name) = features::missing_required(&hello.features).first() {
+            return Err(self.lacks(name).into());
+        }
+        // 1 つのつながりで何度も挨拶することがある（相手は同じなので、答えも同じ）。
+        let _ = self.peer.set(Peer::new(&hello.features));
+        Ok(())
+    }
+
     fn decode<T: DeserializeOwned>(reply: Reply) -> Result<T> {
         match reply {
             Ok(payload) => Ok(postcard::from_bytes(&payload)?),
@@ -311,6 +347,8 @@ impl Connection {
     }
 
     pub fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
+        #[cfg(any(test, debug_assertions))]
+        crate::features::replies::check::<T>(request);
         let (_, rx) = self.send(request)?;
         loop {
             match rx.recv().map_err(|_| self.lost())? {
@@ -334,6 +372,8 @@ impl Connection {
         part: &mut dyn FnMut(Vec<u8>) -> Result<()>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<T> {
+        #[cfg(any(test, debug_assertions))]
+        crate::features::replies::check::<T>(request);
         let (id, rx) = self.send(request)?;
         loop {
             if cancelled() {
@@ -360,6 +400,8 @@ impl Connection {
         request: &Request,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<T> {
+        #[cfg(any(test, debug_assertions))]
+        crate::features::replies::check::<T>(request);
         let (id, rx) = self.send(request)?;
         loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
@@ -443,9 +485,7 @@ impl RemoteBackend {
             language: amonhen_model::i18n::current().code().to_owned(),
             build: BUILD_ID.to_owned(),
         })?;
-        if hello.build != BUILD_ID {
-            return Err(crate::server::other_build(BUILD_ID, &hello.build).into());
-        }
+        conn.agree(&hello)?;
         let paths: RepoPaths = conn.call(&Request::Paths)?;
         // 手元の共有の daemon 越しの SSH 先なら、daemon がつないでいるエンジンを覚えておく（画面に出す）。
         if conn.is_local()
@@ -1537,12 +1577,7 @@ mod tests {
         assert_eq!(target.authority(), "me@dev:2222");
         conn.set_ssh_engine(
             target.authority(),
-            crate::ssh::RemoteEngine {
-                path: "amonhen".into(),
-                source: "installed",
-                pushed_bytes: None,
-                windows: None,
-            },
+            crate::ssh::RemoteEngine::new("amonhen".into(), "installed", None),
         );
         conn.stderr
             .lock()

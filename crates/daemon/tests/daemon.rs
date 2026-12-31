@@ -380,8 +380,16 @@ fn provisions_the_engine_on_ssh_hosts() {
         engine.contains("sent earlier") && engine.contains(&sent[0]),
         "{engine}"
     );
+    // Feature リストも、送ったエンジン自身に聞いて置いてある。
+    assert_eq!(
+        std::fs::read_to_string(binary.with_file_name("features"))
+            .unwrap()
+            .trim(),
+        amonhen_remote::features::line()
+    );
     // SSH 先にもなければ、別のビルドだと断る（送らない）。
     std::fs::remove_file(binary.with_file_name("build")).unwrap();
+    std::fs::remove_file(binary.with_file_name("features")).unwrap();
     let err = open(&other_build).unwrap_err().to_string();
     assert!(err.contains("different build"), "{err}");
     // 前の版が置いた（指紋の記録がない）このビルドのものは、中身のハッシュで見つけて、指紋を記録し直す。
@@ -402,10 +410,31 @@ fn provisions_the_engine_on_ssh_hosts() {
     );
     std::fs::remove_dir_all(&bin).unwrap();
 
-    // ほかの版だけが置いてあれば、入れ替えとして承認を求める。聞かずに送ると決めてあれば（`push`）、聞かない。
+    // 別のビルドでも、要る Feature がそろっていれば、送らずにそれを使う。使った印も新しくする。
     let older = root.join("2222222222222222");
     std::fs::rename(root.join(&sent[0]), &older).unwrap();
     std::fs::write(older.join("build"), "0000000000000000").unwrap();
+    let features = amonhen_remote::features::own().join(" ");
+    std::fs::write(older.join("features"), format!("0.4.9 {features}")).unwrap();
+    let engine = open(&daemons).unwrap();
+    assert!(
+        engine.contains("2222222222222222") && engine.contains("version 0.4.9"),
+        "{engine}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(older.join("build")).unwrap(),
+        "0000000000000000"
+    );
+    // 要る Feature が欠けているか、Feature リストのない版だけなら、入れ替えとして承認を求める。聞かずに送ると決めて
+    // あれば（`push`）、聞かない。
+    std::fs::write(
+        older.join("features"),
+        format!("0.4.9 {}", features.replace(" Refs ", " ")),
+    )
+    .unwrap();
+    let err = open(&daemons).unwrap_err().to_string();
+    assert!(ssh::EngineConsent::find(&err).expect(&err).update);
+    std::fs::remove_file(older.join("features")).unwrap();
     let err = open(&daemons).unwrap_err().to_string();
     assert!(ssh::EngineConsent::find(&err).expect(&err).update);
     let always = ssh::HostOptions {

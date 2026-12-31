@@ -9,8 +9,14 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Changed
+
+- SSH hosts and paired Macs: an engine of another version is used as long as it can do the work, so an update no longer
+  sends a new engine to every host. Engines up to 0.5.0 are replaced once.
+
 #### Fixed
 
+- A Windows SSH host that has never had an engine can be opened: looking for one there no longer counts as an error.
 - iOS: Diagrams and formulas in a Markdown preview follow a switch between light and dark while it is open.
 - iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
 

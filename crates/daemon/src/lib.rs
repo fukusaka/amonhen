@@ -27,7 +27,7 @@ pub fn is_daemon(argv0: &str, args: &[String]) -> bool {
     name.starts_with("amonhend")
         || matches!(
             args.first().map(String::as_str),
-            Some("--stdio" | "--serve" | "--socket")
+            Some("--stdio" | "--serve" | "--socket" | "--features")
         )
 }
 
@@ -65,6 +65,11 @@ pub fn run(args: &[String]) -> i32 {
             println!("{}", amonhen_remote::endpoint::endpoint());
             return 0;
         }
+        // 版と Feature リスト（SSH 先につなぐ側が、別のビルドのこのエンジンを使えるかを、起動する前に決める）。
+        [flag] if flag == "--features" => {
+            println!("{}", amonhen_remote::features::line());
+            return 0;
+        }
         [flag] if flag == "--version" => {
             println!("{}", version());
             return 0;
@@ -88,19 +93,21 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-/// 配る版（`0.1.1-snapshot.5+abc1234` など）。配るエンジンを作るとき（`scripts/build-engine.sh`）に
-/// `AMONHEN_VERSION` で埋め込む。なければ（開発中のビルド）Cargo.toml の版。`amonhen install` はこれで新旧を決める。
-pub const VERSION: &str = match option_env!("AMONHEN_VERSION") {
-    Some(version) => version,
-    None => env!("CARGO_PKG_VERSION"),
-};
+pub use amonhen_remote::VERSION;
 
-/// `amonhen 0.1.0 (build 0123456789abcdef)`。FE と SSH 先は、ここの build（ビルドの指紋）が同じものだけを使う。
+/// `amonhen 0.1.0 (build 0123456789abcdef)`。SSH 先では、ここの build（ビルドの指紋）が同じものを先に使う。
 pub fn version() -> String {
     format!("amonhen {VERSION} (build {})", amonhen_remote::BUILD_ID)
 }
 
 fn stdio(repo: Option<&str>) -> amonhen_model::Result<()> {
+    // 置き場所のエンジンなら、使った印を新しくする（使われていないものを片付けるときに残す）。
+    if let Ok(exe) = std::env::current_exe() {
+        let used = exe.with_file_name("used");
+        if used.is_file() {
+            let _ = std::fs::write(used, b"");
+        }
+    }
     // パスがなければ、この機械の設定のための空のリポジトリ（global だけを扱う）。
     let settings;
     let repo = match repo {

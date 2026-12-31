@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use amonhen_model::tr;
+use amonhen_remote::engines::version_key;
 
 use crate::Result;
 
@@ -66,27 +67,6 @@ fn parse_version(line: &str) -> Option<(String, String)> {
     let rest = line.trim().strip_prefix("amonhen ")?;
     let (version, build) = rest.split_once(" (build ")?;
     Some((version.to_owned(), build.strip_suffix(')')?.to_owned()))
-}
-
-/// 版の大小。`0.1.0` < `0.1.1-snapshot.3` < `0.1.1-snapshot.12` < `0.1.1`（`+` の後ろは見ない）。
-fn version_key(version: &str) -> (Vec<u64>, u8, u64) {
-    let version = version.split('+').next().unwrap_or_default();
-    let (core, pre) = match version.split_once('-') {
-        Some((c, p)) => (c, Some(p)),
-        None => (version, None),
-    };
-    let numbers = core.split('.').map(|n| n.parse().unwrap_or(0)).collect();
-    match pre {
-        None => (numbers, 1, 0),
-        Some(p) => (
-            numbers,
-            0,
-            p.rsplit('.')
-                .next()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(0),
-        ),
-    }
 }
 
 /// `path` のエンジンの版（動かして聞く）。
@@ -172,6 +152,10 @@ pub fn install(args: &[String]) -> Result<ExitCode> {
     let _ = std::fs::write(
         dir.join(amonhen_remote::ssh::BUILD_FILE),
         amonhen_remote::BUILD_ID,
+    );
+    let _ = std::fs::write(
+        dir.join(amonhen_remote::ssh::FEATURES_FILE),
+        amonhen_remote::features::line(),
     );
     // SSH 先に送るほかの OS と CPU のエンジン（.app の Resources/engines、開発中は dist/engine）も一緒に置く。ここから
     // 起動した daemon が、SSH 先に送れるように。

@@ -132,7 +132,7 @@ pub fn install(
         send_engine: options.send_engine.clone(),
         ..Default::default()
     };
-    let engine = prepare(ssh, target, &daemons, &options)?;
+    let engine = prepare(ssh, target, &daemons, &options, true)?;
     if engine.windows.is_some() {
         return Err(no_windows(target));
     }

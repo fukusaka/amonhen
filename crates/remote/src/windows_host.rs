@@ -83,14 +83,21 @@ pub fn ps_quote(s: &str) -> String {
 /// `windows <CPU>`、エンジンの置き場所、PATH の amonhen、その版、`DefaultShell`、置いてあるエンジン（`<ハッシュ> <ビルド>`）。
 /// このビルドのエンジンには使った印を付け、`keep_days` 日使われていないもの（動いていて消せないものは除く）と、
 /// 1 日たった書きかけを消す。
-pub fn probe_script(build: &str, build_file: &str, keep_days: u32) -> String {
+///
+/// 最後の `exit 0` は、初めての SSH 先のため。置き場所がまだないと一覧の失敗が終了コード 1 になり、調べが失敗したと
+/// 扱われる。
+pub fn probe_script(build: &str, build_file: &str, features_file: &str, keep_days: u32) -> String {
     format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
 'windows ' + $env:PROCESSOR_ARCHITECTURE
 $d = Join-Path $env:LOCALAPPDATA 'amonhen\engine'
 $d
 $a = Get-Command amonhen -CommandType Application | Select-Object -First 1
-if ($a) {{ $a.Source; & $a.Source --version 2>$null | Select-Object -First 1 }} else {{ ''; '' }}
+if ($a) {{
+  $a.Source
+  $v = "$(& $a.Source --version 2>$null | Select-Object -First 1)"
+  if ($v.EndsWith('(build ' + {build} + ')')) {{ $v }} else {{ $v + "`t" + "$(& $a.Source --features 2>$null | Select-Object -First 1)" }}
+}} else {{ ''; '' }}
 "$((Get-ItemProperty 'HKLM:\SOFTWARE\OpenSSH').DefaultShell)"
 $old = (Get-Date).AddDays(-{keep_days})
 foreach ($e in Get-ChildItem $d -Directory) {{
@@ -102,8 +109,10 @@ foreach ($e in Get-ChildItem $d -Directory) {{
     try {{ [IO.File]::Open($x, 'Open', 'ReadWrite', 'None').Close(); Remove-Item $e.FullName -Recurse -Force; continue }} catch {{}}
   }}
   Get-ChildItem $e.FullName -Filter 'amonhen.tmp.*' | Where-Object LastWriteTime -lt (Get-Date).AddDays(-1) | Remove-Item -Force
-  if (Test-Path $x) {{ $e.Name + ' ' + $b }}
-}}"#,
+  $f = "$(Get-Content (Join-Path $e.FullName '{features_file}') -Raw)".Trim()
+  if (Test-Path $x) {{ $e.Name + ' ' + $b + ' ' + $f }}
+}}
+exit 0"#,
         build = ps_quote(build),
     )
 }
@@ -117,13 +126,20 @@ pub fn mkdir_script(dir: &str) -> String {
 }
 
 /// scp で `tmp` に送ったものを `amonhen.exe` にし、ビルドの指紋と使った印を書いて、SHA-1 を出す。
-pub fn finish_script(dir: &str, tmp: &str, build: &str, build_file: &str) -> String {
+pub fn finish_script(
+    dir: &str,
+    tmp: &str,
+    build: &str,
+    build_file: &str,
+    features_file: &str,
+) -> String {
     format!(
         r#"$ErrorActionPreference = 'Stop'
 $d = {dir}
 Move-Item -Force (Join-Path $d {tmp}) (Join-Path $d 'amonhen.exe')
 Set-Content (Join-Path $d '{build_file}') {build} -NoNewline
 Set-Content (Join-Path $d 'used') ''
+try {{ & (Join-Path $d 'amonhen.exe') --features | Set-Content (Join-Path $d '{features_file}') }} catch {{}}
 $sha = [Security.Cryptography.SHA1]::Create()
 [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $d 'amonhen.exe')))).Replace('-', '').ToLower()"#,
         dir = ps_quote(dir),
@@ -213,6 +229,23 @@ mod tests {
         assert!(Shell::PowerShell.command(exe, &["C:/100%"]).is_ok());
     }
 
+    /// 初めての SSH 先（エンジンの置き場所がまだない）でも、調べは成功する。
+    #[cfg(windows)]
+    #[test]
+    fn probes_a_host_without_an_engine_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let script = encoded(&probe_script("0123", "build", "features", 30));
+        let mut words = script.split(' ');
+        let out = amonhen_model::process::command(words.next().unwrap())
+            .args(words)
+            .env("LOCALAPPDATA", home.path())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.starts_with("windows "), "{text}");
+    }
+
     #[test]
     fn encodes_scripts_for_powershell() {
         assert_eq!(base64(b""), "");
@@ -230,7 +263,7 @@ mod tests {
             ))
         );
         // cmd.exe のコマンドは 8191 文字まで。
-        let probe = encoded(&probe_script("0123456789abcdef", "build", 30));
+        let probe = encoded(&probe_script("0123456789abcdef", "build", "features", 30));
         assert!(probe.len() < 8000, "{}", probe.len());
     }
 

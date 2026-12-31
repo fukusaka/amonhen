@@ -13,27 +13,35 @@ use amonhen_model::{
 };
 use serde::{Deserialize, Serialize};
 
-/// このビルドの指紋（ワークスペースのソースのハッシュ。`build.rs`）。daemon・SSH 先のエンジンとは、これが同じとき
-/// だけつなぐ。手元の共有の daemon のソケットの名前・`--version` にも入れる。
+/// このビルドの指紋（ワークスペースのソースのハッシュ。`build.rs`）。同じなら要求の並びも同じ。違うエンジンとは、
+/// Feature リスト（`crate::features`）で使える要求を決める。手元の共有の daemon のソケットの名前・`--version` にも入れる。
 pub const BUILD_ID: &str = env!("AMONHEN_BUILD_ID");
+
+/// 配る版（`0.1.1-snapshot.5+abc1234` など）。配るエンジンを作るとき（`scripts/build-engine.sh`）に
+/// `AMONHEN_VERSION` で埋め込む。なければ（開発中のビルド）Cargo.toml の版。`amonhen install` と、SSH 先で使う
+/// エンジンの選択は、これで新旧を決める。
+pub const VERSION: &str = match option_env!("AMONHEN_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// エンジンの実行ファイルに埋め込む印（`BUILD_ID`）。SSH 先へ送る前に、送るエンジンがこのビルドのものかを中身で
 /// 確かめる（違うものを送って、つないでから断られないように）。
 pub const BUILD_MARK: &str = concat!("amonhen-build=", env!("AMONHEN_BUILD_ID"), ";");
 
-/// 挨拶の `version`。照合は `build` でするので変えない。前の版（通信の形の版を数で比べていた）は、自分の数と
-/// 違うので断る（どの版の数とも重ならない）。
+/// 挨拶の `version`。照合には使わないので変えない。前の版（通信の形の版を数で比べていた）は、自分の数と違うので
+/// 断る（どの版の数とも重ならない）。
 pub const HELLO_VERSION: u32 = 1000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Request {
-    /// → `Hello`
+    /// → `Hello`。Feature リストを受け取る前に送るので、番号も形も変えない。
     Hello {
         /// `HELLO_VERSION`（前の版に断らせるため）。
         version: u32,
         /// 手元の利用者の言語（`amonhen_model::i18n::Lang::code`）。この接続のエラーの文をその言語で作る。
         language: String,
-        /// 手元の `BUILD_ID`。違えば断る。
+        /// 手元の `BUILD_ID`（Feature リストのない前の版のエンジンは、違えば断る）。
         build: String,
     },
     // GitBackend
@@ -487,6 +495,8 @@ pub enum Op {
 pub struct Hello {
     pub version: u32,
     pub build: String,
+    /// 答える側の Feature リスト（`crate::features::own`）。前の版のつなぐ側は、前の 2 つだけを読んで断る。
+    pub features: Vec<String>,
 }
 
 /// daemon からの知らせ。
