@@ -51,10 +51,12 @@ cp dist/bin/AmonHen "$app/Contents/MacOS/AmonHen"
 # （AmonHen を上書きする）。
 mkdir -p "$app/Contents/Helpers"
 cp dist/engine/amonhen-darwin-aarch64 "$app/Contents/Helpers/amonhen"
-# SSH 先に送り込むエンジン（SSH 先の OS と CPU に合うもの。Windows の SSH 先には scp で送る）。
+# SSH 先に送り込むエンジン（SSH 先の OS と CPU に合うもの。Windows の SSH 先には scp で送る）。使うときにしか
+# 要らないので gzip で圧縮して置く（1 つ 40M ほどが 9M ほどに。送るときに展開する。amonhen_remote::engines::read）。
+# macOS の SSH 先には Helpers/amonhen を送るので、darwin のものは置かない。
 mkdir -p "$app/Contents/Resources/engines"
-for f in dist/engine/amonhen-darwin-* dist/engine/amonhen-linux-* dist/engine/amonhen-windows-*.exe; do
-    [ -e "$f" ] && cp "$f" "$app/Contents/Resources/engines/"
+for f in dist/engine/amonhen-linux-* dist/engine/amonhen-windows-*.exe; do
+    [ -e "$f" ] && gzip -9 -n -c "$f" > "$app/Contents/Resources/engines/$(basename "$f").gz"
 done
 # ライセンスと、中に入っている依存のライセンスの一覧（scripts/third-party-notices.sh）。
 legal="LICENSE-MIT LICENSE-APACHE NOTICE dist/THIRD-PARTY-NOTICES.md"

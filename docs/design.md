@@ -410,6 +410,7 @@ The shared daemon is started from what `amonhen engine` prints: `current` when i
 
 - The host's setting can also name the engine, or allow only the one on the `PATH` or one that was sent.
 - What is sent is always this build: the bundled engine for the host's OS and CPU, or the running one when the host is of the same kind. Its contents are checked there with `sha1sum` or `shasum`.
+- The `.app` keeps the engines for other OSes and CPUs gzipped (`amonhen-<os>-<cpu>.gz`, about 9 MB each instead of 40 MB) and expands one only to send it. gzip is read with zlib-rs, which gix already uses. The macOS engine isn't kept there, since `Helpers/amonhen` is sent to macOS hosts.
 - Other versions are left alone, so two versions of Amon Hen can use the same host. Each use refreshes a `used` mark, and only engines unused for 30 days are removed.
 - `amonhen daemon status` and Activity show which engine is in use and how it got there.
 
@@ -457,7 +458,7 @@ The engine itself is the same, and only the way it is reached differs. The VSCod
   - It also prints `DefaultShell`, and does the cleanup the sh side does before starting the engine (an engine of this build is marked as used; engines unused for 30 days are removed, skipping a running one, which Windows can't delete).
   - It sets `$ProgressPreference` off: otherwise loading a module writes progress records (CLIXML) to the output.
   - The process that connects remembers that a destination (host and port) is Windows, so later connections send the PowerShell probe first.
-- **Sending the engine.** It is `amonhen-windows-x86_64.exe` or `-aarch64.exe` from the engines folder; the .app bundles them as it does the Linux ones.
+- **Sending the engine.** It is `amonhen-windows-x86_64.exe` or `-aarch64.exe` from the engines folder; the .app bundles them gzipped as it does the Linux ones, and expands the one to send into a temporary file for scp.
   - It goes by scp (`scp -S <the ssh in use>`, over the same shared connection) to a temporary name. Windows' OpenSSH serves sftp by default, and scp takes `C:/…` there.
   - Standard input can't carry it: Windows PowerShell 5.1 over ssh reads up to 64 KB reliably; beyond that it stops partway or never sees the end of the input. pwsh 7 reads it whole, but isn't on every machine.
   - A PowerShell script then renames it, writes the build file and the used mark, and prints the SHA-1, computed with .NET.

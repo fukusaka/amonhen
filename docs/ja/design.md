@@ -410,6 +410,7 @@ linux で測った書き込み（`crates/core/examples/cache_writes.rs`）。前
 
 - SSH 先の設定で、エンジンの場所を決めることや、`PATH` のものだけ・送ったものだけを使うこともできる。
 - 送るのは、いつもこのビルドのもの。SSH 先の OS と CPU 向けに同梱したものか、SSH 先が手元と同じ種類なら動いているもの。送ったら、`sha1sum` か `shasum` で中身を確かめる。
+- `.app` は、ほかの OS と CPU のエンジンを gzip で圧縮して持ち（`amonhen-<os>-<cpu>.gz`。1 つ 40MB ほどが 9MB ほどに）、送るときだけ展開する。gzip は gix がもう使っている zlib-rs で読む。macOS の SSH 先には `Helpers/amonhen` を送るので、macOS のものは置かない。
 - ほかの版は消さないので、違う版の Amon Hen が同じ SSH 先を使える。使うたびに `used` の印を新しくし、30 日使われていないものだけを消す。
 - 使っているエンジンと、用意のしかたは、`amonhen daemon status` と Activity に出す。
 
@@ -457,7 +458,7 @@ Windows の OpenSSH サーバは、送られたコマンドを `HKLM\SOFTWARE\Op
   - あわせて `DefaultShell` も返し、sh の側がエンジンの起動の前にする片付けも行う（このビルドのエンジンに使った印を付け、30 日使っていないエンジンを消す。動いているものは Windows では消せないので飛ばす）。
   - `$ProgressPreference` は切る。切らないと、モジュールを読み込むときの進捗（CLIXML）が出力に混ざる。
   - つなぐ側のプロセスは、接続先（ホストとポート）が Windows だったことを覚え、次からは PowerShell の調べを先に送る。
-- **エンジンを送る。** 送るのはエンジンの置き場所の `amonhen-windows-x86_64.exe` か `-aarch64.exe`。.app には Linux のものと同じく同梱する。
+- **エンジンを送る。** 送るのはエンジンの置き場所の `amonhen-windows-x86_64.exe` か `-aarch64.exe`。.app には Linux のものと同じく gzip で圧縮して同梱し、送るものは scp のために一時的なファイルに展開する。
   - scp（`scp -S <使っている ssh>`。同じ使い回しの接続の上で）で、一時的な名前で送る。Windows の OpenSSH は既定で sftp を持っていて、scp には `C:/…` の形で渡せる。
   - 標準入力では送れない。ssh 越しの Windows PowerShell 5.1 は 64 KB までは読み切るが、それを超えると途中で止まるか、入力の終わりが届かずに待ち続ける。pwsh 7 なら最後まで読めるが、どの機械にもあるわけではない。
   - そのあと PowerShell のスクリプトで名前を変え、ビルドの指紋と使った印を書き、SHA-1 を .NET で計算して返す。
