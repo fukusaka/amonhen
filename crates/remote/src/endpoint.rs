@@ -94,8 +94,28 @@ mod imp {
         let stream = UnixStream::connect(endpoint)?;
         Ok(Duplex {
             reader: Box::new(stream.try_clone()?),
-            writer: Box::new(stream),
+            writer: Box::new(Closing(stream)),
         })
+    }
+
+    /// つないだ側の、書く側。手放したら、もう送らないことを daemon に伝える。読む側は別のスレッドが次の答えを待った
+    /// まま複製を持っているので、閉じるだけでは伝わらず、互いに待ち続ける。
+    struct Closing(UnixStream);
+
+    impl io::Write for Closing {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.write(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+
+    impl Drop for Closing {
+        fn drop(&mut self) {
+            let _ = self.0.shutdown(std::net::Shutdown::Write);
+        }
     }
 
     pub struct Listener(UnixListener);
@@ -342,4 +362,32 @@ mod imp {
     }
 
     pub fn remove(_endpoint: &str) {}
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// 読む側を別のスレッドが使っていても、つなぐ側が離れたことは相手に伝わる。
+    #[test]
+    fn leaving_reaches_the_other_side_while_a_read_waits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let socket = tmp.path().join("s").display().to_string();
+        let listener = Listener::bind(&socket).unwrap().unwrap();
+        let mut here = connect(&socket).unwrap();
+        let mut there = listener.accept().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waiting = std::thread::spawn(move || here.reader.read(&mut [0; 1]).unwrap());
+        here.writer.write_all(b"x").unwrap();
+        drop(here.writer);
+        std::thread::spawn(move || {
+            let mut all = Vec::new();
+            there.reader.read_to_end(&mut all).unwrap();
+            tx.send(all).unwrap();
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(got.unwrap(), b"x");
+        drop(there.writer);
+        assert_eq!(waiting.join().unwrap(), 0);
+    }
 }
