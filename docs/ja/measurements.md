@@ -41,7 +41,7 @@ linux: 1,485,021 コミット、ref 952 個。
 | coreutils（commit-graph なし） | 30,176 | 157 ms | 225 ms |
 
 - commit-graph があると、9 倍近く速い。
-- gix のオブジェクトキャッシュがないと、最初の行は 1.3 秒かかる。64 MB にしている（`object_cache_size_if_unset`）。
+- gix のオブジェクトキャッシュがないと、commit-graph のない android/development は 1.3 秒かかる。64 MB にしている（`object_cache_size_if_unset`）。
 
 ## commit-graph の書き足し
 

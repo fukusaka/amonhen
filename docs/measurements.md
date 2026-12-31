@@ -41,7 +41,7 @@ Collecting the starting points and walking in topological order, with `crates/ba
 | coreutils (without commit-graph) | 30,176 | 157 ms | 225 ms |
 
 - A commit-graph makes it almost nine times as fast.
-- Without gix's object cache, the first row takes 1.3 seconds. It is set to 64 MB (`object_cache_size_if_unset`).
+- Without gix's object cache, android/development without a commit-graph takes 1.3 seconds. It is set to 64 MB (`object_cache_size_if_unset`).
 
 ## Adding to the commit-graph
 
