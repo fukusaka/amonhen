@@ -25,7 +25,7 @@ VSCode 上で快適に Git を操作するための自分用の拡張。Marketpl
 | Conflicts | コンフリクトがある間だけ、数を添えて出す。選ぶと最初のファイルをマージエディタで開く |
 | merge / rebase の途中 | 「Rebase in progress (2/5)」のような行に、Continue・Skip・Abort。マーカーの残っていないコンフリクトがあれば、その数と、まとめて解決済みにするボタンを出す |
 | Branches | `feature/x` はフォルダにまとめる。現在のブランチに ✓、upstream との差（↑↓）、upstream が消えていれば gone |
-| Remotes / Tags / Submodules | 開いたときに取得する |
+| Remotes / Tags / Submodules | あるときだけ出す。タグは、開いたときに読む |
 | Stashes | stash がある間だけ |
 | Subtrees (E) | git に `git subtree` があるとき |
 | Range Diff | Range Diff を開いている間だけ |
@@ -36,7 +36,7 @@ git や ssh がユーザー名・パスワード・パスフレーズを尋ね�
 
 #### タイトルのボタン
 
-- **Fetch…** はすべてのリモートから取得し、**Pull…** は現在のブランチに upstream を取り込む。
+- **Fetch…** は、どのリモートか、すべてかを尋ね、どれを prune するかを添える。**Pull…** は現在のブランチに upstream を取り込む。
 - **Push…** は upstream へ送る。現在のブランチに upstream が無ければ、ボタンは **Publish Branch…** になる。リモートとそこでの名前を選んで送り、upstream にする。
 - **Undo…** は、何を戻すかを見せて確かめる。
 - **Select Repository** は、いくつも開いているときに、リポジトリを切り替える。
@@ -61,9 +61,9 @@ git や ssh がユーザー名・パスワード・パスフレーズを尋ね�
 - **Rebase Current Branch onto This…** と **Reset Current Branch to This…**（E。soft・mixed・hard）。
 - **Rewrite This Branch**（checkout していないローカルブランチ）: Merge Current Branch into This… と Rebase This onto Current Branch…。ドラッグと同じ。
 - **Pull…**（upstream より後ろにあるとき）。checkout していないブランチは、fetch して、checkout せずに進める。両方に新しいコミットがあれば、checkout して Pull するかを聞く。
-- **Push…**（先にあるとき）、**Publish…**（upstream がないとき）、**Set Upstream…**。
+- **Push…**（先にあるとき）、**Publish…**（upstream がなく、リモートがあるとき）、**Set Upstream…**。
 - **New**: New Branch…・New Tag…（タグにはない）・New Worktree… (E)。**Export** (E): Export Archive…・Save as Bundle…。
-- **Compare with Previous Version**・お気に入り・**Archive**・**Rename…**（ローカルブランチ）。
+- **Compare with Previous Version**・お気に入り (E)・**Archive** (E)・**Rename…**（ローカルブランチ）。
 - **Delete…**。リモートブランチは、代わりに **Delete from Remote…**。そのリモートから fetch する人みんなから消え、戻せない。見せたときのコミットのままのときだけ消す。
 
 ローカルブランチとタグの作成と削除は、Undo で戻せる。
@@ -220,8 +220,8 @@ HEAD の reflog を新しい順に並べ、右に選んだ行のコミットを�
 | ブランチ・リモートブランチ・タグ | ローカルブランチ | Merge（ドラッグしたものをドロップ先に merge）、Rebase（ドロップ先をドラッグしたものの上に rebase） |
 | ローカルブランチ | リモート、リモートブランチ | Push、Force Push（`--force-with-lease`） |
 
-- **ドロップ先が checkout されていないとき**、fast-forward で済むなら、checkout せずにブランチだけ進める。そうでなければ、checkout してから実行する。
-- **push** は、先に尋ねる。upstream が無いブランチは、push 先を upstream にする。リモートの見出しに落としたときも、upstream にする。
+- **ドロップ先が checkout されていないとき**、fast-forward で済み、選んだ merge の仕方もそれを許すなら、checkout せずにブランチだけ進める。そうでなければ、checkout してから実行する。
+- **push** は、先に尋ねる。リモートの見出しに落とした Push は、push 先を upstream にする。リモートブランチに落としたときと Force Push では、upstream を変えない。
 
 ### Working Copy
 
@@ -303,7 +303,7 @@ HEAD の reflog を新しい順に並べ、右に選んだ行のコミットを�
 - **Markdown・SVG・Android の VectorDrawable** を、ここと、コミット・stash・Reflog・Range Diff の差分でプレビューする。ファイルの上の Diff / Preview でテキストに替えられ、種類ごとに覚える。
   - 変えた Markdown は整形して、足した・変えた・消したブロックに印を付ける。
   - 変えた SVG・VectorDrawable・図は、前後を比べる。
-- **変えた画像**は、見ている側の両端を、2-Up・Swipe・Onion Skin・Difference で比べ、拡大縮小もできる。SVG は、Show as Text でテキストの差分にできる。
+- **変えた画像**は、見ている側の両端を、2-Up・Swipe・Onion Skin・Difference で比べ、拡大縮小もできる。SVG は、Show as Text でテキストの差分にできる。コミットの画像は、エンジンがなくても比べられる。
 
 #### 変更を捨てる
 
@@ -385,7 +385,7 @@ HEAD から first-parent で辿れるコミットを、右クリックで編集�
 
 **エンジンがなければ**、編集できるのは最初の merge コミットの手前までで、1 つずつ行う。
 
-**編集は、rebase と同じく先に確かめる。** エンジンがあれば、次のことも出す。
+**編集は、rebase と同じく先に確かめる。** Apply Changes は、メインビューで絵を見せられるときだけ確かめる。 エンジンがあれば、次のことも出す。
 
 - 一緒に動く・残る、積み重ねたブランチ。書き換えるコミットに先頭があるブランチのこと。2 つ目のボタンで、その回だけ動かす・動かさないを選べる
 - あとの push に Force Push が要る、push 済みのブランチ
@@ -414,7 +414,7 @@ Checkout とコピーのほかは、Undo で戻せる。
 
 ### パッチ
 
-- **書き出す**: History のコミットの右クリックの、Save as Patch…（そのコミット）か Save Patches from Here to HEAD…（HEAD までのひと続き）。1 コミット 1 ファイル（`git format-patch`）か、1 つの mbox にする。
+- **書き出す**: History のコミットの右クリックの、Save as Patch…（そのコミット）か Save Patches from Here to HEAD…（HEAD までのひと続き）。1 コミット 1 ファイル（`git format-patch`）か、1 つの mbox にする。送り状を付けるかと、版（`-v`）も選ぶ。
 - **取り込む**: Apply Patch… は、コマンドパレットと、エクスプローラーの .patch・.diff・.mbox・.eml のファイルにある。パッチが何を変えるかと、そのまま当たるかを見せる。
   - メールの形のパッチはコミットに（`git am`）、diff は作業ツリーに（`git apply`）当てる。どちらも Undo で戻せる。
 - **当たらないパッチがあると**、ナビに「Applying patches (1/3)」と、Retry with 3-Way Merge・Continue・Skip・Abort が出る。
@@ -424,7 +424,7 @@ Checkout とコピーのほかは、Undo で戻せる。
 コンフリクトや Edit・Split で止まると、ナビに「Rebase in progress (2/5)」のような行が出る。メインビューは Working Copy に切り替わり、最初のコンフリクトのファイルを選んで、マージエディタで開く。
 
 - **Continue**: 解決して stage したら、続ける
-- **Skip**: rebase で、今のコミットを飛ばす
+- **Skip**: rebase・cherry-pick・パッチで、今のコミットかパッチを飛ばす
 - **Abort**: 始める前の状態に戻る
 
 ### Undo
@@ -433,7 +433,8 @@ Checkout とコピーのほかは、Undo で戻せる。
 
 - コミット（amend を含む）と、History でのコミットの編集
 - Merge・Rebase・fast-forward・Pull・Cherry-pick・Revert・パッチを当てる操作
-- ブランチ・タグの作成と削除
+- ブランチ・タグの作成と削除、ブランチの名前の変更
+- Reset・ファイルを元に戻す操作・Forget Resolution (E)
 - 変更の破棄と、stash の削除
 
 戻し方:
@@ -441,7 +442,7 @@ Checkout とコピーのほかは、Undo で戻せる。
 - **コミット**: その変更は、stage された状態に戻る。
 - **Merge・Rebase**: 作業中の変更は残したまま、ブランチと checkout していたブランチを、操作の前に戻す。
 - **操作のあとでブランチが動いていたら**、壊さないように Undo しない。変更の破棄も、そのあとでファイルを書き換えていたら Undo しない。
-- **Edit や Split で止めた操作**は、Continue で終わった時点で Undo の対象になる。
+- **Edit・Split・パッチで止まった操作**は、Continue で終わった時点で Undo の対象になる。
 - **記録**は `.git/amonhen/undo.json` に残るので、VSCode を再起動しても戻せる。
 
 ### 今の制限
@@ -459,7 +460,7 @@ Checkout とコピーのほかは、Undo で戻せる。
 - **初めて使うときに**、`~/.local/share/amonhen`（Windows は `%LOCALAPPDATA%\amonhen`）に置く。
 - **分け合う**: アプリ・CLI・拡張で、同じ daemon・History・検索の索引・Undo の記録を使う。
 - **Remote-SSH では**、接続先でその OS 向けのエンジンを使う。
-- **合うエンジンがないとき**と、`amonhen.daemon.enabled` を切ったときは、拡張の git 実行層で動く。(E) の付いた機能は使えず、アプリ・CLI とも分け合わない。
+- **合うエンジンがないとき**と、`amonhen.daemon.enabled` を切ったときは、拡張の git 実行層で動く。(E) の付いた機能は使えず、アプリ・CLI と分け合うのは Undo の記録だけ。
 
 **動かす git** は、その機械の Amon Hen の設定で選んだもの（`~/.config/amonhen/settings.json`。アプリの設定 > Git > プログラムで選ぶ）。選んでいないときだけ、VSCode の `git.path` を使う。選んだ git がなければ、git を動かすコマンドはエラーで止まる。
 
@@ -469,7 +470,7 @@ Checkout とコピーのほかは、Undo で戻せる。
 | `amonhen.daemon.path` | `""` | 同梱のものの代わりに使うエンジン（`amonhen`）の場所 |
 | `amonhen.writeCommitGraph` | `false` | リポジトリを開いたときと fetch・pull の後に commit-graph を書く（`git maintenance` に任せたリポジトリでは書かない） |
 | `amonhen.fsmonitor` | `true` | git の fsmonitor で status を速くする（macOS と Windows は `git fsmonitor--daemon`、Linux と BSD はエンジンを通して Watchman を。git 2.26 以降） |
-| `amonhen.diagrams.colors` | `"mermaid"` | すべてのファイルの Markdown の図の配色: 外観に合わせた Mermaid のテーマ・名前つきの Mermaid のテーマ・構文の色・Obsidian 風・読み込んだ Mermaid のテーマ（アプリと同じ） |
+| `amonhen.diagrams.colors` | `"mermaid"` | Markdown の図の配色: 外観に合わせた Mermaid のテーマ・名前つきの Mermaid のテーマ・構文の色・Obsidian 風・読み込んだ Mermaid のテーマ（アプリと同じ） |
 | `amonhen.diagrams.mermaidTheme` | `""` | 配色が読み込んだ Mermaid のテーマのときの、mermaid-cli の設定ファイル |
 | `amonhen.diagrams.timeZone` | `""` | gantt の日付の時間帯: 空は窓の時間帯、`UTC`、`Asia/Tokyo` などの IANA の名前 |
 | `amonhen.math.formulaSize` | `1.21` | 本文の字に対する数式の大きさ（100〜150%。121% は KaTeX と同じ） |

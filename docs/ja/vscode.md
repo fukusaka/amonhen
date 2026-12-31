@@ -42,7 +42,7 @@ over SSH 対応はこれでほぼ済む。
                                     └──────────────────────────────────────────────┘
 ```
 
-Webview はローカルで描画され、拡張ホストとの通信だけが SSH を経由する。大きな差分やログは分割して送る。
+Webview はローカルで描画され、拡張ホストとの通信だけが SSH を経由する。差分は 1 ファイルずつ、ログは 200 行ずつ送る。
 
 ## エンジン（共有の daemon）
 
@@ -74,10 +74,10 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 
 ### 絵と数式
 
-エンジンは絵を描かない。すべてのファイルの Mermaid・DOT の図、数式、Android の VectorDrawable の絵、SVG のモバイル向けの確認は、絵の手伝い `amonhen-render` が作る（[取り決め](front.md#絵の手伝いamonhen-render)）。
+エンジンは絵を描かない。すべてのファイルと、変えたファイルのプレビューの Mermaid・DOT の図、数式、Android の VectorDrawable の絵、SVG のモバイル向けの確認は、絵の手伝い `amonhen-render` が作る（[取り決め](front.md#絵の手伝いamonhen-render)）。
 
 - **エンジンの隣に同梱し**（`bin/amonhen-render-<os>-<cpu>`。`amonhen.daemon.path` でエンジンを指していればその隣）、見せるファイルごとに起動する（`src/daemon/render.ts`）。
-- **Markdown**: エンジンの `markdownBlocks` は読むだけ。拡張が、図のフェンスと式を Webview のテーマの色で手伝いに送り、手伝いが求める DOT の画像と VectorDrawable の資源に、同じコミットから答える。
+- **Markdown**: エンジンの `markdownBlocks` は読むだけ。拡張が、図のフェンスと式を Webview のテーマの色で手伝いに送り、手伝いが求める DOT の画像と VectorDrawable の資源に、同じコミットから答える。Working Copy なら、作業ツリーから答える。
 - **手伝いがない・失敗したとき**は、コードとテキストのまま。
 - **設定** `amonhen.diagrams.*` と `amonhen.math.*` は、アプリと同じ選択肢と既定。読み込んだ Mermaid のテーマはファイルのパス、OS の時間帯は Webview のもの。変えると、開いているファイルを描き直す。
 - **SVG のモバイル向けの確認**は、元の絵と、選んだ部品での見え方を、画像の差分と同じ欄で比べる。Android と flutter_svg は本物の取り込みを移したもの、iOS と react-native-svg は近似。
@@ -96,7 +96,7 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 
 ### Reset と Checkout
 
-- **Reset Current Branch to Here…**（History のコミットのメニューと Reflog）は、Mixed・Soft・Hard をモーダルで選んでもらい、コアの `reset` を使う。コアは hard の前に作業中の変更を stash に残し、Undo を記録する。
+- **Reset Current Branch to Here…**（History のコミットのメニューと Reflog）は、Mixed・Soft・Hard を、メインビューに重ねたシート（なければモーダル）で選んでもらい、コアの `reset` を使う。コアは hard の前に作業中の変更を stash に残し、Undo を記録する。
 - **Checkout (Detached)** は、どちらの経路でも動く。
 
 ## 必須要素の実装方針
@@ -115,7 +115,7 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 8. Range Diff。開いている間
 9. Reflog と Repository Settings。エンジンがあるとき
 
-状態変化の検知は `vscode.git` の `onDidChange` に任せ、自前の file watcher は持たない。
+状態変化の検知は `vscode.git` の `onDidChange` に任せる。例外は 2 つ。ワークスペースの外の worktree は `vscode.git` に開かせないので、共有の daemon の知らせを使う。作業ツリーの Blame は、そのファイルを自分で見張る。
 
 ### ドラッグ＆ドロップによる merge / rebase / push
 
@@ -130,7 +130,7 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 - **対象**: Push・Force Push・Pull・Merge・Rebase・Reset・Cherry-pick・Revert・Fast-Forward、ほかのブランチにないコミットのあるブランチの削除、Undo、パッチをコミットにする取り込み、History の編集の Apply Changes。
 - **作り方**: 拡張が、コアの `movePreview`・`deletePreview`・`mergePreview`・`pickPreview`・`octopusPreview`・`rewritePreview` から絵を組む（`src/history/drawing.ts`）。Webview は描くだけ。
 - **シートに載せるほかのもの**: 取り込み方・Reset の動かし方（選ぶと絵が替わる）と、送る・取り込むコミットの一覧（押すと、シートを閉じずに差分を開く）。
-- **メインビューかエンジンがなければ**、モーダルか QuickPick で確かめ、Fast-Forward と Apply Changes は確かめない。ネイティブのモーダルには画像を出せず、VSCode のモーダルエディタは拡張から開けない。
+- **メインビューかエンジンがなければ**、モーダルか QuickPick で確かめる。絵を描けないときに確かめないのは、Apply Changes だけ。ネイティブのモーダルには画像を出せず、VSCode のモーダルエディタは拡張から開けない。
 
 **rebase と History の編集**は、コミットを書き換えるので、いつも先に確かめる（[design.md](design.md#書き換える操作と積み重ねたブランチ)、`src/ui/rewriteConfirm.ts`）。
 
@@ -142,7 +142,7 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 **Merge Branches…**（コマンドパレット）は、いくつものブランチ・リモートブランチ・タグを、`git merge a b c` と同じく 1 つのコミットで merge する（octopus）。
 
 - **QuickPick は 2 つ**。1 つ目で、一覧の順に選ぶ。2 つ目に、前のものまでの結果に重ねて調べた、それぞれのコンフリクトの見込みを出す（`predictMerge`、git 2.38 以降）。
-- **2 つ目で選べるもの**は、1 つのコミットにまとめる、最後より前でぶつかるものを最後に回す、1 つずつ merge する。
+- **2 つ目で選べるもの**は、1 つのコミットにまとめる、最後より前でぶつかるものを最後に回す、1 つずつ merge する、順番を変える（Change the Order…）。
 - **最後より前のものがコンフリクトすると**、git はコンフリクトを残さずに止まる。そのときは、改めて 1 つずつを勧める。
 - **1 つずつ**は、コンフリクトで止まり、残りを知らせる。
 - **Undo 1 回で全部戻る**。共有の daemon ではコアが記録し（配列を渡す `merge`、`oneByOne`）、git 実行層では拡張が記録する。git 2.37 より前が途中まで合わせた変更を残したときは、`reset --merge` で戻す。
@@ -163,15 +163,15 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 - **編集できるもの**は、HEAD から first-parent で辿り、最初の merge コミットの手前まで。
 - **`--autostash`** で作業中の変更を退避し、**`--no-autosquash`** で利用者の設定に todo を並べ替えさせない。
 
-merge や rebase が止まっている間は、Working Copy の先頭に Continue と Abort を出す。
+merge や rebase が止まっている間は、サイドバーの途中の行に Continue と Abort を出す。
 
 **Undo。** 操作の前後の `HEAD` と関係する ref を、`<gitDir>/amonhen/undo.json` に最大 50 件残す。
 
 - **Undo するときは**、今の状態が「操作後」と一致することを確かめ、違えば何もしない。
 - **checkout 中のブランチ**は `reset` で戻す。commit は `--soft`、merge や rebase は `--keep`。操作の中でブランチを切り替えていたら、元のブランチに戻る。
 - **ほかのブランチ**は、`update-ref` に旧値を条件として渡して戻す。
-- **edit や split で止まった操作**の記録は、終わるまで保留しておく（`undo-pending.json`）。
-- **記録しないもの**: コンフリクトで止まった操作（戻すのは abort の役目）と、push。
+- **edit や split で止まった操作と、止まった `git am`** の記録は、終わるまで保留しておく（`undo-pending.json`）。
+- **記録しないもの**: コンフリクトで止まった操作（戻すのは abort の役目）と、push。いくつかを 1 つずつ merge したときは、コンフリクトの前に済んだ分を記録する。
 
 ### 差分ビューから細かくコミットを作る
 
@@ -184,8 +184,8 @@ stage はメインビューの Working Copy で行う。差分の行を選ぶ（
 
 ### パッチ
 
-- **書き出す**: History のコミットのメニューに、Save as Patch… と Save Patches from Here to HEAD…（first-parent で辿る）。クイックピックで、1 コミット 1 ファイル、それに送り状を付けたもの、1 つの mbox から選ぶ。
-- **取り込む**: Apply Patch… は、パッチの中身と当たるかを、モーダルのダイアログで見せる。コマンドパレットと、エクスプローラーの .patch・.diff・.mbox・.eml のメニューにある。
+- **書き出す**: History のコミットのメニューに、Save as Patch… と Save Patches from Here to HEAD…（first-parent で辿る）。QuickPick で、1 コミット 1 ファイルか 1 つの mbox かと、送り状を付けるかを選ぶ。続けて版（`-v`）を聞く。
+- **取り込む**: Apply Patch… は、パッチの中身と当たるかを見せる。コミットになるメールの形は絵を添えたシートで、ほかはモーダルのダイアログで確かめる。コマンドパレットと、エクスプローラーの .patch・.diff・.mbox・.eml のメニューにある。
   - 最初のボタンは git の既定のまま。メールの形は `am.threeWay`、diff は作業ツリー。
   - ほかは 3-way merge と、diff なら Apply and Stage。
 - **`git am` の途中**は、ナビに「Applying patches (1/3)」と止まった理由、Skip、Retry with 3-Way Merge を出す。
@@ -198,7 +198,7 @@ stage はメインビューの Working Copy で行う。差分の行を選ぶ（
 - **開き方**: 公開 API は無いので、組み込みの Git 拡張と同じく内部コマンド `_open.mergeEditor` を使う。base・input1・input2（index の stage 1・2・3 を `amonhen:` で返す）と、output（実ファイル）を渡す。
 - **失敗したときと、片側で削除されたとき**は、ファイルを開く。あとは標準 UI の「Resolve in Merge Editor」と、Working Copy の Take Current File・Take Incoming File に任せる。
 - **解決済みにするとき**、コンフリクトのマーカーが残っていれば確認する。
-- **rebase 中**は、進み具合（`rebase-merge/msgnum`・`end`）を出し、Skip もできる。
+- **rebase 中**は、進み具合（`rebase-merge/msgnum`・`end`）を出す。Skip は、rebase・cherry-pick・`git am` でできる。
 
 ## UI を 1 つの Webview にまとめる
 
@@ -218,7 +218,7 @@ stage はメインビューの Working Copy で行う。差分の行を選ぶ（
 - **コミット欄**は、複数行のメッセージと amend を扱う。
 - **stage はここだけ**。標準の diff エディタから行単位で stage する経路は、なくした。
 - **コンフリクトの解決**は、標準の 3-way マージエディタで行う。
-- **拡張ホストの側**で、差分の計算と index への書き込みを行う。Remote-SSH では postMessage が SSH を通るので、差分は求められたときにファイル単位で送り、大きなファイルは分ける。
+- **拡張ホストの側**で、差分の計算と index への書き込みを行うのは、git 実行層のとき。エンジンがあれば、どちらも daemon が行う。Remote-SSH では postMessage が SSH を通るので、差分は求められたときにファイル単位で送る。
 
 ## 速度対策
 
@@ -236,22 +236,22 @@ git 実行層では、小さな git コマンドの時間は、ほぼプロセ�
 **要るものだけを取る:**
 
 - **変わった部分だけ取り直す**。作業ツリーの変化は検知できないので、status は毎回取る。独立したコマンドは並列で動かす。
-- **Tags と Submodules** は、展開されるまで取らない。Stashes は stash があるときだけ出すので、stash の一覧は先に読む。
+- **Tags** は、展開されるまで取らない。Stashes と Submodules はあるときだけ出すので、stash の一覧と `.gitmodules` は先に読む。
 - **TreeView** は、変わったノードだけを更新する。
 - **log** は 200 件ほどずつ取る。レーンの計算は拡張ホストで少しずつ進め、最小限の配列だけを送る。
 
 **git のオプション:**
 
-- **status** は `git status --porcelain=v2 -z`。大きなリポジトリでは、`core.untrackedCache` と fsmonitor を勧める。
+- **status** は `git status --porcelain=v2 -z`。`amonhen.fsmonitor` を切らなければ、git の fsmonitor（Linux・BSD では Watchman）を使う。
 - **読み取りのコマンド**には `--no-optional-locks` を付け、利用者の git とロックを奪い合わない。
-- **`git commit-graph write --reachable`** を勧める。グラフの表示と ancestry の判定が速くなる。
+- **commit-graph** は、`amonhen.writeCommitGraph` が入なら、裏で最新に保つ（既定は切）。グラフの表示と ancestry の判定が速くなる。
 
 **Webview:**
 
 - **stage などの操作**は、先に UI へ反映し、git の結果で確定させる（楽観的更新）。
 - **軽くする**: esbuild で 1 ファイルにまとめ、実行時の依存パッケージも React も使わない。仮想スクロールを使い、グラフは canvas に描く。
 - **グラフのレーン**は、アプリと同じ決め方で並べる（`crates/core/src/lanes.rs`）。見えている範囲に点があるレーンは広く、線だけのレーンは細い束に詰める。列は 120px までなので、文字が一覧の外に押し出されない。
-- **Remote-SSH** では、大きな差分やログを分けて送る。
+- **Remote-SSH** では、差分を 1 ファイルずつ、ログを 200 行ずつ送る。
 
 ## 配布
 

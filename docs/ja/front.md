@@ -27,7 +27,7 @@ daemon は、このつながりの git と ssh を、`ssh://` を開くときも
 - **受け取るもの**は、git と ssh がいつも使うものと、`AMONHEN_PASS_ENV`（`NAME1,NAME2`）に並べた名前。
   - `PATH`・`SSH_AUTH_SOCK`・`SSH_AGENT_PID`・`XDG_CONFIG_HOME`・`XDG_DATA_HOME`・`GIT_*`
   - `AMONHEN_ASKPASS`・`AMONHEN_GIT`・`AMONHEN_FALLBACK_GIT`・`AMONHEN_PASS_ENV`
-- **受け取らないもの**は、リポジトリを指すもの（`GIT_DIR` など）・`GIT_ASKPASS`・ほかの `AMONHEN_*`。残りは捨てる。
+- **受け取らないもの**は、リポジトリを指すもの（`GIT_DIR` など）・`GIT_ASKPASS`・ほかの `AMONHEN_*`。残りは捨てる。`AMONHEN_HOST_OPTIONS`（JSON）は別に読む。SSH 先ごとに選んだエンジンで、環境には入れない。
 - **環境が変わったら**、同じつながりで送り直せ、次の要求から効く。この窓口の FE は `environment`（VSCode 拡張は `git.path` を変えたとき）、アプリは `Request::Environment` で送る。
 
 ### 3. 挨拶する
@@ -59,10 +59,10 @@ daemon は、このつながりの git と ssh を、`ssh://` を開くときも
 
 | 型 | 大きさ | 並び |
 |---|---|---|
-| 点 `Node` | 12 | row u32・lane u16・color u16・flags u16（1 merge、2 HEAD、4 stash、8 未コミット）・空き u16 |
+| 点 `Node` | 12 | row u32・lane u16・color u16・flags u16（1 merge、2 HEAD、4 stash、8 未コミット、16 まだレイアウトしていないので描かない）・空き u16 |
 | 線 `Edge` | 24 | rowStart u32・rowEnd u32・laneStart u16・laneEnd u16・color u16・kind u16（1 first-parent、2 合流の始まり）・child u32・parent u32 |
 | ID | 20 | SHA-1 のバイト列 |
-| 差分の行 | 16 | kind u8（0 文脈・1 追加・2 削除・3 hunk・4 ours・5 theirs・6 base・7 マーカー・8 ファイルの見出し）・flags u8（1 stage 済み）・空き u16・old u32・new u32・`text` の中の始め u32 |
+| 差分の行 | 16 | kind u8（0 文脈・1 追加・2 削除・3 hunk・4 ours・5 theirs・6 base・7 マーカー・8 ファイルの見出し）・flags u8（1 stage 済み。ファイルの見出しでは、2 畳んでいる、4 バイナリ、8 まだ読んでいない、16 中身が手元にない）・空き u16・old u32・new u32・`text` の中の始め u32 |
 
 ## 命令
 
@@ -104,7 +104,7 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 - **`historySearchPartial`** は、そこまでに分かった一致を返す。最後の答えの一部で、最後に始めた検索でなければ空。内容の条件がなければ、done は 0 のまま。
 - **`historyContentsToFetch`** は、partial clone で `contents:` を探す前に取る中身の数を返す。なければ 0。more は上限を超えたことで、`historySearch` は失敗する。
-- **`historyOrder`** は、これから読む History すべてに効く。今の History は、git を読み直さずに並べ直す。
+- **`historyOrder`** はリポジトリに効くので、daemon 越しに同じリポジトリを開いている FE すべてに効く。今の History は、git を読み直さずに並べ直す。`setSignatureCheck` も同じく分け合う。
 
 ### `history`
 
@@ -159,7 +159,9 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 - whitespace?: 行を比べるときに無視する空白。exact は無視しない。at-eol・change・all は、`git diff` の `--ignore-space-at-eol`・`-b`・`-w`。
 - contexts?: ファイルの番号の文字列から、前後の行数か、ファイル全体なら "all" へ。ほかのファイルは 3 行。
 
-**答え**: files・changes・selection・rows・view（`diffSyntax` 用）。files は path・oldPath・kind・added・removed・binary・generated を持つ。generated は `linguist-generated`、なければ lock ファイルや縮めたファイルで、アプリは最初は畳む。
+**答え**: files・changes・missing・selection・rows・view（`diffSyntax` 用）。files は path・oldPath・kind・added・removed・binary・generated・missing を持つ。generated は `linguist-generated`、なければ lock ファイルや縮めたファイルで、アプリは最初は畳む。
+
+partial clone で missing が true のファイルは、まだ差分がない。答えの missing（ID の並び）を `run` の `fetchContents` に渡してから、差分を取り直す。
 
 ### `workingDiff`
 
@@ -202,7 +204,7 @@ History と差分は番号（`history`・`diff`）で持つ。FE がスクロー
 
 ## 絵の手伝い（`amonhen-render`）
 
-エンジンは絵の機能を持たない（[design.md](design.md) の「リポジトリ構成」）。VSCode 拡張は、すべてのファイルの Mermaid・DOT の図・数式・Android の VectorDrawable の絵と、SVG のモバイル向けの確認を、`amonhen-render`（`crates/render`）で作る。
+エンジンは絵の機能を持たない（[design.md](design.md) の「リポジトリ構成」）。VSCode 拡張は、すべてのファイルと、変えたファイルのプレビューの Mermaid・DOT の図・数式・Android の VectorDrawable の絵と、SVG のモバイル向けの確認を、`amonhen-render`（`crates/render`）で作る。
 
 - **別の実行ファイル**で、エンジンの隣に `bin/amonhen-render-<os>-<arch>` として同梱する。Remote-SSH では、エンジンと同じく SSH 先で動く。
 - **拡張は、見せるファイルごとに起動する**。引数はなく、`AMONHEN_LANG` に言語を入れる。標準入力に求めを書き、標準出力から答えを読み、最後に入力を閉じる。手伝いは残りに答えて終わる。
