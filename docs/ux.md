@@ -902,12 +902,17 @@ In addition to today's "choose a file to show only its diff", offer a view that 
 └──────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-- Clicking a file in the tree on the left jumps to it. The tree's selection follows scrolling.
-- Each file can be collapsed. Selecting a commit shows its first files open, as many as Settings > Diff & Merge > Files to open together (20 by default); a file with more than 1000 changed lines stays collapsed.
-- Marking a file "Viewed" collapses it and puts a ✓ in the tree. Remembered per commit (for reviews that span several commits).
-- The header's ⋯: blame, file history, open the contents as of this commit, open in the editor.
-- How it works: the core takes the diffs of all files once and holds them (`StackedDiff`; taken in parallel when there are many files), and builds a view that joins "a file header row (`DiffRow::FILE`) + each file's rows" into one. The strings keep sharing the file contents. Collapsing and expanding only rebuild the view. The Metal machinery of the diff view works as is. On linux, the time from choosing a commit to the diff appearing is the same as with one file at a time (p50 15–16 ms).
-- The single-file view (today's) stays, chosen with a switch in the header.
+- Clicking a file in the tree jumps to it, and the tree's selection follows scrolling.
+- Each file can be collapsed. A commit's first files are open, as many as Settings > Diff & Merge > Files to open together (20 by default). A file with more than 1000 changed lines stays collapsed.
+- Marking a file "Viewed" collapses it and puts a ✓ in the tree. It is remembered per commit, for reviews that span several.
+- The header's ⋯ has blame, file history, the contents as of this commit, and Open in Editor.
+- The single-file view stays, chosen with a switch in the header.
+
+How it works:
+
+- The core takes the diffs of all files once and holds them (`StackedDiff`), in parallel when there are many.
+- It joins them into one view: a header row per file (`DiffRow::FILE`), then the file's rows. The strings share the file contents, and collapsing only rebuilds the view, so the Metal diff view works as is.
+- On linux, the diff appears as fast as with one file at a time (p50 15–16 ms).
 
 ### When several commits are selected
 
@@ -923,192 +928,188 @@ In addition to today's "choose a file to show only its diff", offer a view that 
 
 ## 7a. Patches
 
-- Saving: History's context menu (one commit, or the selected commits, oldest first) and Commit > Save as Patch….
-  A sheet chooses the format, one file per commit (`0001-subject.patch`, git's default) or one mbox file, a cover
-  letter and the version (`-v`); the rest follows git's `format.*`. One file per commit asks for a folder (files with
-  the same names are replaced), one mbox for a file name. Finder then shows the files. Merges can't be saved (git
-  skips them), so the item is disabled for them.
-- Applying: Repository > Apply Patch…, or dropping .patch, .diff, .mbox or .eml files on the window. A sheet shows
-  each patch's subject, author and files with their line counts, whether it applies as is, and the options: for mail,
-  3-way merge (starting from `am.threeWay`, off as in git); for a plain diff, staging (`--index`) and 3-way merge.
-  Mail becomes commits on the current branch (`git am`); a diff goes into the working tree (`git apply`).
-- When am stops, the status bar shows "Applying patches to main · step 1 of 3", the patch's subject and
-  why: it doesn't apply (with Retry with 3-Way Merge when 3-way wasn't tried), it has no changes (a cover letter:
-  Skip it), or it has conflicts (resolve them in Working Copy, then Continue). Skip and Abort work as in a rebase.
-- Undo: applying mail is one operation, recorded once it finishes; a diff is undone by putting back the files it
-  changed.
+### Saving
+
+History's context menu (one commit, or the selected ones, oldest first) and Commit > Save as Patch….
+
+- **The sheet** chooses one file per commit (`0001-subject.patch`, git's default) or one mbox file, a cover letter, and the version (`-v`). The rest follows git's `format.*`.
+- **Where**: a folder for one file per commit, replacing files with the same names, or a file name for an mbox. Finder then shows them.
+- **Merges** can't be saved, as git skips them, so the item is disabled.
+
+### Applying
+
+Repository > Apply Patch…, or dropping .patch, .diff, .mbox or .eml files on the window.
+
+- **The sheet** shows each patch's subject, author and files with their line counts, and whether it applies as is.
+- **Mail** becomes commits on the current branch (`git am`). 3-way merge starts from `am.threeWay`, off as in git.
+- **A plain diff** goes into the working tree (`git apply`), with staging (`--index`) and 3-way merge as options.
+- **When am stops**, the status bar shows "Applying patches to main · step 1 of 3", the patch's subject, and why. Skip and Abort work as in a rebase.
+  - It doesn't apply: Retry with 3-Way Merge, when that wasn't tried.
+  - It has no changes, as a cover letter: Skip.
+  - It has conflicts: resolve them in Working Copy, then Continue.
+- **Undo**: applying mail is one operation, recorded once it finishes. A diff is undone by putting back the files it changed.
 
 ### Folding merges
 
-Any merge in History can be folded: the commits it brought in are hidden, and the merge's dot gets a "+N" badge with
-their number. A merge whose commits are all shown through another branch has nothing to fold.
+Any merge in History can be folded: the commits it brought in are hidden, and its dot gets a "+N" badge with their number. A merge whose commits are all shown through another branch has nothing to fold.
 
-- **One merge.** Click the badge to show its commits again; a merge's context menu always has Fold Merged Commits or
-  Show N Merged Commits; with the merge selected, ← folds it and → opens it, as in a tree. Opening a merge keeps the
-  merges inside it folded until they are opened too.
-- **All merges.** The display menu's Fold All Merged Commits and Show All Merged Commits set every merge at once and
-  forget the ones folded or opened one by one. It is a command, not a mode that the single merges sit on.
-- **Kept per repository.** The fold is kept in `.git/amonhen/fold.json` (beside `undo.json`; the core reads and writes
-  it with `foldState` and `setFoldState`), so it comes back the next time and is the same in every front end and
-  over SSH. History's edit mode shows every row and leaves the fold as it was.
+- **One merge.** Clicking the badge shows its commits again. The context menu has Fold Merged Commits or Show N Merged Commits, and ← and → do the same, as in a tree. Merges inside it stay folded until they are opened too.
+- **All merges.** The display menu's Fold All Merged Commits and Show All Merged Commits set every merge at once, and forget the ones set one by one. It is a command, not a mode.
+- **Kept per repository** in `.git/amonhen/fold.json` (`foldState` and `setFoldState` in the core), so it is the same in every front end and over SSH.
 
 ### History's edit mode
 
-Editing commits happens in one mode instead of one menu item per git command, so what will change is visible before
-anything does. The mode works on History itself: the rows stay as they are, so the graph, labels and details pane are
-there while deciding.
+Editing commits happens in one mode instead of a menu item per git command, so what will change is visible before anything does. It works on History itself: the graph, labels and details are there while deciding.
 
-- **Entry.** "Interactive Rebase from Here…" on a commit's context menu starts editing from that commit up to HEAD. The
-  shortcuts Edit Message…, Squash into Previous…, Drop… and Combine N Commits… (several selected) start it with that
-  change already made. Dragging a commit in History starts it with the commit moved when dropped between rows,
-  squashed into a commit when dropped onto it (moved right above it and marked squash), or marked drop when dropped
-  outside the window (not when the drag is cancelled with Esc); inside the edit, the same drags change the range in
-  place. Dropping onto a row highlights it; between rows, a line shows where it goes. The dragged commit is
-  carried as its own row (graph, labels, subject and author), its place is left empty, and rows it can't be dropped
-  among (off the editable line, or every row when the commit isn't on it) are dimmed. These items are shown only
-  for commits the mode can edit (on HEAD's first-parent line, not merges; Squash into Previous… when the older commit
-  is one, Split… before the first merge); other items that can't be used are grayed out with the reason in a tooltip.
-  The menu runs copy, create, move, rewrite, pick, export, then fold, like the sidebar's.
-- **History while editing.** History shows the current branch with every row (not folded, not limited to search
-  matches; the scope menu can't be changed) and goes back to how it was when editing ends. Rows outside the range,
-  including the commits a merge brought in, are dimmed with their graph. Actions that move HEAD or the working tree
-  (Pull, Merge, Rebase, Pop, Switch Branch, Commit, Apply Patch, Undo) are grayed out until Apply Changes or Cancel.
-- **Rows.** Each row in the range has an operation mark at the right end with git's word: pick, reword, squash (the
-  message can be edited, starting from both messages), fixup (keeps the older message), drop (the subject is struck
-  through) or edit (stops to change files). Clicking the mark lists the choices with what each does; with a row
-  selected, the keys p, r, s, f, d and e choose one; double-click edits the message, and a reworded row shows its new
-  subject. The right-click menu has the same choices. Rows are dragged within the range into a new order, drawn in
-  place.
-- **Range.** A line with a grip under the oldest row in the range is dragged down to take in older commits on the
-  first-parent line, or up to leave them out again (only rows still picked in their place can leave).
-- **Apply.** The status bar shows a summary ("Changes: reordered, 1 combined, 1 dropped") with Cancel and Apply
-  Changes, which can’t be pressed while there is nothing to change. Nothing changes until Apply Changes, which runs
-  one rebase from the core's `plan` (every commit in its new
-  order with its action, the messages fed to git's editor in the order git opens it). One Undo puts it all back.
-  Under the summary, the core's `rewritePreview` says which stacked branches move with it or stay and why, which
-  branches are already pushed (and will need Force Push), and which commits are expected to conflict; those rows'
-  marks turn orange. When a rebase stops on a conflict, it's resolved in Working Copy (with the merge editor) and
-  continued as any rebase. "Also move the stacked branches", shown when there are stacked branches, decides for this
-  edit only (it starts from `rebase.updateRefs`). The Rebase sheets draw the branch now and after the rebase like
-  History (the replayed commits as A′, the labels that move with it in green, the ones that stay on the old commits)
-  with the same checkbox; switching it redraws the picture. `amonhen rewrite-preview` prints the same.
-- **Merges.** The mode takes the first-parent line past merges too. When the range has a merge, the rebase uses git's
-  `--rebase-merges`: git writes the todo with its merges, and only the commands of the edited commits are changed, so
-  merges and the commits they brought in are recreated as they were. A merge's row has no mark (it's kept), rows can't
-  be dragged across a merge, and the commit right above a merge can't be combined with it. Split stays a separate item
-  on the context menu (it stops so the changes can be committed in parts).
+#### Starting it
 
+- **From the context menu**: Interactive Rebase from Here… edits from that commit up to HEAD. Edit Message…, Squash into Previous…, Drop… and Combine N Commits… start with that change already made.
+- **By dragging a commit**:
+  - Between rows, it is moved there. A line shows where it goes.
+  - Onto a commit, it is moved right above it and marked squash. The row is highlighted.
+  - Outside the window, it is marked drop. Esc cancels.
+- **While dragging**, the commit is carried as its own row and its place is left empty. Rows it can't be dropped among are dimmed.
+- **Which commits**: those on HEAD's first-parent line that aren't merges.
+  - Squash into Previous… also needs the older commit to be one of them, and Split… must be before the first merge.
+  - These items are left out elsewhere. Others that can't be used are grayed out, with the reason in a tooltip.
+- **The menu's order**: copy, create, move, rewrite, pick, export, then fold, like the sidebar's.
+
+#### While editing
+
+- **History** shows the current branch with every row, not folded and not limited to matches. It goes back to how it was at the end, with the folds kept. Rows outside the range are dimmed, the commits a merge brought in too.
+- **What moves HEAD or the working tree** is grayed out until Apply Changes or Cancel: Pull, Merge, Rebase, Pop, Switch Branch, Commit, Apply Patch and Undo.
+- **Each row in the range** has a mark at the right end with git's word:
+  - pick.
+  - reword. The row then shows its new subject.
+  - squash. The message can be edited, starting from both.
+  - fixup. The older message stays.
+  - drop. The subject is struck through.
+  - edit. It stops to change files.
+- **Choosing**: click the mark, right-click, or press p, r, s, f, d or e. The menus say what each does. Double-click edits the message.
+- **Order**: rows are dragged within the range and drawn in place.
+- **The range**: a line with a grip under the oldest row is dragged down to take in older commits, or up to leave them out. Only rows still picked in their place can leave.
+
+#### Applying
+
+- **The status bar** sums it up ("Changes: reordered, 1 combined, 1 dropped") with Cancel and Apply Changes. Nothing changes until Apply Changes, and it can't be pressed while there is nothing to change.
+- **It runs one rebase** from the core's `plan`: every commit in its new order with its action, and the messages in the order git opens its editor. One Undo puts it all back.
+- **Under the summary**, the core's `rewritePreview` says:
+  - Which stacked branches move with it, and which stay and why.
+  - Which branches are already pushed, and will need Force Push.
+  - Which commits are expected to conflict. Their marks turn orange.
+- **"Also move the stacked branches"** is shown when there are some. It is for this edit only, and starts from `rebase.updateRefs`.
+- **A conflict** is resolved in Working Copy and continued, as in any rebase.
+
+The Rebase sheets have the same checkbox, and draw the branch now and after the rebase as History does. The replayed commits are A′, the labels that move with it are green, and switching the checkbox redraws it. `amonhen rewrite-preview` prints the same.
+
+#### Merges in the range
+
+- The range can go past merges. The rebase then uses git's `--rebase-merges`: git writes the todo, and only the commands of the edited commits are changed. So merges and the commits they brought in are recreated as they were.
+- A merge's row has no mark. Rows can't be dragged across it, and the commit right above it can't be combined with it.
+- Split stays on the context menu, as it stops so the changes can be committed in parts.
 
 ## 7b. Shallow clones
 
-A clone made with `--depth` or `--shallow-since` (in the Clone sheet, Recent history only, 7c) has only the newest
-part of the history. Only shallow clones show any of the following.
+A clone made with `--depth` or `--shallow-since` has only the newest part of the history. In the Clone sheet it is Recent history only (7c). Only shallow clones show the following.
 
-- After History's last row, a band says "Older history isn’t fetched (shallow clone)" with Fetch More, a pull-down
-  of 100, 1,000 or 10,000 more commits and Other…, which asks for any number (`git fetch --deepen=<n>`), and Up to a Date…, which asks for a date and fetches
-  the commits made after it (`--shallow-since`), and Fetch All (`--unshallow`). They run like Fetch: progress in the
-  toolbar and Activity, a spinner in the band, failures in the status bar. History then reads the older
-  commits. Nothing is recorded for Undo: they only add history. The band is hidden while only the commits matching a
-  search are shown.
-- In the graph, a commit at the boundary ends with a short dotted line going down: it has parents that aren't
-  fetched.
-- In the right column, such a commit's Parent row shows the parents' IDs dimmed (they can't be selected) with "(not
-  fetched)", and Go to Parent has nowhere to go.
-- `amonhen log` ends with a line saying older history isn't fetched, and the core's `deepen` (`commits` or `since`)
-  and `unshallow` commands are there for `amonhen run`.
-- The sidebar's History row has a small ✂ mark (its tooltip says older history isn't fetched), and Repository
-  Settings > Fetching and Folders has the same Fetch More and Fetch All (4.5).
+- **After History's last row**, a band says "Older history isn’t fetched (shallow clone)". It is hidden while only a search's matches are shown. It has:
+  - Fetch More: 100, 1,000 or 10,000 more commits, or Other… for any number (`git fetch --deepen=<n>`).
+  - Up to a Date…: the commits made after it (`--shallow-since`).
+  - Fetch All (`--unshallow`).
+- **They run like Fetch**, with progress in the toolbar and Activity, a spinner in the band, and failures in the status bar. Nothing is recorded for Undo, as they only add history.
+- **In the graph**, a commit at the boundary ends with a short dotted line: it has parents that aren't fetched. In the right column their IDs are dimmed, with "(not fetched)", and Go to Parent has nowhere to go.
+- **The sidebar's History row** has a small ✂ mark. Repository Settings > Fetching and Folders has the same Fetch More and Fetch All (4.5).
+- **In the CLI**, `amonhen log` ends with a line saying so, and `amonhen run` has the core's `deepen` (`commits` or `since`) and `unshallow`.
 
 ## 7c. Partial clones and sparse checkouts
 
-A large repository may be cloned without file contents (a partial clone, `--filter=blob:none`) or have only some
-folders checked out (a sparse checkout); File > Clone… can make both (the Clone item below). Only such repositories
-show the rest of the following; changing them is on Repository Settings > Fetching and Folders (4.5). The sidebar's
-marks for them are left out of a row whose title they would truncate (they stay in its tooltip), and come back when
-the sidebar is wider.
+A large repository may be cloned without file contents (a partial clone, `--filter=blob:none`) or have only some folders checked out (a sparse checkout). Except for the Clone sheet, only such repositories show the following. They are changed on Repository Settings > Fetching and Folders (4.5).
 
-- Clone: File > Clone… has Download: Everything (the default, a plain `git clone`), File contents when needed
-  (`--filter=blob:none`; good for large repositories, contents are fetched when a diff or file needs them) or Recent
-  history only (`--depth`, with 1, 100, 1,000 or 10,000 commits beside it, or Other… for any number; older history can be fetched later, 7b), each
-  with one sentence of help. Treeless clones (`--filter=tree:0`) aren't offered. Check out only some folders clones
-  with `--sparse` (only the top-level files) and right after the clone asks for a folder from HEAD's tree with the
-  picker of Fetching and Folders; canceling leaves only the top-level files, and folders can be added there later. It
-  is disabled with ⚠ and the version found below git 2.27. A server that doesn't support filters makes an ordinary
-  clone (git's warning stays in Activity's output). `amonhen clone` takes `--filter=<spec>`, `--depth <n>` and
-  `--sparse`.
-- Partial clone: the sidebar's History row has a small cloud mark with the filter in its tooltip. Diffs fetch the
-  contents they need in one go. Before a History search with `contents:`, the app counts the contents it needs that
-  aren't fetched yet (the files each commit within the search's `path:` and dates changed, before and after; only
-  trees are read), and a sheet asks first with that number ("This search fetches 8,249 file contents not fetched
-  yet", Search / Cancel); they are then fetched in one go (git alone would fetch them one at a time). Past 50,000 it
-  stops counting and fetches nothing: the sheet asks to narrow the search with `path:`, `after:` or `before:`, or to
-  fetch all contents (Open Fetching and Folders / Cancel). Fetching that many by ID doesn't finish: git's own
-  handling of the list grows with its square (on linux, 640,000 took 128 seconds before anything was sent), while
-  Fetch All Contents fetched all of linux again in 204 seconds. Fetching in one go needs git 2.29, to fetch them
-  without telling the server what is already here (servers such as GitHub send nothing otherwise); with older git,
-  git fetches them one at a time as it reads them. Once all contents are fetched (the filter removed), nothing is
-  counted, and fetching a content later doesn't write the filter back.
-- Sparse checkout: the sidebar's Working Copy row has a small folder mark, and Working Copy says "Only some folders
-  are checked out (2)" above the list of changes; clicking it opens Fetching and Folders. In a commit's diff, a file
-  in a folder that isn't checked out has Show in Finder, Open in Editor and Open with Default App disabled, with "This folder isn’t
-  checked out".
-- git maintenance: Fetching and Folders' switch registers the repository (`git maintenance start`) or unregisters it.
-  git then prefetches (into `refs/prefetch/`, which History doesn't show) and writes the commit-graph every hour, so
-  the app's own commit-graph writing (Settings > Performance) leaves a registered repository alone. Unregistering
-  also removes the `maintenance.auto=false` that start wrote, so git's automatic maintenance after commands runs
-  again.
-- `amonhen status` adds one line for them (`shallow clone · partial clone (blob:none) · sparse checkout (2
-  folders) · git maintenance`), and the core's `repositoryForm`, `fetchAllContents`, `sparseCheckout`,
-  `disableSparseCheckout`, `treeFolders` and `maintenance` (`on`) commands are there for `amonhen run`.
+The sidebar's marks for them are left out while they would truncate a row's title, and stay in its tooltip.
+
+### Clone
+
+File > Clone… has Download, each choice with one sentence of help:
+
+- **Everything**, the default: a plain `git clone`.
+- **File contents when needed** (`--filter=blob:none`), for large repositories. A server that doesn't support filters makes an ordinary clone, and git's warning stays in Activity's output.
+- **Recent history only** (`--depth`): 1, 100, 1,000 or 10,000 commits, or Other…. Older history can be fetched later (7b).
+
+Treeless clones (`--filter=tree:0`) aren't offered.
+
+**Check out only some folders** clones with `--sparse`, which takes only the top-level files, then asks for a folder with the picker of Fetching and Folders. Canceling leaves only the top-level files, and folders can be added later. Below git 2.27 it is disabled, with ⚠ and the version found.
+
+`amonhen clone` takes `--filter=<spec>`, `--depth <n>` and `--sparse`.
+
+### Partial clones
+
+- **The sidebar's History row** has a small cloud mark, with the filter in its tooltip.
+- **A diff** fetches the contents it needs in one go.
+- **A History search with `contents:`** first counts the contents it needs that aren't fetched. They are the files changed by the commits within the search's `path:` and dates, and only trees are read to count them.
+  - A sheet asks with that number: "This search fetches 8,249 file contents not fetched yet". They are then fetched in one go, where git alone would fetch them one at a time.
+  - Past 50,000 it stops counting and fetches nothing. The sheet asks to narrow the search with `path:`, `after:` or `before:`, or to fetch all contents.
+- **Why there is a limit**: git's handling of a list of IDs grows with its square. On linux, 640,000 took 128 seconds before anything was sent, while Fetch All Contents fetched all of linux again in 204 seconds.
+- **Fetching in one go needs git 2.29**, which can fetch without telling the server what is already here. Otherwise servers such as GitHub send nothing. Older git fetches the contents one at a time as it reads them.
+- **Once all contents are fetched**, the filter is gone. Nothing is counted, and fetching a content later doesn't write it back.
+
+### Sparse checkouts
+
+- **The sidebar's Working Copy row** has a small folder mark. Above the list of changes, Working Copy says "Only some folders are checked out (2)", and clicking it opens Fetching and Folders.
+- **In a commit's diff**, a file in a folder that isn't checked out has Show in Finder, Open in Editor and Open with Default App disabled, with "This folder isn’t checked out".
+
+### Maintenance and the CLI
+
+- **`git maintenance`** is a switch on Fetching and Folders. git then prefetches every hour into `refs/prefetch/`, which History doesn't show, and writes the commit-graph. So the app's own writing (Settings > Performance) leaves such a repository alone.
+- **`amonhen status`** adds one line for all of these: `shallow clone · partial clone (blob:none) · sparse checkout (2 folders) · git maintenance`.
+- **`amonhen run`** has the core's `repositoryForm`, `fetchAllContents`, `sparseCheckout`, `disableSparseCheckout`, `treeFolders` and `maintenance` (`on`).
 
 ## 7d. Archives
 
-- Commit > Export Archive… exports the selected commit (or HEAD), and so do History's commit menu and the menus of
-  branches, remote branches and tags in the sidebar (`git archive`).
-- A sheet chooses the format (zip, tar.gz or tar; zip by default on macOS, tar.gz on Linux, then the last one used), the
-  top folder inside the archive (`<repository>-<tag, branch or short ID>`, or none) and, if wanted, one folder picked
-  from that commit's tree. `.gitattributes` decides what is left out. In a partial clone it says how many contents
-  are fetched first and asks. Then a save panel chooses the file, and Finder (the file manager) shows it.
+`git archive` for the selected commit or HEAD: Commit > Export Archive…, History's commit menu, and the menus of branches, remote branches and tags.
+
+- **The sheet** chooses:
+  - The format: zip, tar.gz or tar. At first zip on macOS and tar.gz on Linux, then the last one used.
+  - The top folder inside: `<repository>-<tag, branch or short ID>`, or none.
+  - If wanted, one folder from that commit's tree.
+- `.gitattributes` decides what is left out.
+- **In a partial clone**, it says how many contents are fetched first, and asks.
+- A save panel then chooses the file, and Finder (the file manager) shows it.
 
 ## 7e. Bundles
 
-- Repository > Save Repository as Bundle… saves HEAD and every branch and tag; Save as Bundle… on a branch, remote
-  branch or tag in the sidebar (or on several selected) saves those. git can clone or fetch from the file.
-- A sheet chooses all history or only the commits after a tag, branch or commit the receiver already has. Then the
-  app checks: nothing to save, a shallow clone that lacks the history (refused), or contents a partial clone fetches
-  first (asked). A save panel chooses the `.bundle` file, and Finder (the file manager) shows it.
-- Cloning: the Clone sheet's URL takes a bundle file (typed, or Choose Bundle…). The Download choice is off for a
-  bundle, a bundle without HEAD shows Branch: to choose what to check out, and a bundle of only the commits after
-  others is marked as one that can't be cloned.
-- Fetching: Repository > Fetch from Bundle… picks a bundle file, lists its branches and asks the name to fetch them
-  under (`refs/remotes/<name>/*`, from the file name by default; not an existing remote's). Tags aren't fetched. A
-  repository that lacks the commits the bundle builds on stops with the reason.
+- **Saving**: Repository > Save Repository as Bundle… takes HEAD and every branch and tag. Save as Bundle… on branches, remote branches or tags in the sidebar takes those. git can clone or fetch from the file.
+  - The sheet chooses all history, or only the commits after a tag, branch or commit the receiver has.
+  - It refuses when there is nothing to save, or a shallow clone lacks the history. It asks when a partial clone must fetch contents first.
+- **Cloning**: the Clone sheet's URL takes a bundle file, typed or with Choose Bundle….
+  - Download is off for a bundle. One without HEAD shows Branch: to choose what to check out.
+  - A bundle of only the commits after others is marked as one that can't be cloned.
+- **Fetching**: Repository > Fetch from Bundle… lists the bundle's branches and asks the name to fetch them under (`refs/remotes/<name>/*`). It starts from the file's name and can't be an existing remote's. Tags aren't fetched. If the repository lacks the commits the bundle builds on, it stops with the reason.
 
 ## 7f. Submodules
 
-- The sidebar's Submodules group lists them with marks at the right: not checked out (the name dimmed), at another
-  commit than the one recorded, changes inside, in conflict. The tooltip has the URL and the branch it follows.
-- A submodule's menu: Update (git's default: the recorded commit, nested submodules left alone), Update with Options… (a sheet to
-  also update the submodules inside it, or use the latest commit of the branch it follows), Open in New Window,
-  Edit URL…, Branch to Follow… and Remove…. Remove asks whether to delete the repository data in `.git/modules` too
-  (off: kept, as git does, so adding it again brings back commits not pushed).
-- The group's menu: Update All, Update with Options…, Sync URLs and Add Submodule… (URL, folder from the URL by default,
-  branch to follow if any). The Repository menu has Add Submodule… and Update Submodules… too.
-- A submodule that keeps its repository data in its own folder (cloned by hand, then added) has Move Repository Data
-  into .git/modules (`git submodule absorbgitdirs`). The group's menu has Run in Each Submodule… (a shell command in
-  each one's folder, `--recursive` if chosen; the output is in Activity).
-- The Clone sheet has "Check out submodules too" (off by default, as in git).
+- **The sidebar's Submodules group** lists them, with the URL and the branch followed in the tooltip. Marks at the right say: not checked out (the name dimmed), at another commit than the one recorded, changes inside, in conflict.
+- **A submodule's menu**:
+  - Update, git's default: the recorded commit, leaving nested submodules alone.
+  - Update with Options…: the ones inside it too, or the latest commit of the branch it follows.
+  - Open in New Window, Edit URL…, Branch to Follow… and Remove….
+  - Remove asks whether to delete the data in `.git/modules` too. As in git it is kept by default, so adding the submodule again brings back commits not pushed.
+  - Move Repository Data into .git/modules (`git submodule absorbgitdirs`), for one that keeps its data in its own folder: cloned by hand, then added.
+- **The group's menu**:
+  - Update All, Update with Options… and Sync URLs.
+  - Add Submodule…: URL, folder (from the URL by default) and the branch to follow.
+  - Run in Each Submodule…: a shell command in each folder, `--recursive` if chosen. The output is in Activity.
+- **The Repository menu** has Add Submodule… and Update Submodules… too. **The Clone sheet** has "Check out submodules too", off as in git.
 
 ## 7g. Subtrees
 
-- Shown only when this machine's git has `git subtree` (some builds leave it out). The sidebar's Subtrees group lists
-  the folders added with it; the tooltip has the repository and branch used last and whether the last import was
-  squashed.
-- A subtree's menu: Pull… (merge the branch into the folder; conflicts stop like a merge), Push… (send the folder's
-  commits to a branch) and Split… (a new branch with only the folder's history). Pull and Push start from the
-  repository and branch used last, and Pull from the squash chosen last.
-- The group's menu and the Repository menu have Add Subtree… (repository, branch or tag, folder from the URL by
-  default, and Squash, off as in git).
+Shown only when this machine's git has `git subtree`, as some builds leave it out.
+
+- **The sidebar's Subtrees group** lists the folders added with it. The tooltip has the repository and branch used last, and whether the last import was squashed.
+- **A subtree's menu**: Pull and Push start from the repository and branch used last, and Pull from the squash chosen last.
+  - Pull… merges the branch into the folder. Conflicts stop like a merge's.
+  - Push… sends the folder's commits to a branch.
+  - Split… makes a new branch with only the folder's history.
+- **The group's menu and the Repository menu** have Add Subtree…: repository, branch or tag, folder (from the URL by default) and Squash, off as in git.
 
 ## 8. Resolving conflicts (the embedded merge editor)
 
@@ -1132,14 +1133,20 @@ the sidebar is wider.
 └─────────────────────────┴───┴──────────────────────────────┴───┴──────────────────────────┘
 ```
 
-- The column headings name each side by the operation in progress: during a merge the current branch and the branch being merged in; during a rebase the branch being rebased onto (git's ours) and your commit being rebased; during a cherry-pick or revert the current branch and that commit (the core's `mergeSides` gives the names and roles). The left side is blue and the right side purple everywhere.
-- Result shows no conflict markers. An unresolved conflict is a dashed box in its place; saving with conflicts left writes the markers back.
-- The bands between the columns connect each conflict with its place in Result, with a round button in the middle. Before a side is taken, its arrow points at Result and pressing it puts that side in. Taken sides are added below what is already there, so pressing both decides the order. A taken side's circle is filled and its arrow points back at its column; pressing it takes that side back out (with nothing left, the box comes back). ⌥⌘← and ⌥⌘→ do the same for the selected conflict.
-- A side can also be dragged from its column into Result. A line and a label show whether it goes above or below what is already there. Dragging a taken group within Result reorders it, and dragging it back to its column takes it out.
-- Lines put in Result carry a mark in the colour of where they came from (grey for Magic Merge and AI), numbered when a conflict has two.
-- Result can be edited directly (`NSTextView`, with the OS's standard Japanese input). Undo also undoes taking and removing sides.
-- The … menu holds Resolve with AI, Explain with AI, Use Base for This Conflict and Show Base Column (when the file has a common ancestor), and Save. ⧉ is Open in a Separate Window.
-- Vertical scrolling of the three columns is kept in sync, aligning the conflicts (differences in line counts are absorbed by the bands).
+- **The column headings** name each side by the operation in progress (the core's `mergeSides`). The left side is blue and the right side purple everywhere.
+  - Merge: the current branch, and the branch being merged in.
+  - Rebase: the branch being rebased onto (git's ours), and your commit being rebased.
+  - Cherry-pick or revert: the current branch, and that commit.
+- **Result shows no markers.** An unresolved conflict is a dashed box in its place. Saving with conflicts left writes the markers back.
+- **The bands** connect each conflict with its place in Result, with a round button in the middle.
+  - Before a side is taken, the arrow points at Result, and pressing it puts that side in. It goes below what is already there, so pressing both decides the order.
+  - A taken side's circle is filled and its arrow points back. Pressing it takes the side out, and with nothing left the box comes back.
+  - ⌥⌘← and ⌥⌘→ do the same for the selected conflict.
+- **Dragging** a side into Result works too, with a line and a label that show whether it goes above or below. Dragging a taken group within Result reorders it, and dragging it back takes it out.
+- **Lines put in Result** carry a mark in the color of where they came from (grey for Magic Merge and AI), numbered when a conflict has two.
+- **Result can be edited** directly (`NSTextView`, with the OS's Japanese input). Undo also undoes taking and removing sides.
+- **The … menu** has Resolve with AI, Explain with AI and Save. When the file has a common ancestor, it also has Use Base for This Conflict and Show Base Column. ⧉ is Open in a Separate Window.
+- **Scrolling** is kept in sync, with the conflicts aligned. The bands absorb the differences in line counts.
 
 ### Magic Merge (clean up automatically)
 
