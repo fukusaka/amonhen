@@ -2049,7 +2049,8 @@ private struct ProgramsToggle: View {
                 Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Toggle("", isOn: Binding(get: { programs.allowed }, set: onChange))
+            // クロージャーで包む（関数のまま渡すと、Swift 6.3 のコンパイラーが落ちる）。
+            Toggle("", isOn: Binding(get: { programs.allowed }, set: { onChange($0) }))
                 .labelsHidden().toggleStyle(.switch)
                 .accessibilityLabel(L("Run the programs this repository sets"))
         }
