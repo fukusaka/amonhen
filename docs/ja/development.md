@@ -21,53 +21,134 @@ cargo build -p amonhen-cli && cargo build -p amonhen-render && (cd apps/vscode &
 scripts/package-gtk4.sh          # GTK4 のアプリを dist/amonhen-gtk-<版>-linux-<arch>.tar.gz・.deb・.rpm に（Linux で。dpkg-dev と rpm が要る。dist/engine の Linux のエンジンがあれば入れる）
 ```
 
-`.github/workflows` のワークフロー（か `.github/actions` の action）を変えたら、
-[actionlint](https://github.com/rhysd/actionlint) と [zizmor](https://docs.zizmor.sh)（`brew install actionlint zizmor`）で
-確かめる。
+`.github/workflows` のワークフロー（か `.github/actions` の action）を変えたら、[actionlint](https://github.com/rhysd/actionlint) と [zizmor](https://docs.zizmor.sh)（`brew install actionlint zizmor`）で確かめる。
 
 ```sh
 actionlint && zizmor --persona=pedantic .
 ```
 
-開発中のビルド（`apps/macos/.build` から起動したアプリ、`target/*/amonhen`）は、エンジンを自分のチェックアウトの
-中だけで探す。SSH 先へ送るエンジンは `dist/engine`、共有の daemon は `target/release/amonhen`。worktree ではそこで
-作る。別のビルドかもしれない本体のチェックアウトのものは拾わない。
+開発中のビルド（`apps/macos/.build` から起動したアプリ、`target/*/amonhen`）は、エンジンを自分のチェックアウトの中だけで探す。SSH 先へ送るエンジンは `dist/engine`、共有の daemon は `target/release/amonhen`。worktree ではそこで作る。別のビルドかもしれない本体のチェックアウトのものは拾わない。
 
 ## 確認用の起動オプション
 
-`AmonHen <repo> --snapshot out.png [--select-first | --select-row N] [--working-copy] [--find TEXT] [--search TEXT] [--merge-editor PATH] [--app-settings [--app-settings-tab NAME] [--settings-page NAME]] [--snapshot-after SECONDS]`（`--app-settings` は Settings ウィンドウを英語の名前のタブで撮る。`--settings-page` は Git か SSH Hosts のページ、`--snapshot-after` はその秒数だけ待つ。SSH 先につながるのを待つときなど）、`--blame PATH`・`--file-history PATH`（そのタブを開く）（画面を PNG に書き出して終了）、`--measure-scroll [--scroll-rows N]`（History を 600 フレーム自動でスクロールして速さと処理ごとの内訳を表示）、`--measure-select N`（コミットを N 個選び、詳細が出るまでの段階ごとの時間を表示）、`--log-scroll`（トラックパッドでのスクロールの減速を記録）、`--show-latency`（入力から表示までの時間をタイトルの下に出す）。`--select-first`・`--select-row N` は `--snapshot` なしでも効く。
+### macOS
 
-README の画面は、`--snapshot`（ツールバーが空のまま写る）ではなく本物のウィンドウを撮る: デバッグ版をリポジトリと
-`--select-row N` で起動し、`screencapture -o -l<ウィンドウの ID>` でウィンドウを撮る。アバターを出さないときは、先に
-`defaults write AmonHen showAvatars -bool NO`（デバッグ版の設定のドメイン）を書き、撮ったら消す。ウィンドウの大きさは同じ
-ドメインの `NSWindow Frame Repository <パス>` で決まる（README は 1200×720: `"1300 500 1200 720 0 0 <画面の幅> <画面の高さ> "`）。
+`AmonHen <repo>` に付ける。`--snapshot out.png` は、画面を PNG に書き出して終了する。
 
-GTK4 のアプリ（`apps/gtk4`）: `amonhen-gtk <repo> --snapshot out.png` は、見えている行を読んだら窓を PNG に書き出して終了する（macOS で真っ白になるときは `GSK_RENDERER=cairo`）。写すものは次のフラグで用意する。
+| オプション | すること |
+| --- | --- |
+| `--select-first`・`--select-row N` | History のその行を選ぶ。`--snapshot` なしでも効く |
+| `--working-copy` | Working Copy を出す |
+| `--find TEXT`・`--search TEXT` | 差分の中を探す、History を検索する |
+| `--merge-editor PATH` | そのファイルをマージエディタで開く |
+| `--blame PATH`・`--file-history PATH` | そのタブを開く |
+| `--app-settings` | Settings のウインドウを撮る。`--app-settings-tab NAME` で英語の名前のタブを、`--settings-page NAME` で Git か SSH Hosts のページを選ぶ |
+| `--snapshot-after SECONDS` | その秒数だけ待ってから撮る。SSH 先につながるのを待つときなど |
+| `--measure-scroll [--scroll-rows N]` | History を 600 フレーム自動でスクロールし、速さと処理ごとの内訳を出す |
+| `--measure-select N` | コミットを N 個選び、詳細が出るまでの段階ごとの時間を出す |
+| `--log-scroll` | トラックパッドでのスクロールの減速を記録する |
+| `--show-latency` | 入力から表示までの時間を、タイトルの下に出す |
 
-- History: `--scroll-to N`、`--select-rows N,N,...`、`--select-ref NAME`、`--select-refs NAME,NAME,...`（その ref の History）、`--find-message TEXT`（詳細の中を探す）、`--find-markdown TEXT`（すべてのファイルで最初に出した整形の Markdown の中を探す）、`--search QUERY [--only-matching]`、`--menu-ref NAME` か `--menu-row N`（その ref・行の右クリックのメニュー。`--menu-item TITLE` で項目を選ぶ。サブメニューは ` > ` でつなぐ）、`--open-menu repository|primary|history-display|repository-name`（`repository-name` では `AMONHEN_CHOOSE_REPOSITORY=NAME` でその表示名の行を開く）、`--ci-row N`（CI の状態を読んだら、その行の CI の印を押す）、`--drop-commit FROM:TO`（そのコミットを TO の行の上へドラッグする）、`--find-diff TEXT`、`--toggle-viewed N`、`--diff-file-menu N`、`--signature-popover`、`--edit-commits ID [--edit-range N] [--edit-plan pick,squash,drop,...] [--edit-move FROM:ABOVE] [--edit-apply]`（History の編集モード）。
-- サイドバー: `--sidebar-menu SPEC`（ref・リモート・見出し・worktree・`pr/<番号>`。`a,b` は複数選択。`--menu-item` も使える）、`--sidebar-mark SPEC`（その行の印の吹き出し）、`--filter-sidebar WORDS`、`--sidebar-mark signature:TAG`（タグの署名の吹き出し）、`--conflicts`（Conflicts の行）。
-- ページ: `--working-copy [--select-path PATH] [--toggle-row N] [--layout list|tree|flat]`（`--toggle-row` はその差分の行の印を一度クリックしたことにする。`--keys list:space,diff:j,...` はそのキーを 1 つずつ押す: `list:space`・`list:delete`・`diff:space`・`diff:j`・`diff:k`・`diff:alt+j`・`diff:alt+k`・`commit`）、`--stashes [--stash-button apply|pop|drop|branch]`、`--reflog`、`--range-diff[=RANGES] [--select-pair N] [--menu-pair N]`、`--repository-settings PAGE`、`--edit-worktree PATH`（その worktree を書き込む先にする）。
-- タブ: `--tab LOCATION`（繰り返せる）は最初の窓に裏のタブを足す。ほかのフラグは最初のタブに効く。`--blame PATH`・`--file-history PATH` はリポジトリのタブの隣にそのタブを開く。`--connecting` は 1.5 秒後につなぎ中のページを撮る（遅い `AMONHEN_SSH` と使う）。
-- 窓: `--activity operations|history|performance|events|daemon`、`--settings general|git[/PAGE]|ssh-hosts[/HOST/PAGE]|accounts|appearance|diff-merge|ai|performance`、`--merge-editor PATH [--accept ours|theirs|both|base]`、`--apply-patch PATH,...`、`--repositories [--menu-row N [--menu-item TITLE]]`、`--quick-open QUERY`。
-- パスを選ぶシート: `AMONHEN_PICKER_SNAPSHOT=PNG` はシートが出て 1.5 秒後に撮って取り消す（`AMONHEN_PICKER_CHOOSE` があれば決める）。`AMONHEN_SCAN_ADD` は SSH 先の探すフォルダーの ＋ を一度押す（`--settings ssh-hosts/HOST/connection` と使う）。
-- 動かす: `--perform JSON`（コアの命令を 1 つメニューと同じ経路で実行）、`--action ID,...`（コマンドの表の操作。700 ms ずつ空けて順に）、`--print-file-menu PATH`（Working Copy のファイルのメニューを出力）、`--switch-query TEXT [--switch-enter]`（`--action switch-branch` と使う。ブランチの切り替えに打ち込み、選んだ行で切り替える）、`--busy`（操作が動いているものとして Activity を回す）、`--ai translate,explain,hunk,working-hunk,suggest,use,resolve,explain-conflict [--ai-allow]`（その AI のボタンを押せるようになったら押す。`--ai-allow` はリポジトリごとの確認を飛ばす。`gtk.ini` の `assistantPath.<cli>` で CLI の場所を指せる。試し用の偽の CLI など）。`AMONHEN_SETTINGS_SCRIPT` は設定のページ（`--settings git/PAGE`・`--repository-settings`・SSH 先のページ）で手順を動かす: `switch:NAME=on|off`、`git=PATH`、`revert:git` ほか（`reposettings.rs`）。
+**README の画面**は、本物のウインドウを撮る。`--snapshot` では、ツールバーが空のまま写る。
 
-`--measure-scroll [--scroll-rows N]` は History を 1 フレームに 40 行（か N 行）ずつ 600 フレームスクロールし、1 フレームのメインスレッドの時間・History の snapshot の時間・落としたフレーム・フレームの始まりから画面に出るまでの時間を表示する。描画器は `GSK_RENDERER=cairo|gl|vulkan` で選ぶ。
+1. ウインドウの大きさを、デバッグ版の設定のドメインの `NSWindow Frame Repository <パス>` で決める。README は 1200×720: `"1300 500 1200 720 0 0 <画面の幅> <画面の高さ> "`
+2. アバターを出さないなら、`defaults write AmonHen showAvatars -bool NO` を書き、撮ったら消す
+3. デバッグ版を、リポジトリと `--select-row N` で起動する
+4. `screencapture -o -l<ウインドウの ID>` で撮る
 
-- `--measure-select N` は History の行を N 個順に選び、差分が出るまでの段階ごとの p50・p95 を表示する。
-- `--print-menus` は Repository メニューと主メニュー（≡）を 1 項目 1 行で出力し、窓を作らずに終える。
-- `AMONHEN_HANG_LOG=DIR` はメインループが 0.15 秒答えないたびに、スタックを `DIR/hang-<時刻>.txt` に、1 行を `DIR/hangs.log` に書く（macOS は `sample`、ほかは `gdb`）。
-- `AMONHEN_DAEMON=PATH` は同梱・置き場所のものではなく、そのエンジンを共有の daemon にする。
+### GTK4
+
+`amonhen-gtk <repo> --snapshot out.png` は、見えている行を読んだら、窓を PNG に書き出して終了する。macOS で真っ白になるときは `GSK_RENDERER=cairo`。写すものは、次のフラグで用意する。
+
+**History**
+
+| フラグ | すること |
+| --- | --- |
+| `--scroll-to N`・`--select-rows N,N,...` | その行へ送る、その行を選ぶ |
+| `--select-ref NAME`・`--select-refs NAME,NAME,...` | その ref の History を出す |
+| `--find-message TEXT`・`--find-diff TEXT` | 詳細の中、差分の中を探す |
+| `--find-markdown TEXT` | すべてのファイルで最初に出した、整形の Markdown の中を探す |
+| `--search QUERY [--only-matching]` | History を検索する |
+| `--menu-ref NAME`・`--menu-row N` | その ref・行の右クリックのメニューを開く。`--menu-item TITLE` なら項目を選ぶ。サブメニューは ` > ` でつなぐ |
+| `--open-menu repository\|primary\|history-display\|repository-name` | そのメニューを開く。`repository-name` では、`AMONHEN_CHOOSE_REPOSITORY=NAME` でその表示名の行を開く |
+| `--ci-row N` | CI の状態を読んだら、その行の CI の印を押す |
+| `--drop-commit FROM:TO` | そのコミットを、TO の行の上へドラッグする |
+| `--toggle-viewed N`・`--diff-file-menu N`・`--signature-popover` | 出しているコミットのファイル・署名を操作する |
+| `--edit-commits ID` | 編集モードを開く。`--edit-range N`・`--edit-plan pick,squash,drop,...`・`--edit-move FROM:ABOVE`・`--edit-apply` と使う |
+
+**サイドバー**
+
+| フラグ | すること |
+| --- | --- |
+| `--sidebar-menu SPEC` | ref・リモート・見出し・worktree・`pr/<番号>` のメニューを開く。`a,b` は複数選択。`--menu-item` も使える |
+| `--sidebar-mark SPEC` | その行の印の吹き出しを開く。`signature:TAG` はタグの署名 |
+| `--filter-sidebar WORDS` | サイドバーを絞り込む |
+| `--conflicts` | Conflicts の行を選ぶ |
+
+**ページとタブ**
+
+| フラグ | すること |
+| --- | --- |
+| `--working-copy` | `--select-path PATH`・`--layout list\|tree\|flat` と使う。`--toggle-row N` は、その差分の行の印を一度クリックしたことにする |
+| `--keys list:space,diff:j,...` | そのキーを 1 つずつ押す: `list:space`・`list:delete`・`diff:space`・`diff:j`・`diff:k`・`diff:alt+j`・`diff:alt+k`・`commit` |
+| `--stashes` | `--stash-button apply\|pop\|drop\|branch` と使う |
+| `--reflog` | Reflog を出す |
+| `--range-diff[=RANGES]` | `--select-pair N`・`--menu-pair N` と使う |
+| `--repository-settings PAGE` | そのページを出す |
+| `--edit-worktree PATH` | その worktree を書き込む先にする |
+| `--tab LOCATION` | 最初の窓に裏のタブを足す。繰り返せる。ほかのフラグは、最初のタブに効く |
+| `--blame PATH`・`--file-history PATH` | リポジトリのタブの隣に、そのタブを開く |
+| `--connecting` | つなぎ中のページを、1.5 秒後に撮る。遅い `AMONHEN_SSH` と使う |
+
+**窓とシート**
+
+| フラグ | すること |
+| --- | --- |
+| `--activity operations\|history\|performance\|events\|daemon` | Activity のそのページを開く |
+| `--settings general\|git[/PAGE]\|ssh-hosts[/HOST/PAGE]\|accounts\|appearance\|diff-merge\|ai\|performance` | Settings のそのページを開く |
+| `--merge-editor PATH` | `--accept ours\|theirs\|both\|base` と使う |
+| `--apply-patch PATH,...` | パッチのシートを開く |
+| `--repositories` | `--menu-row N`・`--menu-item TITLE` と使う |
+| `--quick-open QUERY` | Quick Open を開く |
+| `AMONHEN_PICKER_SNAPSHOT=PNG` | パスを選ぶシートを、出て 1.5 秒後に撮って取り消す。`AMONHEN_PICKER_CHOOSE` があれば決める |
+| `AMONHEN_SCAN_ADD` | SSH 先の探すフォルダの ＋ を一度押す。`--settings ssh-hosts/HOST/connection` と使う |
+
+**動かす**
+
+| フラグ | すること |
+| --- | --- |
+| `--perform JSON` | コアの命令を 1 つ、メニューと同じ経路で動かす |
+| `--action ID,...` | コマンドの表の操作を、700 ms ずつ空けて順に動かす |
+| `--print-file-menu PATH` | Working Copy のファイルのメニューを出力する |
+| `--print-menus` | Repository メニューと主メニュー（≡）を 1 項目 1 行で出力し、窓を作らずに終える |
+| `--switch-query TEXT [--switch-enter]` | `--action switch-branch` と使う。ブランチの切り替えに打ち込み、選んだ行で切り替える |
+| `--busy` | 操作が動いているものとして、Activity を回す |
+| `--ai translate,explain,hunk,working-hunk,suggest,use,resolve,explain-conflict` | その AI のボタンを、押せるようになったら押す。`--ai-allow` はリポジトリごとの確認を飛ばす。`gtk.ini` の `assistantPath.<cli>` で、試し用の偽の CLI などの場所を指せる |
+| `AMONHEN_SETTINGS_SCRIPT` | 設定のページ（`--settings git/PAGE`・`--repository-settings`・SSH 先のページ）で手順を動かす: `switch:NAME=on\|off`・`git=PATH`・`revert:git` ほか（`reposettings.rs`） |
+| `AMONHEN_DAEMON=PATH` | 同梱・置き場所のものではなく、そのエンジンを共有の daemon にする |
+
+**測る**
+
+| フラグ | すること |
+| --- | --- |
+| `--measure-scroll [--scroll-rows N]` | History を、1 フレームに 40 行（か N 行）ずつ 600 フレームスクロールする。1 フレームのメインスレッドの時間・History の snapshot の時間・落としたフレーム・フレームの始まりから画面に出るまでの時間を出す。描画器は `GSK_RENDERER=cairo\|gl\|vulkan` で選ぶ |
+| `--measure-select N` | History の行を N 個順に選び、差分が出るまでの段階ごとの p50・p95 を出す |
+| `AMONHEN_HANG_LOG=DIR` | メインループが 0.15 秒答えないたびに、スタックを `DIR/hang-<時刻>.txt` に、1 行を `DIR/hangs.log` に書く（macOS は `sample`、ほかは `gdb`） |
 
 ## VSCode 拡張
 
 設計は [vscode.md](vscode.md)。
 
-エンジンはリポジトリのルートで作る（`cargo build -p amonhen-cli`。テストはそれを使う）。絵の手伝いも同じ
-（`cargo build -p amonhen-render`。図と数式のフィーチャーがエンジンに混ざらないよう、別々に作る）。`bin/` に同梱する
-エンジンと手伝いは、ルートで `scripts/build-engine.sh` と `scripts/third-party-notices.sh`、`apps/vscode` で
-`scripts/bundle-engine.sh` を実行して写す
-（ライセンスと `dist/THIRD-PARTY-NOTICES.md` も拡張のフォルダに写す）。
+### 作る
+
+エンジンと絵の手伝いは、リポジトリのルートで作る。テストはそれを使う。手伝いの図と数式のフィーチャーがエンジンに混ざらないよう、別々に作る。
+
+```sh
+cargo build -p amonhen-cli
+cargo build -p amonhen-render
+```
+
+続けて拡張を作る。
 
 ```sh
 cd apps/vscode
@@ -78,22 +159,30 @@ npm test
 npm run test:e2e   # 実際の VSCode で（VSCode 1.120.0 を .vscode-test/ に落とす）
 ```
 
-`npm run test:e2e`（`e2e/run.mjs`）は、拡張をビルドして一時ディレクトリに `.vsix` と同じ形で並べ（`bin/` にルートで
-作ったエンジン）、そこに `core.autocrlf=true` でリポジトリを clone して（ファイルは CRLF になる）、拡張を読み込んだ
-VSCode で開く（`@vscode/test-cli`、設定は `.vscode-test.mjs`）。エンジンの置き場所、共有の daemon のソケットとキャッシュ、
-`HOME` は一時ディレクトリの中に向けるので、手元で動いている daemon やアプリには触らない。テスト（`e2e/*.test.ts`、
-mocha）は拡張ホストで動く。メインビューの Webview が送るはずのメッセージを拡張ホストに渡して画面を動かし（`activate`
-がパネルを返す）、送り返されるメッセージとリポジトリの様子を git で確かめる。同梱のエンジンでの起動、共有の daemon を
-通した History、CRLF のファイルでの行単位の stage・行の破棄・Undo・commit（daemon で、と `amonhen.daemon.enabled` を
-切って）、別のつながりと CLI との 1 つの daemon の共有、拡張が起動するプロセスがすべて `windowsHide` であること、リポジトリを閉じると git のプロセスが終わることを
-確かめる。VSCode を落としたあとは、1 回 10 秒ほど。画面のない Linux では
-`xvfb-run -a npm run test:e2e`（CI と同じ）。VSCode は自分で git を選ぶ（Windows では PATH より先に Program Files を探し、ほかでは VSCode を起動したときの PATH を使う）ので、別の git で流すとき
-（CI の `git-minimum` のジョブはサポートする最低の版で流す）は `AMONHEN_E2E_GIT` に渡す。リポジトリをその git で作り、
-VSCode の `git.path` をその git にする。
+- **エンジンと手伝いを `bin/` に同梱する**には、ルートで `scripts/build-engine.sh` と `scripts/third-party-notices.sh`、`apps/vscode` で `scripts/bundle-engine.sh` を動かす。ライセンスと `dist/THIRD-PARTY-NOTICES.md` も、拡張のフォルダに写す。
+- **試す**には、VSCode で F5 を押す。拡張を読み込んだウインドウが開く。
+- **git コマンドごとの所要時間**は、Output の「Amon Hen」でログレベルを Trace にすると出る。
 
-VSCode で F5 を押すと、拡張を読み込んだウィンドウが開く。Output の「Amon Hen」でログレベルを Trace にすると、git コマンドごとの所要時間が出る。
+### 実際の VSCode でのテスト
 
-`apps/vscode` の下のディレクトリ:
+`npm run test:e2e`（`e2e/run.mjs`）は、VSCode を落としたあとなら 1 回 10 秒ほど。画面のない Linux では、CI と同じく `xvfb-run -a npm run test:e2e`。
+
+- **用意するもの**: 一時ディレクトリに、拡張を `.vsix` と同じ形で並べる（`bin/` にルートで作ったエンジン）。そこに `core.autocrlf=true` でリポジトリを clone するので、ファイルは CRLF になる。それを、拡張を読み込んだ VSCode で開く（`@vscode/test-cli`、設定は `.vscode-test.mjs`）。
+- **手元で動いている daemon やアプリには触らない**: エンジンの置き場所、共有の daemon のソケットとキャッシュ、`HOME` は、一時ディレクトリの中に向ける。
+- **テストの動き方**（`e2e/*.test.ts`、mocha）: 拡張ホストで動く。メインビューの Webview が送るはずのメッセージを渡し（`activate` がパネルを返す）、送り返されるメッセージと、リポジトリの様子を git で確かめる。
+
+確かめること:
+
+- 同梱のエンジンでの起動と、共有の daemon を通した History
+- CRLF のファイルでの、行単位の stage・行の破棄・Undo・commit。daemon でと、`amonhen.daemon.enabled` を切って
+- 別のつながりと CLI との、1 つの daemon の共有
+- 拡張が起動するプロセスがすべて `windowsHide` であることと、リポジトリを閉じると git のプロセスが終わること
+
+**別の git で流す**には、`AMONHEN_E2E_GIT` に渡す。リポジトリをその git で作り、VSCode の `git.path` もその git にする。CI の `git-minimum` のジョブは、これでサポートする最低の版を流す。渡さなければ VSCode が自分で選ぶ。Windows では PATH より先に Program Files を探し、ほかでは起動したときの PATH を使う。
+
+### ディレクトリ
+
+`apps/vscode` の下:
 
 | ディレクトリ | 内容 |
 | --- | --- |
