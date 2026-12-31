@@ -45,7 +45,7 @@ Local (VSCode UI)                    Remote (extension host, the Remote-SSH host
 ```
 
 The Webview is rendered locally, and only its communication with the extension host goes over SSH. Large diffs and logs
-are sent in chunks.
+are sent in parts: one file, or 200 rows, at a time.
 
 ## Engine (shared daemon)
 
@@ -77,10 +77,10 @@ People are shown by their mailmap names on both paths.
 
 ### Pictures and formulas
 
-The engine draws nothing. All Files' Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG mobile check come from the drawing helper `amonhen-render` ([its protocol](front.md#the-drawing-helper-amonhen-render)).
+The engine draws nothing. In All Files and in the previews of changed files, Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG mobile check come from the drawing helper `amonhen-render` ([its protocol](front.md#the-drawing-helper-amonhen-render)).
 
 - **It is bundled next to the engine** (`bin/amonhen-render-<os>-<cpu>`, or next to `amonhen.daemon.path`'s engine), and started for each file shown (`src/daemon/render.ts`).
-- **Markdown**: the engine's `markdownBlocks` only parses it. The extension sends the diagram fences and formulas to the helper with the webview's theme colors, and answers its requests for DOT images and VectorDrawable resources from the same commit.
+- **Markdown**: the engine's `markdownBlocks` only parses it. The extension sends the diagram fences and formulas to the helper with the webview's theme colors, and answers its requests for DOT images and VectorDrawable resources from the same commit, or from the working tree for the Working Copy.
 - **Without the helper**, or when it fails, they stay as code and text.
 - **The settings** `amonhen.diagrams.*` and `amonhen.math.*` have the same choices and defaults as the app's. An imported Mermaid theme is a file path, and the system time zone is the webview's. Changing them redraws the open file.
 - **The SVG mobile check** compares the original with the chosen renderer's picture, in the same comparison as image diffs. Android and flutter_svg are ported importers, and iOS and react-native-svg approximations.
@@ -99,7 +99,7 @@ The engine draws nothing. All Files' Mermaid and DOT diagrams, math, Android Vec
 
 ### Reset and Checkout
 
-- **Reset Current Branch to Here…** (History's commit menu and Reflog) asks Mixed, Soft or Hard in a modal, and runs the core's `reset`. The core stashes uncommitted changes before a hard reset, and records the Undo.
+- **Reset Current Branch to Here…** (History's commit menu and Reflog) asks Mixed, Soft or Hard in a sheet over the main view, or in a modal without it, and runs the core's `reset`. The core stashes uncommitted changes before a hard reset, and records the Undo.
 - **Checkout (Detached)** works on both paths.
 
 ## Implementation approach for the required features
@@ -118,7 +118,7 @@ A TreeView in a custom View Container. The sections follow the apps' order, with
 8. Range Diff, while it is open
 9. Reflog and Repository Settings, with the engine
 
-Detecting state changes is left to `vscode.git`'s `onDidChange`. The extension keeps no file watcher of its own.
+Detecting state changes is left to `vscode.git`'s `onDidChange`, with two exceptions. A worktree outside the workspace isn't opened in `vscode.git`, so the shared daemon's notifications are used. Blame of the working tree watches its own file.
 
 ### Merge / rebase / push by drag and drop
 
@@ -133,7 +133,7 @@ Detecting state changes is left to `vscode.git`'s `onDidChange`. The extension k
 - **Which**: Push, Force Push, Pull, Merge, Rebase, Reset, Cherry-pick, Revert, Fast-Forward, deleting a branch with commits no other branch has, Undo, applying patches as commits, and Apply Changes of a History edit.
 - **How**: the extension builds the drawing from the core's `movePreview`, `deletePreview`, `mergePreview`, `pickPreview`, `octopusPreview` and `rewritePreview` (`src/history/drawing.ts`). The Webview only renders it.
 - **What else is in the sheet**: the way to integrate or reset, which the drawing follows, and the commits to send or pull, whose diff opens without closing it.
-- **Without the main view or the engine**, they ask in a modal or QuickPick, and Fast-Forward and Apply Changes don't ask. Native modals can't show images, and an extension can't open VSCode's modal editor.
+- **Without the main view or the engine**, they ask in a modal or QuickPick. Only Apply Changes doesn't ask when no drawing can be made. Native modals can't show images, and an extension can't open VSCode's modal editor.
 
 **Rebase and History edits** are always confirmed first, since they rewrite commits ([design.md](design.md#rewriting-operations-and-stacked-branches), `src/ui/rewriteConfirm.ts`).
 
@@ -145,7 +145,7 @@ Detecting state changes is left to `vscode.git`'s `onDidChange`. The extension k
 **Merge Branches…** in the Command Palette merges several branches, remote branches or tags in one commit, as `git merge a b c` does (an octopus merge).
 
 - **Two QuickPicks**: the first picks them, in list order. The second shows the conflicts expected for each, checked on top of the ones before (`predictMerge`, git 2.38 or newer).
-- **The second offers** to merge them in one commit, to put the one that conflicts before the last last, or to merge them one by one.
+- **The second offers** to merge them in one commit, to put the one that conflicts before the last last, to merge them one by one, or to change the order (Change the Order…).
 - **When one before the last conflicts**, git stops without recording conflicts. So the extension then offers one by one again.
 - **One by one** stops at a conflict, and names the rest.
 - **One Undo puts everything back.** Through the shared daemon the core records it (`merge` with an array, `oneByOne`). On the git execution layer the extension does. When git older than 2.37 leaves the part merged so far, it puts the worktree back with `reset --merge`.
@@ -166,15 +166,15 @@ Through the shared daemon, the core's `rewrite` does History edits. It keeps git
 - **What can be edited**: commits reachable from HEAD by first-parent, up to just before the first merge commit.
 - **`--autostash`** stashes working changes, and **`--no-autosquash`** keeps the user's settings from reordering the todo.
 
-While a merge or rebase is stopped, Continue and Abort are at the top of the Working Copy.
+While a merge or rebase is stopped, Continue and Abort are on its row in the sidebar.
 
 **Undo.** `HEAD` and the related refs are recorded before and after each operation, up to 50 of them, in `<gitDir>/amonhen/undo.json`.
 
 - **Undo checks** that the current state matches "after the operation", and does nothing if it differs.
 - **The checked-out branch** is restored with `reset`: `--soft` for a commit, `--keep` for a merge or rebase. If the operation switched branches, it returns to the original one.
 - **Other branches** are restored with `update-ref`, with the old value as a condition.
-- **An operation stopped by edit or split** has its record held (`undo-pending.json`) until it finishes.
-- **Not recorded**: operations stopped by a conflict, which abort reverts, and push.
+- **An operation stopped by edit or split**, or a stopped `git am`, has its record held (`undo-pending.json`) until it finishes.
+- **Not recorded**: operations stopped by a conflict, which abort reverts, and push. A merge of several one by one does record what merged before the conflict.
 
 ### Building commits finely from the diff view
 
@@ -187,8 +187,8 @@ Staging happens in the Working Copy of the main view: select diff lines (Shift+c
 
 ### Patches
 
-- **Saving**: History's commit menu has Save as Patch… and Save Patches from Here to HEAD…, which follows first parents. A quick pick chooses one file per commit, the same with a cover letter, or one mbox.
-- **Applying**: Apply Patch… shows the patches, and whether they apply, in a modal dialog. It is in the Command Palette, and in the Explorer's menu on .patch, .diff, .mbox and .eml files.
+- **Saving**: History's commit menu has Save as Patch… and Save Patches from Here to HEAD…, which follows first parents. A QuickPick chooses one file per commit or one mbox, each with or without a cover letter. Then it asks for the version (`-v`).
+- **Applying**: Apply Patch… shows the patches, and whether they apply. Mail, which becomes commits, is asked in the sheet with the drawing, and the rest in a modal dialog. It is in the Command Palette, and in the Explorer's menu on .patch, .diff, .mbox and .eml files.
   - The first button keeps git's defaults: `am.threeWay` for mail, the working tree for a diff.
   - The others are 3-way merge and, for a diff, Apply and Stage.
 - **A `git am` in progress** shows "Applying patches (1/3)" in the nav with why it stopped, Skip, and Retry with 3-Way Merge.
@@ -201,7 +201,7 @@ The standard 3-way merge editor is reused. The extension has the list of conflic
 - **Opening it**: there is no public API, so the extension uses the internal command `_open.mergeEditor`, as the built-in Git extension does. It passes base, input1 and input2 (index stages 1, 2 and 3, returned via `amonhen:`) and output (the real file).
 - **If that fails**, or one side was deleted, it opens the file. The standard "Resolve in Merge Editor" and the Working Copy's Take Current File and Take Incoming File take it from there.
 - **Marking as resolved** asks when conflict markers remain.
-- **During a rebase**, the progress is shown (`rebase-merge/msgnum`, `end`), and Skip is allowed.
+- **During a rebase**, the progress is shown (`rebase-merge/msgnum`, `end`). Skip is allowed in a rebase, a cherry-pick and `git am`.
 
 ## Bringing the UI into one Webview
 
@@ -221,7 +221,7 @@ The contents are in one Webview in the editor area, the main view. The nav is a 
 - **The commit form** handles multi-line messages and amend.
 - **Staging is only here.** The path for staging by line from the standard diff editor was removed.
 - **Conflicts** are resolved in the standard 3-way merge editor.
-- **On the extension host**: computing diffs and writing to the index. With Remote-SSH, postMessage goes over SSH, so diffs are sent per file when requested, and large files are split.
+- **On the extension host**: on the git execution layer, computing diffs and writing to the index. With the engine, the daemon does both. With Remote-SSH, postMessage goes over SSH, so diffs are sent per file when requested.
 
 ## Performance
 
@@ -239,22 +239,22 @@ The target is a sidebar update within 30 ms on a typical repository. The times o
 **Only what is needed:**
 
 - **Only what changed is fetched again.** Worktree changes can't be detected, so status is fetched every time. Independent commands run in parallel.
-- **Tags and Submodules** are not fetched until expanded. The stash list is read anyway, as Stashes shows only when there are stashes.
+- **Tags** are not fetched until expanded. The stash list and `.gitmodules` are read anyway, as Stashes and Submodules show only when there are some.
 - **The TreeView** updates only the nodes that changed.
 - **The log** is fetched about 200 entries at a time. The extension host computes the lanes bit by bit, and sends only minimal arrays.
 
 **git's options:**
 
-- **Status** is `git status --porcelain=v2 -z`. For large repositories, `core.untrackedCache` and fsmonitor are suggested.
+- **Status** is `git status --porcelain=v2 -z`. It uses git's fsmonitor (Watchman on Linux and BSD) unless `amonhen.fsmonitor` is off.
 - **Read commands** have `--no-optional-locks`, so as not to contend for locks with the user's own git.
-- **`git commit-graph write --reachable`** is suggested, as it speeds up the graph and ancestry checks.
+- **The commit-graph** is kept up to date in the background when `amonhen.writeCommitGraph` is on. It is off at first. It speeds up the graph and ancestry checks.
 
 **The Webview:**
 
 - **Operations** such as staging show in the UI first, and git's result confirms them (optimistic updates).
 - **It is light**: one file bundled with esbuild, no runtime dependencies, no React, virtual scrolling, and the graph on a canvas.
 - **The graph's lanes** are placed as the app does (`crates/core/src/lanes.rs`). Lanes with a commit in view are wide, and lanes with only lines are squeezed into a thin bundle. The column stays within 120px, so the text is never pushed out of the list.
-- **With Remote-SSH**, large diffs and logs are sent in chunks.
+- **With Remote-SSH**, diffs are sent one file at a time and the log 200 rows at a time.
 
 ## Distribution
 

@@ -27,7 +27,7 @@ The daemon runs git and ssh for this connection with that environment instead of
 - **It takes** what git and ssh always use, and the names listed in `AMONHEN_PASS_ENV` (`NAME1,NAME2`):
   - `PATH`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `GIT_*`
   - `AMONHEN_ASKPASS`, `AMONHEN_GIT`, `AMONHEN_FALLBACK_GIT`, `AMONHEN_PASS_ENV`
-- **It never takes** those that point to a repository (such as `GIT_DIR`), `GIT_ASKPASS`, or other `AMONHEN_*`. It ignores the rest.
+- **It never takes** those that point to a repository (such as `GIT_DIR`), `GIT_ASKPASS`, or other `AMONHEN_*`. It ignores the rest. `AMONHEN_HOST_OPTIONS` (JSON) is read apart: it is the engine chosen for each SSH host, not part of the environment.
 - **When the environment changes**, it can be sent again over the same connection, from the next request on. A front-end on this API uses `environment` (the VSCode extension does when `git.path` changes), and the app `Request::Environment`.
 
 ### 3. Say hello
@@ -59,10 +59,10 @@ The success JSON's `data` holds `[start, length]` (in bytes, from the start of t
 
 | Type | Size | Layout |
 |---|---|---|
-| Node `Node` | 12 | row u32, lane u16, color u16, flags u16 (1 merge, 2 HEAD, 4 stash, 8 uncommitted), unused u16 |
+| Node `Node` | 12 | row u32, lane u16, color u16, flags u16 (1 merge, 2 HEAD, 4 stash, 8 uncommitted, 16 not laid out yet, so don't draw it), unused u16 |
 | Edge `Edge` | 24 | rowStart u32, rowEnd u32, laneStart u16, laneEnd u16, color u16, kind u16 (1 first-parent, 2 start of a merge), child u32, parent u32 |
 | ID | 20 | SHA-1 bytes |
-| Diff line | 16 | kind u8 (0 context, 1 added, 2 removed, 3 hunk, 4 ours, 5 theirs, 6 base, 7 marker, 8 file header), flags u8 (1 staged), unused u16, old u32, new u32, start in `text` u32 |
+| Diff line | 16 | kind u8 (0 context, 1 added, 2 removed, 3 hunk, 4 ours, 5 theirs, 6 base, 7 marker, 8 file header), flags u8 (1 staged; on a file header, 2 folded, 4 binary, 8 not read yet, 16 contents missing), unused u16, old u32, new u32, start in `text` u32 |
 
 ## Commands
 
@@ -104,7 +104,7 @@ History and diffs are held by number (`history`, `diff`). Even if History is ref
 
 - **`historySearchPartial`** gives the matches found so far, part of the final answer. They are empty unless that search is the latest one started. done stays 0 without a contents term.
 - **`historyContentsToFetch`** counts the contents a partial clone must fetch before searching `contents:`, 0 when nothing. more means over the limit, and `historySearch` then fails.
-- **`historyOrder`** applies to every History this session loads from now on. The current one is reordered without rereading git.
+- **`historyOrder`** applies to the repository, so to every front end that shares it through the daemon. The current History is reordered without rereading git. `setSignatureCheck` is shared the same way.
 
 ### `history`
 
@@ -159,7 +159,9 @@ Rows are chosen by start and count, or by rows (an array). With recorded true, t
 - whitespace?: what to ignore when comparing lines. exact, at-eol, change and all are nothing and `git diff`'s `--ignore-space-at-eol`, `-b` and `-w`.
 - contexts?: from a file's number, as a string, to its lines of context, or "all" for the whole file. The others keep 3.
 
-**Reply**: files, changes, selection, rows and view (for `diffSyntax`). Each file has path, oldPath, kind, added, removed, binary and generated. generated means `linguist-generated`, or else a lock file or minified file, which the apps fold at first.
+**Reply**: files, changes, missing, selection, rows and view (for `diffSyntax`). Each file has path, oldPath, kind, added, removed, binary, generated and missing. generated means `linguist-generated`, or else a lock file or minified file, which the apps fold at first.
+
+In a partial clone, a file with missing true has no diff yet. Pass the reply's missing (a list of IDs) to `run`'s `fetchContents`, then ask for the diff again.
 
 ### `workingDiff`
 
@@ -202,7 +204,7 @@ Rows are chosen by start and count, or by rows (an array). With recorded true, t
 
 ## The drawing helper (`amonhen-render`)
 
-The engine has no drawing features (see "Repository layout" in [design.md](design.md)). For All Files, the VSCode extension draws Mermaid and DOT diagrams, math and Android VectorDrawable pictures, and checks SVGs for mobile renderers, with `amonhen-render` (`crates/render`).
+The engine has no drawing features (see "Repository layout" in [design.md](design.md)). For All Files and the previews of changed files, the VSCode extension draws Mermaid and DOT diagrams, math and Android VectorDrawable pictures, and checks SVGs for mobile renderers, with `amonhen-render` (`crates/render`).
 
 - **It is a separate executable**, bundled next to the engine as `bin/amonhen-render-<os>-<arch>`. Under Remote-SSH it runs on the SSH host, like the engine.
 - **The extension starts it for each file it shows**, with no arguments and `AMONHEN_LANG` set to its language. It writes requests to standard input, reads replies from standard output, then closes the input. The helper answers what is left and exits.

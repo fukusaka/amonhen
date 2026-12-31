@@ -25,7 +25,7 @@ Clicking the Amon Hen icon in the activity bar opens the nav in the sidebar and 
 | Conflicts | While there are conflicts, with their count. Selecting it opens the first in the merge editor |
 | Merge / rebase in progress | A row like "Rebase in progress (2/5)", with Continue, Skip and Abort. When conflicted files have no markers left, it says how many, and a button marks them all resolved |
 | Branches | `feature/x` is grouped into folders. ✓ on the current branch, the difference from the upstream (↑↓), and gone if the upstream has been deleted |
-| Remotes / Tags / Submodules | Fetched when expanded |
+| Remotes / Tags / Submodules | While there are some. The tags are read when expanded |
 | Stashes | While there are stashes |
 | Subtrees (E) | When git has `git subtree` |
 | Range Diff | While a range diff is open |
@@ -36,7 +36,7 @@ When git or ssh asks for a user name, password or passphrase, Amon Hen asks in V
 
 #### Title buttons
 
-- **Fetch…** fetches from all remotes, and **Pull…** brings the upstream into the current branch.
+- **Fetch…** asks which remote, or all, and says which prune. **Pull…** brings the upstream into the current branch.
 - **Push…** sends to the upstream. When the current branch has none, the button is **Publish Branch…**: choose the remote and the name there, and it becomes the upstream.
 - **Undo…** says what it puts back, and asks first.
 - **Select Repository** switches between repositories, when several are open.
@@ -61,9 +61,9 @@ Selecting one shows its history in the main view. Its right-click has the app's 
 - **Rebase Current Branch onto This…**, and **Reset Current Branch to This…** (E; soft, mixed or hard).
 - **Rewrite This Branch**, for a local branch that isn't checked out: Merge Current Branch into This… and Rebase This onto Current Branch…, as dragging does.
 - **Pull…**, when it is behind its upstream. A branch that isn't checked out is fetched and moved forward without a checkout. When both sides have new commits, it offers to check it out and pull.
-- **Push…**, when it is ahead. **Publish…**, when it has no upstream. **Set Upstream…**.
+- **Push…**, when it is ahead. **Publish…**, when it has no upstream and there is a remote. **Set Upstream…**.
 - **New**: New Branch…, New Tag… (not on tags), New Worktree… (E). **Export** (E): Export Archive…, Save as Bundle….
-- **Compare with Previous Version**, favorites, **Archive** and **Rename…**, on local branches.
+- **Compare with Previous Version**, favorites (E), **Archive** (E) and **Rename…**, on local branches.
 - **Delete…**. A remote branch has **Delete from Remote…** instead. Everyone who fetches from the remote loses the branch, and it can't be undone. It deletes only while the remote branch is still where it was shown.
 
 Creating and deleting local branches and tags can be reverted with Undo.
@@ -220,8 +220,8 @@ Dropping a branch, remote branch or tag from the nav onto another item in the na
 | Branch, remote branch, tag | Local branch | Merge (merge the dragged item into the drop target), Rebase (rebase the drop target onto the dragged item) |
 | Local branch | Remote, remote branch | Push, Force Push (`--force-with-lease`) |
 
-- **When the drop target is not checked out** and a fast-forward is enough, the branch is just moved forward without a checkout. Otherwise it is checked out before the operation runs.
-- **Pushing** asks first. A branch with no upstream gets the push destination as its upstream, and so does one dropped on the remote's heading.
+- **When the drop target is not checked out** and a fast-forward is enough and allowed by the way to merge, the branch is just moved forward without a checkout. Otherwise it is checked out before the operation runs.
+- **Pushing** asks first. A Push dropped on the remote's heading makes the destination the upstream. One dropped on a remote branch, and a Force Push, leave the upstream alone.
 
 ### Working Copy
 
@@ -303,7 +303,7 @@ Changes / All Files above the list switches to every file of the working tree, e
 - **Markdown, SVG and Android VectorDrawable** files are previewed, here and in the diffs of commits, stashes, Reflog and Range Diff. Diff / Preview above the file switches to the text, and is remembered per kind.
   - A changed Markdown file is formatted, with its added, changed and removed blocks marked.
   - Changed SVG, VectorDrawable and diagrams are compared before and after.
-- **A changed image** is compared as 2-Up, Swipe, Onion Skin or Difference, with zoom, between the two ends of the side in view. An SVG has Show as Text for its text diff.
+- **A changed image** is compared as 2-Up, Swipe, Onion Skin or Difference, with zoom, between the two ends of the side in view. An SVG has Show as Text for its text diff. Images in a commit are compared without the engine too.
 
 #### Discarding
 
@@ -385,7 +385,7 @@ Right-click a commit reachable from HEAD by first-parent. Edits run as a non-int
 
 **Without the engine**, only the range up to just before the first merge commit can be edited, one change at a time.
 
-**Each edit asks first**, as a rebase does. With the engine the question also says:
+**Each edit asks first**, as a rebase does. Apply Changes asks only when the main view can show the drawing. With the engine the question also says:
 
 - which stacked branches move or stay. Those are the branches whose tip is among the rewritten commits. A second button moves or keeps them this time only
 - which pushed branches will need Force Push
@@ -414,7 +414,7 @@ All but Checkout and Copy can be reverted with Undo.
 
 ### Patches
 
-- **Saving**: right-click a commit in History for Save as Patch… (that commit) or Save Patches from Here to HEAD… (the series up to HEAD). It is one file per commit (`git format-patch`) or one mbox.
+- **Saving**: right-click a commit in History for Save as Patch… (that commit) or Save Patches from Here to HEAD… (the series up to HEAD). It is one file per commit (`git format-patch`) or one mbox, each with or without a cover letter, and then the version (`-v`).
 - **Applying**: Apply Patch… is in the Command Palette, and on a .patch, .diff, .mbox or .eml file in the Explorer. It shows what the patches change and whether they apply.
   - Mail patches become commits (`git am`). A diff goes to the working tree (`git apply`). Both can be undone.
 - **When a patch doesn't apply**, the nav shows "Applying patches (1/3)" with Retry with 3-Way Merge, Continue, Skip and Abort.
@@ -424,7 +424,7 @@ All but Checkout and Copy can be reverted with Undo.
 When stopped by a conflict or by Edit / Split, a row like "Rebase in progress (2/5)" appears in the nav. The main view switches to Working Copy, with the first conflicted file selected and opened in the merge editor.
 
 - **Continue**, after resolving and staging
-- **Skip**, in a rebase, skips the current commit
+- **Skip**, in a rebase, a cherry-pick or patches, skips the current commit or patch
 - **Abort** returns to the state before it started
 
 ### Undo
@@ -433,7 +433,8 @@ Undo in the nav reverts the last operation. It covers:
 
 - commits (including amend), and editing commits in the History
 - Merge, Rebase, fast-forward, Pull, Cherry-pick, Revert, and applying patches
-- creating and deleting branches and tags
+- creating and deleting branches and tags, and renaming a branch
+- Reset, restoring files, and Forget Resolution (E)
 - discarding changes, and dropping stashes
 
 How it behaves:
@@ -441,7 +442,7 @@ How it behaves:
 - **A commit**: its changes go back to being staged.
 - **A Merge or Rebase**: the branch and the checked-out branch return to their state before the operation, keeping your working changes.
 - **If a branch has moved after the operation**, Undo is not done, so as not to break anything. Discarding changes is likewise not undone if the files were modified after it.
-- **An operation stopped by Edit or Split** becomes undoable once it finishes with Continue.
+- **An operation stopped by Edit, Split or a patch** becomes undoable once it finishes with Continue.
 - **The record** is kept in `.git/amonhen/undo.json`, so you can still undo after restarting VSCode.
 
 ### Current limitations
@@ -459,7 +460,7 @@ By default the extension runs History, diffs and operations through the Amon Hen
 - **On first use** it is placed in `~/.local/share/amonhen` (Windows: `%LOCALAPPDATA%\amonhen`).
 - **It is shared**: the app, the CLI and the extension use the same daemon, History, search index and Undo log.
 - **On a Remote-SSH host**, the engine for that host is used there.
-- **Without an engine** for the host's OS and CPU, or with `amonhen.daemon.enabled` off, the extension runs on its own git execution layer. The features marked (E) are not available, and nothing is shared with the app and the CLI.
+- **Without an engine** for the host's OS and CPU, or with `amonhen.daemon.enabled` off, the extension runs on its own git execution layer. The features marked (E) are not available, and only the Undo record is shared with the app and the CLI.
 
 **Which git runs**: the one chosen for the machine in Amon Hen's settings (`~/.config/amonhen/settings.json`, set in the app's Settings > Git > Programs). VSCode's `git.path` is used only when none is chosen. If the chosen git isn't there, commands that run git stop with an error.
 
@@ -469,7 +470,7 @@ By default the extension runs History, diffs and operations through the Amon Hen
 | `amonhen.daemon.path` | `""` | An engine (`amonhen`) to use instead of the bundled one |
 | `amonhen.writeCommitGraph` | `false` | Write the commit-graph when a repository is opened and after fetch and pull (not where `git maintenance` looks after it) |
 | `amonhen.fsmonitor` | `true` | Speed up status with git's fsmonitor (macOS and Windows: `git fsmonitor--daemon`; Linux and the BSDs: Watchman through the engine, with git 2.26 or newer) |
-| `amonhen.diagrams.colors` | `"mermaid"` | The colors of Markdown diagrams in All Files: Mermaid's theme for the appearance, a named Mermaid theme, the syntax colors, the Obsidian style, or an imported Mermaid theme (as in the app) |
+| `amonhen.diagrams.colors` | `"mermaid"` | The colors of Markdown diagrams: Mermaid's theme for the appearance, a named Mermaid theme, the syntax colors, the Obsidian style, or an imported Mermaid theme (as in the app) |
 | `amonhen.diagrams.mermaidTheme` | `""` | The mermaid-cli config file used when the colors are the imported Mermaid theme |
 | `amonhen.diagrams.timeZone` | `""` | The time zone of gantt dates: empty for the window's, `UTC` or an IANA name such as `Asia/Tokyo` |
 | `amonhen.math.formulaSize` | `1.21` | The size of math against the text (100–150%; 121% is KaTeX's) |
