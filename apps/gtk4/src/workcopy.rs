@@ -237,6 +237,8 @@ struct Inner {
     all_side: gtk::ToggleButton,
     /// 差分で見る側。
     side: Cell<Side>,
+    /// すべてのファイルで、変えたファイルの差分で見る側。変更の一覧の側（`side`）とは別に持ち、初めは All。
+    tree_side: Cell<Side>,
     /// 一覧を git status のように Staged・Unstaged の節に分けるか（覚える）と、その切り替え。
     sections: Cell<bool>,
     sections_button: gtk::ToggleButton,
@@ -805,6 +807,7 @@ impl WorkingCopy {
             staged_side,
             all_side,
             side: Cell::new(Side::Unstaged),
+            tree_side: Cell::new(Side::All),
             sections: Cell::new(crate::settings::bool(SECTIONS)),
             sections_button: sections_button.clone(),
             entry_sections: RefCell::default(),
@@ -1520,7 +1523,14 @@ impl Inner {
             let weak = Rc::downgrade(this);
             button.connect_toggled(move |b| {
                 let Some(this) = weak.upgrade() else { return };
-                if !b.is_active() || this.side.get() == side {
+                if !b.is_active() || this.shown_side() == side {
+                    return;
+                }
+                if this.all_files.is_active() {
+                    this.tree_side.set(side);
+                    if let Some(entry) = this.selected_entry() {
+                        Inner::load_diff(&this, entry, false);
+                    }
                     return;
                 }
                 this.side.set(side);
@@ -3053,6 +3063,9 @@ impl Inner {
         this.browser_holder.set_visible(on);
         this.include_row.set_visible(!on);
         this.sections_button.set_sensitive(!on);
+        this.sync_side_buttons();
+        // 変えたファイルを開けば出し直す。
+        this.sides.set_visible(false);
         if let Some(b) = this.browser.take() {
             this.browser_holder.remove(&b.root);
         }
@@ -3293,9 +3306,18 @@ impl Inner {
         });
     }
 
-    /// 見る側の切り替えのボタンを `side` に合わせる。
+    /// 差分で見る側（変更の一覧と、すべてのファイルとで別）。
+    fn shown_side(&self) -> Side {
+        if self.all_files.is_active() {
+            self.tree_side.get()
+        } else {
+            self.side.get()
+        }
+    }
+
+    /// 見る側の切り替えのボタンを、今の一覧の側に合わせる。
     fn sync_side_buttons(&self) {
-        let side = self.side.get();
+        let side = self.shown_side();
         for (button, s) in [
             (&self.worktree_side, Side::Unstaged),
             (&self.staged_side, Side::Staged),
@@ -3676,10 +3698,11 @@ impl Inner {
         let whitespace = this.whitespace.whitespace();
         this.multi.replace(None);
         this.diff.set_file_mode(false);
-        // すべてのファイルでは、変えたファイルもファイル全体で見せる（畳まない。側は All、表せなければ変更のある側）。
+        // すべてのファイルでは、変えたファイルもファイル全体で見せる（畳まない）。All で片側にしか変更がなければ、
+        // その側の差分（同じ中身で、バイナリや空白を無視しているときも出せる）。
         let whole = this.all_files.is_active();
-        let side = if !whole {
-            this.side.get()
+        let side = if !whole || this.tree_side.get() != Side::All {
+            this.shown_side()
         } else if entry.is_staged() && entry.is_unstaged() {
             Side::All
         } else if entry.is_staged() {
@@ -3727,7 +3750,7 @@ impl Inner {
         if !keep {
             this.unembed();
         }
-        this.sides.set_visible(!whole);
+        this.sides.set_visible(true);
         // その側に変更がなければ、読まずにそう出す（macOS 版と同じ）。
         let nothing = match side {
             Side::Unstaged => !entry.is_unstaged(),
@@ -3898,6 +3921,7 @@ impl Inner {
                 Ok(Err(e)) => {
                     // 前に出していたもの（コンフリクトのボタンなど）を残さない。理由は差分の場所に。
                     this.unembed();
+                    this.whole_file.set_visible(false);
                     this.conflict_buttons.set_visible(false);
                     this.show_line_endings(None);
                     this.current.replace(None);
