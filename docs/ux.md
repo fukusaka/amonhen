@@ -602,108 +602,158 @@ git's settings as keys and values, for what the other pages don't ask. The table
 
 Reference: Fork (the Fetch, Pull, Push, Stash, Pop row), Tower (buttons with a menu per operation).
 
-| Group | Item | Click | ▾ menu |
-| --- | --- | --- | --- |
-| Location | Branch (in the title position) | Branch switcher panel (fuzzy search, recent branches on top) | — (rename and upstream are in the Repository menu) |
-| Sync | Fetch | Confirmation sheet: all remotes (`git fetch --all`) or, with several, one chosen from a popup; says which of them prune (`remote.<name>.prune`, `fetch.prune`). Automatic fetching fetches all without asking | — |
-| | Pull | Confirmation sheet: the commits to bring in and the local-only ones, how to integrate (merge / rebase / ff-only, starting from git's settings; what each way does is its tooltip) with one line on what it does here (a merge commit, rewritten IDs), a warning about uncommitted changes. Pull is disabled when ff-only can't bring the commits in. When nothing sets how to pull (`branch.<name>.rebase`, `pull.rebase`, `pull.ff`) and the branches have diverged, git 2.33.1 and later refuse to pull, so Follow git's settings reads "not set", the sheet says git won't pull, and Pull is disabled until Merge or Rebase is chosen for this pull; nothing is written to the settings (git 2.33.1 to 2.34.0 refuse whenever they can't fast-forward; older git merges). With no upstream, the same sheet asks for the remote branch to pull from and makes it the upstream | — |
-| | Push | Confirmation sheet (attached to the window, resizable): where it goes, warnings worth a look (straight to the default branch, fixup!/WIP commits, files that may hold secrets, binaries added), the commits to send on the left and, on the right, the same message, files and diff as the detail column for the selected commit or for all changes together (read-only). ↩ pushes. If upstream has commits we lack, the same sheet lists the commits it would lose and offers Pull… or Force Push. Force Push replaces the remote branch only if it is still at the commit the sheet showed (`--force-with-lease=<ref>:<commit>`). Disabled, with the reason in its tooltip, when there is nothing to send; if there is no upstream, the button is Publish instead (see below) | — |
-| Integrate | Merge | Merge the selected commit or branch into the current branch. The confirmation sheet chooses how to integrate, starting from Follow git's settings every time (`merge.ff`): Fast-Forward Only (when merging one), Always Create a Merge Commit (`--no-ff`) or Squash into One Commit (`--squash`, then a commit with git's message right away; the branch isn't marked as merged). A squash that conflicts stops as "Squash in progress": Continue commits what was resolved, Abort goes back (`git reset --merge`). Several selected in the sidebar or History merge in one commit (octopus), from a sheet with their order and the conflicts expected for each | — |
-| | Rebase | Rebase the current branch onto a branch, tag or the selected commit | — (History's edit mode is Interactive Rebase from Here… on a commit, 7a) |
-| Stash | Stash | The Stash sheet: a message (optional), All changes or Only the staged changes (git 2.35), Keep the staged changes in the working tree (`--keep-index`), Include untracked files. Stash… on Working Copy files stashes only those | — |
-| | Pop | Confirm, naming the stash and its message, then pop the latest | — (apply or pop a chosen one in Stashes) |
-| Status | Activity | Number of running operations and a spinner. Click to open Activity | — |
-| | Refresh | Reload History, branches and Working Copy (⌘R) | Rebuild History (discard the History cache and build it again; over the shared daemon, the daemon's too), Verify Signatures Again (forget the signature results and verify the visible ones again, after adding a key or changing its trust outside the app) |
-| | Undo | Confirm, naming the operation and what it puts back (HEAD and branches, files, a stash or a branch name), then revert it; a deleted branch comes back with its settings (upstream, archived, favorite) | — (the operation log in Activity) |
-| Search | Search field (`NSSearchToolbarItem`) | Search History (Edit > Find in History…, ⌘⇧F) | Puts in a prefix: Search by Author (`author:`), Search by Committer (`committer:`), Search by Commit ID (`commit:`), Search by Subject (`subject:`), Search by Message (`message:`), Search by Path (`path:`), Search by Contents (`contents:`, pickaxe), Committed After (`after:`), Committed Before (`before:`) |
+### The items
 
-- When the current branch has no upstream (or its remote branch is gone), Push reads Publish (in the toolbar, the Repository menu and Commit and Publish) and asks for the remote, starting from `branch.<name>.pushRemote`, `remote.pushDefault`, the only remote, then origin, and the name there; what it sends becomes the upstream. If that remote branch already exists, it says so and makes it the upstream instead, asking to Pull first when it has commits the branch lacks.
-- Any local branch is synced from its context menu, as of the last Fetch, with the same Pull and Push as the current branch. Pull on a branch that is not checked out fetches first; when it is then only behind, it moves forward without a checkout (recorded for Undo); when both sides have new commits, it says the branch must be checked out, checks it out and opens the Pull sheet to choose Merge or Rebase. Not for one checked out in another worktree, which offers to open that worktree. Push when it is ahead, Publish when it has no upstream. Fetch never fast-forwards branches by itself.
-- Keep Refresh. Changes are detected automatically, but this makes sure things line up when detection misses, such as on network file systems, SSH hosts, or when other tools rewrite `.git` directly. While reloading after a click, the button spins.
-- Set `allowsUserCustomization = true`. The items that can be added and removed: Toggle Sidebar, More (≡), Repositories, Repository (the name), Branch (the switcher), Search, Fetch, Pull, Push, Merge, Rebase, Stash, Pop, Branch (New Branch from HEAD, ⌥⌘B), Activity, Refresh, Undo, Terminal, Editor, Finder, and spaces.
-- Show ahead/behind both as badges on Push and Pull (macOS 26 and later) and next to the branch name.
-- When unavailable, disable the item and give the reason in the tooltip ("No upstream", "Resolving conflicts").
-- Deleting branches and dropping a stash ask first (both can be undone). Branches with commits that are in
-  neither the current branch nor their upstream list them in the sheet and need Delete Anyway (git's `-D`), one
-  branch or several.
-- No ▾ menus on the operations (only Refresh has one, for Rebuild History and Verify Signatures Again): one click on an icon must never send or rewrite anything. Operations that talk to a remote or move HEAD, a branch or the working tree (Fetch, Pull, Push, Checkout, Merge, Rebase, Cherry-pick, Revert, Pop, Undo) open a sheet that says what will happen; ↩ runs it, so the keyboard costs one extra key. Refresh and automatic fetching run at once. The menu shortcuts (⌃⌘L, ⌃⌘P) open the same sheets; Commit and Push does not ask again, unless there is no upstream or the upstream has moved on. One operation shows one sheet: what used to be a second dialog (Pull from a diverged Push, the upstream for a Pull, the pull request after its push) happens in or right after that sheet.
-- One name in one place: while the toolbar shows the search field, History hides its own (the match count, previous,
-  next and "matching only" stay in History); while it shows Branch, the window subtitle leaves the branch out.
-- The History search: `after:` and `before:` keep the commits made after or before a date (git's `--after` and
-  `--before`: a date such as `2025-01-01`, or `"1 year ago"`). `contents:` with `path:` in the same AND looks only at
-  that path's changes (`git log -G<text> -- <path>`), so only that part of the history is read. A `contents:` search
-  goes through the commits newest first a few thousand at a time, coloring the matches found so far and showing how
-  many and how far it has got (`12 found · 34%`): searching all of linux's history takes about ten minutes even with
-  every content at hand, so the results that come first are worth seeing.
-- Network git that prints nothing for 120 seconds (usually a credential prompt nobody sees) is stopped with an error saying so. It can also be cancelled from Activity.
+| Group | Item | Click |
+| --- | --- | --- |
+| Location | Branch, in the title's place | The branch switcher: fuzzy search, recent branches on top |
+| Sync | Fetch, Pull, Push | A sheet that confirms (below) |
+| Integrate | Merge, Rebase | A sheet that confirms (below) |
+| Stash | Stash, Pop | A sheet that confirms (below) |
+| Status | Activity | The running operations and a spinner. Opens Activity |
+| | Refresh | Reads History, branches and Working Copy again (⌘R) |
+| | Undo | A sheet that says what comes back |
+| Search | The search field (`NSSearchToolbarItem`) | Searches History (Edit > Find in History…, ⌘⇧F) |
+
+The toolbar can be customized (`allowsUserCustomization = true`). These can be added too: Toggle Sidebar, More (≡), Repositories, Repository (the name), New Branch from HEAD (⌥⌘B), Terminal, Editor, Finder, and spaces.
+
+### Rules
+
+- **One click never sends or rewrites anything.** What talks to a remote, or moves HEAD, a branch or the working tree, opens a sheet that says what will happen. ↩ runs it, so the keyboard costs one extra key. Only Refresh and automatic fetching run at once.
+- **No ▾ menus**, for the same reason. Only Refresh and the search field have one.
+- **The menu shortcuts** (⌃⌘L, ⌃⌘P) open the same sheets. Commit and Push asks only when there is no upstream or it has moved on.
+- **One operation, one sheet.** What used to be a second dialog is in the first one or right after it: Pull from a diverged Push, the upstream for a Pull, the pull request after its push.
+- **When it can't be used**, an item is disabled and its tooltip says why ("No upstream", "Resolving conflicts").
+- **One name in one place.** While the toolbar shows the search field, History hides its own, and keeps only the match count, previous, next and "matching only". While it shows Branch, the window's subtitle leaves the branch out.
+- **Ahead and behind** are badges on Push and Pull (macOS 26) and next to the branch's name.
+- **Network git that prints nothing for 120 seconds** is stopped with an error that says so. It is usually a credential prompt nobody sees. Activity can cancel it too.
+
+### Fetch
+
+All remotes (`git fetch --all`), or one chosen from a popup when there are several. The sheet says which of them prune (`remote.<name>.prune`, `fetch.prune`). Automatic fetching takes all remotes without asking. Fetch never moves local branches.
+
+### Pull
+
+- **The sheet** lists the commits to bring in and the local-only ones, and warns about uncommitted changes.
+- **How to integrate**: Merge, Rebase or Fast-Forward Only, starting from git's settings. One line says what it does here, such as a merge commit or rewritten IDs. Pull is disabled when Fast-Forward Only can't bring the commits in.
+- **When git's settings say nothing** (`branch.<name>.rebase`, `pull.rebase`, `pull.ff`) and the branches have diverged, git 2.33.1 and later refuse to pull. The sheet says so, and Pull waits until Merge or Rebase is chosen. The choice is for this pull only.
+  - git 2.33.1 to 2.34.0 refuse whenever they can't fast-forward. Older git merges.
+- **With no upstream**, the sheet asks for the remote branch to pull from and makes it the upstream.
+
+### Push
+
+- **The sheet** shows where it goes and what is sent. The commits are on the left. On the right are the message, files and diff of the selected commit, or of all changes together.
+- **It warns** about pushing straight to the default branch, fixup! and WIP commits, files that may hold secrets, and binaries added.
+- **When the upstream has commits we lack**, the sheet lists the commits it would lose and offers Pull… or Force Push. Force Push replaces the remote branch only if it is still at the commit shown (`--force-with-lease=<ref>:<commit>`).
+- **Nothing to send**: disabled, with the reason in the tooltip.
+
+### Publish
+
+Push reads Publish when the branch has no upstream, or its remote branch is gone: in the toolbar, the Repository menu, and Commit and Publish.
+
+- It asks for the remote and the name there. What it sends becomes the upstream.
+- The remote starts from `branch.<name>.pushRemote`, `remote.pushDefault`, the only remote, then origin.
+- If that remote branch already exists, it says so and makes it the upstream instead. When that has commits the branch lacks, it asks to Pull first.
+
+### Syncing another branch
+
+Any local branch has the same Pull and Push on its context menu, going by the last Fetch.
+
+- **Pull** fetches first.
+  - Only behind: the branch moves forward without a checkout, recorded for Undo.
+  - New commits on both sides: it says the branch must be checked out, checks it out, and opens the Pull sheet.
+- **Push** when it is ahead, **Publish** when it has no upstream.
+- A branch checked out in another worktree offers to open that worktree instead.
+
+### Merge and Rebase
+
+- **Merge** takes the selected commit or branch into the current branch. The choice starts from Follow git's settings (`merge.ff`) every time:
+  - Fast-Forward Only, when merging one.
+  - Always Create a Merge Commit (`--no-ff`).
+  - Squash into One Commit (`--squash`), committed right away with git's message. The branch doesn't count as merged.
+- **A squash that conflicts** stops as "Squash in progress". Continue commits what was resolved, and Abort goes back (`git reset --merge`).
+- **Several selected**, in the sidebar or History, merge in one commit (octopus). The sheet lists their order and the conflicts expected for each.
+- **Rebase** moves the current branch onto a branch, a tag or the selected commit. Editing single commits is Interactive Rebase from Here… in History (7a).
+
+### Stash, Pop, Undo and Refresh
+
+- **Stash**: a message, all changes or only the staged ones (git 2.35), Keep the staged changes in the working tree (`--keep-index`), and Include untracked files. Stash… on files in Working Copy takes only those.
+- **Pop** takes the latest, naming it and its message. A chosen one is applied in Stashes.
+- **Undo** names the operation and what it puts back: HEAD and branches, files, a stash, or a branch name. A deleted branch comes back with its upstream, archived and favorite state.
+- **Refresh** stays although changes are detected. Detection can miss on network file systems, on SSH hosts, or when a tool rewrites `.git` directly. The button spins while it reads. Its menu has:
+  - Rebuild History, which discards the History cache, the shared daemon's too.
+  - Verify Signatures Again, for after a key was added or its trust changed outside the app.
+- **Deleting a branch and dropping a stash** ask first, and both can be undone. A branch whose commits are in neither the current branch nor its upstream lists them, and needs Delete Anyway (git's `-D`).
+
+### Searching History
+
+The field's menu puts in a prefix:
+
+- `author:`, `committer:`, `commit:`, `subject:` and `message:`.
+- `path:`, and `contents:` for a text in the lines a commit adds or removes (pickaxe).
+- `after:` and `before:`, as git's `--after` and `--before`: `2025-01-01`, or `"1 year ago"`.
+
+A `contents:` search is slow: all of linux's history takes about ten minutes, even with every content at hand.
+
+- It goes from the newest commits, a few thousand at a time, coloring the matches as they come and showing how far it has got (`12 found · 34%`).
+- With `path:` in the same AND, it reads only that path's changes (`git log -G<text> -- <path>`).
 
 ## 5a. Stashes
 
-A stash is a commit kept in `refs/stash` and its reflog: the working tree, with the HEAD it was made on (its base) and
-the index as parents, plus the untracked files with `-u`. The list is shared by all worktrees; applying goes to the
-worktree being edited.
+A stash is a commit kept in `refs/stash` and its reflog. It holds the working tree, with its base (the HEAD it was made on) and the index as parents, plus the untracked files with `-u`. All worktrees share the list, and applying goes to the worktree being edited.
 
-- Selecting Stashes in the sidebar (View > Stashes ⌘4) opens this view: the stashes on the left, newest first, and the
-  selected one's contents on the right, in the same column as History's detail (its base is the first parent link).
-- Each row shows `stash@{n}` and the message (for a stash made without one, WIP and the subject of its base), then
-  the branch it was made on (dimmed when it is not the current branch), where its base stands against the edited
-  worktree's HEAD (at HEAD, N behind HEAD, or, in orange, not in HEAD's history, where applying is likelier to
-  conflict), when, whether it holds untracked files, and the base's short ID.
-- Apply, Pop, Drop… and Branch… sit above the list and in each row's context menu. Apply and Pop restore what was
-  staged as staged when they can (`--index`). Drop asks first and can be undone. Branch… is `git stash branch`: it
-  creates a branch at the base, switches to it and applies the stash there, so it does not conflict however far HEAD
-  has moved. With two or more worktrees, the bar says which worktree it applies to (✎).
-- After the last stash is popped or dropped, the view switches to History.
+- **Opening**: Stashes in the sidebar, or View > Stashes (⌘4). The stashes are on the left, newest first. The selected one is on the right, in the same column as History's detail.
+- **Each row** shows:
+  - `stash@{n}` and the message, or WIP and its base's subject.
+  - The branch it was made on, dimmed when it isn't the current one.
+  - Where its base stands: at HEAD, N behind HEAD, or in orange, not in HEAD's history. The last is likelier to conflict.
+  - When, whether it holds untracked files, and the base's short ID.
+- **Apply and Pop** restore what was staged as staged when they can (`--index`).
+- **Drop…** asks first and can be undone.
+- **Branch…** (`git stash branch`) creates a branch at the base, switches to it and applies the stash there. So it doesn't conflict, however far HEAD has moved.
+- These are above the list and on each row's context menu. With two or more worktrees, the bar says which one it applies to (✎).
+- After the last stash is gone, the view switches to History.
 
 ## 5b. Reflog
 
-The reflog of the edited worktree's HEAD: every place HEAD has been, newest first, including commits that a reset,
-rebase or amend left behind and that no branch reaches any more. It is where those are found and brought back.
+Every place the edited worktree's HEAD has been, newest first. Commits that a reset, rebase or amend left behind are found and brought back here.
 
-- Selecting Reflog in the sidebar (View > Reflog ⌘5) opens this view: the entries on the left and the selected
-  entry's commit on the right, in the same column as History's detail.
-- Each row shows `HEAD@{n}` and what was done (git's message: `commit: …`, `checkout: moving from a to b`,
-  `reset: moving to …`), then, in orange, "not on any branch" when no ref reaches the commit, when, the short ID and
-  the commit's subject.
-- New Branch… and Checkout (detached) sit above the list. Each row's context menu also has New Tag, Reset… (section
-  5c), Show in History (for commits History has), Copy Commit ID and Copy Name. With two or more worktrees, the bar says whose HEAD it is
-  (✎).
-- It reloads when HEAD moves and when the edited worktree changes.
+- **Opening**: Reflog in the sidebar, or View > Reflog (⌘5). The entries are on the left, and the selected one's commit on the right, in the same column as History's detail.
+- **Each row** shows:
+  - `HEAD@{n}` and git's message, such as `checkout: moving from a to b` or `reset: moving to …`.
+  - In orange, "not on any branch", when no ref reaches the commit.
+  - When, the short ID and the commit's subject.
+- **New Branch… and Checkout** (detached) are above the list. The context menu adds New Tag, Reset… (5c), Show in History (for commits History has), Copy Commit ID and Copy Name.
+- With two or more worktrees, the bar says whose HEAD it is (✎). It reloads when HEAD moves or the edited worktree changes.
 
 ## 5c. Reset
 
-"Reset <branch> to <commit>…" in the context menu of a History row and of a Reflog row moves the edited worktree's
-current branch (HEAD when detached) to that commit, like `git reset`. It asks first, naming the branch and the commit,
-and the sheet chooses how (Soft, Mixed or Hard; Mixed by default).
+"Reset <branch> to <commit>…", on a row of History or Reflog, moves the edited worktree's current branch to that commit, like `git reset`. When detached, it moves HEAD. The sheet names both and chooses how:
 
-- Soft keeps the changes of the commits taken off staged; Mixed keeps them in the working tree, unstaged; Hard makes
-  the index and the working tree match the commit.
-- Hard keeps uncommitted changes (untracked files are left alone, as git does) as a stash first ("Before reset --hard
-  to …"), so nothing is lost.
-- All three can be undone (⌥⌘Z): Soft and Mixed with the same kind of reset, Hard with `--keep`. Commits taken off
-  stay reachable from Reflog. During a merge, rebase, cherry-pick or revert, the core refuses it.
+- **Soft** keeps the changes of the commits taken off staged.
+- **Mixed**, the default, keeps them in the working tree, unstaged.
+- **Hard** makes the index and the working tree match the commit. Uncommitted changes are stashed first ("Before reset --hard to …"), so nothing is lost. Untracked files are left alone, as in git.
+
+All three can be undone (⌥⌘Z): Soft and Mixed with the same kind of reset, Hard with `--keep`. Commits taken off stay reachable from Reflog. The core refuses it during a merge, rebase, cherry-pick or revert.
 
 ## 5d. Range Diff
 
-Two versions of the same series of commits side by side, as `git range-diff` compares them: a branch before and after
-a rebase, a History edit or an amend. Its main use is checking a rebuilt stacked branch.
+Two versions of the same series of commits side by side, as `git range-diff` compares them: a branch before and after a rebase, a History edit or an amend. It is mainly for checking a rebuilt stacked branch.
 
-- It opens from a local branch's Compare with Previous Version (sidebar), Repository > Compare with Previous Version
-  (the current branch), a Reflog row's Compare with Current HEAD, and History's Compare as Two Versions when two
-  commits are selected. While it is open, Range Diff appears in the sidebar's Workspace (after Stashes); × closes it.
-- The previous version comes from the branch's reflog: the last move after which the old tip is no longer an ancestor
-  of the new one (a rebase, History edit, amend, reset, or `branch -f`), wherever it was done. A rebase's reflog line
-  names its base, so the ranges are `<base> <old> <new>`; otherwise `<old>...<new>`. The ranges are shown at the top
-  and can be edited and compared again, written as for `git range-diff`.
-- On the left, the pairs in git's order, with git's marks: = the same, ! changed (orange), < only in the old version
-  (red, struck through), > only in the new one (green), each with old → new numbers and short IDs. Changes Only
-  hides the same ones; it is off by default, as git shows them all. Merge commits are left out, as in git.
-- On the right, a changed pair's diff of diffs in the usual diff view: the row's color is what changed between the
-  versions (outer − / +), the text is each version's patch line with its own − / +, and changed words are
-  highlighted. For the other pairs, the commit itself (the old one for < and the new one otherwise), in the same
-  column as History's detail. A pair's context menu shows either commit in History or copies its ID.
-- The core runs `git range-diff` (`rangeDiff`) and finds the previous version (`previousVersion`); the CLI's
-  `amonhen range-diff` and the VSCode extension use the same.
+- **Opening**:
+  - Compare with Previous Version, on a local branch or in the Repository menu for the current one.
+  - Compare with Current HEAD, on a Reflog row.
+  - Compare as Two Versions, with two commits selected in History.
+  - While it is open, it has a row in the sidebar's Workspace. × closes it.
+- **The previous version** comes from the branch's reflog: the last move after which the old tip is no longer an ancestor of the new one, wherever it was done.
+- **The ranges** are at the top, written as for `git range-diff`, and can be edited and compared again. They are `<base> <old> <new>` after a rebase, whose reflog line names its base, and `<old>...<new>` otherwise.
+- **On the left**, the pairs in git's order with git's marks, old → new numbers and short IDs:
+  - = the same, and ! changed (orange).
+  - < only in the old version (red, struck through), and > only in the new one (green).
+  - Changes Only hides the same ones. It is off by default, as git shows them all. Merge commits are left out, as in git.
+- **On the right**, a changed pair's diff of diffs. The row's color is what changed between the versions, and the text is each version's patch line with its own − or +. Other pairs show the commit itself, the old one for <.
+- **A pair's context menu** shows either commit in History, or copies its ID.
+- **In the core**, `rangeDiff` runs git and `previousVersion` finds the previous version. The CLI's `amonhen range-diff` and the VSCode extension use the same.
 
 ## 6. Working Copy
 
@@ -724,16 +774,22 @@ Reference: Tower and JetBrains (one list of changed files), git status and Fork 
 └─────────────────────────────────┴─────────────────────────────────────────┘
 ```
 
-- The list of changed files takes the left column from top to bottom. The commit input sits at the top right, above the diff, so "what to write" is next to "what goes in". ⌄ collapses it to the subject line (the count and Commit move onto that line), and the divider between it and the diff is remembered.
-- Changes and All Files at the top of the list. All Files lists every file of the working tree (HEAD's tree with the status laid over it: changed files are marked, folders that contain changes have ●, deleted files and the old names of renamed files are struck through in red), in the same three layouts. A changed file shows its diff over the whole file, with the same Unstaged, Staged and All switch (All at first, kept apart from the side of Changes); an unchanged one shows its contents.
-- The band above the diff: the side (Unstaged, Staged, All), Show Whole File, whitespace, wrapping, find, and the view options (Show Whole File, Wrap, and the commit message's Summary Only). Images are compared as in History (2-up, swipe, onion skin, difference); SVG can switch to its text.
+- **The changed files** take the left column from top to bottom.
+- **The commit input** is at the top right, above the diff, so "what to write" is next to "what goes in". ⌄ collapses it to the subject line, which then holds the count and Commit. The divider's position is remembered.
+- **Changes and All Files** switch the list. All Files lists every file of the working tree, in the same three layouts.
+  - Changed files are marked, and folders that contain changes have ●. Deleted files, and the old names of renamed ones, are struck through in red.
+  - A changed file shows its diff over the whole file, with a side of its own (All at first). An unchanged one shows its contents.
+- **The band above the diff** has the side (Unstaged, Staged, All), Show Whole File, whitespace, wrapping, find, and the view options.
+- **Images** are compared as in History: 2-up, swipe, onion skin and difference. SVG can switch to its text.
 
 ### The list: one list, or Staged and Unstaged
 
 The ⊟ button above the list switches between Mixed (one list) and the sections of `git status`.
 
-- Mixed: all changed files in one list, where each row's checkbox shows whether it goes into the next commit. The checkbox is the index (stage) state itself; the FE keeps no selection state of its own (a `git add` in the terminal shows up as is).
-- Sections: Unmerged (when there are conflicts), Staged and Unstaged. A partly staged file is in both. Each section's header has Unstage All or Stage All, and its rows count only their own side's lines (HEAD → index, index → working tree). Choosing a row switches the diff to that row's side.
+- **Mixed**: all changed files in one list. A row's checkbox shows whether the file goes into the next commit. It is the index itself, so a `git add` in a terminal shows up as is.
+- **Sections**: Unmerged (when there are conflicts), Staged and Unstaged.
+  - A partly staged file is in both, and each row counts only its own side's lines.
+  - The headers have Unstage All or Stage All. Choosing a row switches the diff to its side.
 
 | State (Mixed) | Meaning | On click |
 | --- | --- | --- |
@@ -765,12 +821,16 @@ The ⊟ button above the list switches between Mixed (one list) and the sections
 
 ### The diff on the right: Unstaged, Staged and All
 
-The diff shows one of git's three diffs. The side is one for the whole Working Copy (Unstaged at first) and stays when another file is chosen.
+The diff shows one of git's three diffs. The side is one for the whole of Changes (Unstaged at first), and stays when another file is chosen.
 
-- Unstaged: `git diff` (index → working tree), what isn't going in yet.
-- Staged: `git diff --cached` (HEAD → index), the next commit as it is. With Show Whole File, a partly staged file can be read through as it will be committed.
-- All: HEAD → working tree. A bar left of each changed line is filled when the line is staged and outlined when it isn't. The core overlays HEAD → index and index → working tree (`working_diff_combined`, `STAGED` in the line's `flags`). A file whose index can't be expressed as "HEAD with part of the changes applied" (a change only in the index that was reverted in the working tree, for example) says so and points to Unstaged and Staged. So does ignoring whitespace.
-- A file with nothing on the chosen side says so ("No staged changes in this file").
+- **Unstaged**: `git diff` (index → working tree), what isn't going in yet.
+- **Staged**: `git diff --cached` (HEAD → index), the next commit as it is. With Show Whole File, a partly staged file can be read as it will be committed.
+- **All**: HEAD → working tree. The bar left of a changed line is filled when it is staged, and outlined when it isn't.
+  - The core overlays the other two diffs (`working_diff_combined`, `STAGED` in the line's `flags`).
+  - Some files have an index that isn't "HEAD with part of the changes applied", such as a staged change reverted in the working tree. They say so and point to Unstaged and Staged. Ignoring whitespace does too.
+- **Nothing on the chosen side**: the diff says so ("No staged changes in this file").
+
+### Unchanged lines
 
 ```
  ƒ fn parse ┄┄┄┄┄┄ ⋯ 56 unchanged lines ┄┄┄┄┄┄ Stage Hunk  Discard Hunk
@@ -781,33 +841,43 @@ The diff shows one of git's three diffs. The side is one for the whole Working C
  ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄ ⋯ 17 unchanged lines ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄
 ```
 
-- Unchanged lines between hunks are folded into one row: a dashed line with "⋯ 56 unchanged lines" in the middle and, at the left, the function of the hunk below (as git finds it for the hunk header). There are no other hunk header rows. A hunk that starts at the first line gets such a row of its own, without the label.
-- On hover the row offers ↓ 20 lines (below the change above), ↑ 20 lines (above the change below), All, and Collapse once something is open. Clicking the label opens it all. The label stays centered but moves left rather than touch the hunk actions, shrinks to "⋯ 56" and then goes when even that does not fit. When the row is too narrow for all the buttons, clicking the label opens a menu with all of them instead. A right-click on the row always offers them. An opened part keeps its row ("56 unchanged lines shown") to fold it again. Show Whole File opens or closes every part. Which parts are open is kept per file and side while the app runs.
-- How it works: `file_diff_folded` takes the opened amounts per part (`GapOpen`: the part's number and how many lines to show from its top and bottom) and returns the part's row as a `HUNK` row whose `old_no` is the hidden line count, `new_no` the shown one, and text the function name.
+- **Folded into one row** between hunks: a dashed line with the count, and at the left the function of the hunk below, as git finds it. There are no other hunk header rows. A hunk that starts at the first line gets a row without the label.
+- **Opening**: on hover, ↓ 20 lines, ↑ 20 lines, All, and Collapse once something is open. Clicking the label opens it all, and Show Whole File opens or closes every part. An opened part keeps its row, to fold it again.
+- **When it is narrow**:
+  - The label moves left rather than touch the hunk actions, shrinks to "⋯ 56", and then goes.
+  - When the buttons don't fit, clicking the label opens a menu with all of them. A right-click always does.
+- **Remembered** per file and side while the app runs.
+- **In the core**, `file_diff_folded` takes how much is open per part (`GapOpen`: the part's number, and the lines shown from its top and bottom). It returns the part as a `HUNK` row: `old_no` is the hidden count, `new_no` the shown one, and the text the function's name.
 
 ### Staging lines
 
-Two ways, chosen in Settings > Diff & Merge > Staging lines.
+There are two ways, chosen in Settings > Diff & Merge > Staging lines.
 
-- Select lines, then use the hunk header (the default). The row above each hunk has Stage Hunk and Discard Hunk (only Unstage Hunk on Staged; Stage Hunk or Unstage Hunk by the hunk's state on All). Selecting lines in the hunk (click, drag, Shift for a range, ⌘ to add) turns the label into "2 lines selected" and the actions into Stage Lines and Discard Lines.
-- Click the change bar or line numbers. A thin bar left of each block of changes (consecutive − and +) marks it; pointing at it highlights the block and clicking it stages or unstages the whole block. Clicking a line number does that line, and dragging over line numbers does the range when the mouse is released. The band has Stage Lines and Discard Lines for selected lines.
+- **Select lines, then use the hunk header** (the default).
+  - The row above each hunk has Stage Hunk and Discard Hunk. On Staged it has only Unstage Hunk, and on All the one that fits the hunk's state.
+  - With lines selected (click, drag, Shift for a range, ⌘ to add), the label reads "2 lines selected" and the actions become Stage Lines and Discard Lines.
+- **Click the change bar or line numbers.**
+  - A thin bar marks each block of changes (consecutive − and +). Clicking it stages or unstages the block.
+  - Clicking a line number does that line, and dragging over them does the range.
+  - For selected lines, the band has Stage Lines and Discard Lines.
 
 Either way:
 
-- Space stages or unstages the selected lines. On All it then selects the next block of changes (in the next file when several are stacked), and nothing after the last one; the buttons, the change bar, line numbers, the checks and the right-click menu select nothing afterwards. J / K select the next / previous block of changes, ⌥J / ⌥K go to the next / previous file.
-- The right-click menu on a line has the selected lines, its hunk and that line, each with Stage (Unstage) and Discard.
-- Staging one side of a replaced line works as in `git add -p`: only the added line puts both the old and the new line in the index; only the removed line takes the old line out.
-- Ignoring whitespace stops staging and discarding lines (the lines don't show the contents as they are).
-- Discarding lines and hunks needs no confirmation and can be undone, as Discard Lines did; discarding a file asks first.
-- Including everything is the same as `git add`, and excluding everything the same as `git reset` (for new and deleted files). Other states are written by rebuilding "which changes applied to HEAD make up the index" (`set_rows_staged`, and `stage_rows` for Unstaged and Staged).
+- **Space** stages or unstages the selected lines. On All it then selects the next block of changes, in the next file too when several are stacked. After the last one, and after any other way of staging, nothing is selected.
+- **J / K** select the next or previous block of changes. ⌥J / ⌥K go to the next or previous file.
+- **The right-click menu** has the selected lines, their hunk and that line, each with Stage (Unstage) and Discard.
+- **One side of a replaced line** works as in `git add -p`. Staging only the added line puts both the old and the new one in the index. Staging only the removed line takes the old one out.
+- **While ignoring whitespace**, lines can't be staged or discarded, as they don't show the contents as they are.
+- **Discarding** lines and hunks doesn't ask, and can be undone. Discarding a file asks first.
+- **In the core**, including everything is `git add` and excluding everything `git reset`, for new and deleted files. Anything between rebuilds the index from "which changes applied to HEAD" (`set_rows_staged`, and `stage_rows` for Unstaged and Staged).
 
 ### Several files at once
 
-Selecting two or more files in the list stacks their diffs on the side chosen, as History does with a commit's files.
+Selecting two or more files stacks their diffs on the side chosen, as History does with a commit's files.
 
-- Each file has a header row (path, status mark, +/− counts) that sticks to the top while its lines scroll by. Clicking it folds the file; its ⋯ has Stage (Unstage) and Discard…. Files with nothing on the chosen side are left out.
-- Unchanged parts, the hunk header actions, the bars and the right-click menu work in every file; the core joins the files' diffs into one view (`WorkingDiff::stacked_view`), and the FE maps a row back to its file and line before staging.
-- Settings > Diff & Merge > Files to open together (5, 10, 20, 50, 100; 20 by default) caps how many are shown; past it, the band says "(showing the first 20)". The same setting decides how many of a commit's files History shows open.
+- **Each file has a header** with its path, status mark and +/− counts, which sticks to the top while its lines scroll by. Clicking it folds the file. Its ⋯ has Stage (Unstage) and Discard…. Files with nothing on the chosen side are left out.
+- **Everything above works in each file**: unchanged parts, the hunk actions, the bars and the right-click menu. The core joins the diffs into one view (`WorkingDiff::stacked_view`), and the front end maps a row back to its file and line before staging.
+- **How many**: Settings > Diff & Merge > Files to open together (5, 10, 20, 50, 100; 20 by default). Past it, the band says "(showing the first 20)". History uses the same setting for a commit's files.
 
 ## 7. History's right column
 
