@@ -1326,179 +1326,286 @@ Make every operation available from the menus. Shortcuts do not follow other cli
 
 - Use the initial letter (F for Fetch, P for Push). When initials collide, the more frequently used one gets it.
 - macOS's "Keyboard > Keyboard Shortcuts > App Shortcuts" can change shortcuts by menu name, so the app has no screen for editing them.
-- The menu bar of the macOS app (items from `crates/commands` keep its sections; the rest are the standard ones):
 
-| Menu | Items |
-| --- | --- |
-| Amon Hen | About Amon Hen; Settings… ⌘,; Services ▸; Hide Amon Hen ⌘H, Hide Others ⌥⌘H, Show All; Quit Amon Hen ⌘Q |
-| File | New Tab ⌘T, New Window ⌘N, Open… ⌘O, Quick Open… ⌘⇧O, Clone… ⌃⌘C, Open Recent ▸; Close ⌘W |
-| Edit | Undo ⌘Z, Redo ⌘⇧Z (text edits and settings pages, not git operations); Cut, Copy, Paste, Select All; Find… ⌘F, Find Next ⌘G, Find Previous ⌘⇧G, Find in History… ⌘⇧F |
-| View | Working Copy ⌘1, History ⌘2, Stashes ⌘4, Reflog ⌘5; Refresh ⌘R, Rebuild History, Verify Signatures Again; Show Sidebar ⌃⌘S, Show Tab Bar ⌘⇧T; History's display menu: Order (Date Order, Topological Order), Items (Branches and Tags, Author, Date, Commit ID, Signature, CI Status), One Line per Commit, Highlight Ancestors, Fold All Merged Commits, Show All Merged Commits, and Commit Details (Monospaced Commit Message, Show Avatars, All Files in One Diff, Changed Files as Tree) |
-| Navigate | Switch Branch… ⌘⇧B, Filter Branches… ⌥⌘F, Go to HEAD ⌘⇧H, Go to Parent ⌥⌘↓, Go to Child ⌥⌘↑ |
-| Repository | Fetch… ⌃⌘F, Pull… ⌃⌘L, Push… ⌃⌘P (Publish… when the branch has no upstream), Force Push…; New Branch… ⌥⌘B, New Orphan Branch… (no history: empty as `git switch --orphan`, or keeping the current files staged as `git checkout --orphan`), Rename Branch…, Set Upstream…, Clean Up Branches… (one sheet with the branches merged into the default branch, merged by a pull request on GitHub, or whose upstream is gone, under a heading per reason; the last are left unchecked; also from the Branches heading's menu; one Undo), New Tag… ⌥⌘T; New Worktree…, Prune Worktrees, Add Remote…, Add Submodule…, Update Submodules…, Add Subtree…; Merge… ⌥⌘M, Rebase… ⌥⌘R, Compare with Previous Version, Apply Patch…, Save Repository as Bundle…, Fetch from Bundle…; Continue, Skip, Abort; Stash… ⌥⌘S, Pop… ⌥⌘⇧S, Delete Ignored Files… (lists what `git clean -X` would remove, folders as one entry, and deletes them behind a red button); Undo… ⌥⌘Z (Undo <operation>… when there is one); Repository Settings ⌘;; Create Pull Request…, Open on GitHub; Open in Terminal, Open in Editor, Show in Finder |
-| Commit | Commit ⌘↩, Commit and Push ⌘⇧↩ (Commit and Publish… without an upstream), Stage All; Save as Patch…, Export Archive… |
-| Window | Minimize ⌘M, Zoom; Show Next Tab ⌘⇧], Show Previous Tab ⌘⇧[, Move Tab to New Window, Merge All Windows, Move Tab to Window ▸ (another window's tabs); Repositories ⌘⇧R, Activity ⌥⌘A; Bring All to Front |
-| Help | The standard search field only |
+### The macOS menu bar
 
-- On GTK4 the same table gives the shortcuts with Ctrl for ⌘, and both ⌃ and ⌥ become Alt. Where that collides or
-  the desktop uses the key, GTK4 leaves it out or changes it: New Tag (Ctrl+Alt+T opens a terminal on Ubuntu and the
-  like), Filter Branches (it would be Fetch's Ctrl+Alt+F) and Go to Parent / Child have none, and Show Sidebar is F9.
-  GTK4 calls Show in Finder "Show in Files".
+Items from `crates/commands` keep its sections. The rest are the standard ones.
 
-- Context menus show the same operations under the same names as the menu bar (one name to remember). Every
-  command is defined once, for every front end, in `crates/commands` (amonhen-commands): its id, English title (also
-  the translation key), tooltip, a platform-neutral shortcut (`Primary+Shift+B`: ⌘ on macOS, Ctrl elsewhere) and the
-  menu section it belongs to. Tests check that ids are unique, shortcuts don't collide on either platform and every
-  translated title has both translations. The id is also the GTK4 front end's action name (`win.<id>`), and GTK4 uses
-  the crate directly; macOS gets a generated `CommandTable.swift` (committed, kept in step by a test) and binds only
-  the selectors in `Commands.swift`. Each front end decides where the sections go (the macOS menu bar; on GTK4 the
-  Repository button and the primary menu) and which commands are enabled. Context menus take their titles with a
-  target from `Commands.swift` ("New Branch from …", "Copy Short ID" with 8 characters everywhere).
-- The View menu is History's display menu (order, items, one line, ancestors, folding all merges, and the commit details: monospaced
-  message, avatars, all files in one diff, files as a tree); History's bar button and header show the same menu.
-- Unavailable items are disabled, not removed (so their place can be remembered).
-- **Status bar.** One bar at the bottom of the window, under the page, holds what is going on: a merge, rebase or
-  cherry-pick in progress (Continue, Skip, Abort), a failure (the cause, the next step, Details), a lost connection,
-  and for a few seconds what a finished operation did ("Pushed main to origin/main"). A failure goes away once a later
-  operation succeeds. GTK4 uses an action bar for the same.
-- Everything the menu bar has can also be reached inside the window, so the GTK4 front end can have the same
-  window without a menu bar: the toolbar's sidebar toggle, ≡ (More: Quick Open, New Worktree, Prune Worktrees,
-  Create Pull Request, Open on GitHub, Open in Terminal, Open in Editor, Show in Finder, Rebuild History, Verify Signatures Again, Repository Settings,
-  Activity, Settings; the same list as GTK4's primary menu), Refresh ▾ (Rebuild History, Verify Signatures Again), History's bar (Go to
-  HEAD, the display menu) and the find button above a commit's diff.
-- Undo for git operations lives in Repository > Undo (⌥⌘Z), separate from Edit's ⌘Z (undoing text). So that ⌘Z never unexpectedly reverts a git operation.
+**Amon Hen**
 
-### Confirmations and wording
+- About Amon Hen; Settings… ⌘,; Services ▸.
+- Hide Amon Hen ⌘H, Hide Others ⌥⌘H, Show All; Quit Amon Hen ⌘Q.
 
-- **What asks first** is a judgement of experience, not of whether it can be undone: anything that talks to a remote
-  (Fetch, Push, tags on a remote), moves HEAD, a branch or the working tree (Checkout, Pull, Merge, Rebase, Reset,
-  Cherry-pick, Revert, Apply, Pop, Undo, Fast-Forward), or deletes (branches, tags, stashes, commits, file changes, a
-  worktree). Staying inside the window (Refresh, Stage, Unstage, discarding selected lines, Favorites, Archive) does
-  not ask. One exception: Fetch on rows of the Repositories list runs at once, as a quick way to refresh many
-  repositories (it moves no branch of yours).
-- **The same operation asks the same way** from the toolbar, the menu bar, a context menu, a drag or a page's own
-  button. A sidebar Merge or Rebase shows the same sheet as the toolbar's, without the choice of what to merge.
-- **One sheet per operation**, attached to the window; never an app-modal alert. Anything to choose before running
-  (the upstream, Soft / Mixed / Hard, the message) is in that sheet. "Nothing to push", "No branch is checked
-  out" and "No remote to publish to" are not dialogs: the control is disabled and its tooltip says why. What is
-  known only after looking (no branches to clean up, no ignored files) is said in the sheet that looked.
-- **Words.** The title is one question starting with the verb and naming the target ("Delete feature?"). The
-  message is at most two sentences and ends with either "You can Undo this (⌥⌘Z)." or "This can't be undone.". The
-  button repeats the title's verb, never "OK". A failure is titled "Couldn't <operation>".
-  In Japanese, git's verbs stay in English, capitalized in titles, menus and buttons ("feature を Merge しますか？") and
-  lower case when a description talks about git itself; a title reads target, then verb ("vendor/tree を Pull"), removing
-  is 削除 (clearing a cache is 消去), adding is 追加, and an optional field says （任意）. Rename is 名前を変更, a window is
-  ウインドウ (as in macOS), getting contents or history is 取得 (the remote operation stays Fetch), and 片付ける is only
-  Clean Up Branches. Explanations that end in a full stop are polite (です・ます).
-- **Names in menus** longer than 40 characters are cut in the middle ("feature/a-rather-lo…graph-cope-with-it"), so a
-  long branch name doesn't widen the menu; what is copied or acted on is the whole name.
-- **Fields** in a sheet are labeled on the left without a colon, as in the remote and SSH sheets, with the default
-  shown faintly in an empty field, and the button stays disabled until the required fields are filled.
-- **Red** is for what can't be undone, and for all of it: every confirmation whose message ends with "This can't be
-  undone." (Force Push, pushing, deleting or replacing tags on a remote, Prune, removing a remote, a submodule or a
-  worktree, deleting untracked or ignored files, forgetting rerere's resolutions), and closing the merge editor
-  without saving; Return doesn't press it. "…" is only on items that open a sheet.
+**File**
+
+- New Tab ⌘T, New Window ⌘N, Open… ⌘O, Quick Open… ⌘⇧O, Clone… ⌃⌘C, Open Recent ▸.
+- Close ⌘W.
+
+**Edit**
+
+- Undo ⌘Z, Redo ⌘⇧Z: text edits and settings pages, not git operations.
+- Cut, Copy, Paste, Select All.
+- Find… ⌘F, Find Next ⌘G, Find Previous ⌘⇧G, Find in History… ⌘⇧F.
+
+**View**
+
+- Working Copy ⌘1, History ⌘2, Stashes ⌘4, Reflog ⌘5.
+- Refresh ⌘R, Rebuild History, Verify Signatures Again.
+- Show Sidebar ⌃⌘S, Show Tab Bar ⌘⇧T, Show AI ⌥⌘0.
+- History's display menu, the same as on its bar and header:
+  - Order: Date Order, Topological Order.
+  - Items: Branches and Tags, Author, Date, Commit ID, Signature, CI Status.
+  - One Line per Commit, Highlight Ancestors, Fold All Merged Commits, Show All Merged Commits.
+  - Commit Details: Monospaced Commit Message, Show Avatars, All Files in One Diff, Changed Files as Tree.
+
+**Navigate**
+
+- Switch Branch… ⌘⇧B, Filter Branches… ⌥⌘F.
+- Go to HEAD ⌘⇧H, Go to Parent ⌥⌘↓, Go to Child ⌥⌘↑.
+
+**Repository**
+
+- Fetch… ⌃⌘F, Pull… ⌃⌘L, Push… ⌃⌘P (Publish… without an upstream), Force Push….
+- New Branch… ⌥⌘B, New Orphan Branch…, Rename Branch…, Set Upstream…, Clean Up Branches…, New Tag… ⌥⌘T.
+- New Worktree…, Prune Worktrees, Add Remote…, Add Submodule…, Update Submodules…, Add Subtree….
+- Merge… ⌥⌘M, Rebase… ⌥⌘R, Compare with Previous Version, Apply Patch…, Save Repository as Bundle…, Fetch from Bundle….
+- Continue, Skip, Abort.
+- Stash… ⌥⌘S, Pop… ⌥⌘⇧S, Delete Ignored Files….
+- Undo… ⌥⌘Z (Undo <operation>… when there is one).
+- Repository Settings ⌘;.
+- Create Pull Request…, Open on GitHub.
+- Open in Terminal, Open in Editor, Show in Finder.
+
+**Commit**
+
+- Commit ⌘↩, Commit and Push ⌘⇧↩ (Commit and Publish… without an upstream), Stage All.
+- Save as Patch…, Export Archive….
+
+**Window**
+
+- Minimize ⌘M, Zoom.
+- Show Next Tab ⌘⇧], Show Previous Tab ⌘⇧[, Move Tab to New Window, Merge All Windows, Move Tab to Window ▸.
+- Repositories ⌘⇧R, Activity ⌥⌘A; Bring All to Front.
+
+**Help** has only the standard search field.
+
+What three of the Repository items do:
+
+- **New Orphan Branch…** starts without history: empty (`git switch --orphan`), or keeping the current files staged (`git checkout --orphan`).
+- **Clean Up Branches…**, also on the Branches heading's menu, lists branches in one sheet under a heading per reason. One Undo brings them back.
+  - Merged into the default branch, or by a pull request on GitHub.
+  - Whose upstream is gone. These are left unchecked.
+- **Delete Ignored Files…** lists what `git clean -X` would remove, with folders as one entry, and deletes them behind a red button.
+
+### GTK4's shortcuts
+
+The same table with Ctrl for ⌘, and Alt for both ⌃ and ⌥. Where keys collide or the desktop uses one, GTK4 changes it:
+
+- None for New Tag, as Ctrl+Alt+T opens a terminal on Ubuntu and the like.
+- None for Filter Branches, which would be Fetch's Ctrl+Alt+F, and for Go to Parent and Child.
+- F9 for Show Sidebar.
+
+GTK4 calls Show in Finder "Show in Files".
+
+### Where commands are defined
+
+Once for every front end, in `crates/commands` (amonhen-commands).
+
+- **Each command** has its id, English title (also the translation key), tooltip, menu section, and a shortcut for every platform: `Primary+Shift+B` is ⌘ on macOS and Ctrl elsewhere.
+- **Tests** check that ids are unique, that shortcuts don't collide on either platform, and that every translated title has both translations.
+- **GTK4** uses the crate directly, and the id is its action name (`win.<id>`).
+- **macOS** gets a generated `CommandTable.swift`, committed and kept in step by a test. `Commands.swift` only binds the selectors.
+- **Each front end decides** where the sections go, and which commands are enabled. On GTK4 they are in the Repository button and the primary menu.
+- **Context menus** use the same names as the menu bar. Titles with a target come from `Commands.swift`: "New Branch from …", or "Copy Short ID", with 8 characters everywhere.
+
+### Everything is in the window too
+
+So that GTK4 can have the same window without a menu bar:
+
+- **≡ (More)** in the toolbar, the same list as GTK4's primary menu:
+  - Quick Open, New Worktree, Prune Worktrees.
+  - Create Pull Request, Open on GitHub.
+  - Open in Terminal, Open in Editor, Show in Finder.
+  - Rebuild History, Verify Signatures Again.
+  - Repository Settings, Activity, Settings.
+- **Refresh ▾**: Rebuild History and Verify Signatures Again.
+- **History's bar**: Go to HEAD and the display menu.
+- The sidebar toggle in the toolbar, and the find button above a commit's diff.
+
+Other rules:
+
+- **Unavailable items** are disabled, not removed, so their place can be remembered.
+- **Undo for git** is Repository > Undo (⌥⌘Z), apart from Edit's ⌘Z, so that ⌘Z never unexpectedly reverts a git operation.
+
+### The status bar
+
+One bar at the bottom of the window holds what is going on. GTK4 uses an action bar for the same.
+
+- A merge, rebase or cherry-pick in progress: Continue, Skip, Abort.
+- A failure: the cause, the next step, and Details. It goes away once a later operation succeeds.
+- A lost connection.
+- For a few seconds, what a finished operation did ("Pushed main to origin/main").
+
+### What asks first
+
+It goes by experience, not by whether it can be undone.
+
+- **These ask**:
+  - What talks to a remote: Fetch, Push, tags on a remote.
+  - What moves HEAD, a branch or the working tree: Checkout, Pull, Merge, Rebase, Reset, Cherry-pick, Revert, Apply, Pop, Undo, Fast-Forward.
+  - What deletes: branches, tags, stashes, commits, file changes, a worktree.
+- **What stays inside the window doesn't**: Refresh, Stage, Unstage, discarding selected lines, Favorites, Archive.
+- **One exception**: Fetch on rows of the Repositories list runs at once. It is a quick way to refresh many repositories, and moves no branch of yours.
+- **The same operation asks the same way** from the toolbar, the menu bar, a context menu, a drag or a page's own button. A sidebar Merge or Rebase shows the toolbar's sheet without the choice of what to merge.
+- **One sheet per operation**, attached to the window, never an app-modal alert. Anything to choose first is in it: the upstream, Soft / Mixed / Hard, the message.
+- **No dialog to say no.** For "Nothing to push", "No branch is checked out" and "No remote to publish to", the control is disabled and its tooltip says why. What is known only after looking, such as no branches to clean up, is said in the sheet that looked.
+
+### Wording of confirmations
+
+- **The title** is one question that starts with the verb and names the target ("Delete feature?"). A failure is titled "Couldn't <operation>".
+- **The message** is at most two sentences. It ends with "You can Undo this (⌥⌘Z)." or "This can't be undone.".
+- **The button** repeats the title's verb, never "OK". "…" is only on items that open a sheet.
+- **Red** is for everything that can't be undone, and Return doesn't press it:
+  - Every confirmation that ends with "This can't be undone.": Force Push, pushing, deleting or replacing tags on a remote, and Prune.
+  - Also removing a remote, a submodule or a worktree, deleting untracked or ignored files, and forgetting rerere's resolutions.
+  - Closing the merge editor without saving.
+- **Fields** have a label on the left without a colon, and show the default faintly while empty. The button stays disabled until the required ones are filled.
+- **Names in menus** longer than 40 characters are cut in the middle ("feature/a-rather-lo…graph-cope-with-it"). What is copied or acted on is the whole name.
+
+In Japanese:
+
+- **git's verbs stay in English**: capitalized in titles, menus and buttons ("feature を Merge しますか？"), and lower case when a text explains git itself. A title reads target, then verb ("vendor/tree を Pull").
+- **One word for each**:
+  - Removing is 削除, and clearing a cache is 消去. Adding is 追加, and Rename is 名前を変更.
+  - A window is ウインドウ, as in macOS.
+  - Getting contents or history is 取得, while the remote operation stays Fetch.
+  - 片付ける is only Clean Up Branches. An optional field says （任意）.
+- **Explanations** that end in a full stop are polite (です・ます).
 
 ## 12. Integration with GitHub and others
 
 | Feature | Details |
 | --- | --- |
-| Accounts | Left to the local `gh` (GitHub CLI). The app never touches tokens; it spawns `gh` to read and write (log in with `gh auth login`). Without gh, the integration features are not shown. `AMONHEN_GH` in the environment names the gh to run before those in the usual places. GitLab and Gitea later |
-| Remote detection | Detect the GitHub repository from the URL of origin and others (the same as today's `#123` links) |
-| Pull Requests | A list in the sidebar (mine, review requests, all). Status (draft, review, CI). Check out, open in the browser |
-| Creating a PR | "Create Pull Request…" from Repository, from a local branch's context menu, and from the branch's status popover once the branch is pushed and has no open pull request (the popover shows the open one instead). A branch not pushed yet, or ahead of its upstream, gets the Push confirmation window first; create the pull request after its CI has run. Not offered on the default branch, unless origin is a fork on GitHub: then pull requests go to its parent, from any branch (the default one too), as `owner:branch`; a branch the fork doesn't have at the same commit is first pushed to the fork's branch of the same name (its upstream is left as it is), and Pull Requests lists the ones opened from the fork by its owner. The sheet can be resized. Left: the commits the pull request brings in, with the selected one's full message below. Right: the title (with its length), the base, the template and the body (Write and Preview, a 72-column guide). The title starts as the only commit's subject, or the branch name in words when there are several commits; the body as that commit's body (or the subjects as a list, oldest first) above the template. The base is picked from the target repository's branches with a search field. It starts at the branch this one is stacked on (the nearest of those branches among its ancestors), else the default branch; changing it reloads the commits, and the title and body too while they are untouched. Template lists the templates on the target's default branch: GitHub's (`pull_request_template.md` in `.github/`, the root or `docs/`, and the files in `PULL_REQUEST_TEMPLATE/`) and the ones other hostings keep in the same repository (GitLab, Gitea, Forgejo, Azure DevOps), which are used only when chosen. Switching swaps the template at the end of the body, and asks first when the template's text was edited. ✨ has the AI write the title and body in place (chapter 9). What is typed is kept as a draft per branch: cancelling and a failed create keep it, Start Over drops it, and after a failure the sheet comes back as it was. ⌘↩ creates; Create as Draft |
-| CI status | Show ✓ / ✗ / ● on branch heads and each commit in History (only the visible range, fetched conditionally with ETag and stored in the persistent cache) |
-| Avatars | GitHub avatars if there is a GitHub account, otherwise today's Gravatar |
-| Clone | Choose from the list of your own repositories and clone |
+| Remote detection | From the URL of origin and others |
+| Pull Requests | A list in the sidebar: mine, review requests, all. Each has its state (draft, review, CI), and can be checked out or opened in the browser |
+| CI status | ✓ / ✗ / ● on branch heads and each commit in History |
+| Avatars | GitHub's with a GitHub account, otherwise Gravatar |
+| Clone | Choose from the list of your own repositories |
 
-- Communication runs gh in the background and never makes the UI thread wait (currently inside the macOS FE; when GitLab and others are added, move it to a crate outside the core in a form swappable via `HostingProvider`). When something cannot be read, it goes to Activity's Events and does not affect other operations.
+- **Accounts are left to `gh`**, the GitHub CLI. The app never touches tokens (log in with `gh auth login`). Without gh, these features are not shown. `AMONHEN_GH` names the gh to run before those in the usual places. GitLab and Gitea come later.
+- **gh runs in the background** and never makes the UI thread wait. What can't be read goes to Activity's Events, and nothing else is affected.
+- **CI status** is read only for the visible range, conditionally with an ETag, and kept in the persistent cache.
+- **In the code**, this is inside the macOS app now. When GitLab and others are added, it moves to a crate outside the core, swappable through `HostingProvider`.
+
+### Creating a pull request
+
+- **From** the Repository menu, a local branch's context menu, and the branch's status popover. The popover offers it once the branch is pushed and has no open pull request, and otherwise shows the open one.
+- **A branch not pushed yet**, or ahead of its upstream, gets the Push confirmation first. The pull request can then wait for its CI.
+- **Not from the default branch**, unless origin is a fork on GitHub.
+- **From a fork**, pull requests go to its parent as `owner:branch`, from any branch.
+  - A branch the fork doesn't have at the same commit is first pushed to the fork's branch of the same name. Its upstream is left as it is.
+  - Pull Requests lists the ones the fork's owner opened from it.
+
+The sheet can be resized. On the left are the commits it brings in, with the selected one's full message below. On the right:
+
+- **Title**, with its length. It starts as the only commit's subject, or the branch's name in words when there are several.
+- **Base**, from the target repository's branches with a search field.
+  - It starts at the branch this one is stacked on, the nearest of those among its ancestors, else the default branch.
+  - Changing it reads the commits again, and the title and body too while they are untouched.
+- **Template**, from the target's default branch.
+  - GitHub's: `pull_request_template.md` in `.github/`, the root or `docs/`, and the files in `PULL_REQUEST_TEMPLATE/`.
+  - Those of GitLab, Gitea, Forgejo and Azure DevOps in the same repository, used only when chosen.
+  - Switching swaps the template at the end of the body, and asks first when its text was edited.
+- **Body**, with Write and Preview and a 72-column guide. It starts as the only commit's body, or the subjects as a list, oldest first, above the template.
+- **✨** has the AI write the title and body in place (chapter 9).
+- **Create** is ⌘↩, and there is Create as Draft.
+
+What is typed is kept as a draft per branch. Cancelling and a failed create keep it, and after a failure the sheet comes back as it was. Start Over drops it.
 
 ## 13. Language
 
-- The app is written in English and localized; Japanese is the first translation
-  (`apps/macos/Localization/ja.lproj/Localizable.strings`, used through `L()` in `Localization.swift`). The language
-  follows the system's preferred languages.
-- git's operations and the app's screens keep their English names in every language, because those are the words
-  people search for and see in git's own output: Working Copy, History, Activity, Repositories, Branches, Remotes,
-  Tags, Stashes, Pull Requests, Summary, Description, Diff, Blame, Commit, Amend, Push, Pull, Fetch, Merge, Rebase,
-  Stash, Pop, Cherry-pick, Revert, Reset, Squash, Fixup, Reword, Stage, Unstage, Discard, Clone, Undo, Continue,
-  Skip, Abort, Force Push, Fast-Forward, HEAD. A button or menu item that is only such a phrase ("New Branch…",
-  "Stage Lines") is not translated.
-- Everything else is translated: standard macOS menus and items (with Apple's wording), explanations, confirmations,
-  placeholders and tool tips. In Japanese prose ブランチ, タグ, リモート, 上流, コミット, 作業ツリー and コンフリクト are
-  used as nouns, and a commit's author and committer are 作者 and コミッター.
-- The core (Rust) is localized the same way (`tr!` in `amonhen_model::i18n`, Japanese in
-  `crates/model/src/i18n/ja.strings`). The language comes from the side that shows the text: the app passes its UI
-  language over FFI, the CLI reads `LC_ALL` / `LC_MESSAGES` / `LANG`, and the shared daemon and SSH hosts answer
-  each connection in the language its hello named (the daemon's own work uses `AMONHEN_LANG` from whoever started it).
-  git's own messages stay English (it runs with `LC_ALL=C`).
+- The app is written in English and localized; Japanese is the first translation (`apps/macos/Localization/ja.lproj/Localizable.strings`, used through `L()` in `Localization.swift`). The language follows the system's preferred languages.
+- git's operations and the app's screens keep their English names in every language, because those are the words people search for and see in git's own output. A button or menu item that is only such a phrase ("New Branch…", "Stage Lines") is not translated.
+  - Screens and their parts: Working Copy, History, Activity, Repositories, Branches, Remotes, Tags, Stashes, Pull Requests, Summary, Description, Diff, Blame.
+  - Operations: Commit, Amend, Push, Pull, Fetch, Merge, Rebase, Stash, Pop, Cherry-pick, Revert, Reset, Squash, Fixup, Reword, Stage, Unstage, Discard, Clone, Undo, Continue, Skip, Abort, Force Push, Fast-Forward.
+  - HEAD.
+- Everything else is translated: standard macOS menus and items (with Apple's wording), explanations, confirmations, placeholders and tool tips. In Japanese prose ブランチ, タグ, リモート, 上流, コミット, 作業ツリー and コンフリクト are used as nouns, and a commit's author and committer are 作者 and コミッター.
+- The core (Rust) is localized the same way (`tr!` in `amonhen_model::i18n`, Japanese in `crates/model/src/i18n/ja.strings`). The language comes from the side that shows the text:
+  - The app passes its UI language over FFI.
+  - The CLI reads `LC_ALL`, `LC_MESSAGES` and `LANG`.
+  - The shared daemon and SSH hosts answer each connection in the language its hello named. The daemon's own work uses `AMONHEN_LANG` from whoever started it.
+- git's own messages stay English, as it runs with `LC_ALL=C`.
 - The VSCode extension's UI is not localized yet.
 
 ## 14. Worktrees
 
-Tools such as Claude Code create worktrees all the time (for example under `.claude/worktrees/`). Opening each one as
-another repository is tedious, so a repository's worktrees live in its tab. The design follows git's own model.
+Tools such as Claude Code create worktrees all the time, for example under `.claude/worktrees/`. Opening each one as another repository is tedious, so a repository's worktrees live in its tab. The design follows git's own model.
 
-What git says, and what the app keeps:
+### What git says, and what the app keeps
 
-- Worktrees are peers. Each is a working tree with its own HEAD and index; the main one only holds `.git`. The app
-  lists them like `git worktree list`: the main one first, all the same otherwise.
-- Branches, tags, remotes, objects, the stash list and config are shared by all worktrees. HEAD, the index, the
-  working tree files and an operation in progress (rebase, merge…) belong to one worktree.
-- git commands act on the worktree they run in. The app keeps one **worktree it edits** (git's "the worktree you are
-  in"), and only commands that touch HEAD, the index or the working tree go there: checkout, commit, amend, stage,
-  discard, merge, rebase, pull, reset, cherry-pick, revert, stash (push and pop) and Undo. Repository-wide commands
-  (fetch, creating, renaming or deleting branches and tags, remotes) work the same from any worktree.
-- A branch can be checked out in only one worktree. The app never forces it (`--ignore-other-worktrees`): choosing a
-  branch that another worktree has checked out moves the edited worktree there instead (if that worktree's folder is
-  gone, it offers Locate Moved Folder… instead). Such a branch can't be deleted, so Delete isn't offered for it, and
-  checking out a remote branch whose local branch already exists moves to that local branch.
-- "The current branch" is the edited worktree's branch: bold with an accent icon in Branches, the filled label in
-  History, the toolbar's Branch. Three marks tell worktrees apart everywhere: ✎ the edited worktree, ⌂ the main
-  worktree (the one holding `.git`), ⑂ a linked worktree. In Branches, the current branch gets ✎, the main worktree's
-  branch ⌂, and a branch checked out in a linked worktree ⑂ with a green icon (its worktree in the tooltip); History
-  labels each worktree's HEAD with the same mark, and a linked worktree's branch label is green; the branch switcher
-  says "in the worktree …". Worktrees on a detached HEAD have no branch, so they show only under Worktrees and in
-  History.
-- Worktrees are created and removed with git (`git worktree add`, `remove`, `prune`; listed with
-  `git worktree list --porcelain`), never by editing `.git/worktrees`. Removing one with changes asks, then uses
-  `--force`; locked worktrees are shown as locked and never pruned; removing a locked one is named Unlock and Remove
-  Worktree…, and its sheet gives the lock's reason; a worktree whose folder is gone is shown as prunable. Edit This
-  Worktree isn't offered on the worktree already being edited.
-- The other worktrees are not opened just to count their changes: the opened repository's engine runs `git status`
-  in each of them (eight at a time) and answers for all of them in one request (`worktreeChanges`; over SSH one
-  connection serves every worktree). The engine remembers the counts and counts again only the worktrees that changed:
-  it watches every worktree's HEAD and index under `<git dir>/worktrees` (a few files, so staging, commits and
-  checkouts show anywhere within 10 seconds), and counts the worktrees with changes again every 30 seconds. It does
-  not watch the worktrees' files: Linux's inotify uses one watch per folder (1 to 2 KB of kernel memory each, counting the folder it holds), and a
-  large tree like minix has 17,000 folders, so a few would reach the per-user limit (1% of memory: about 100,000 on a
-  16 GB machine, and never more than about a million), and even a few cost tens of megabytes for numbers that may lag a little. The window asks every 10 seconds while in front, which
-  runs no git when nothing changed, and counts everything again every 5 minutes, to see a clean worktree whose files
-  were edited without staging. Only the worktree being
-  edited and the two edited before it stay open.
-- The Undo log is per worktree (`<git dir>/amonhen/undo.json`, and a linked worktree has its own git dir), like
-  HEAD; undoing something that moved a shared branch is seen from every worktree.
-- The app, the engine and the VSCode extension all write that log, so it is replaced as a whole (written to a
-  temporary file, then renamed) and never read half-written. A log that can't be read is an error rather than an
-  empty log, so it is never overwritten; a broken one is set aside as `undo.json.broken-<time>`, and Undo says so.
+- **Worktrees are peers.** Each is a working tree with its own HEAD and index, and the main one only holds `.git`. The app lists them like `git worktree list`, the main one first.
+- **Shared by all**: branches, tags, remotes, objects, the stash list and config.
+- **Each one's own**: HEAD, the index, the working tree's files, and an operation in progress.
+- **The worktree it edits.** git commands act on the worktree they run in, so the app keeps one.
+  - What touches HEAD, the index or the working tree goes there: checkout, commit, amend, stage, discard, merge, rebase, pull, reset, cherry-pick, revert, stash and Undo.
+  - Repository-wide commands work the same from any: fetch, remotes, and creating, renaming or deleting branches and tags.
+- **A branch can be checked out in only one worktree**, and the app never forces it (`--ignore-other-worktrees`).
+  - Choosing a branch that another worktree has checked out moves the edited worktree there. If that folder is gone, it offers Locate Moved Folder….
+  - Such a branch can't be deleted, so Delete isn't offered.
+- **The Undo log** is per worktree, like HEAD (`<git dir>/amonhen/undo.json`). Undoing something that moved a shared branch is seen from every worktree.
+  - The app, the engine and the VSCode extension all write it, so it is replaced as a whole and never read half-written.
+  - One that can't be read is an error, not an empty log, so it is never overwritten. A broken one is set aside as `undo.json.broken-<time>`, and Undo says so.
 
-Viewing mixes them, editing names one:
+### Marks
 
-- **View (all worktrees together).** Under Working Copy in the sidebar, every worktree is listed with its number of changes (✎ the edited one); picking
-  one edits it and shows its changes. The main worktree comes first, then the rest by name (w2 before w10); worktrees with no changes are
-  folded into "No changes N" (closed at first) so the ones being worked on stand out; worktrees whose folders share a name show
-  enough parent folders to tell them apart (`aslr/src`, `ssp/src`); the main worktree, the edited one, a missing or a locked one always shows. History labels each worktree's HEAD commit (green, before the branch labels: ✎ for the edited one, ⌂ for the
-  main worktree, ⑂ for linked ones, with the number of changed files), so where every worktree is and how much it has changed shows on one
-  screen. Working Copy itself shows only the edited worktree's changes (an earlier version listed every worktree's changes there; with many worktrees that was hard to scan, so the list moved to the sidebar).
-- **Edit (one worktree, always shown).** The toolbar shows the edited worktree (✎ name) next to its branch. Picking a
-  worktree in the sidebar or from ✎ makes it the edited one. Confirmation sheets name the worktree ("Pull into
-  gui-gtk4").
-- **Elsewhere.** The repository page and lists show worktrees under their repository, not as repositories of their
-  own (also when a scan finds them). Opening a worktree's folder (the CLI, Finder) opens its repository's tab with that
-  worktree edited. The CLI works on the worktree it runs in, as git does; `amonhen worktree` mirrors `git worktree`
-  (list, add, remove, prune).
-- New Worktree… (from a branch or commit, folder chosen), Remove Worktree, Prune, Reveal in Finder, Open in Terminal, Open in Editor.
-- Lock… (with a reason, so git won't prune, remove or move it) and Unlock, Move… (`git worktree move`), and for a worktree whose folder is missing, Locate Moved Folder… (`git worktree repair` with where it is now, git 2.29).
+- **✎** is the edited worktree, **⌂** the main one, and **⑂** a linked one. They are the same everywhere.
+- **"The current branch"** is the edited worktree's: bold with an accent icon in Branches, the filled label in History, and Branch in the toolbar.
+- **In Branches**, a branch checked out in a linked worktree has ⑂ with a green icon, and the worktree in its tooltip. The branch switcher says "in the worktree …".
+- **In History**, each worktree's HEAD has a label with its mark and the number of changed files, before the branch labels. A linked worktree's branch label is green.
+- **On a detached HEAD** there is no branch, so the worktree shows only in the list of worktrees and in History.
+
+### Viewing them all
+
+Under Working Copy in the sidebar, every worktree is listed with its number of changes. Picking one edits it and shows its changes.
+
+- **Order**: the main worktree, then the rest by name (w2 before w10).
+- **"No changes N"** folds the ones without changes, closed at first. The main worktree, the edited one, and a missing or locked one always show.
+- **Folders with the same name** show enough parent folders to tell them apart (`aslr/src`, `ssp/src`).
+- **Working Copy** shows only the edited worktree's changes. An earlier version listed every worktree's there, which was hard to scan with many.
+
+### Editing one
+
+- **The toolbar** shows the edited worktree (✎ name) next to its branch. It is changed there or in the sidebar.
+- **Confirmation sheets** name the worktree ("Pull into gui-gtk4").
+
+### Elsewhere
+
+- **The repository page and lists** show worktrees under their repository, not as repositories of their own, also when a scan finds them.
+- **Opening a worktree's folder**, from the CLI or the Finder, opens its repository's tab with that worktree edited.
+- **The CLI** works on the worktree it runs in, as git does. `amonhen worktree` mirrors `git worktree` (list, add, remove, prune).
+
+### Creating, moving and removing
+
+It is done with git (`git worktree add`, `remove`, `prune`, and `list --porcelain`), never by editing `.git/worktrees`.
+
+- **New Worktree…** starts from a branch or commit, with the folder chosen.
+- **Remove Worktree…** asks when there are changes, then uses `--force`. For a locked one it is Unlock and Remove Worktree…, and the sheet gives the lock's reason.
+- **Lock…**, with a reason, keeps git from pruning, removing or moving it. **Move…** is `git worktree move`.
+- **When its folder is gone**, a worktree is shown as prunable, with Locate Moved Folder… (`git worktree repair`, git 2.29). Prune never takes locked ones.
+- Reveal in Finder, Open in Terminal and Open in Editor are there too.
+
+### Counting the changes
+
+The other worktrees are not opened to count their changes. Only the edited one and the two edited before it stay open.
+
+- **The opened repository's engine** runs `git status` in each, eight at a time, and answers for all in one request (`worktreeChanges`). Over SSH one connection serves them all.
+- **It counts again only what changed.**
+  - It watches every worktree's HEAD and index under `<git dir>/worktrees`, so staging, commits and checkouts show within 10 seconds.
+  - It counts the worktrees with changes again every 30 seconds.
+- **The window asks** every 10 seconds while in front, which runs no git when nothing changed. Every 5 minutes it counts everything, to see a clean worktree whose files were edited without staging.
+- **The worktrees' files aren't watched.** Linux's inotify uses a watch per folder, at 1 to 2 KB of kernel memory each.
+  - A large tree like minix has 17,000 folders, so a few would reach the per-user limit. That is 1% of memory: about 100,000 on a 16 GB machine, and never more than about a million.
+  - Even a few cost tens of megabytes, for numbers that may lag a little.
 
 ## Implementation order
 
