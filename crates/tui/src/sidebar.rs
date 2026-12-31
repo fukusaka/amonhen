@@ -995,6 +995,8 @@ impl Sidebar {
                     }
                 }
                 Row::Ref {
+                    kind,
+                    name: key,
                     label: name,
                     current,
                     ahead,
@@ -1008,17 +1010,38 @@ impl Sidebar {
                     if *behind > 0 {
                         counts.push_str(&format!("↓{behind}"));
                     }
+                    // ほかの worktree が checkout しているブランチは、上流との差の後ろに ⌂（メインの作業ツリー）か
+                    // ⑂（追加した worktree、緑）を添える（アプリと同じ）。
+                    let other = (*kind == "branch")
+                        .then(|| {
+                            (self.refs["worktrees"].as_array().into_iter().flatten()).find(|w| {
+                                w["current"] != true && w["branch"].as_str() == Some(key.as_str())
+                            })
+                        })
+                        .flatten()
+                        .map(|w| match w["main"] == true {
+                            true => ("⌂", DIM),
+                            false => ("⑂", Color::Green),
+                        });
                     if *current {
                         buf[(area.x, y)].set_char('●').set_fg(Color::Green);
                     }
-                    let room = width.saturating_sub(3 + counts.width());
+                    let mark_width = other.map_or(0, |(m, _)| m.width() + 1);
+                    let room = width.saturating_sub(3 + counts.width() + mark_width);
                     let style = match current {
                         true => Style::new().add_modifier(Modifier::BOLD),
                         false => Style::new(),
                     };
                     buf.set_stringn(area.x + 2, y, fit(name, room), room, style);
+                    if let Some((mark, color)) = other {
+                        right(area, y, buf, mark, Style::new().fg(color));
+                    }
                     if !counts.is_empty() {
-                        right(area, y, buf, &counts, Style::new().fg(DIM));
+                        let end = area.right().saturating_sub(mark_width as u16);
+                        let start = end.saturating_sub(counts.width() as u16 + 1);
+                        if start > area.x + 2 {
+                            buf.set_string(start, y, &counts, Style::new().fg(DIM));
+                        }
                     }
                 }
             }
