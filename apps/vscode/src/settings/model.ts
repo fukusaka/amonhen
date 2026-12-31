@@ -160,6 +160,7 @@ export const BASIC_KEYS = [
   'gpg.ssh.allowedsignersfile',
   'commit.template',
   'amonhen.defaultbranch',
+  'branch.autosetupmerge',
   'pull.rebase',
   'pull.ff',
   'fetch.prune',
