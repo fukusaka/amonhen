@@ -18,6 +18,7 @@ Why things are the way they are: what was chosen, what was turned down, what was
 - [Drawing kept out of the engine](2026-11-25-drawing-helper.md) (2026-11-25)
 - [A partial clone fetches contents only when asked](2026-11-27-partial-clone-ask.md) (2026-11-27)
 - [A paired iPhone or iPad can start only the engine](2026-12-24-pairing-limits.md) (2026-12-24)
+- [A repository's own programs are held until allowed](2026-12-31-hold-repository-programs.md) (2026-12-31)
 
 ## Not adopted
 
