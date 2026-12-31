@@ -2,7 +2,7 @@
 
 [English](../measurements.md)
 
-何を、どんな条件で測り、その値から何を決めたか。目標と測り方は [design.md](design.md#速度目標と計測) にある。端末の FE の記録は [tui.md](tui.md#計測の記録) にある。
+何を、どんな条件で測り、その値から何を決めたか。目標と測り方は [design.md](design.md#速度目標と計測) にある。端末の FE の記録は [TUI の計測](tui-measurements.md) にある。
 
 断りがなければ、Apple Silicon の Mac と release ビルドで、手で測ったもの。CI では測らない。
 
