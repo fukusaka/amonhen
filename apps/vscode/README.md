@@ -179,7 +179,7 @@ It shows this repository's git settings in pages, as the app does. Each row has 
 
 - **Author and Signing**: the name, the email, signing (OpenPGP, SSH or X.509) with a key chosen from those found, and the mailmap.
 - **Commits**: the message template. None, this repository's own, written there, or a file, whose first lines are shown.
-- **Operations**: how Pull brings changes in, `fetch.prune`, `rebase.autoStash`, `rebase.updateRefs` (git 2.38), the conflict style, and rerere.
+- **Operations**: the upstream git gives a new branch (`branch.autoSetupMerge`), how Pull brings changes in, `fetch.prune`, `rebase.autoStash`, `rebase.updateRefs` (git 2.38), the conflict style, and rerere.
 - **Branches**: the default branch the others are measured against.
 - **Working Copy**: line endings, the executable bit, and `.git/info/exclude`.
 - **Fetching and Folders**:

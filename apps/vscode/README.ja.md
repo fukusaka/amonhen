@@ -179,7 +179,7 @@ HEAD の reflog を新しい順に並べ、右に選んだ行のコミットを�
 
 - **Author and Signing**: 名前・メール・署名（OpenPGP・SSH・X.509。見つかった鍵から選ぶ）・mailmap。
 - **Commits**: メッセージのテンプレート。なし・このリポジトリ専用（その場で書く）・ファイル（中身の初めの行を出す）。
-- **Operations**: Pull の取り込み方・`fetch.prune`・`rebase.autoStash`・`rebase.updateRefs`（git 2.38）・コンフリクトの書き方・rerere。
+- **Operations**: 新しいブランチに git が付ける上流（`branch.autoSetupMerge`）・Pull の取り込み方・`fetch.prune`・`rebase.autoStash`・`rebase.updateRefs`（git 2.38）・コンフリクトの書き方・rerere。
 - **Branches**: ほかのブランチを測る、既定のブランチ。
 - **Working Copy**: 改行・実行ビット・`.git/info/exclude`。
 - **Fetching and Folders**:

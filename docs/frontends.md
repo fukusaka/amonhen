@@ -532,7 +532,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 | Author and Signing (signing choice, collected keys, mailmap) | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
 | Commits: message template (none, shared, own, file) | ✓ | ✓ | ✓ | △ | △ | n/a | ✓ |
 | Branches: default branch override | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
-| Operations: pull, fetch.prune, autostash, updateRefs, conflict style, rerere | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
+| Operations: upstream of new branches, pull, fetch.prune, autostash, updateRefs, conflict style, rerere | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
 | rerere: forget one resolution (merge editor), forget all (Repository Settings) | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
 | Working Copy: line endings, file mode, `.git/info/exclude` editor | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
 | Remotes: table and sheet with a connection check | ✓ | ✓ | ✓ | ✓ | △ | n/a | ✓ |
