@@ -53,6 +53,15 @@ export async function indexStamp(dirs: GitDirs): Promise<string> {
   return fileStamp(join(dirs.gitDir, 'index'));
 }
 
+/**
+ * 作業ツリーのファイル paths の中身の変化。変更済みのファイルをさらに書き換えても status は同じなので、
+ * 読み直すかをこれで見分ける
+ */
+export async function worktreeStamp(root: string, paths: string[]): Promise<string> {
+  const parts = await Promise.all([...new Set(paths)].sort().map(async (p) => `${p}\0${await fileStamp(join(root, p))}`));
+  return parts.join('\n');
+}
+
 /** remote と upstream の設定の変化 */
 export async function configStamp(dirs: GitDirs): Promise<string> {
   const parts = await Promise.all([

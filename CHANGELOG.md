@@ -1890,6 +1890,7 @@ First release.
 - Branch to Follow… says what an empty field means: the remote's default branch.
 - Mermaid diagrams: Pie shares, gitGraph branch names, timeline headings and treemap labels are readable on their
   colors, in light and dark.
+- Working Copy reads the diff and the line counts again when a changed file is edited further outside VSCode.
 
 ### [0.3.2] - 2026-12-19
 
