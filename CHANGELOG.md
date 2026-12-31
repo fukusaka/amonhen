@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Fixed
+
+- Sidebar: A branch rebased or cherry-picked into another branch now stays under it with the merged mark, instead of
+  moving under the branch it was first created on. This also works when that branch is itself stacked on another.
+
 ### [0.5.1] - 2026-12-31
 
 Programs a repository's hooks and settings make git run are now held until you allow them, in the CLI and on macOS.
