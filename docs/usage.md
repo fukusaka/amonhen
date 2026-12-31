@@ -45,6 +45,7 @@ The toolbar has Fetch, Pull, Push, Stash and Undo. Undo takes back rewritten his
 
 Files are shown as a List of paths, a Tree of folders, or by File Name; switch above the list.
 
+- **Changes / All Files**: All Files lists the whole working tree, with changed files marked. For a changed file, Unstaged, Staged and All above the diff choose which changes to show.
 - **Stage files**: Space or Enter stages and unstages.
 - **Stage lines**: click lines in the diff to select them, then Stage Lines or Discard Lines. A hunk header selects the whole hunk, Shift a range, and ⌘ adds to the selection.
 - **Commit**: write a Summary and Description, then ⌘↩.

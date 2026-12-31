@@ -44,6 +44,7 @@ macOS のアプリ、SSH 先のリポジトリ、共有の daemon、コマンド
 
 ファイルの並べ方は、「リスト」（パス）・「ツリー」（フォルダ）・「ファイル名」から、一覧の上で選ぶ。
 
+- **「変更」と「すべてのファイル」**: 「すべてのファイル」は作業ツリーの全体を出し、変えたファイルに印を付ける。変えたファイルでは、差分の上の Unstaged・Staged・All で、どの変更を見るかを選ぶ。
 - **ファイルを stage**: Space か Enter で stage と unstage。
 - **行を stage**: 差分の行をクリックで選び、Stage Lines か Discard Lines。hunk の見出しで hunk 全体、Shift で範囲を選び、⌘ で足す。
 - **コミット**: Summary と Description を書いて ⌘↩。
