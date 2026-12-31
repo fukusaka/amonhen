@@ -114,4 +114,6 @@ gh attestation verify <file> --repo fukusaka/amonhen
 - **App**: macOS 14.4 or later on Apple silicon.
 - **GTK4 app**: Linux (x86_64 or arm64) with GTK 4.14 or later (Ubuntu 24.04, Debian 13, Fedora 40 or later).
 - **Command line and VSCode extension**: macOS on Apple silicon, Linux (x86_64 or arm64, any distribution), or Windows (x86_64 or arm64). The extension needs VSCode 1.120 or later.
-- `git` 2.23 or later must be installed, on the Mac and on SSH hosts alike (it covers the git of every Ubuntu, Debian and RHEL release in standard support, and of Xcode; Ubuntu 18.04, still covered by Ubuntu Pro, has 2.17). Features of newer git (such as changed-path Bloom filters for commit-graph) are used when the git there has them, with the older way otherwise. When a git command fails and the git is older than 2.23, the error says so.
+- `git` 2.23 or later must be installed, on the Mac and on SSH hosts alike. When a git command fails and the git is older, the error says so.
+  - That covers the git of Xcode, and of every Ubuntu, Debian and RHEL release in standard support. Ubuntu 18.04, still covered by Ubuntu Pro, has 2.17.
+  - Features of newer git, such as changed-path Bloom filters for commit-graph, are used when the git there has them. Otherwise it goes the older way.

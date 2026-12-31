@@ -32,7 +32,10 @@ Two directions were weighed: a shared, original set drawn by every front end, or
 1. The toolbar's 19 icons were drawn first and compared at 16, 20 and 48 points on light and dark backgrounds. At 16 the first Merge read as a person and Rebase's dotted line vanished, so both were redrawn, and Pull and Push got smaller arrowheads with more room.
 2. Five shapes still didn't say what they mean: Merge (a common motif), Rebase (it only said that something moved), Stash and Pop (they looked like download and upload) and Repositories (it read as a cake or a tray). Each got three or four alternatives.
 3. The chosen ones: Merge C (Branch upside down, so the two pair up), Rebase B (dots where the branch used to start), Stash and Pop B (a drawer), Repositories B (a bookshelf).
-4. In the apps they looked out of place next to each platform's own icons. Measured on screenshots: the 1.5-unit strokes were heavier than SF Symbols on macOS (1.7pt against 1.4pt), Segoe Fluent Icons on Windows (1.9px against 1px) and codicons in VSCode (1.5 against 1), lighter than Adwaita in GTK4 (1.5px against 2px), and blurred at 100% because they fell between pixels. Two fixes were drawn as samples: each front end at its platform's weight, or one weight (1.25) everywhere. The first was chosen, with straight lines moved onto whole pixels.
+4. In the apps they looked out of place next to each platform's own icons. The 1.5-unit strokes were also blurred at 100%, because they fell between pixels. Measured on screenshots, against each platform's own:
+   - heavier than SF Symbols on macOS (1.7pt against 1.4pt), Segoe Fluent Icons on Windows (1.9px against 1px) and codicons in VSCode (1.5 against 1)
+   - lighter than Adwaita in GTK4 (1.5px against 2px)
+   - Two fixes were drawn as samples: each front end at its platform's weight, or one weight (1.25) everywhere. The first was chosen, with straight lines moved onto whole pixels.
 5. The other 72 shapes (sidebar sections, branch and worktree states, tools, settings pages, signatures, clone states, CI, AI, image comparison) were drawn the same way. Where the first draft didn't read well, 31 of them, three or more alternatives were drawn, and more when none of those worked (16 for the main worktree). The pull request's shape was chosen from four drafts later.
 
 ![The drafts and the choice](images/icons/alternatives.en.png)
@@ -45,14 +48,56 @@ The other shapes, what each one means and the drafts they were chosen from:
 
 ## Implementation
 
-`amonhen-icons` (`crates/icons`) reads `svg/*.svg` at build time and keeps each icon as strokes: SVG path data (circles and rectangles turned into paths) with an optional dash pattern, and the same path as a list of moves, lines, cubic Béziers and closes (arcs approximated by Béziers). It reads only the elements and attributes our own files use (`path`, `circle`, `rect`; `d`, `cx`, `cy`, `r`, `x`, `y`, `width`, `height`, `rx`, `stroke-dasharray`) and stops the build on anything else.
+`amonhen-icons` (`crates/icons`) reads `svg/*.svg` at build time, and keeps each icon as strokes.
 
-Front ends draw `Icon::strokes(size, pixel_scale, stroke)`: the shape at the drawing size and the front end's weight, with vertical and horizontal lines moved onto whole pixels (centred on a pixel for odd widths, on a pixel edge for even ones). A coordinate used by a straight line moves the same way everywhere, and parts without straight lines (arrowheads, circles) move whole with the point they join or, failing that, their centre, so the shapes keep their symmetry. Lines are stroked with round caps and joins; a dash of length 0 with round caps makes a dot.
+- **A stroke** is SVG path data with an optional dash pattern. Circles and rectangles are turned into paths. The same path is also kept as a list of moves, lines, cubic Béziers and closes, with arcs approximated by Béziers.
+- **It reads only what our own files use**, and stops the build on anything else.
+  - Elements: `path`, `circle`, `rect`
+  - Attributes: `d`, `cx`, `cy`, `r`, `x`, `y`, `width`, `height`, `rx`, `stroke-dasharray`
 
-- GTK4: 2px at 16px (Adwaita's symbolic icons), in the text colour itself (the older icons are drawn at 70%). `apps/gtk4/src/icon.rs` builds a GSK path per name, size and scale factor.
-- macOS: 1.4pt at 18pt (SF Symbols' regular weight in the toolbar), in proportion at other sizes, snapped for the screen it is drawn on. The C ABI hands over the strokes (`amonhen_icon_strokes`); `SharedIcons` in AmonhenKit turns them into `CGPath`s and `AppIcons` in the app strokes them into template images, so the toolbar and sidebar tint them like SF Symbols. `NSImage` reads SVG on current macOS, but whether it does on 14.4, the oldest supported version, has not been checked, so the app doesn't depend on it. The toolbar's sidebar toggle and search field are AppKit's own items and keep their system look, and Finder keeps Finder's folder.
-- Windows: 1px at 20px (Segoe Fluent Icons), snapped for the window's scale. WinUI's icon elements (`PathIcon`, `FontIcon`) only fill, so the toolbar and its customization palette stroke each shape with XAML's `Path` shape (dashes in units of the thickness, the text colour from the theme). windows-reactor had no `Path`; it was added to the vendored copy, with the `Shape` and `Path` bindings generated by windows-bindgen from the Windows App SDK's winmd. Files keeps Explorer's folder from Segoe Fluent Icons.
-- VSCode: 1px at 16px (codicons), on the sidebar's title buttons (Fetch, Pull, Push / Publish, Undo, Select Repository, Refresh, Switch Branch, New Branch, Stash) and branch rows. VSCode draws an extension's SVG icons as images, which can't take the theme's colors (`currentColor` comes out black), so the shapes are glyphs of an icon font, `media/amonhen-icons.ttf`, registered as `amonhen-<name>` in `package.json`'s `contributes.icons` and drawn like codicons: they take the theme's icon color, high contrast and the selected row's color, and a state's color is a theme color (`charts.green` for a branch checked out in another worktree). Each glyph is the 1px stroke snapped for 100% (which also lands on whole pixels at 200%) turned into an outline, on a 16px em. The font and `contributes.icons` are made with `cargo run -p amonhen-icons --example vscode` (`crates/icons/tools/vscode_font.rs`), and a test fails when they no longer match the shapes. Each name keeps its character in `crates/icons/tools/vscode-codepoints.tsv`: a new shape gets the number after the last one, and a name no longer used keeps its row, so adding a shape doesn't move the others. It was chosen over a light and a dark SVG of each shape after comparing both in VSCode's light, dark and high contrast themes: the shapes and their sharpness were the same, and only the font followed the theme. The main view's tab keeps the activity bar mark as SVG, since a webview panel takes only images.
+Front ends draw `Icon::strokes(size, pixel_scale, stroke)`: the shape at the drawing size and the front end's weight.
+
+- **Vertical and horizontal lines are moved onto whole pixels**: centered on a pixel for odd widths, on a pixel edge for even ones. A coordinate used by a straight line moves the same way everywhere.
+- **Parts without straight lines** (arrowheads, circles) move whole, with the point they join or, failing that, their center. So the shapes keep their symmetry.
+- **Caps and joins** are round. A dash of length 0 with round caps makes a dot.
+
+| Front end | Weight | To match |
+| --- | --- | --- |
+| GTK4 | 2px at 16px | Adwaita's symbolic icons |
+| macOS | 1.4pt at 18pt, in proportion at other sizes | SF Symbols' regular weight in the toolbar |
+| Windows | 1px at 20px | Segoe Fluent Icons |
+| VSCode | 1px at 16px | codicons |
+
+### GTK4
+
+`apps/gtk4/src/icon.rs` builds a GSK path per name, size and scale factor. The color is the text color itself. The older icons are drawn at 70%.
+
+### macOS
+
+- **How it draws**: the C ABI hands over the strokes (`amonhen_icon_strokes`). `SharedIcons` in AmonhenKit turns them into `CGPath`s, and `AppIcons` in the app strokes them into template images, snapped for the screen. So the toolbar and sidebar tint them like SF Symbols.
+- **Why not SVG**: `NSImage` reads SVG on current macOS. Whether it does on 14.4, the oldest supported version, has not been checked, so the app doesn't depend on it.
+- **What keeps the system look**: the toolbar's sidebar toggle and search field, which are AppKit's own items, and Finder's folder.
+
+### Windows
+
+- **How it draws**: WinUI's icon elements (`PathIcon`, `FontIcon`) only fill. So the toolbar and its customization palette stroke each shape with XAML's `Path` shape, snapped for the window's scale. Dashes are in units of the thickness, and the text color is the theme's.
+- **windows-reactor had no `Path`.** It was added to the vendored copy, with the `Shape` and `Path` bindings generated by windows-bindgen from the Windows App SDK's winmd.
+- **What keeps the system look**: Files has Explorer's folder from Segoe Fluent Icons.
+
+### VSCode
+
+They are on the branch rows, and on the sidebar's title buttons: Fetch, Pull, Push / Publish, Undo, Select Repository, Refresh, Switch Branch, New Branch and Stash.
+
+- **An icon font**: the shapes are glyphs of `media/amonhen-icons.ttf`, registered as `amonhen-<name>` in `package.json`'s `contributes.icons`, and drawn like codicons.
+  - VSCode draws an extension's SVG icons as images, which can't take the theme's colors. `currentColor` comes out black.
+- **Colors**: the glyphs take the theme's icon color, high contrast and the selected row's color. A state's color is a theme color, such as `charts.green` for a branch checked out in another worktree.
+- **Each glyph** is the 1px stroke turned into an outline, on a 16px em. It is snapped for 100%, which also lands on whole pixels at 200%.
+- **Making them**: `cargo run -p amonhen-icons --example vscode` (`crates/icons/tools/vscode_font.rs`) makes the font and `contributes.icons`. A test fails when they no longer match the shapes.
+- **Each name keeps its character** in `crates/icons/tools/vscode-codepoints.tsv`. A new shape gets the number after the last one, and a name no longer used keeps its row, so adding a shape doesn't move the others.
+- **What was compared**: a light and a dark SVG of each shape, in VSCode's light, dark and high contrast themes. The shapes and their sharpness were the same, and only the font followed the theme.
+- **The main view's tab** keeps the activity bar mark as SVG, since a webview panel takes only images.
+
+### The figures on this page
 
 The figures on this page come from `crates/icons/tools/figures.swift` (on macOS) with the data next to it; the drafts are kept in `crates/icons/tools/alternatives`:
 
@@ -70,9 +115,21 @@ The terminal front end can't stroke shapes, so it shows one character for each s
 
 - Only characters whose Unicode East Asian Width is N or Na, so each takes one cell in every locale. Ambiguous ones such as ● ↑ ★ ▸ take two cells in GNOME Terminal set up for Japanese, while `unicode-width` counts them as one.
 - No character with the Emoji property: Windows Terminal draws some of them as color emoji when its font lacks them (✔ and ⏲ did).
-- Checked in three terminals with their default fonts: GNOME Terminal (Ubuntu Sans Mono, Japanese locale), macOS Terminal (SF Mono) and Windows Terminal (Cascadia Mono). Most of the characters aren't in those fonts and come from a fallback: macOS Terminal shrinks the glyph to the cell, GNOME Terminal lets it spill into the next cell, and Windows Terminal takes it from Segoe UI Symbol. A character that spilled over in any of them was replaced, which rules out most round shapes (circled arrows, gears, circled stars).
-- Characters follow the shared shapes where they can: the line on top for a remote (`⊤`, and `⍡` for a tag that differs there), two-headed diagonal arrows for expanding the details (`⤢`) and the other diagonal for restoring them (`⤡`; no character has arrows pointing in), a frame for zoom to fit (`⬚`), `!` for cannot verify like its circled !.
-- Names with the same meaning share a character (`✗` for failed and CI failed, `⊘` for cancelled and CI cancelled, `⁺` for both new-branch names, `✎` for the worktree to write to and Working Copy, which have the same shape); bad signature also uses `✗`, as it only appears among signatures. Different meanings get different characters: no changes `=`, signed `ʃ` and CI passed `✓`; cannot verify `!` (a circled !) and a file of unknown kind `?` (a sheet with ?).
+- Checked in three terminals with their default fonts. Most of the characters aren't in those fonts, and come from a fallback. A character that spilled over in any of them was replaced, which rules out most round shapes (circled arrows, gears, circled stars).
+  - GNOME Terminal (Ubuntu Sans Mono, Japanese locale) lets the glyph spill into the next cell.
+  - macOS Terminal (SF Mono) shrinks it to the cell.
+  - Windows Terminal (Cascadia Mono) takes it from Segoe UI Symbol.
+- Characters follow the shared shapes where they can:
+  - the line on top for a remote: `⊤`, and `⍡` for a tag that differs there
+  - two-headed diagonal arrows for expanding the details (`⤢`), and the other diagonal for restoring them (`⤡`), as no character has arrows pointing in
+  - a frame for zoom to fit (`⬚`), and `!` for cannot verify, like its circled !
+- Names with the same meaning share a character:
+  - `✗` for failed and CI failed. Bad signature uses it too, as it only appears among signatures
+  - `⊘` for cancelled and CI cancelled, and `⁺` for both new-branch names
+  - `✎` for the worktree to write to and Working Copy, which have the same shape
+- Different meanings get different characters:
+  - no changes `=`, signed `ʃ` and CI passed `✓`
+  - cannot verify `!` (a circled !) and a file of unknown kind `?` (a sheet with ?)
 - CI running `⣾` is a frame of the braille spinner, so the front end can step through ⣾⣽⣻⢿⡿⣟⣯⣷. Refresh `⤸` is drawn small in macOS Terminal; the circled arrows that read better spill over in GNOME Terminal.
 
 | Name | Meaning | Character | Code point |

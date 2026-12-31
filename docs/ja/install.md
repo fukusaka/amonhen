@@ -114,4 +114,6 @@ gh attestation verify <ファイル> --repo fukusaka/amonhen
 - **アプリ**: macOS 14.4 以降、Apple シリコンの Mac。
 - **GTK4 のアプリ**: Linux（x86_64・arm64）で GTK 4.14 以降（Ubuntu 24.04・Debian 13・Fedora 40 以降）。
 - **コマンドと VSCode 拡張**: Apple シリコンの macOS、Linux（x86_64・arm64、ディストリビューションは問いません）、Windows（x86_64・arm64）。拡張には VSCode 1.120 以降が要ります。
-- `git` 2.23 以降が入っている必要があります（Mac でも SSH 先でも）。通常のサポートが続いている Ubuntu・Debian・RHEL と、Xcode の git はどれも満たします（Ubuntu Pro のサポートが続く Ubuntu 18.04 は 2.17）。より新しい git の機能（commit-graph の変更のあったパスの Bloom フィルタなど）は、そこの git にあれば使い、なければ古いやり方で行います。git の操作が失敗したとき、git が 2.23 より古ければ、エラーにそう添えます。
+- `git` 2.23 以降が入っている必要があります。Mac でも SSH 先でも同じです。git の命令が失敗し、git がそれより古ければ、エラーにそう出ます。
+  - Xcode の git と、通常のサポートが続いている Ubuntu・Debian・RHEL の git はすべて満たします。Ubuntu Pro でまだサポートされている Ubuntu 18.04 は 2.17 です。
+  - 新しい git の機能（commit-graph の変更パスの Bloom フィルタなど）は、そこの git にあれば使い、なければ前からのやり方で動きます。
