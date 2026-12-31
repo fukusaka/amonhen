@@ -166,7 +166,10 @@ mod imp {
     use interprocess::os::windows::local_socket::ListenerOptionsExt;
     use interprocess::os::windows::security_descriptor::SecurityDescriptor;
     use std::io::{self, Read, Write};
+    use std::os::windows::io::{AsHandle, AsRawHandle};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
 
     const PIPE_PREFIX: &str = r"\\.\pipe\";
 
@@ -215,7 +218,7 @@ mod imp {
             .map(|n| n.into_owned())
     }
 
-    /// 読む側と書く側で 1 つのストリームを共有する（`&Stream` が読み書きできる）。Unix の `try_clone` と同じく、
+    /// 待つ側の、読む側と書く側。1 つのストリームを共有する（`&Stream` が読み書きできる）。Unix の `try_clone` と同じく、
     /// 片方を手放しても接続は閉じない。
     struct Shared(Arc<Stream>);
 
@@ -243,9 +246,77 @@ mod imp {
         }
     }
 
+    /// つないだ側の、読む側と書く側で共有するもの。
+    struct Client {
+        stream: Stream,
+        /// 書く側を手放した（もう読まない）。
+        left: AtomicBool,
+        /// 読んでいる途中（読み取りを始める前に立て、終えてから下ろす）。
+        reading: AtomicBool,
+    }
+
+    struct ClientReader(Arc<Client>);
+
+    impl Read for ClientReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let client = &*self.0;
+            // `reading` を立ててから `left` を見る（手放す側は逆の順）。どちらかが必ず相手に気づく。
+            client.reading.store(true, Ordering::SeqCst);
+            let result = if client.left.load(Ordering::SeqCst) {
+                Ok(0)
+            } else {
+                (&client.stream).read(buf)
+            };
+            client.reading.store(false, Ordering::SeqCst);
+            // 手放したために取り消された読み取りは、相手が閉じたのと同じに終わらせる。
+            match result {
+                Err(_) if client.left.load(Ordering::SeqCst) => Ok(0),
+                other => other,
+            }
+        }
+    }
+
+    /// つないだ側の、書く側。手放したら、待っている読み取りを取り消して、読む側も手放せるようにする。パイプは片方だけ
+    /// 閉じることができず、読む側のスレッドが次の答えを待っていると、離れたことが daemon に伝わらない。書いたものは、
+    /// 相手が読み終えるまで `interprocess` が待ってから閉じる。
+    struct ClientWriter(Arc<Client>);
+
+    impl Write for ClientWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            (&self.0.stream).write(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            (&self.0.stream).flush()
+        }
+    }
+
+    impl Drop for ClientWriter {
+        fn drop(&mut self) {
+            use windows_sys::Win32::System::IO::CancelIoEx;
+            let client = &*self.0;
+            let Stream::NamedPipe(pipe) = &client.stream;
+            client.left.store(true, Ordering::SeqCst);
+            // 読む側が読み取りを始める直前だと、取り消すものがまだない。読み終えるまで繰り返す。
+            while client.reading.load(Ordering::SeqCst) {
+                // SAFETY: 開いているハンドルの、待っている読み書きを取り消すだけ（書き込みは、この側しかしない）。
+                unsafe { CancelIoEx(pipe.as_handle().as_raw_handle(), std::ptr::null()) };
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
     pub fn connect(endpoint: &str) -> io::Result<Duplex> {
         free(endpoint)?;
-        Ok(duplex(Stream::connect(name(endpoint)?)?))
+        let client = Arc::new(Client {
+            stream: Stream::connect(name(endpoint)?)?,
+            left: AtomicBool::new(false),
+            reading: AtomicBool::new(false),
+        });
+        Ok(Duplex {
+            reader: Box::new(ClientReader(client.clone())),
+            writer: Box::new(ClientWriter(client)),
+        })
     }
 
     pub struct Listener(interprocess::local_socket::Listener);
@@ -364,7 +435,7 @@ mod imp {
     pub fn remove(_endpoint: &str) {}
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
 
@@ -372,6 +443,13 @@ mod tests {
     #[test]
     fn leaving_reaches_the_other_side_while_a_read_waits() {
         let tmp = tempfile::tempdir().unwrap();
+        // Windows のパイプの名前には区切りを使えないので、一時フォルダの名前だけを使う。
+        #[cfg(windows)]
+        let socket = format!(
+            r"\\.\pipe\amonhen-test-{}",
+            tmp.path().file_name().unwrap().display()
+        );
+        #[cfg(unix)]
         let socket = tmp.path().join("s").display().to_string();
         let listener = Listener::bind(&socket).unwrap().unwrap();
         let mut here = connect(&socket).unwrap();
