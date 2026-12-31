@@ -121,6 +121,10 @@ final class BranchStatusPopover: NSViewController {
             rows.append((L("Upstream"), value(state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
                                               color: item.gone ? .systemOrange : .labelColor)))
         }
+        // 見出しが取り込み済み・gone・上流との差でも、ほかの worktree にあることは残す。
+        if let w = facts.otherWorktree {
+            rows.append((L("Worktree"), value(w.name)))
+        }
         if let parent = facts.branch?.parent, parent != mergedInto {
             rows.append((L("Built on"), value(parent)))
         }

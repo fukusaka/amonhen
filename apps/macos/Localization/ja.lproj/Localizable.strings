@@ -2657,3 +2657,4 @@
 "Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match." = "git が上流にするブランチ（branch.autoSetupMerge）。simple は、名前が同じときだけリモートのブランチを上流にします。";
 "inherit needs git 2.35 or later; this git is %@." = "inherit には git 2.35 以降が必要です（この git は %@）。";
 "simple needs git 2.37 or later; this git is %@." = "simple には git 2.37 以降が必要です（この git は %@）。";
+"Worktree" = "worktree";
