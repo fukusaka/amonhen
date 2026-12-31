@@ -260,7 +260,10 @@ impl Daemons {
         };
         let name = format!("{os}-{arch}");
         let exe = if os == "windows" { ".exe" } else { "" };
-        let mut candidates = vec![self.dir.join(format!("amonhen-{name}{exe}"))];
+        // そのままのものと、圧縮したもの（`.app` の Resources/engines）。
+        let plain = format!("amonhen-{name}{exe}");
+        let compressed = format!("{plain}{}", crate::engines::COMPRESSED);
+        let mut candidates = vec![self.dir.join(plain), self.dir.join(compressed)];
         if let Some((local_name, path)) = &self.local
             && *local_name == name
         {
@@ -268,7 +271,7 @@ impl Daemons {
         }
         let mut other_build = None;
         for path in candidates.into_iter().filter(|p| p.is_file()) {
-            let data = std::fs::read(&path)
+            let data = crate::engines::read(&path)
                 .map_err(|e| tr!("Can’t read {path}: {e}", path = path.display(), e = e))?;
             if crate::engines::has_build_mark(&data) {
                 return Ok((path, data));
@@ -1368,10 +1371,11 @@ fn prepare(
             )
             .into());
         } else if shell.is_some() {
+            let file = UploadFile::new(&local, &data, hash)?;
             push_windows(
                 ssh,
                 target,
-                &local,
+                &file.path,
                 &windows_host::engine_dir(&dir, hash),
                 &digest,
             )?;
@@ -1406,6 +1410,43 @@ fn prepare(
         }
     };
     Ok(engine)
+}
+
+/// scp で送るエンジンのファイル。scp はファイルを送るので、圧縮して置いたもの（`engines::COMPRESSED`）は、展開した
+/// 中身 `data` を一時的なファイルに書く（なくなるときに消す）。そのままのものは、そのファイルを送る。
+struct UploadFile {
+    path: PathBuf,
+    temporary: bool,
+}
+
+impl UploadFile {
+    fn new(local: &std::path::Path, data: &[u8], hash: &str) -> Result<Self> {
+        if !local
+            .to_string_lossy()
+            .ends_with(crate::engines::COMPRESSED)
+        {
+            return Ok(Self {
+                path: local.to_path_buf(),
+                temporary: false,
+            });
+        }
+        let path =
+            std::env::temp_dir().join(format!("amonhen-engine-{hash}-{}.exe", std::process::id()));
+        std::fs::write(&path, data)
+            .map_err(|e| tr!("Can’t write {path}: {e}", path = path.display(), e = e))?;
+        Ok(Self {
+            path,
+            temporary: true,
+        })
+    }
+}
+
+impl Drop for UploadFile {
+    fn drop(&mut self) {
+        if self.temporary {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 /// Windows の SSH 先の `dir` に、手元の `local` を送る。scp で一時的な名前で送ってから置き換え、中身のハッシュ
@@ -1907,6 +1948,30 @@ mod tests {
             daemons.for_platform("windows AMD64").unwrap().0,
             dir.join("amonhen-windows-x86_64.exe")
         );
+        // 圧縮して置いたもの（`.app` の Resources/engines）は、展開した中身を送る。
+        let mut engine = b"\x7fELF".to_vec();
+        engine.extend_from_slice(this);
+        std::fs::write(
+            dir.join("amonhen-linux-aarch64.gz"),
+            crate::engines::tests::gzip(&engine),
+        )
+        .unwrap();
+        let (path, data) = daemons.for_platform("Linux aarch64").unwrap();
+        assert_eq!(path, dir.join("amonhen-linux-aarch64.gz"));
+        assert_eq!(data, engine);
+        // Windows の SSH 先へは scp で送るので、圧縮したものは展開して一時的なファイルに書き、済んだら消す。
+        let packed = dir.join("amonhen-windows-aarch64.exe.gz");
+        let file = UploadFile::new(&packed, &engine, "0123456789abcdef").unwrap();
+        assert_ne!(file.path, packed);
+        assert_eq!(std::fs::read(&file.path).unwrap(), engine);
+        let written = file.path.clone();
+        drop(file);
+        assert!(!written.exists());
+        let plain = dir.join("amonhen-windows-x86_64.exe");
+        let file = UploadFile::new(&plain, &engine, "0123456789abcdef").unwrap();
+        assert_eq!(file.path, plain);
+        drop(file);
+        assert!(plain.exists(), "the bundled engine itself is kept");
         std::fs::write(dir.join("amonhen-linux-x86_64"), b"amonhen-build=0;").unwrap();
         let err = daemons
             .for_platform("Linux x86_64")

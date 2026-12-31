@@ -47,9 +47,51 @@ pub fn checkout_root(path: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// 圧縮して置いたエンジンの接尾辞（gzip）。`.app` は SSH 先へ送るほかの OS と CPU のエンジンをこの形で持つ
+/// （そのままなら 1 つ 40M ほど、gzip で 9M ほど）。
+pub const COMPRESSED: &str = ".gz";
+
+/// 置き場所のエンジンの中身。名前が `COMPRESSED` で終われば展開する。
+pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    let data = std::fs::read(path)?;
+    if path.to_string_lossy().ends_with(COMPRESSED) {
+        gunzip(&data)
+    } else {
+        Ok(data)
+    }
+}
+
+/// gzip を展開する（gix と同じ zlib-rs）。
+pub fn gunzip(data: &[u8]) -> std::io::Result<Vec<u8>> {
+    use zlib_rs::{Inflate, InflateFlush, Status};
+    let invalid = |e: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_owned());
+    // gzip の見出しを読む（窓の大きさ 15 ＋ 16）。
+    let mut inflate = Inflate::new(true, 16 + 15);
+    let mut out = Vec::with_capacity(data.len() * 5);
+    let mut chunk = vec![0; 1 << 20];
+    loop {
+        let (before_in, before_out) = (inflate.total_in(), inflate.total_out());
+        let status = inflate
+            .decompress(
+                &data[before_in as usize..],
+                &mut chunk,
+                InflateFlush::NoFlush,
+            )
+            .map_err(|e| invalid(e.as_str()))?;
+        out.extend_from_slice(&chunk[..(inflate.total_out() - before_out) as usize]);
+        match status {
+            Status::StreamEnd => return Ok(out),
+            _ if inflate.total_in() == before_in && inflate.total_out() == before_out => {
+                return Err(invalid("truncated gzip"));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// `path` のエンジンがこのビルドのものか（中に `BUILD_MARK` があるか）。
 pub fn is_this_build(path: &Path) -> bool {
-    std::fs::read(path).is_ok_and(|data| has_build_mark(&data))
+    read(path).is_ok_and(|data| has_build_mark(&data))
 }
 
 /// `data`（エンジンの中身）に、このビルドの印があるか。
@@ -80,7 +122,7 @@ pub fn version_key(version: &str) -> (Vec<u64>, u8, u64) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -115,6 +157,35 @@ mod tests {
             Some(main.to_path_buf()),
             "apps/gtk4 has a Cargo.lock but no crates"
         );
+    }
+
+    /// テスト用に gzip で圧縮する（`gzip -9` と同じ形）。
+    pub(crate) fn gzip(data: &[u8]) -> Vec<u8> {
+        let config = zlib_rs::DeflateConfig {
+            level: 9,
+            window_bits: 16 + 15,
+            ..Default::default()
+        };
+        let mut out = vec![0; zlib_rs::compress_bound(data.len()) + 32];
+        let (written, _) = zlib_rs::compress_slice(&mut out, data, config);
+        written.to_vec()
+    }
+
+    #[test]
+    fn reads_a_compressed_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        // 展開の途中で出口の大きさ（1M）を超えるものも。
+        let data: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        let plain = dir.path().join("amonhen-linux-x86_64");
+        let compressed = dir.path().join(format!("amonhen-linux-x86_64{COMPRESSED}"));
+        std::fs::write(&plain, &data).unwrap();
+        std::fs::write(&compressed, gzip(&data)).unwrap();
+        assert_eq!(read(&plain).unwrap(), data);
+        assert_eq!(read(&compressed).unwrap(), data);
+        // 途中で切れたもの・gzip でないものは読めない。
+        let gz = gzip(&data);
+        assert!(gunzip(&gz[..gz.len() / 2]).is_err());
+        assert!(gunzip(b"not gzip").is_err());
     }
 
     #[test]
