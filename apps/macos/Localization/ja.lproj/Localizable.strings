@@ -2653,3 +2653,7 @@
 "%@ %@" = "%@%@";
 "When reading or writing files" = "ファイルを読み書きするとき";
 "All of this branch’s commits are reachable from %1$@ (found in the local history), but not yet from %2$@. It is listed under %1$@." = "このブランチのコミットはすべて %1$@ から辿れます（手元の履歴で分かったもの）。%2$@ からはまだ辿れません。%1$@ の下に出しています。";
+"Upstream of a branch made from another branch" = "別のブランチから作ったブランチの上流";
+"Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match." = "git が上流にするブランチ（branch.autoSetupMerge）。simple は、名前が同じときだけリモートのブランチを上流にします。";
+"inherit needs git 2.35 or later; this git is %@." = "inherit には git 2.35 以降が必要です（この git は %@）。";
+"simple needs git 2.37 or later; this git is %@." = "simple には git 2.37 以降が必要です（この git は %@）。";
