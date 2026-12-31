@@ -411,6 +411,8 @@ The shared daemon is started from what `amonhen engine` prints: `current` when i
 - The host's setting can also name the engine, or allow only the one on the `PATH` or one that was sent.
 - What is sent is always this build: the bundled engine for the host's OS and CPU, or the running one when the host is of the same kind. Its contents are checked there with `sha1sum` or `shasum`.
 - The `.app` keeps the engines for other OSes and CPUs gzipped (`amonhen-<os>-<cpu>.gz`, about 9 MB each instead of 40 MB) and expands one only to send it. gzip is read with zlib-rs, which gix already uses. The macOS engine isn't kept there, since `Helpers/amonhen` is sent to macOS hosts.
+- The GTK4 packages do the same with the Linux engine for the other CPU. The one for the machine's own CPU stays as it is, since it is installed and runs the shared daemon.
+- The GTK4 packages build `amonhen-gtk` without its debug info (`CARGO_PROFILE_RELEASE_STRIP=debuginfo`). That debug info was about 130 MB of the 194 MB binary. The symbol table stays, so panic backtraces still name the functions, but without files and lines. Local release builds keep `line-tables-only` for profiling.
 - Other versions are left alone, so two versions of Amon Hen can use the same host. Each use refreshes a `used` mark, and only engines unused for 30 days are removed.
 - `amonhen daemon status` and Activity show which engine is in use and how it got there.
 

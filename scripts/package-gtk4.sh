@@ -5,7 +5,7 @@
 # .desktop、icons/（hicolor の大きさごとのアイコン）、install.sh）。<版> がなければ snapshot の版
 # （scripts/version.sh）で、About に出す。
 # engines/ には dist/engine の Linux のエンジン（scripts/build-engine.sh が作る）を入れ、SSH 先に送るのに使う
-# （なければ入れない。そのときは SSH 先に amonhen が要る）。手元の CPU のものは、アプリが起動するたびに
+# （なければ入れない。そのときは SSH 先に amonhen が要る）。ほかの CPU のものは gzip で圧縮して入れる。手元の CPU のものは、アプリが起動するたびに
 # `amonhen install` で置き場所（~/.local/share/amonhen）に置き、`amonhen engine` の選んだものを共有の daemon に
 # する（macOS 版の Contents/Helpers のエンジンと同じ）。
 # GTK は同梱せず、そのマシンの GTK 4.14 以降を使う（Ubuntu 24.04 以降・Debian 13 以降など）。
@@ -20,7 +20,9 @@ AMONHEN_VERSION=${version:-$(scripts/version.sh snapshot)}
 export AMONHEN_VERSION
 arch=$(uname -m | sed 's/arm64/aarch64/')
 name="amonhen-gtk-linux-$arch"
-cargo build --release --manifest-path apps/gtk4/Cargo.toml
+# 配るものからはデバッグ情報（DWARF）を外す。194MB のうち 130MB ほどがそれで、外すと 64MB ほどになる。関数名の表は
+# 残すので、パニックのバックトレースに関数名は出る（ファイルと行は出ない）。手元のビルドは line-tables-only のまま。
+CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --release --manifest-path apps/gtk4/Cargo.toml
 out="dist/$name"
 rm -rf "$out"
 mkdir -p "$out"
@@ -30,11 +32,18 @@ cp -R apps/gtk4/data/icons "$out/icons"
 cp apps/gtk4/data/install.sh "$out/"
 chmod +x "$out/install.sh"
 cp LICENSE-MIT LICENSE-APACHE NOTICE "$out/"
+# 手元の CPU のものはそのまま（共有の daemon・`amonhen install` が使う）。ほかの CPU のものは SSH 先に送るときに
+# しか要らないので、gzip で圧縮して置く（40M ほどが 9M ほどに。送るときに展開する。amonhen_remote::engines::read）。
 for engine in dist/engine/amonhen-linux-*; do
     [ -f "$engine" ] || continue
     mkdir -p "$out/engines"
-    cp "$engine" "$out/engines/"
-    chmod 755 "$out/engines/$(basename "$engine")"
+    file=$(basename "$engine")
+    if [ "$file" = "amonhen-linux-$arch" ]; then
+        cp "$engine" "$out/engines/"
+        chmod 755 "$out/engines/$file"
+    else
+        gzip -9 -n -c "$engine" > "$out/engines/$file.gz"
+    fi
 done
 base="dist/amonhen-gtk-$AMONHEN_VERSION-linux-$arch"
 tar -C dist -czf "$base.tar.gz" "$name"
