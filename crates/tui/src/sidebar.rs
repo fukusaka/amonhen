@@ -290,11 +290,14 @@ impl Sidebar {
         inactive.sort_by_key(|n| (std::cmp::Reverse(time(n)), n.clone()));
         archive.sort();
         // 行に印（★ ↳）と字下げを付けて、積んだブランチを下に続ける。
-        // 既定のブランチに取り込み済みのもの（今のブランチと既定のブランチのほか。アプリの印）。
+        // 既定のブランチか、ほかのブランチ（積んだ土台）に取り込み済みのもの（今のブランチと既定のブランチの
+        // ほか。アプリの印）。
         let merged: Vec<&str> = facts
             .iter()
             .filter(|(n, f)| {
-                f["merged"] == true && Some(**n) != head && Some(**n) != base.as_deref()
+                (f["merged"] == true || f["mergedInto"].is_string())
+                    && Some(**n) != head
+                    && Some(**n) != base.as_deref()
             })
             .map(|(n, _)| *n)
             .collect();

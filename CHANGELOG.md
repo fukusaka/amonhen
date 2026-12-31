@@ -33,6 +33,8 @@ becomes the GitHub Release notes.
 - iOS: Images in a Markdown preview shrink to the column, also in tables, and `width="50%"` works.
 - GTK4: Going back from All Files to Changes in Working Copy selects only the file that was open, not also the one
   selected before.
+- A branch merged into another branch stays under it in the sidebar, with the merged mark, even when that branch isn't
+  pushed.
 
 ### [0.5.0] - 2026-12-30
 
@@ -1888,6 +1890,8 @@ First release.
 
 #### Fixed
 
+- A branch merged into another branch stays under it in the sidebar, marked as merged, even when that branch isn't
+  pushed.
 - All Files in Working Copy has the Unstaged, Staged and All switch, so a file whose changes can't be shown in one diff
   is no longer a dead end.
 - A submodule's menu says Update with Options… instead of a second Update, and the group's says Update Submodules with

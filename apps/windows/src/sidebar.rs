@@ -268,6 +268,8 @@ pub struct Branch {
     pub time: Option<i64>,
     /// その上に積んであるブランチ（土台）。
     pub parent: Option<String>,
+    /// 既定のブランチではなく、ほかのブランチに取り込み済み（`parent` もそのブランチ）。
+    pub merged_into: Option<String>,
     pub archived: bool,
     /// お気に入りの順位（小さいほど上）。
     pub pinned: Option<i64>,
@@ -306,6 +308,7 @@ impl BranchGroups {
                     Branch {
                         time: b["time"].as_i64(),
                         parent: b["parent"].as_str().map(str::to_owned),
+                        merged_into: b["mergedInto"].as_str().map(str::to_owned),
                         archived: b["archived"].as_bool().unwrap_or(false),
                         pinned: b["pinned"].as_i64(),
                         merged: b["merged"].as_bool().unwrap_or(false),
@@ -981,6 +984,9 @@ fn branch_rows(
                 );
             } else if b.merged && !b.at_base {
                 m.insert(name.clone(), tr!("Merged into {base}", base = base_label));
+            } else if let Some(into) = &b.merged_into {
+                // ほかのブランチ（積んだ土台）に取り込み済み（その土台の下に出る）。
+                m.insert(name.clone(), tr!("Merged into {base}", base = into));
             }
         }
     });

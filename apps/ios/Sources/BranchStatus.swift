@@ -41,6 +41,8 @@ struct BranchStatusView: View {
 
     private var merged: Bool { (facts.branch?.merged == true && facts.branch?.atBase != true) || facts.branch?.pullRequest != nil }
     private var base: String { facts.base ?? "main" }
+    /// 既定のブランチではなく、ほかのブランチに取り込み済み。
+    private var mergedInto: String? { merged ? nil : facts.branch?.mergedInto }
 
     /// 見出し: いちばん大事な状態（記号・色・題・説明）。
     private var heading: (symbol: String, color: Color, title: String, explanation: String) {
@@ -57,6 +59,10 @@ struct BranchStatusView: View {
         if merged {
             return ("arrow.triangle.merge", .green, L("Merged into %@", "\(base)"),
                     L("All of this branch’s commits are reachable from %@ (found in the local history, not from GitHub). A branch merged by squash or rebase on GitHub does not count, because its commits were rewritten.", "\(base)"))
+        }
+        if let into = mergedInto {
+            return ("arrow.triangle.merge", .green, L("Merged into %@", "\(into)"),
+                    L("All of this branch’s commits are reachable from %1$@ (found in the local history), but not yet from %2$@. It is listed under %1$@.", "\(into)", "\(base)"))
         }
         if item.gone {
             return ("icloud.slash", .orange, L("Upstream is gone"),
@@ -95,8 +101,8 @@ struct BranchStatusView: View {
             rows.append((L("Upstream"), state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
                          item.gone ? .orange : .primary))
         }
-        if let parent = facts.branch?.parent { rows.append((L("Built on"), parent, .primary)) }
-        if merged { rows.append((L("Merged into"), base, .green)) }
+        if let parent = facts.branch?.parent, parent != mergedInto { rows.append((L("Built on"), parent, .primary)) }
+        if merged || mergedInto != nil { rows.append((L("Merged into"), mergedInto ?? base, .green)) }
         if let pr = facts.pullRequest {
             rows.append((L("Pull Request"), "#\(pr.number) \(pr.title)" + (pr.isDraft ? " (draft)" : ""), .primary))
         }

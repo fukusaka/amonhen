@@ -47,8 +47,13 @@ final class BranchStatusPopover: NSViewController {
         let pullRequest = facts.branch?.pullRequest
         let merged = (facts.branch?.merged == true && facts.branch?.atBase != true) || pullRequest != nil
         let base = facts.base ?? "main"
+        // 既定のブランチではなく、ほかのブランチに取り込み済み。
+        let mergedInto = merged ? nil : facts.branch?.mergedInto
         // 見出し: いちばん大事な状態。
         let (symbol, color, title, explanation): (String, NSColor, String, String) = switch (merged, item.gone) {
+        case (false, _) where mergedInto != nil:
+            ("arrow.triangle.merge", .systemGreen, L("Merged into %@", mergedInto ?? ""),
+             L("All of this branch’s commits are reachable from %1$@ (found in the local history), but not yet from %2$@. It is listed under %1$@.", mergedInto ?? "", base))
         case (true, _) where pullRequest != nil:
             ("arrow.triangle.merge", .systemGreen, L("Merged by pull request #%ld", pullRequest ?? 0),
              L("Pull request #%1$ld was merged into %2$@ by squash or rebase with this branch’s tip as its head (read from GitHub). Its commits were rewritten on the way, so they aren’t in the local history, but their changes are. It is safe to delete.", pullRequest ?? 0, base))
@@ -116,11 +121,11 @@ final class BranchStatusPopover: NSViewController {
             rows.append((L("Upstream"), value(state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
                                               color: item.gone ? .systemOrange : .labelColor)))
         }
-        if let parent = facts.branch?.parent {
+        if let parent = facts.branch?.parent, parent != mergedInto {
             rows.append((L("Built on"), value(parent)))
         }
-        if merged {
-            rows.append((L("Merged into"), value(base, color: .systemGreen)))
+        if merged || mergedInto != nil {
+            rows.append((L("Merged into"), value(mergedInto ?? base, color: .systemGreen)))
         }
         // 既定のブランチに取り込んだらコンフリクトするか。取り込み済み・既定のブランチそのものなら調べない。
         var forecastField: NSTextField?

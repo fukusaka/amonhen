@@ -859,6 +859,8 @@ interface BranchFlags {
   merged: boolean;
   /** プルリクエストで取り込んだ（squash・rebase）。`merged` も立つ */
   pullRequest?: number;
+  /** 既定のブランチではなく、このブランチに取り込み済み（その下に出る）。`merged` も立つ */
+  mergedInto?: string;
   archived: boolean;
 }
 
@@ -867,9 +869,12 @@ function branchFlags(info: BranchGroupsInfo, name: string): BranchFlags | undefi
   if (!f) return undefined;
   // 既定のブランチと、その先端と同じだけのブランチは、取り込み済みと言わない
   const pullRequest = name !== info.base ? (f.pullRequest ?? undefined) : undefined;
+  const intoBase = (f.merged && !f.atBase && name !== info.base) || pullRequest !== undefined;
+  const mergedInto = !intoBase && name !== info.base ? (f.mergedInto ?? undefined) : undefined;
   return {
-    merged: (f.merged && !f.atBase && name !== info.base) || pullRequest !== undefined,
+    merged: intoBase || mergedInto !== undefined,
     ...(pullRequest !== undefined ? { pullRequest } : {}),
+    ...(mergedInto !== undefined ? { mergedInto } : {}),
     archived: f.archived,
   };
 }
@@ -906,7 +911,15 @@ function branchItem(node: Extract<Node, { kind: 'branch' }>, other?: Worktree, f
   if (ref.upstream) lines.push(`upstream: ${ref.upstream.replace(/^refs\/remotes\//, '')}`);
   lines.push(`${ref.oid.slice(0, 8)}  ${ref.subject}`);
   if (other) lines.push(`Checked out in the worktree “${worktreeName(other)}” (${other.path})`);
-  if (merged) lines.push(flags!.pullRequest !== undefined ? `Merged by pull request #${flags!.pullRequest}` : 'Merged into the default branch');
+  if (merged) {
+    lines.push(
+      flags!.pullRequest !== undefined
+        ? `Merged by pull request #${flags!.pullRequest}`
+        : flags!.mergedInto !== undefined
+          ? `Merged into ${flags!.mergedInto}`
+          : 'Merged into the default branch',
+    );
+  }
   item.tooltip = lines.join('\n');
   // `;elsewhere` はほかの worktree が checkout している（Checkout・Fast-Forward・Delete の代わりに Open Worktree）
   item.contextValue = node.remote

@@ -16771,6 +16771,22 @@ impl Root {
                 ),
             );
         }
+        // 既定のブランチではなく、ほかのブランチに取り込み済み。
+        if let Some(into) = fact
+            .and_then(|f| f.merged_into.as_deref())
+            .filter(|_| !merged)
+        {
+            return state(
+                "⇲",
+                Some(green),
+                tr!("Merged into {base}", base = into),
+                tr!(
+                    "All of this branch’s commits are reachable from {branch} (found in the local history), but not yet from {base}. It is listed under {branch}.",
+                    branch = into,
+                    base = &base
+                ),
+            );
+        }
         match (merged, item.gone) {
             (true, true) => {
                 return state(
@@ -17126,11 +17142,19 @@ impl Root {
             };
             rows.push((tr!("Upstream"), text, item.gone.then_some(orange), 1.0));
         }
-        if let Some(parent) = fact.and_then(|f| f.parent.clone()) {
+        let merged_into = fact.and_then(|f| f.merged_into.clone()).filter(|_| !merged);
+        if let Some(parent) = fact.and_then(|f| f.parent.clone())
+            && merged_into.as_ref() != Some(&parent)
+        {
             rows.push((tr!("Built on"), parent, None, 1.0));
         }
-        if merged {
-            rows.push((tr!("Merged into"), base.clone(), Some(green), 1.0));
+        if merged || merged_into.is_some() {
+            rows.push((
+                tr!("Merged into"),
+                merged_into.unwrap_or_else(|| base.clone()),
+                Some(green),
+                1.0,
+            ));
         }
         if let Some(forecast) = forecast {
             let (text, color, opacity) = match forecast {
