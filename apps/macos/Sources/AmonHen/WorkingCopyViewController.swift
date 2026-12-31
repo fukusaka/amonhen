@@ -109,6 +109,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     private enum DiffSide: Int { case unstaged, staged, all }
     /// 確かめる用（`--snapshot`）に `-AMHWorkingCopySide 1` で最初の側を決められる（0 Unstaged・1 Staged・2 All）。
     private var diffSide = DiffSide(rawValue: UserDefaults.standard.integer(forKey: "AMHWorkingCopySide")) ?? .unstaged
+    /// すべてのファイルで、変えたファイルの差分で見る側。変更の一覧の側（`diffSide`）とは別に持ち、初めは All。
+    private var treeSide = DiffSide.all
     private let linesButton = NSButton(title: "Stage Lines", target: nil, action: nil)
     private let discardButton = NSButton(title: "Discard Lines", target: nil, action: nil)
     var actions: Actions?
@@ -936,9 +938,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         if showsSections { loadSplitStats() }
     }
 
-    /// `item` の差分で見せる側が Staged か（見る側は Working Copy で 1 つ）。
+    /// `item` の差分で見せる側が Staged か（見る側はどのファイルでも同じ）。
     private func side(for item: StatusItem) -> Bool {
-        diffSide == .staged
+        effectiveSide == .staged
     }
 
     /// 隙間の開き方を覚えるキー（見る側ごとに隙間が違う）。
@@ -946,8 +948,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         "\(effectiveSide.rawValue)\u{0}\(path)"
     }
 
-    /// 今の差分の側（すべてのファイルでは、ファイル全体を All で見せる）。
-    private var effectiveSide: DiffSide { showsAllFiles ? .all : diffSide }
+    /// 今の差分の側（変更の一覧と、すべてのファイルとで別）。
+    private var effectiveSide: DiffSide { showsAllFiles ? treeSide : diffSide }
 
     /// sparse checkout なら、一覧の上にそう出す（取り出していないフォルダのファイルは変更に出ない）。
     func setSparse(_ sparse: RepositoryForm.Sparse?) {
@@ -1210,8 +1212,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
             }
             reloadTreeFiles()
             // 差分に出していたファイルを、すべてのファイルの木でも選ぶ（ファイル全体の差分にする）。
-            if let path = selectedKey?.path { openTreeFile(path) }
+            if let path = selectedKey?.path { openTreeFile(path) } else { sideControl.isHidden = true }
         } else {
+            sideControl.selectedSegment = diffSide.rawValue
             rebuildList()
         }
         view.window?.makeFirstResponder(all ? treeFiles.outline : files)
@@ -1248,6 +1251,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         selectedKey = nil
         current = nil
         sideControl.isHidden = true
+        diffView.splitStageTitle = nil
         preview.configure(FilePreview.kind(path), changed: false)
         isConflict = false
         unembed()
@@ -1502,8 +1506,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         // 見る側（Unstaged・Staged・All）はファイルを替えても同じ。
         let side = effectiveSide
         preview.configure(entry.isConflict ? nil : FilePreview.kind(entry.item.path), changed: true)
-        sideControl.isHidden = entry.isConflict || showsAllFiles
-        sideControl.selectedSegment = diffSide.rawValue
+        sideControl.isHidden = entry.isConflict
+        sideControl.selectedSegment = side.rawValue
         selectedKey = (entry.item.path, side == .staged)
         if entry.isConflict {
             let path = entry.item.path
@@ -1890,9 +1894,14 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     }
 
     @objc private func sideChanged() {
+        if showsAllFiles {
+            treeSide = DiffSide(rawValue: sideControl.selectedSegment) ?? .all
+            if let path = selectedKey?.path { openTreeFile(path) }
+            return
+        }
         diffSide = DiffSide(rawValue: sideControl.selectedSegment) ?? .unstaged
         // いくつか選んで並べていれば、並べたまま見る側を替える（並べた差分では selectedKey がない）。
-        if multi != nil, !showsAllFiles {
+        if multi != nil {
             let chosen = chosenEntries()
             if chosen.count >= 2 { return showMulti(chosen) }
         }
@@ -2112,7 +2121,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         if current.isCombined {
             setStaged(rows: rows, staged: !rows.allSatisfy { current.isStaged(row: $0) })
         } else {
-            run(unstaging: diffSide == .staged) { try current.stage(rows: rows) }
+            run(unstaging: effectiveSide == .staged) { try current.stage(rows: rows) }
         }
     }
 
@@ -2125,7 +2134,7 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
         }
         guard let current, !current.isCombined, !rows.isEmpty else { return }
         guard whitespacePopUp.whitespace == .exact else { return NSSound.beep() }
-        run(unstaging: diffSide == .staged) { try current.stage(rows: rows) }
+        run(unstaging: effectiveSide == .staged) { try current.stage(rows: rows) }
     }
 
     /// 1 本の差分の `rows` 行目の変更を、次のコミットに含める・外す。
