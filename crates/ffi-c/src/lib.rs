@@ -3826,6 +3826,48 @@ pub unsafe extern "C" fn amonhen_set_language(language: *const c_char) {
     }
 }
 
+/// この FE は、リポジトリ自身の設定やフックのプログラムを動かす前に利用者に確かめる（確認の画面がある）。リポジトリを
+/// 開く前に 1 回呼ぶ。許可されるまで、見るだけの git はそれらを止めて動き、ほかは断られる（`errorKind` が
+/// `programsHeld`）。
+#[unsafe(no_mangle)]
+pub extern "C" fn amonhen_set_asks_programs(asks: bool) {
+    amonhen_model::repo_programs::set_asks(asks);
+}
+
+/// `message`（エラーの文）が、リポジトリのプログラムを許可していないために断ったことを表すか（どの言語の文でも）。
+///
+/// # Safety
+/// `message` は NUL 終端の UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_is_programs_held(message: *const c_char) -> bool {
+    str_arg(message).is_ok_and(amonhen_model::ProgramsHeld::is)
+}
+
+/// FE が手元の作業ツリー `workdir` で自分で起動する、中で git を使うプログラム（gh・AI の CLI）に足す環境変数
+/// （JSON のオブジェクト。止めるものがなければ `{}`）。`amonhen_string_free` で解放する。止められないときは NULL で、
+/// 起動しないこと。
+///
+/// # Safety
+/// `workdir` は NUL 終端の UTF-8 であること。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amonhen_held_environment(workdir: *const c_char) -> *mut c_char {
+    let json = str_arg(workdir)
+        .map_err(amonhen_model::Error::from)
+        .and_then(|dir| {
+            let env = amonhen_backend_cli::held_environment(std::path::Path::new(dir))?;
+            let object: serde_json::Map<_, _> =
+                env.into_iter().map(|(k, v)| (k, v.into())).collect();
+            amonhen_model::Result::Ok(serde_json::Value::Object(object).to_string())
+        });
+    match json {
+        Ok(json) => CString::new(json).map_or(std::ptr::null_mut(), CString::into_raw),
+        Err(e) => {
+            set_error(e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 /// SSH 先へ送るエンジン（`amonhen-<os>-<arch>`）の置き場所（`.app` なら `Contents/Resources/engines`、開発中は
 /// このビルドのチェックアウトの `dist/engine`。`amonhen_remote::engines::bundled_dir`）。`amonhen_string_free` で解放する。
 #[unsafe(no_mangle)]

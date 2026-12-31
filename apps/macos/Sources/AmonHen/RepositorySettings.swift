@@ -51,6 +51,8 @@ final class RepositorySettingsModel {
     var ownScope: String { level == .repository ? "local" : "global" }
     private(set) var hooksPath: String?
     private(set) var hooks: [HookEntry] = []
+    /// リポジトリ自身の設定とフックが動かすプログラムと、許可したか（読めなければ nil）。
+    private(set) var programs: RepositoryPrograms?
     private(set) var lfs = false
     private(set) var lfsPatterns: [String] = []
     /// LFS にあるファイルの数（git-lfs がなければ nil）。
@@ -120,10 +122,10 @@ final class RepositorySettingsModel {
             guard let json = try? Repository.json(command) else { return finish() }
             Task {
                 do {
-                    try await Task.detached(priority: .userInitiated) { try repository.run(json: json) }.value
+                    try await ProgramsConsent.allowing(repository, op: "", in: nil) { try repository.run(json: json) }
                     error = nil
                 } catch {
-                    self.error = "\(error)"
+                    if !AmonhenError.isProgramsHeld(error) { self.error = "\(error)" }
                 }
                 finish()
             }
@@ -198,6 +200,7 @@ final class RepositorySettingsModel {
             struct Groups: Decodable { struct Branch: Decodable { let name: String }; let base: String?; let branches: [Branch] }
             do {
                 let global = level == .allRepositories
+                let programs = global ? nil : try? await Task.detached(priority: .userInitiated) { try repository.programs() }.value
                 let (e, k, r, i, x, h, v, g, t, f) = try await Task.detached(priority: .userInitiated) {
                     (
                         try repository.info(["op": "configList"], as: Entries.self),
@@ -223,6 +226,7 @@ final class RepositorySettingsModel {
                 detectedBase = g?.base
                 hooksPath = h.hooksPath
                 hooks = h.hooks
+                self.programs = programs
                 lfs = h.lfs
                 lfsPatterns = h.lfsPatterns
                 lfsFiles = h.lfsFiles
@@ -395,12 +399,12 @@ final class RepositorySettingsModel {
             do {
                 for command in commands {
                     let json = try Repository.json(command)
-                    try await Task.detached(priority: .userInitiated) { try repository.run(json: json) }.value
+                    try await ProgramsConsent.allowing(repository, op: "", in: nil) { try repository.run(json: json) }
                 }
                 error = nil
                 ok = true
             } catch {
-                self.error = "\(error)"
+                if !AmonhenError.isProgramsHeld(error) { self.error = "\(error)" }
             }
             load()
             onRepositoryChange?()
@@ -413,6 +417,15 @@ final class RepositorySettingsModel {
         }
     }
 
+    /// リポジトリのプログラムを動かしてよいかを決める（この機械での選択。リポジトリには書かない）。
+    func allowPrograms(_ allow: Bool) {
+        let repository = self.repository
+        Task {
+            await ProgramsConsent.allow(allow, repository, in: nil)
+            load()
+        }
+    }
+
     /// フックの実行の許可を付ける・外す。
     func setHookEnabled(_ name: String, _ enabled: Bool) {
         run(["op": "setHookEnabled", "name": name, "enabled": enabled])
@@ -421,10 +434,7 @@ final class RepositorySettingsModel {
     /// フックの中身（なければ nil）。
     func hookText(_ name: String) async -> String? {
         let repository = self.repository
-        nonisolated struct Hook: Decodable, Sendable { let text: String? }
-        return try? await Task.detached(priority: .userInitiated) {
-            try repository.info(["op": "hook", "name": name], as: Hook.self)
-        }.value.text
+        return await Task.detached(priority: .userInitiated) { repository.hookText(name) }.value
     }
 
     /// フックの雛形を置く。できたら `then`。
@@ -463,6 +473,29 @@ struct HookEntry: Decodable, Hashable, Identifiable {
     let name: String
     let enabled: Bool
     var id: String { name }
+
+    /// フックが動くとき（git の説明の要約）。
+    static func when(_ hook: String) -> String {
+        switch hook {
+        case "pre-commit": L("Before a commit")
+        case "pre-merge-commit": L("Before a merge commit")
+        case "prepare-commit-msg": L("Before the message is edited")
+        case "commit-msg": L("On the commit message")
+        case "post-commit": L("After a commit")
+        case "pre-rebase": L("Before a rebase")
+        case "post-checkout": L("After a checkout")
+        case "post-merge": L("After a merge")
+        case "pre-push": L("Before a push")
+        case "pre-auto-gc": L("Before an automatic gc")
+        case "post-rewrite": L("After commits are rewritten")
+        case "applypatch-msg", "pre-applypatch", "post-applypatch": L("Around git am")
+        case "post-index-change": L("After the index changes")
+        case "fsmonitor-watchman": L("For fsmonitor")
+        case "reference-transaction": L("When refs change")
+        case "push-to-checkout", "pre-receive", "update", "post-receive", "post-update", "proc-receive", "sendemail-validate": L("On the receiving side")
+        default: ""
+        }
+    }
 
     /// git が呼ぶフックの名前（`git help hooks` の順。コアの一覧と同じ）。
     static let allNames = [
@@ -2003,6 +2036,36 @@ private struct WorkingCopyPage: View {
     }
 }
 
+/// リポジトリ自身の設定とフックが動かすプログラムを、動かしてよいか。
+private struct ProgramsToggle: View {
+    let programs: RepositoryPrograms
+    let host: String?
+    let onChange: @MainActor @Sendable (Bool) -> Void
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L("Run the programs this repository sets")).bold()
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            // クロージャーで包む（関数のまま渡すと、Swift 6.3 のコンパイラーが落ちる）。
+            Toggle("", isOn: Binding(get: { programs.allowed }, set: { onChange($0) }))
+                .labelsHidden().toggleStyle(.switch)
+                .accessibilityLabel(L("Run the programs this repository sets"))
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4)))
+    }
+
+    private var detail: String {
+        let count = L("Its hooks and the programs in .git/config (%ld now).", programs.programs.count)
+        let place = host.map { L("Chosen for %@, and not written to the repository.", $0) }
+            ?? L("Chosen for this Mac, and not written to the repository.")
+        return L("%@ %@", count, place)
+    }
+}
+
 /// hooks と LFS（docs/ux.md の 4.5）: フックは名前・いつ動くか・有効（実行の許可）・エディタで開く、の表。LFS は
 /// git-lfs の有無、`.gitattributes` の追跡パターン（Track Pattern… と Remove）、LFS にあるファイルの数。
 private struct HooksLFSPage: View {
@@ -2013,29 +2076,6 @@ private struct HooksLFSPage: View {
     @State private var patternSelection: String?
 
     private var editorName: String { ExternalEditor.chosen?.name ?? L("Editor") }
-
-    /// フックが動くとき（git の説明の要約）。
-    private static func when(_ hook: String) -> String {
-        switch hook {
-        case "pre-commit": L("Before a commit")
-        case "pre-merge-commit": L("Before a merge commit")
-        case "prepare-commit-msg": L("Before the message is edited")
-        case "commit-msg": L("On the commit message")
-        case "post-commit": L("After a commit")
-        case "pre-rebase": L("Before a rebase")
-        case "post-checkout": L("After a checkout")
-        case "post-merge": L("After a merge")
-        case "pre-push": L("Before a push")
-        case "pre-auto-gc": L("Before an automatic gc")
-        case "post-rewrite": L("After commits are rewritten")
-        case "applypatch-msg", "pre-applypatch", "post-applypatch": L("Around git am")
-        case "post-index-change": L("After the index changes")
-        case "fsmonitor-watchman": L("For fsmonitor")
-        case "reference-transaction": L("When refs change")
-        case "push-to-checkout", "pre-receive", "update", "post-receive", "post-update", "proc-receive", "sendemail-validate": L("On the receiving side")
-        default: ""
-        }
-    }
 
     private var hooksDirectory: String? {
         guard model.host == nil else { return nil }
@@ -2052,6 +2092,10 @@ private struct HooksLFSPage: View {
     var body: some View {
         GroupedPage {
         VStack(alignment: .leading, spacing: 8) {
+            if let programs = model.programs {
+                ProgramsToggle(programs: programs, host: model.host) { model.allowPrograms($0) }
+                    .padding(.bottom, 8)
+            }
             Text("Hooks").font(.headline)
             if model.hooks.isEmpty {
                 Text(model.hooksPath.map { $0.hasPrefix("/") || $0.hasPrefix("~") ? L("core.hooksPath (%@) is outside the working tree, so its contents can’t be shown.", $0) : L("No hooks. .sample files aren’t counted.") } ?? L("No hooks. .sample files aren’t counted."))
@@ -2059,7 +2103,7 @@ private struct HooksLFSPage: View {
             } else {
                 Table(model.hooks, selection: $hookSelection) {
                     TableColumn(L("Name")) { h in Text(h.name).font(.system(.body, design: .monospaced)) }.width(min: 140, ideal: 170)
-                    TableColumn(L("Runs")) { h in Text(Self.when(h.name)).foregroundStyle(.secondary) }
+                    TableColumn(L("Runs")) { h in Text(HookEntry.when(h.name)).foregroundStyle(.secondary) }
                     TableColumn(L("Enabled")) { h in
                         Toggle("", isOn: Binding(get: { h.enabled }, set: { model.setHookEnabled(h.name, $0) }))
                             .labelsHidden().toggleStyle(.switch).controlSize(.small)
@@ -2189,7 +2233,7 @@ private struct HooksLFSPage: View {
         alert.addButton(withTitle: L("Cancel"))
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)
         for name in names {
-            let when = Self.when(name)
+            let when = HookEntry.when(name)
             popup.addItem(withTitle: when.isEmpty ? name : "\(name) — \(when)")
             popup.lastItem?.representedObject = name
         }

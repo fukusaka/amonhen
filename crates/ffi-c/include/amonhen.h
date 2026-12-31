@@ -1989,6 +1989,31 @@ bool amonhen_daemon_stop(void);
 void amonhen_set_language(const char *language);
 
 /**
+ * この FE は、リポジトリ自身の設定やフックのプログラムを動かす前に利用者に確かめる（確認の画面がある）。リポジトリを
+ * 開く前に 1 回呼ぶ。許可されるまで、見るだけの git はそれらを止めて動き、ほかは断られる（`errorKind` が
+ * `programsHeld`）。
+ */
+void amonhen_set_asks_programs(bool asks);
+
+/**
+ * `message`（エラーの文）が、リポジトリのプログラムを許可していないために断ったことを表すか（どの言語の文でも）。
+ *
+ * # Safety
+ * `message` は NUL 終端の UTF-8 であること。
+ */
+bool amonhen_is_programs_held(const char *message);
+
+/**
+ * FE が手元の作業ツリー `workdir` で自分で起動する、中で git を使うプログラム（gh・AI の CLI）に足す環境変数
+ * （JSON のオブジェクト。止めるものがなければ `{}`）。`amonhen_string_free` で解放する。止められないときは NULL で、
+ * 起動しないこと。
+ *
+ * # Safety
+ * `workdir` は NUL 終端の UTF-8 であること。
+ */
+char *amonhen_held_environment(const char *workdir);
+
+/**
  * SSH 先へ送るエンジン（`amonhen-<os>-<arch>`）の置き場所（`.app` なら `Contents/Resources/engines`、開発中は
  * このビルドのチェックアウトの `dist/engine`。`amonhen_remote::engines::bundled_dir`）。`amonhen_string_free` で解放する。
  */

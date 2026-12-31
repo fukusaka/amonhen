@@ -41,7 +41,7 @@ final class Actions {
             defer { RunningOperations.end() }
             do {
                 let json = try Repository.json(command)
-                let result = try await Task.detached(priority: .userInitiated) { try repository.run(json: json) }.value
+                let result = try await allowingPrograms(command["op"] as? String) { try repository.run(json: json) }
                 switch result.outcome {
                 case .conflict where !result.remaining.isEmpty:
                     // 1 つずつの merge が途中で止まった。まだ merge していないものは、ここでしか言えない。
@@ -82,7 +82,7 @@ final class Actions {
         Task {
             defer { RunningOperations.end() }
             do {
-                try await Task.detached(priority: .userInitiated) { try work() }.value
+                try await allowingPrograms(nil, work)
             } catch {
                 await fail(OperationFailure(error))
             }
@@ -103,8 +103,16 @@ final class Actions {
         perform(["op": "undo"])
     }
 
+    /// `work` を裏で行う。リポジトリのプログラムを許可していないので断られたら、確認を出してからやり直す。
+    @discardableResult
+    func allowingPrograms<T: Sendable>(_ op: String?, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await ProgramsConsent.allowing(repository, op: op ?? "", in: window, work)
+    }
+
     @MainActor
     func fail(_ failure: OperationFailure) async {
+        // 確認で、止めたままにすると選んだ。
+        if failure.kind == "programsHeld" { return }
         onFailure?(failure)
     }
 

@@ -21,7 +21,8 @@ struct OperationFailure {
 
     init(_ error: Error, command: [String: Any]? = nil) {
         let amonhen = error as? AmonhenError
-        self.init(message: "\(error)", kind: amonhen?.kind, path: amonhen?.path, command: command)
+        let kind = AmonhenError.isProgramsHeld(error) ? "programsHeld" : amonhen?.kind
+        self.init(message: "\(error)", kind: kind, path: amonhen?.path, command: command)
     }
 
     var op: String? { command?["op"] as? String }

@@ -2042,7 +2042,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
     private func run(unstaging: Bool, _ work: @escaping @Sendable () throws -> Void) {
         Task {
             do {
-                try await Task.detached(priority: .userInitiated) { try work() }.value
+                try await ProgramsConsent.allowing(repository, op: "", in: sheetWindow, work)
+            } catch where AmonhenError.isProgramsHeld(error) {
+                // 止めたままにすると選んだ。
             } catch {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
@@ -2585,7 +2587,9 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
                 updateButtons()
             }
             do {
-                try await Task.detached(priority: .userInitiated) { try repository.commit(message: text, amend: isAmend) }.value
+                try await ProgramsConsent.allowing(repository, op: "commit", in: sheetWindow) {
+                    try repository.commit(message: text, amend: isAmend)
+                }
                 // hooks（pre-commit・commit-msg など）が何か書いていれば見せる。
                 if let output = ActivityRecord.all().last(where: {
                     $0.kind == "git" && $0.label.hasPrefix("git commit") && $0.started >= started && $0.ok == true
@@ -2598,6 +2602,8 @@ final class WorkingCopyViewController: NSSplitViewController, NSOutlineViewDataS
                 clearDraft()
                 loadRecentCommits()
                 if thenPush { actions?.pushWithoutAsking() }
+            } catch where AmonhenError.isProgramsHeld(error) {
+                // 止めたままにすると選んだ。
             } catch {
                 // hooks で止まったときは出力が長いので、読めるシートで出す。
                 if let window = sheetWindow {

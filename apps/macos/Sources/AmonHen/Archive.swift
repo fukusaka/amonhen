@@ -47,11 +47,8 @@ extension Actions {
             do {
                 let json = try Repository.json(command)
                 RunningOperations.begin()
-                let result = await Task.detached(priority: .userInitiated) {
-                    Result { try repository.run(json: json) }
-                }.value
-                RunningOperations.end()
-                try result.get()
+                defer { RunningOperations.end() }
+                try await allowingPrograms(command["op"] as? String) { try repository.run(json: json) }
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             } catch {
                 await fail(OperationFailure(error, command: command))

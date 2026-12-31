@@ -225,6 +225,8 @@ enum GitHub {
             env["GH_PROMPT_DISABLED"] = "1"
             env["NO_COLOR"] = "1"
             env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
+            // gh が中で動かす git にも、許可していないプログラムを動かさせない。
+            if let dir { env.merge(try RepositoryPrograms.heldEnvironment(workdir: dir)) { $1 } }
             process.environment = env
             let out = Pipe(), err = Pipe()
             process.standardOutput = out
