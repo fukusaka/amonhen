@@ -14,6 +14,11 @@ becomes the GitHub Release notes.
 - Settings: Choose the upstream git gives a branch made from another branch (`branch.autoSetupMerge`), in Settings > Git
   and Repository Settings. Values the git is too old for are greyed out.
 
+#### Changed
+
+- Sidebar: A branch checked out in another worktree now shows its upstream counts and its merged and gone marks, with ⌂ or
+  ⑂ after them, instead of the mark alone.
+
 ### [0.5.2] - 2027-01-01
 
 A branch rebased or cherry-picked into another branch now stays under it in the sidebar, as a merged one does. The tab
@@ -1918,6 +1923,11 @@ First release.
 #### Added
 
 - Repository Settings: Choose the upstream git gives a branch made from another branch (`branch.autoSetupMerge`).
+
+#### Changed
+
+- Sidebar: A branch checked out in another worktree now shows its upstream counts and its merged and gone marks, with ⌂ or
+  ⑂ after them, instead of the mark alone.
 
 ### [0.3.3] - 2026-12-31
 
