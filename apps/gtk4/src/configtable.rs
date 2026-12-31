@@ -33,6 +33,7 @@ const BASIC_KEYS: &[&str] = &[
     "gpg.ssh.allowedSignersFile",
     "commit.template",
     "amonhen.defaultBranch",
+    "branch.autoSetupMerge",
     "pull.rebase",
     "pull.ff",
     "fetch.prune",
