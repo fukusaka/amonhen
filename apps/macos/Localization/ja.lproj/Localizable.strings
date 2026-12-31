@@ -2123,6 +2123,8 @@
 "Blame" = "Blame";
 "History" = "履歴";
 "Show Whole File" = "ファイル全体を表示";
+"Show Preview" = "プレビューで見る";
+"Show Picture" = "絵で見る";
 "Open File at This Commit" = "この時点のファイルを開く";
 "%ld files" = "%ld ファイル";
 "2-Up" = "並べる";

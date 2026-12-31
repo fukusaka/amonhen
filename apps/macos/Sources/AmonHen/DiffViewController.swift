@@ -2984,6 +2984,16 @@ final class CommitDetailViewController: NSSplitViewController, NSTextViewDelegat
         let whole = ClosureMenuItem(title: L("Show Whole File")) { [weak self] in self?.toggleWholeFile(file) }
         whole.state = wholeFiles.contains(file) ? .on : .off
         menu.addItem(whole)
+        // テキストで見ている Markdown・SVG・VectorDrawable は、プレビューに戻せる（帯の切り替えと同じ設定）。
+        if let kind = FilePreview.kind(path), FilePreview.wantsText(kind) {
+            menu.addItem(ClosureMenuItem(title: kind == .markdown ? L("Show Preview") : L("Show Picture")) { [weak self] in
+                guard let self else { return }
+                FilePreview.showPreview(kind)
+                previewFailed.remove(file)
+                openFiles.insert(file)
+                reshowStacked(keepScroll: true)
+            })
+        }
         if commitHex != nil, changes.map({ file < $0.items.count && $0.items[file].kind != .deleted }) ?? false {
             menu.addItem(ClosureMenuItem(title: L("Open File at This Commit")) { [weak self] in self?.openAtCommit(file: file, line: nil) })
         }

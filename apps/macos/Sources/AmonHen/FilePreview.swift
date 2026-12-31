@@ -110,6 +110,16 @@ final class FilePreview {
         }
     }
 
+    /// `kind` の選びをプレビュー（絵）にする（History の Changes の見出しのメニュー）。
+    static func showPreview(_ kind: Kind) {
+        let defaults = UserDefaults.standard
+        switch kind {
+        case .markdown: defaults.set("preview", forKey: markdownKey)
+        case .drawable: defaults.set("picture", forKey: drawableKey)
+        case .svg: defaults.set("picture", forKey: svgKey)
+        }
+    }
+
     /// 今の選びでは、プレビューでなくテキスト（差分・中身）を見せるか。
     var wantsText: Bool {
         switch kind {
