@@ -6,17 +6,10 @@ macOS のアプリ、SSH 先のリポジトリ、共有の daemon、コマンド
 
 インストールは [install.md](install.md)、VSCode 拡張は [apps/vscode](../../apps/vscode/README.ja.md) を参照。
 
-- **アプリ**: [リポジトリ](#リポジトリ)、[サイドバーとツールバー](#サイドバーとツールバー)、[Working Copy](#working-copy)、
-  [コンフリクトの解決](#コンフリクトの解決)、[History](#history)、[History の検索](#history-の検索)、
-  [コミットの編集](#コミットの編集)、[コミットの詳細と変更ファイル](#コミットの詳細と変更ファイル)、
-  [Blame と File History](#blame-と-file-history)
+- **アプリ**: [リポジトリ](#リポジトリ)、[サイドバーとツールバー](#サイドバーとツールバー)、[Working Copy](#working-copy)、[コンフリクトの解決](#コンフリクトの解決)、[History](#history)、[History の検索](#history-の検索)、[コミットの編集](#コミットの編集)、[コミットの詳細と変更ファイル](#コミットの詳細と変更ファイル)、[Blame と File History](#blame-と-file-history)
 - **プレビュー**: [画像と SVG](#画像と-svg)、[Markdown](#markdown)、[図](#図)、[数式](#数式)
-- **そのほかの操作**: [Range Diff](#range-diff)、[パッチ](#パッチ)、[アーカイブと bundle](#アーカイブと-bundle)、
-  [submodule と subtree](#submodule-と-subtree)、[大きなリポジトリ](#大きなリポジトリ)、
-  [プルリクエスト](#プルリクエスト)、[AI](#ai)
-- **機械と git**: [SSH 先のリポジトリ](#ssh-先のリポジトリ)、[iPhone と iPad](#iphone-と-ipad)、
-  [使う git](#使う-git)、[リポジトリが設定するプログラム](#リポジトリが設定するプログラム)、
-  [共有の daemon](#共有の-daemon)
+- **そのほかの操作**: [Range Diff](#range-diff)、[パッチ](#パッチ)、[アーカイブと bundle](#アーカイブと-bundle)、[submodule と subtree](#submodule-と-subtree)、[大きなリポジトリ](#大きなリポジトリ)、[プルリクエスト](#プルリクエスト)、[AI](#ai)
+- **機械と git**: [SSH 先のリポジトリ](#ssh-先のリポジトリ)、[iPhone と iPad](#iphone-と-ipad)、[使う git](#使う-git)、[リポジトリが設定するプログラム](#リポジトリが設定するプログラム)、[共有の daemon](#共有の-daemon)
 - **端末で使う**: [CLI](#cli)、[端末（TUI）](#端末tui)
 
 ## リポジトリ

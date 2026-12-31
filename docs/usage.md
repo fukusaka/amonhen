@@ -2,22 +2,14 @@
 
 [日本語](ja/usage.md)
 
-How to use the app on macOS, repositories on SSH hosts, the shared daemon and the command line. The GTK4 and Windows
-apps work much the same; [frontends.md](frontends.md) lists what each has.
+How to use the app on macOS, repositories on SSH hosts, the shared daemon and the command line. The GTK4 and Windows apps work much the same; [frontends.md](frontends.md) lists what each has.
 
 To install, see [install.md](install.md). For the VSCode extension, see [apps/vscode](../apps/vscode).
 
-- **The app**: [Repositories](#repositories), [Sidebar and toolbar](#sidebar-and-toolbar), [Working Copy](#working-copy),
-  [Resolving conflicts](#resolving-conflicts), [History](#history), [Searching History](#searching-history),
-  [Changing commits](#changing-commits), [Commit details and changed files](#commit-details-and-changed-files),
-  [Blame and File History](#blame-and-file-history)
+- **The app**: [Repositories](#repositories), [Sidebar and toolbar](#sidebar-and-toolbar), [Working Copy](#working-copy), [Resolving conflicts](#resolving-conflicts), [History](#history), [Searching History](#searching-history), [Changing commits](#changing-commits), [Commit details and changed files](#commit-details-and-changed-files), [Blame and File History](#blame-and-file-history)
 - **Previews**: [Images and SVG](#images-and-svg), [Markdown](#markdown), [Diagrams](#diagrams), [Math](#math)
-- **More operations**: [Range Diff](#range-diff), [Patches](#patches), [Archives and bundles](#archives-and-bundles),
-  [Submodules and subtrees](#submodules-and-subtrees), [Large repositories](#large-repositories),
-  [Pull requests](#pull-requests), [AI](#ai)
-- **Machines and git**: [Repositories on SSH hosts](#repositories-on-ssh-hosts), [iPhone and iPad](#iphone-and-ipad),
-  [Which git runs](#which-git-runs), [Programs a repository sets](#programs-a-repository-sets),
-  [Shared daemon](#shared-daemon)
+- **More operations**: [Range Diff](#range-diff), [Patches](#patches), [Archives and bundles](#archives-and-bundles), [Submodules and subtrees](#submodules-and-subtrees), [Large repositories](#large-repositories), [Pull requests](#pull-requests), [AI](#ai)
+- **Machines and git**: [Repositories on SSH hosts](#repositories-on-ssh-hosts), [iPhone and iPad](#iphone-and-ipad), [Which git runs](#which-git-runs), [Programs a repository sets](#programs-a-repository-sets), [Shared daemon](#shared-daemon)
 - **In a terminal**: [CLI](#cli), [Terminal (TUI)](#terminal-tui)
 
 ## Repositories
