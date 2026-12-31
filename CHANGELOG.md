@@ -7,7 +7,11 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.5.1] - 2026-12-31
+
+Programs a repository's hooks and settings make git run are now held until you allow them, in the CLI and on macOS.
+Engines of another version are reused on SSH hosts and paired Macs, so an update no longer resends them, and apps of
+different versions share one daemon. Branch tracking in the sidebar and History, and several previews, are fixed.
 
 #### Added
 
@@ -1890,7 +1894,11 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.3.3] - 2026-12-31
+
+The extension shares one daemon with the Amon Hen app and the CLI even when their versions differ. Branches merged into
+another stay under it in the sidebar, All Files has the Unstaged, Staged and All switch, and Working Copy follows edits
+made outside VSCode.
 
 #### Changed
 
