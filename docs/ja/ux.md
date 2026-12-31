@@ -1015,36 +1015,31 @@ git の考え方と、アプリが守ること:
 
 体感の効果が大きく、依存の少ないものから。各ステップで `docs/design.md` の「実装順序」と同じくチェックボックスを更新する。
 
-- [x] U1. メニューの網羅とショートカットの整理、Settings ウィンドウ（今のトグルを移す）。メニュー、規則に沿ったショートカット、Settings、File > Clone…（⌃⌘C。gh があれば自分の GitHub のリポジトリから選べる。clone したらブックマークに入れてタブで開く）は済み
-- [x] U2. ツールバーの再編（メニュー付きボタン、Merge・Rebase・Pop、Activity のスピナー、検索欄、カスタマイズ）。Pull ▾・Push ▾・Merge・Rebase・Stash・Pop・Activity・Refresh・Undo、ブランチ（押すと切り替えのパネル ⌘⇧B: あいまい検索、最近切り替えたものが上、リモートは追跡ブランチを作る、一致しなければ新しいブランチ。▾ で New・Rename・Set Upstream）、History の検索欄（⌘⇧F、▾ で author:・path:・contents:）、カスタマイズは済み。のちに Pull・Push・ブランチの ▾ のメニューはやめ、確認のシートにした（5 章）
-- [x] U3. Working Copy の左の列の再配置（コミットの入力を上、チェックボックスの 1 群、List / Tree / Flat、絞り込み）とコミットの入力の強化。List / Tree / Flat、行ごとの +/−（コアの `workingStats`）、ホバーの「変更を捨てる」、リポジトリごとの下書き、`commit.template` から始める、⌥↑・⌥↓ と 🕘 の一覧で最近のメッセージ、⊕ で Conventional Commits の型・Co-authored-by（最近の作者）・Signed-off-by、Commit ▾（Commit and Push ⌘⇧↩、Amend）、本文の 72 桁の目安線、`#` を打つと開いている Issue・PR の一覧（gh、5 分覚える。IME で打ったときは確定してから）、Commit ▾ の Fixup Commit For・Squash Commit For（最近のコミットから選ぶと fixup!・squash! の件名を入れる）、hooks の出力のシート（成功しても hooks が書いたものがあれば見せる。止まったときも等幅で読める）も済み
-- [x] U4. HEAD → 作業ツリーの 1 本の差分と行ごとのチェック（コアで 2 つの差分を重ねる）、ガターでの行選択・キー操作。行・hunk のチェック、Space、重ねられないファイルでの Unstaged / Staged の切り替えは済み。J / K で次・前の hunk、⌥J / ⌥K で次・前のファイル、Space で含める・外した後に次の hunk を選ぶ、も済み
-- [x] U5. History の詳細の全文表示と、境目のドラッグ。本文は畳まずに全文、境目の位置を覚える、⤢ で詳細だけを広げる。詳細の欄にフォーカスがあるときの ⌘F（欄の中を探す）も済み
-- [x] U6. History の PR 風の差分（全ファイルを縦に、Viewed）。ファイルの見出し（畳む・開く、行数、Viewed）、上に張り付く見出し、一覧の選択とスクロールの連動、lockfile と 1000 行超えを最初は畳む、200 ファイルを超えたら 1 ファイルずつ、View メニューと Settings で切り替えは済み。Viewed を次の起動まで覚える（500 コミットまで）、見出しの右クリック（畳む・Viewed・Blame・File History・パスのコピー・Finder・既定のアプリ）、変更ファイルを差分の左に木で出す（View > Changed Files as Tree と Settings で切り替え。子が 1 つのフォルダはつなげる）も済み
-- [x] U7. History の複数選択（範囲・2 つ・飛び飛び）。⇧・⌘ クリックで選び、コアで見せ方を決めて（`Selection`）全ファイルを並べた差分で見せる。上の欄に選んだコミットの一覧と差分の取り方。2 つのときの取り方の切り替え（A..B・向きを入れ替える・merge-base から A...B。上の欄のリンクで）、複数選択の右クリック（古い順に cherry-pick、新しい順に revert、連続した範囲の squash（メッセージは古い順に並べたものから編集）、ID のコピー）も済み
-- [x] U8. マージエディタの埋め込み・3 列の並び・帯、Magic Merge（コアの単語単位のマージ）。Working Copy の右に埋め込み（「別ウィンドウで開く」で切り出す）、Current・Result・Incoming の 3 列（Base は切り替え）、コンフリクトをつなぐ帯と ≫・≪、コンフリクトの位置で揃えるスクロール、Magic Merge の規則 1〜5（import の並びの判定を含む）、ウィンドウの帯（途中の操作・コンフリクトの数・Continue / Skip / Abort）、サイドバーの Conflicts（数のバッジ、押すと最初のファイルを開く）、開いたときに間違えようのない規則だけを自動でかける（設定で切れる）、Magic Merge をコンフリクト 1 つずつ ⌘Z で戻せる、まで済み
-- [x] U9. ウィンドウのタブと、開いていたタブの復元。開くリポジトリは前のウィンドウのタブに入れ、⌘N だけ新しいウィンドウ。タブバーの「+」と ⌘T、Window メニューのタブの操作、ウィンドウごとのタブの並びの記録と復元、裏のタブでは作業ツリーの読み直しを前に出るまで待つ、タブの名前の ●・↑↓、裏になったタブの History は見えている所のチャンクだけを残す（linux を 6,000 行ほど読んだ後に裏にすると 397 → 356 MB）、まで済み
-- [x] U10. ブックマーク（グループ、フォルダのスキャン、状態の表示、Quick Open）。Favorites・Recent・Bookmarks・手で作ったグループ・スキャンするフォルダの見出し、右クリック（お気に入り・名前・グループ・Finder・ターミナル）、スキャン（深さ・除外、一覧を開くたびに探し直す）、行の状態、Quick Open（⌘⇧O・⌘T・⌘N、あいまい検索）、スキャンするフォルダの FSEvents での見張り（リポジトリが増えた・消えたら探し直す。見つけたリポジトリの中の変化は見ない）、ドラッグでの並べ替え（ブックマーク・グループ・お気に入り）、色ラベル、選んだもの・見出しの中のすべての一括 Fetch（4 つずつ、失敗は行に赤で）、開いたリポジトリの自動の登録（スキャンするフォルダの下は除く。Settings で切れる）も済み
-- [x] U11. リポジトリの設定（git の設定と設定元、Remotes、Ignore）。サイドバーの Workspace の画面（Repository > Repository Settings、⌘;。design の 21 まではシート）に Identity・Branches・Remotes・Ignore・All Settings。各項目に今効いている値とどこで決まっているか、このリポジトリ（local）での上書き・取り消し、リモートの追加・名前の変更・URL・削除・prune、`.gitignore` と `.git/info/exclude` の編集、General（表示名・色ラベル・開いている間の自動 fetch。アプリの中だけの設定でブックマークに置く）、Hooks・LFS（.git/hooks か core.hooksPath の hook と実行できるか、git lfs が入っているか、.gitattributes の LFS のパターン）、Ignore の各行に合うファイルの例と数（保存する前の中身で、git ls-files -i に聞く）も済み
-- [x] U12. Activity（コアのリングバッファ、Operations・History・Performance・Events）。Window > Activity（⌥⌘A）とツールバーの Activity（操作の間は回る）。Operations は git の起動とコアの命令（リポジトリ・内容・時間・成否・エラー、絞り込み、JSON に書き出し）、History は操作ログと「ここまで戻す」、Performance は History の入力 → 表示・選択 → 差分・Working Copy の読み直しの p50 / p95 / 最大、Events はファイルの変化の知らせ。SSH 先の daemon で起動した git の記録（2 秒ごとに daemon から読む）、fetch・pull・push・clone の進み具合（`--progress` の行を流しながら拾う）と取り消し（プロセスグループごと止める。SSH 先も daemon に頼む）、操作の失敗をウィンドウの帯で知らせる（fatal:・error: の行、詳細・Activity・閉じる。取り消したときも）も済み
-- [x] U13. GitHub 連携（アカウント、PR の一覧と作成、CI の状態）。gh に任せる。origin の URL から GitHub のリポジトリを判定し、サイドバーの Pull Requests に開いている PR（CI の ✓・✗・●、draft、レビューの状態。CI の印を押すと History と同じチェックの吹き出し）、右クリックでチェックアウト・ブラウザで開く・URL のコピー、選ぶとそのブランチの履歴。Repository > Create Pull Request…（今のコミットのメッセージから、base は既定のブランチ）と Open on GitHub、History のコミットごとの CI の状態（今のブランチと既定のブランチの直近 100 コミットを GraphQL で 1 回に読み、署名の印の右に ✓・✗・時計。印を押すと、そのコミットのチェック（結果・名前・かかった時間。名前からログへ）を吹き出しで並べ、下のボタンで GitHub のチェックのページを開く。やり直した run は名前ごとに 1 行にまとめ（成功があれば、その前の取り消しは出さない）、取り消しで終わったチェックは失敗ではなく取り消しとして出す。）、GitHub のアバター（同じ問い合わせで作者の avatarUrl を取り、Gravatar より優先）、自分のリポジトリから Clone（U1）も済み
-- [x] U14. AI（Claude Code / Codex の CLI 経由の翻訳・解説・メッセージの提案、コンフリクトの解消、用途ごとのプロンプトの設定）。Settings > AI で使う AI（既定は、Apple Intelligence が使えればそれ、なければ使わない）・モデル・言語を選び、用途ごとのプロンプトをファイルで編集・既定に戻す。History の詳細の翻訳・解説（複数選択ではまとめた差分）、Working Copy の ✨ 提案（Summary と Description に直接入れる）、マージエディタの「AI で解消」（JSON で受け、マーカーが残れば捨てる。「Result に入れる」で置き換え、⌘Z で戻せる）と「AI で解説」、結果は流しながら出し、キャッシュする。リポジトリごとの初回の確認、リポジトリのプロンプトの確認、差分の hunk の右クリックからの解説（用途「hunk の解説」、History・Working Copy）、Settings のプロンプトの「試す」（見本の差分・メッセージで今のプロンプトを送る）も済み。Codex の出力の読み取りは、Codex の CLI で確かめていない
-- [x] U15. コアと CLI の worktree: 一覧（`git worktree list --porcelain`）・作成・削除・片付け（SSH 先も）、
-  `amonhen worktree`（`list --changes` で、それぞれの変更のあるファイルの数も出す）。
-- [x] U16. worktree を見る: サイドバーの Worktrees（ブランチと変更の数、増減をすぐ反映）、リポジトリのページで
-  リポジトリの下にまとめる、worktree のフォルダを開いたらそのリポジトリのタブを開く。
-- [x] U17. 1 つの worktree に書く: 書き込む先（ツールバーの ✎）、HEAD・index・作業ツリーに触れる命令をそこへ、
-  確認のシートに worktree を書く、ほかの worktree が checkout しているブランチで書き込む先を移す、New Worktree…・
-  Remove Worktree・Prune。
-- [x] U18. サイドバーの Working Copy の下に worktree を変更の数つきで並べる（はじめは Working Copy の中に全部の worktree の変更を並べ、のちにサイドバーに移した）。
-- [x] U19. History で、各 worktree の HEAD に札（名前と変更のあるファイルの数、書き込む先は ✎）。worktree が
-  コミットしたり、ファイルを書き換えたりしたら付け直す。
-- [x] U20. リポジトリの設定を、使う人から作り直す（4 章）。済み: サイドバーの Workspace の画面とページの一覧（作者と署名、コミット、操作、ブランチ、Working Copy、リモート、Hooks・LFS、git config）とその下の git の 1 行、効いている値を出す行、その設定元、↩︎ と ⓘ、既定のブランチの上書き（`amonhen.defaultBranch`）、Pull と Fetch が git の設定に従うこと、端末にしか効かない行を画面から外したこと、キーと値（git config を Xcode の形の表にしたこと。キーごとに 1 行、設定元ごとの列、local の列は編集できる、Basic / Customized / All と Combined / Levels の切り替え）、署名を 1 つの選択（署名しない／OpenPGP／SSH／X.509）にしてコアが集めた鍵から選ぶこと、Settings… のテンプレートの一覧（U21 の後は Git > コミット）とコミットのページでの選択（`amonhen.commitTemplate`。このリポジトリ専用のテンプレート `.git/amonhen/commit-template`（`commit.template` が指し、行の下で編集）とファイルと並ぶ）、Working Copy の未追跡ファイルの文脈メニューの「.gitignore に追加」、リモートのシート（名前、fetch と push の URL、接続先の種類、接続の確認）とサイドバーの Remotes の同じ操作、Hooks・LFS を操作つきの表にしたこと（フックごとに有効のスイッチ、選んだフックのスクリプトを表の下に「<エディタ> で編集」つきで、「フックを作成…」、LFS は「パターンを追跡…」と「削除」と LFS にあるファイルの数）。この Mac のすべてのリポジトリの設定は Settings… > Git（U21）。段階 7 に残っていた SSH 先の設定は U22。行の「すべてのリポジトリに設定」と、リポジトリの画面での「すべてのリポジトリ」の列の編集はやめた（4.4）。
-- [x] U21. Settings の画面を 3 章の形に: 大きさを変えられ、既定の幅は 960、どのタブも 1 画面。タブは General・Git（機械）・Accounts・Appearance・Diff & Merge・AI・Performance で、「詳細」はなし（Commit は行ができてから）。メッセージのテンプレートの一覧は Git > コミットへ、自動 fetch とブックマークは General へ、GitHub は Accounts へ、マージエディタの自動解消は Diff & Merge へ、daemon とシェルの環境は Performance へ。pull の既定とユーザー全体の `rebase.updateRefs` の行はなくす（3 章）。済み。Git タブはリポジトリの設定の画面を「すべてのリポジトリ」の段で開いたもの（作者と署名、テンプレートの一覧つきのコミット、操作、Working Copy の「どこでも無視する」、プログラム、「すべてのリポジトリ」の列を編集できるキーと値）。SSH 先は U22。
-- [x] U22. Settings… > SSH Hosts（3 章）、3 列: SSH 先の一覧と ＋／−。選んだ SSH 先のページの一覧: 接続（状態と「接続を確認」、エンジン、署名の検証（全 SSH 先共通の 1 つのスイッチをここへ）、探すフォルダ（Places と 1 つの設定））と、そこにあるすべてのリポジトリに効く Settings… > Git のページ（SSH 先の `--global` に対して）。選んだページ。エンジンをリポジトリなしで SSH 先で動かせること（パスなしの `amonhen --stdio` で、設定・版・プログラム・鍵だけを受ける）と、共有の daemon が `ssh://host` だけでつなげることが要る。SSH 先ごとの選択（git、エンジン、送り込むか）は、つなぐときにコアに渡す（直接でも共有の daemon 越しでも。daemon は選択ごとに別のつながりにする）。
-- [x] U23. Range Diff（5d 節）: コアの `rangeDiff` と `previousVersion`（SSH 先でも）、`amonhen range-diff`
-  （`--previous`、`--json`）、Range Diff の画面と開く所（ブランチのメニュー、Repository のメニュー、Reflog、History
-  の 2 つのコミット）、VSCode 拡張の Compare with Previous Version と Range Diff…。
+1 ステップを 1 行で書く。各ステップで作ったものの詳しい記録は、2026-12-31 までここにあった。[そのときの版](https://github.com/fukusaka/amonhen/blob/ba7dd70c86f98840d6228edc52cbe2388238e9e2/docs/ja/ux.md#実装の順序)で読める。選んだ理由は [ジャーナル](journal/README.md) にある。
+
+- [x] U1. メニューの網羅とショートカットの整理、Settings ウィンドウ、File > Clone…
+- [x] U2. ツールバーの再編（メニュー付きボタン、Merge・Rebase・Pop、Activity のスピナー、検索欄、カスタマイズ）
+- [x] U3. Working Copy の左の列の再配置（コミットの入力を上、List / Tree / Flat、絞り込み）とコミットの入力の強化
+- [x] U4. HEAD → 作業ツリーの 1 本の差分と行ごとのチェック、ガターでの行選択・キー操作
+- [x] U5. History の詳細の全文表示と、境目のドラッグ
+- [x] U6. History の PR 風の差分（全ファイルを縦に、Viewed）
+- [x] U7. History の複数選択（範囲・2 つ・飛び飛び）
+- [x] U8. マージエディタの埋め込み・3 列の並び・帯、Magic Merge（コアの単語単位のマージ）
+- [x] U9. ウィンドウのタブと、開いていたタブの復元
+- [x] U10. ブックマーク（グループ、フォルダのスキャン、状態の表示、Quick Open）
+- [x] U11. リポジトリの設定（git の設定と設定元、Remotes、Ignore）
+- [x] U12. Activity（コアのリングバッファ、Operations・History・Performance・Events）
+- [x] U13. GitHub 連携（アカウント、PR の一覧と作成、CI の状態）。gh に任せる
+- [x] U14. AI（翻訳・解説・メッセージの提案、コンフリクトの解消、用途ごとのプロンプト）
+- [x] U15. コアと CLI の worktree（一覧・作成・削除・片付け、SSH 先も。`amonhen worktree`）
+- [x] U16. worktree をサイドバーとリポジトリのページで見る
+- [x] U17. 1 つの worktree に書く（書き込む先の ✎、命令をそこへ、New・Remove・Prune）
+- [x] U18. サイドバーの Working Copy の下に worktree を変更の数つきで並べる
+- [x] U19. History で、各 worktree の HEAD に札（変わったら付け直す）
+- [x] U20. リポジトリの設定を、使う人から作り直す（4 章）
+- [x] U21. Settings の画面を 3 章の形に
+- [x] U22. Settings… > SSH Hosts（3 章）
+- [x] U23. Range Diff（5d 節）
 
 ## 決めたこと
 

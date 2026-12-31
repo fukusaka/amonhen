@@ -50,7 +50,7 @@ Webview はローカルで描画され、拡張ホストとの通信だけが SS
 ホスト向けに同梱したエンジン（`bin/amonhen-<OS>-<CPU>`）を探して `amonhen install` で置き、共有の daemon
 （`amonhen --serve`。Unix ドメインソケット、Windows は名前付きパイプ）と FE 向けの窓口で話す。命令と答えは JSON、
 大きなデータ（History の行・グラフ・差分）はレコード。取り決めは[front.md](front.md)、
-設計は[design.md](design.md) の 18。
+このつなぎ方を選んだ理由は[ジャーナル](journal/2026-10-17-vscode-front-api.md)。
 
 - History・差分・Working Copy・書き込みは daemon を通す。daemon は History・検索の索引・SSH のつながりを持ち続け、
   アプリ・CLI と分け合う。
@@ -210,6 +210,8 @@ git 実行層では、小さな git コマンドの所要時間は、ほぼプ�
 
 毎日使う Working Copy と差分ビューからの stage を早めに作り、手応えを確かめる。
 
+1 ステップを 1 行で書く。各ステップで作ったものの詳しい記録は、2026-12-31 までここにあった。[そのときの版](https://github.com/fukusaka/amonhen/blob/ba7dd70c86f98840d6228edc52cbe2388238e9e2/docs/ja/vscode.md#実装順序)で読める。選んだ理由は [ジャーナル](journal/README.md) にある。
+
 - [x] 1. git 実行レイヤーと状態の管理、サイドバーの TreeView
 - [x] 2. Working Copy と diff の表示、hunk・行単位の stage
 - [x] 3. ドラッグ＆ドロップによる merge / rebase / push と Undo の基盤
@@ -227,8 +229,7 @@ UI を 1 つの Webview にまとめる（「UI を 1 つの Webview にまと�
 
 エンジンを使う:
 
-- [x] 12. History・差分・Working Copy・書き込みを共有の daemon で行う。
-  [design.md](design.md) の 18 で進める
+- [x] 12. History・差分・Working Copy・書き込みを共有の daemon で行う。[design.md](design.md) の 18 で進める
 
 macOS アプリに追いつく（1 つの機能を 1 つの pull request で、エンジンを使って。まだ足りないものは
 [frontends.md](frontends.md) にある）。GitHub・AI・Undo の記録のほかの Activity・機械全体の git の設定・日本語化は、
@@ -264,7 +265,7 @@ macOS アプリに追いつく（1 つの機能を 1 つの pull request で、�
 - [x] 40. Export Archive、Save as Bundle、Fetch from Bundle、Clone from Bundle
 - [x] 41. Switch Branch: 最近のブランチを上に、リモートのブランチは追跡するブランチを作って、打った名前は新しいブランチで
 - [x] 42. Fetch の前に確かめる: すべてのリモートか 1 つか、どれが prune するか
-- [x] 43. Pull の前に確かめる: コミット、取り込み方（git の設定・merge・rebase・fast-forward のみ）、なければ上流
+- [x] 43. Pull の前に聞く: コミット、取り込み方、上流がなければ上流
 - [x] 44. Push の前に確かめる: 注意、コミット、上流が進んでいれば Pull… か見せたものの上だけの Force Push
 - [x] 45. Rebase の確認に、今と後のコミットをブランチの札と一緒に出す
 - [x] 46. Rebuild History
@@ -290,36 +291,36 @@ macOS アプリに追いつく（1 つの機能を 1 つの pull request で、�
 - [x] 66. commit-graph を自動で書く（`amonhen.writeCommitGraph`）
 - [x] 67. Merge の取り込み方を選ぶ（fast-forward だけ・いつも merge コミット・squash）
 - [x] 68. Daemon のページ（様子・Start と Stop・つながり）。アプリの Activity の Daemon と同じ
-- [x] 69. History の詳細をアプリと同じ形に: ファイルの見出しが変更ファイルを兼ねる（最初は畳む、⋯ でメニュー）、リストか、フォルダを畳める木、切り替えとすべて開く・畳むは帯 1 本。Viewed と 1 ファイルずつはなくした
-- [x] 70. History の詳細: ファイルの前後の行を広げる（hunk の見出しの ⇕）・ファイル全体を出す、空白を無視する（エンジンがあれば）
+- [x] 69. History の詳細をアプリと同じ形に: ファイルの見出しが変更ファイルを兼ね、リストか畳める木
+- [x] 70. History の詳細: ファイルの前後の行を広げる・ファイル全体を出す、空白を無視する
 - [x] 71. History の詳細で画像と SVG を比べる: 大きさを添えて並べる・スワイプ・オニオンスキン・違うピクセル
-- [x] 72. History の詳細の「すべてのファイル」（その時点の木と、コミットの行に印を付けた中身。拡大縮小できる画像、SVG の絵とモバイルの確認、整形した Markdown、そのほかのバイナリはエディタで）。エンジンがあれば
-- [x] 73. 長い行の折り返し（`amonhen.wrapLongLines`、Alt+Z、差分の上の ↩︎）、コミット情報の高さを保つ（仕切りのダブルクリックで合わせ直す）、Markdown の GitHub 独自の絵文字を薄い札に
+- [x] 72. History の詳細の「すべてのファイル」（その時点の木と、各ファイルの中身とプレビュー）
+- [x] 73. 長い行の折り返し、コミット情報の高さを保つ、GitHub 独自の絵文字を札に
 - [x] 74. Working Copy の差分で空白を無視する（エンジンがあれば。その間は行・hunk を stage・破棄しない）
-- [x] 75. アプリのメニューの Commit・Commit and Push・Stage All・Set Upstream…・Rebase…・Go to HEAD・Find in History… をコマンドに。Merge Branches… と Rebase… で History で選んでいるコミットも選べる
-- [x] 76. コミット情報の右クリック（ID・短い ID・件名・メッセージ・git show のコピー、Edit Message…）と、名前を押してその人で History を探す
-- [x] 77. コミットのメッセージの URL とコミット ID をリンクに、トレーラーを分けて並べ、git notes（エンジンがあれば）、History の検索の語に印
-- [x] 78. コミット情報の Tag・Merged Tag の行（タガー・件名・署名）、merge で取り込んだコミットの数、署名の形式と指紋
-- [x] 79. merge を 1 つずつ畳む・開く（右クリック・←/→）、すべて畳む・すべて開く。アプリ・TUI と同じファイルにリポジトリごとに覚える
-- [x] 80. History と編集モードで、コミットを別のコミットに重ねて落とすとそれにまとめる（その上へ動かして squash にした編集モードを開く）
-- [x] 81. Working Copy でいくつものファイルを選ぶ（⌘・Ctrl クリック、Shift クリック、Shift+↑↓）。Space・⌫・行のボタン・Stash… は選んだものすべてに効く
-- [x] 82. 途中の操作の行で、何をどこへしている途中か（何手目か）と、なぜ止まり次に何をするかを言う（エンジンがあれば。アプリの帯と同じ）。revert には Skip を出さない
-- [x] 83. 見分けられる失敗を分かる言葉で知らせ、アプリと同じ次の一手（Pull…・Open Working Copy・Set Upstream…・Open Worktree・Open in Terminal・Try Again）と、Details に助言を
-- [x] 84. 詳細の帯の表示の設定: 表示項目（簡潔・標準・詳細）、高さを自動で決める、コミット情報だけを表示、長い行を折り返す（アプリと同じ）
-- [x] 85. 編集モードで p・r・s・f・d・e で行のすることを決め、行の下の線を引いて古いコミットを取り込む・手を付けていない古いものを外す
-- [x] 86. History をアプリと同じに: 最初はすべてのブランチ、ブランチの History は上流も、「N branches」、検索の ▾、「3 / 10」の件数、祖先を最初から目立たせる、中身を取りすぎる検索から Fetching and Folders へ
-- [x] 87. History のメニューをアプリと同じに: Copy Branch or Tag Name…・Copy Short IDs、Squash into Previous… と Interactive Rebase from Here…、どのコミットにも Cherry-pick、Split と複数選択の Merge・Save Patches は使えるときだけ、Go to Parent / Child のキー、編集モードの「drop — Remove」、パッチの形とカバーレターの組み合わせ、Reflog の worktree
-- [x] 88. History の札をアプリと同じに（3 つまで・+N・真ん中を切る・押すと名前の一覧）、一覧の横のコミットの頻度とブランチの動きの帯
-- [x] 89. 画像の比べ方をアプリと同じに: 2-Up、拡大縮小（−・倍率・+・合わせる・⌘ スクロール）、違うピクセルの割合、SVG は絵で出して Show as Text
-- [x] 90. すべてのファイルをアプリと同じに: リストか木、変えたフォルダを開く、消したファイルは前の版、「@ コミット」、Show This Change、どのファイルも Open in Editor、見方を覚える、モバイルの確認の部品の切り替え、Markdown の相対リンク
-- [x] 91. 詳細の小さな差: ファイルの見出しの Expand・Collapse、Open File at This Commit、Show Changes Only、選んだときのファイルのメニュー、取っていない親、帯の「All Folders」「All Diffs」、空のときの文言、表示のメニューの Monospaced Commit Message と Changed Files as Tree
-- [x] 92. Working Copy の小さな差: ファイルの並べ方の List と「File Name」、ファイルのメニューの項目と並び、untracked のファイルの「Delete …」、行の破棄は確かめない、Description だけのコミット、「Amend Commit」、差分を読めないわけは差分の場所に、Take Current・Incoming File は失うものがあるときだけ確かめる
-- [x] 93. Stashes・Restore・File History・進行中の操作の小さな差: Stash の選び方を組み合わせる、stash の行のいつ・元の ID・Copy Name、File History の Restore This Version… と Copy Short ID、Skip・Abort は尋ねない（revert に Skip なし）
-- [x] 94. サイドバーの小さな差: Copy Branch / Tag Name と Copy Names、いくつものタグの Push・Replace・削除、タグのフォルダ、中身のある節だけをアプリと同じ組み方で（Remotes はリモートのブランチから）、絞り込みは平らに、ほかで checkout しているブランチの Open Worktree、ブランチの印、先に聞く Prune、リモートの Edit Push URL… と Check Connection、取り出してある submodule だけの Open in New Window、ドラッグでの push の確認とアプリと同じ upstream の設定
-- [x] 95. 同期とブランチの操作の小さな差: メインビューなしでも Fast-Forward を尋ねる、いくつも消すときは未マージのコミットを添えて 1 度だけ尋ねる、上流のないブランチの Force Push は Publish、今のブランチの Rename Branch…、octopus merge の Change the Order…
-- [x] 96. すべてのファイルで Mermaid・DOT の図・数式・Android の VectorDrawable の絵を描く（エンジンの隣に同梱した絵の手伝い `amonhen-render` で。エンジンは絵の機能を持たない）
-- [x] 97. 絵の下の市松模様と整形した Markdown の検索: 絵の色から選ぶ明るい・暗い市松模様と切り替えのボタン、すべてのファイルの Markdown のプレビューの ⌘F（キーの札・表のマスも）
-- [x] 98. Working Copy をアプリの並べ方に（一部はエンジンがあれば）: 一覧は左の列いっぱい、コミットの欄は右上（差分の上）で件名の行だけに畳め、高さを覚える。⊟ で一覧を Mixed（☑ ▣ ☐ の 1 つの一覧）と Staged・Unstaged の節（それぞれの側の行数）で切り替える。差分の帯で Unstaged・Staged・All を選び（見る側は Working Copy で 1 つ）、選んだ側に変更がない・All で出せないときはそう言う
-- [x] 99. Working Copy の差分をアプリと同じくたたむ（エンジンがあれば）: 変更のない行は関数名と中央の札のある破線の行にたたみ、ボタンか右クリックのメニューで 20 行ずつ・すべて開き、畳み直す（ファイルと側ごとに、拡張が動いている間だけ覚える）。Show Whole File。その行に Stage Hunk・Discard Hunk（その hunk で行を選べば Stage Lines・Discard Lines。クリック・ドラッグ・Shift・⌘ で選ぶ）。`amonhen.diff.lineStaging` を `bar` にすると変更の帯と行番号で stage する。All は塗った帯と枠だけの帯。J・K で変更のかたまりを選ぶ。行の右クリックに、選んだ行・その hunk・その行
-- [x] 100. Working Copy でいくつか選んだファイルの差分を並べ（エンジンがあれば）、History ではコミットの先頭のファイルを開く。数は `amonhen.diff.filesToOpenTogether`（5・10・20・50・100、既定 20）まで: 並べた差分は選んだ側に変更のあるファイルを、貼り付く見出し（押すと畳む・開く、⋯ と右クリックに Stage（stage 済みだけなら Unstage）・Discard…）で並べ、数を超えたら「N files (showing the first M)」。たたみ・hunk の行の Stage・行の選択はファイルごとに効き、status が変わっても見る側を替えずに並べたまま。History では生成物と変更の多いファイルは畳んだまま
-- [x] 101. Working Copy の All Files（エンジンがあれば）: 一覧の上の Changes / All Files、作業ツリーのすべてのファイル（HEAD の木に status を重ねる。一覧と同じ印、コンフリクトは ⚠、変更を含むフォルダに ●、消したファイルと前の名前は赤の取り消し線）を List・Tree・File Name で（変更を含むフォルダは初めから開く）。変えたファイルは HEAD → 作業ツリーのファイル全体の差分で行も stage でき、変えていないファイルは中身（`treeFile` の `plain`）を構文の色つきで、画像は 1 枚の絵で、コンフリクトは一覧と同じ。Changes に戻ると一覧の差分に戻る。変えた画像は見ている側で History と同じく比べ、SVG は Show as Text も
+- [x] 75. アプリのメニューのコミット・ブランチ・History の項目をコマンドに
+- [x] 76. コミット情報の右クリックと、名前を押してその人で History を探す
+- [x] 77. コミットのメッセージのリンク・トレーラー・git notes・検索の語の印
+- [x] 78. コミット情報の Tag・Merged Tag の行、取り込んだコミットの数、署名の詳しい情報
+- [x] 79. merge を 1 つずつ、またはすべて畳む・開く。リポジトリごとに覚える
+- [x] 80. History と編集モードで、コミットを別のコミットに重ねて落とすとそれにまとめる
+- [x] 81. Working Copy でいくつものファイルを選び、すべてに効かせる
+- [x] 82. 途中の操作の行で、何をしているか、どこで止まり次に何をするかを言う（アプリの帯と同じ）
+- [x] 83. 見分けられる失敗を分かる言葉で知らせ、アプリと同じ次の一手を出す
+- [x] 84. 詳細の帯の表示の設定（アプリと同じ）
+- [x] 85. 編集モードで行のすることをキーで決め、行の下の線を引いて範囲を変える
+- [x] 86. History をアプリと同じに: 出すブランチ、件数、検索の ▾、祖先を目立たせる
+- [x] 87. History のメニューをアプリと同じに
+- [x] 88. History の札をアプリと同じに、コミットの頻度とブランチの動きの帯
+- [x] 89. 画像の比べ方をアプリと同じに: 2-Up、拡大縮小、違うピクセルの割合、SVG は絵で
+- [x] 90. すべてのファイルをアプリと同じに
+- [x] 91. 詳細のアプリとの小さな差
+- [x] 92. Working Copy のアプリとの小さな差
+- [x] 93. Stashes・Restore・File History・進行中の操作のアプリとの小さな差
+- [x] 94. サイドバーのアプリとの小さな差
+- [x] 95. 同期とブランチの操作のアプリとの小さな差
+- [x] 96. すべてのファイルで図・数式・VectorDrawable の絵を描く（同梱した `amonhen-render` で）
+- [x] 97. 絵の下の市松模様と、整形した Markdown の検索
+- [x] 98. Working Copy をアプリの並べ方に（左に一覧、右上にコミットの欄、Mixed か Staged・Unstaged）
+- [x] 99. Working Copy の差分をアプリと同じくたたみ、たたんだ行や変更の帯から stage する
+- [x] 100. Working Copy でいくつか選んだファイルの差分を並べ、History ではコミットの先頭のファイルを開く
+- [x] 101. Working Copy の All Files: 作業ツリーのすべてのファイルを status・中身・差分つきで
