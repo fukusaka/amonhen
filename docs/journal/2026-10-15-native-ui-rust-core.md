@@ -25,7 +25,7 @@ The logic is one Rust core, used on every OS. The UI is written for each OS with
 
 ## Not adopted
 
-- **Qt** was dropped first, right after the comparison. The reason was not written down.
+- **Qt** was dropped first, right after the comparison. It is not purely open source: it is sold under a commercial license beside the LGPL and GPL. Its look was not to our taste either. (Added from memory on 2026-12-31.)
 - **Electron, Tauri and Flutter** were ruled out in the plan written right after. The plan gives no reason for each, but it puts low latency above everything else and keeps WebViews out of the heavy screens.
 
 ## What followed
