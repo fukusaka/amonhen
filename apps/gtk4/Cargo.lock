@@ -165,7 +165,6 @@ dependencies = [
  "sha1_smol",
  "widestring",
  "windows-sys 0.101.0",
- "zlib-rs",
 ]
 
 [[package]]
