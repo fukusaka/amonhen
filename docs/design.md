@@ -83,7 +83,14 @@ Inherit all of the extension's requirements ("Overview" in vscode-amonhen's `doc
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-As built, the boxes map onto the code this way. There is no `CoreClient`: the macOS app (through the C ABI) and the GTK4 app (from Rust) hold the core in their process, and for `daemon:` and `ssh://` locations the core reaches the shared daemon or the SSH host's engine through `RemoteBackend` behind `GitBackend`, and hands its commands to the daemon's core (`GitBackend::delegate`). The CLI and the VSCode extension go through `amonhen-front` (`InProcess` in the same process, or the shared daemon's front API). The `platform` row was not built (see "Platform"). index is the History cache (`crates/core/src/cache.rs`), graph is `graph.rs` and `lanes.rs`, oplog is `undo.rs`, and search is the text index (`amonhen_model::search::TextIndex`) plus `git log -G` for contents, without rayon.
+As built, the boxes map onto the code this way:
+
+- **The macOS and GTK4 apps** hold the core in their own process, through the C ABI and from Rust. There is no `CoreClient`.
+- **`daemon:` and `ssh://` locations**: the core reaches the shared daemon or the SSH host's engine through `RemoteBackend`, behind `GitBackend`, and hands its commands to the daemon's core (`GitBackend::delegate`).
+- **The CLI and the VSCode extension** go through `amonhen-front`: in the same process (`InProcess`), or the shared daemon's front API.
+- **index** is the History cache (`crates/core/src/cache.rs`), **graph** is `graph.rs` and `lanes.rs`, and **oplog** is `undo.rs`.
+- **search** is the text index (`amonhen_model::search::TextIndex`), and `git log -G` for contents, without rayon.
+- **The `platform` row** was not built (see "Platform").
 
 ### Screen layout
 
@@ -92,9 +99,23 @@ As built, the boxes map onto the code this way. There is no `CoreClient`: the ma
 | Working Copy | The list of changed files, or of every file (the full height; checkboxes, or Staged and Unstaged sections) | Commit input (top, collapsible) and the diff (Unstaged, Staged or All) |
 | History | List of commits (graph and subject) | From the top: message and metadata (refs, author, date, ID, parents), changed files, diff |
 
-Selecting a conflicted file in Working Copy shows a merge editor on the right (it can also be moved to a separate window). The left side (git's ours) is on the left, Result in the middle and the right side (git's theirs) on the right; left and right are the contents with every conflict taken from that side, and with diff3 Base can be shown too. The column headings name the sides by the operation in progress (during a rebase the left side is the branch being rebased onto). Result shows no conflict markers: an unresolved conflict is a box in its place, and the round buttons on the bands between the columns, or dragging a side into Result, put that side in, in the order they are put (pressing a taken side's button takes it back out). Result can also be edited by hand, then saved and marked resolved. ✨ Magic Merge resolves in one go the conflicts that fall into one of these: both sides are the same, only one side changed, only whitespace differs, or different words on the same line were changed. The core computes the rules and the names of the sides (`mergeSides`, `magicMerge`, `saveMerge`). During a merge, rebase etc., a band is shown under the window's toolbar (the number of conflicts and Continue, Skip, Abort).
+**Conflicts.** Selecting a conflicted file in Working Copy shows a merge editor on the right, which can also be a window of its own.
 
-A conflicted file may have no conflict markers left: git's rerere applied an earlier resolution (with `rerere.autoUpdate` off), or it was resolved in another editor without staging. The core tells these apart by reading only the working tree file and `.git/MERGE_RR`, where rerere keeps the paths it has not resolved (`conflictFiles`; the shared daemon's `status` adds `markers` and `rerere` to content conflicts, UU and AA). Conflicts that markers cannot show, such as a file deleted on one side, are left out. It costs nothing when there are no conflicts and about 0.5 ms per MB of conflicted file. Working Copy marks such files with an orange ✓ and "no markers" or "rerere", the band counts them and offers to mark them all resolved, and Take Current File / Take Incoming File asks before replacing the resolution. Their merge editor shows the two sides kept in the index (stages 2 and 3, and 1 as Base) instead of sides built from markers, with a line saying what happened and Mark Resolved. `amonhen status` notes them, and the VSCode extension does the same in its list and conflict panel.
+- **Three columns**: the left side (git's ours), Result, and the right side (git's theirs). Left and right are the contents with every conflict taken from that side. With diff3, Base can be shown too.
+- **Taking a side**, with the round buttons between the columns or by dragging, puts it in Result in the order they are put. Result can also be edited by hand, and shows no conflict markers.
+- **✨ Magic Merge** resolves in one go the conflicts where both sides are the same, only one side changed, only whitespace differs, or different words on a line were changed.
+- **The core computes** the rules and the names of the sides (`mergeSides`, `magicMerge`, `saveMerge`).
+- **During a merge, rebase etc.**, a band under the window's toolbar shows the number of conflicts, with Continue, Skip and Abort.
+
+The details are in [ux.md](ux.md).
+
+**Conflicted files without markers.** git's rerere applied an earlier resolution (with `rerere.autoUpdate` off), or the file was resolved in another editor without staging.
+
+- **The core tells them apart** by reading only the working tree file and `.git/MERGE_RR`, where rerere keeps the paths it has not resolved (`conflictFiles`). It costs nothing without conflicts, and about 0.5 ms per MB of conflicted file.
+- **The shared daemon's `status`** adds `markers` and `rerere` to content conflicts (UU and AA). Conflicts that markers can't show, such as a file deleted on one side, are left out.
+- **Working Copy** marks them with an orange ✓ and "no markers" or "rerere". The band counts them and offers to mark them all resolved. Take Current File and Take Incoming File ask before replacing the resolution.
+- **Their merge editor** shows the two sides kept in the index (stages 2 and 3, and 1 as Base), with a line saying what happened, and Mark Resolved.
+- `amonhen status` and the VSCode extension note them too.
 
 The top pane of History's right column (commit details) lists the metadata, the subject, then the rest of the body. There are three presentations to choose from (top right of the pane; the choice is remembered).
 
@@ -102,11 +123,27 @@ The top pane of History's right column (commit details) lists the metadata, the 
 - Standard: a top band with author and committer side by side (Gravatar avatar, name, email, date), below it a two-column table with right-aligned headings (ID, parents, signature, refs, a line per tag pointing at the commit, merged tags, number of commits brought in), then the subject and body.
 - Detailed: the same shape as Standard, with the table adding children, the position in `HEAD~2^2~1` form (can be passed to git as is), containing branches and tags, the preceding tag, whether it is pushed, 20 of the commits brought in, commits the message refers to (cherry-pick and revert sources, Fixes:), and notes.
 
-The signature is one line (result, signer, key, trust level); parents and children can be selected and copied as 40 hex digits. Dates are absolute date and time with time zone, not relative. Line counts (+/−) are shown on each row of the changed file list. Message trailers are shown within the message and not copied into the table. Avatars are fetched from gravatar.com by the SHA-256 of the email address and remembered only while the app is running (can be turned off with View > Show Avatars).
+In every presentation:
 
-What can be shown right away (what can be read from the header and message; `commitInfo`) is drawn first, and the slow parts (signature verification, notes and line counts from git; children, containing branches and tags, preceding and following tags, position relative to HEAD and commits brought in from the History graph; the tags pointing at the commit and the verification of signed tags; `commitExtras`, 30–55 ms on linux, about 30 ms more for a merge of a signed tag not verified yet) are read in the background and then added. The body can be monospaced or proportional (View menu) and is shown in full without folding, however long. Each time a commit is selected, the details pane fits the height of the message (up to half of the right column; the rest scrolls within the pane), and ⤢ at the top right expands it to the full right column. Fitting the height relays out the whole right column (about 5 ms on linux), so it is done only once, together, after display is finished. While searching in History, matches in the subject and body are highlighted.
+- **The signature** is one line: result, signer, key, trust level.
+- **IDs** of parents and children can be selected and copied as 40 hex digits. **Dates** are absolute, with the time zone.
+- **Line counts** (+/−) are on each row of the changed file list. **Trailers** stay in the message, and aren't copied into the table.
+- **Avatars** are fetched from gravatar.com by the SHA-256 of the email address, and remembered only while the app runs. View > Show Avatars turns them off.
+- **The body** is monospaced or proportional (View menu), and shown in full without folding.
 
-Operations: URLs, commit IDs and `#123` (to the issue if origin is GitHub or GitLab) are links. Clicking the author filters to that person's commits; clicking a ref or branch filters to its history. Right-click copies the ID, subject, message or `git show`. ⌥⌘↓ and ⌥⌘↑ move to the first parent and the first child. Non-merge commits contained in HEAD can be reworded in place with "Reword Message…" on the right-click menu (save with ⌘↩; confirms if already pushed; can be reverted with Undo).
+**What is shown when.** What the header and message give (`commitInfo`) is drawn first. The rest is read in the background and then added (`commitExtras`, 30–55 ms on linux):
+
+- From git: signature verification, notes and line counts. Verifying the signed tag of a merge takes about 30 ms more, the first time.
+- From the History graph: children, containing branches and tags, preceding and following tags, the position relative to HEAD, and the commits brought in.
+
+**The pane's height** follows the message, up to half of the right column, and ⤢ expands it to all of it. This relays out the whole column (about 5 ms on linux), so it is done once, after display is finished.
+
+**Operations**:
+
+- URLs, commit IDs and `#123` are links (to the issue when origin is GitHub or GitLab).
+- Clicking the author filters to that person's commits, and a ref or branch to its history. While searching, matches in the subject and body are highlighted.
+- Right-click copies the ID, subject, message or `git show`. ⌥⌘↓ and ⌥⌘↑ move to the first parent and the first child.
+- Reword Message… rewrites a non-merge commit contained in HEAD. It asks when the commit is already pushed, and Undo brings it back.
 
 The review of UI and operations (tabs, bookmarks, settings, toolbar, refining Working Copy, History and the merge editor, Activity, integration with GitHub and AI) is collected in `docs/ux.md`.
 
@@ -139,24 +176,42 @@ apps/
   gtk4/              GTK4 app (gtk4-rs, a Cargo workspace of its own)
   vscode/            VSCode extension (TypeScript)
 ```
-Planned at first but not built: `backend-git2/` (writing on mobile; the iOS app leaves git to the machine it connects to) and bindings for Swift / Kotlin (the C ABI and JSON commands are used instead).
 
-UI drawing features live in the apps and in the VSCode helper `amonhen-render`, not in the engine. Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG mobile check are built into the apps (the core's `diagrams` and `math` features, through the C ABI and in GTK4) and into `crates/render`, a separate executable the VSCode extension bundles next to the engine and starts for each file it shows (the contract is in [front.md](front.md#the-drawing-helper-amonhen-render)). The engine (`amonhen`: the CLI, the shared daemon and the SSH host's `--stdio`) keeps only what reads and writes repositories, such as parsing Markdown into blocks, so what is pushed to SSH hosts stays small.
+Planned at first but not built:
+
+- `backend-git2/`, for writing on mobile. The iOS app leaves git to the machine it connects to.
+- Bindings for Swift and Kotlin. The C ABI and JSON commands are used instead.
+
+**What draws is not in the engine.** This is Mermaid and DOT diagrams, math, Android VectorDrawable pictures and the SVG mobile check.
+
+- **In the apps**, it is the core's `diagrams` and `math` features, through the C ABI and in GTK4.
+- **For the VSCode extension**, it is `amonhen-render` (`crates/render`), a separate executable bundled next to the engine and started for each file shown ([the contract](front.md#the-drawing-helper-amonhen-render)).
+- **The engine** keeps only what reads and writes repositories, such as parsing Markdown into blocks. So what is pushed to SSH hosts stays small.
+
 ## Data design
 
 ### Immutable snapshots
 
 - Each time the state changes, the core builds a new snapshot and publishes it with `arc-swap`. Published snapshots are never modified. The UI needs no locks to read.
-- Row data is split into chunks of 4096 rows, and only changed chunks are rebuilt (the rest are shared with the previous generation). (Not built: a History snapshot holds the whole commit table and layout, and a change makes a new one from the previous History's work: the walk stops at known commits and the layout converges at the checkpoints every 4096 rows. Row text is not in the snapshot; FEs ask for it 256 rows at a time.)
+- A History snapshot holds the whole commit table and layout. A change makes a new one from the previous one's work: the walk stops at known commits, and the layout converges at checkpoints every 4096 rows.
+- Row text is not in the snapshot. FEs ask for it 256 rows at a time. The plan was to keep rows in chunks of 4096 and share the unchanged ones between generations, which was not built.
 - Each snapshot has a `generation`. The UI uses the generation number to detect drawing with stale data.
 
 ### Internal model and projection
 
 - The internal model holds only shapes convenient for git processing and computation, and knows no FE. Strings reference the `Arc<[u8]>` decoded by gix by offset and length, without copying.
-- At connection time, the FE declares a `FrontendProfile` (string encoding, required columns, GPU vertex format, alignment). The projection layer converts to that shape chunk by chunk. As built, a profile holds the string encoding, the columns and page alignment (no GPU vertex format), and there are three: `MACOS` (UTF-16), `GTK` and `WEB` (UTF-8, for the front API). The page alignment is declared but nothing acts on it yet.
-- Only the visible range and the prefetch range are converted. Results are cached by "generation + chunk + format", and unchanged chunks are shared with the previous generation. Multiple FEs with the same format share them. (Not built: the core builds a `HistoryChunk` for any start and count on request (`Repository::history_chunk`), and each FE keeps its own chunks: the macOS and GTK4 apps the 24 nearest the visible area.)
-- Conversion results are also written to the persistent cache per format, so the next launch only needs to mmap them. The internal persistent cache (things closed inside Rust, such as checkpoints and the ref index) may use rkyv, but the shape handed to FEs is defined by us (rkyv's layout is not documented across languages, and its strings are fixed to UTF-8). (Not built: the persistent cache holds only the commit table (ids, commit times, parents) and the per-order tables as plain column files, not conversion results, layout or checkpoints; rkyv is not used.)
-- The History cache (`crates/core/src/cache.rs`, a folder) is named by the repository and by a fingerprint of its format: a hash of the sources that decide what it holds (`cache.rs`, `graph.rs`, `CommitGraph` and the `amonhen-layout` records), made by `crates/core/build.rs`. Builds of different formats that run side by side (a development build's daemon next to a release's) use different folders instead of rewriting one another's, and a cache of another format is never read. Caches of the same repository in other formats (and files of the earlier single-file format) are removed once they have not been written for 7 days.
+- At connection time, the FE declares a `FrontendProfile`, and the projection layer converts to that shape.
+  - It holds the string encoding, the columns, and page alignment, which nothing acts on yet.
+  - There are three: `MACOS` (UTF-16), and `GTK` and `WEB` (UTF-8, `WEB` for the front API).
+- Only the visible range and the prefetch range are converted. The core builds a `HistoryChunk` for any start and count on request (`Repository::history_chunk`). Each FE keeps its own chunks: the macOS and GTK4 apps the 24 nearest the visible area.
+- The persistent cache holds only the commit table (ids, commit times, parents) and the per-order tables, as plain column files.
+- Planned but not built: sharing converted chunks between generations and FEs, writing them to the persistent cache per format, and rkyv for what stays inside Rust. The shape handed to FEs is our own in any case, as rkyv's layout is not documented across languages and its strings are fixed to UTF-8.
+
+**The name of the History cache.** It is a folder (`crates/core/src/cache.rs`), named by the repository and a fingerprint of its format.
+
+- The fingerprint is a hash of the sources that decide what it holds: `cache.rs`, `graph.rs`, `CommitGraph` and the `amonhen-layout` records. `crates/core/build.rs` makes it.
+- Builds of different formats that run side by side use different folders, such as a development build's daemon next to a release's. A cache of another format is never read.
+- Caches of the same repository in other formats are removed once they have not been written for 7 days.
 
 ### Reading History
 
@@ -173,7 +228,10 @@ UI drawing features live in the apps and in the VSCode helper `amonhen-render`, 
 
 ### History persistent cache
 
-The cache must not cost more than the change it records. The first version held the commit table and the layout in one file, with rows numbered from the newest. A new commit at the top moved every row number, so each change of the starting points or HEAD rewrote the whole file. On linux (1,485,025 commits) that is 117 MB per change, and this repository's reflogs show 40–150 ref changes on a typical day (up to 520). At linux's size, that is 6–61 GB a day written to the SSD for a cache.
+**The cache must not cost more than the change it records.** The first version did: it held the commit table and the layout in one file, with rows numbered from the newest. A new commit moved every row number, so each change of the starting points or HEAD rewrote the whole file.
+
+- On linux (1,485,025 commits) that is 117 MB per change.
+- This repository's reflogs show 40–150 ref changes on a typical day, and up to 520. At linux's size, that is 6–61 GB a day written to the SSD.
 
 Rules:
 
@@ -182,18 +240,44 @@ Rules:
 
 Layout on disk (one folder per repository, named as before by the repository and the format's fingerprint):
 
-- The commit table (ids, commit times, parents) holds each commit once, whatever the order. Rows are only appended and never move, so stored rows are never rewritten; parents are stored as row numbers. A small `table` file holds its length and is replaced atomically.
-- Each order (date and topological) has its own table: the commit table's row numbers in that order, oldest first (4 bytes a row). When commits disappear or move, the order's table is cut from the oldest row that differs and the rest is appended again; the commit table gets only commits it does not have yet. A change moves only the top few rows in either order (0–9 rows in every case measured).
-- Switching the order writes only that order's table (6 MB on linux, the first time; afterwards only what changed since that order was last written), and the commit table not at all. In memory, History is held in the order shown only.
-- Rows no order points at (amended or rebased-away commits) are left in the commit table. When they pass a fifth of it, the cache is written again from scratch in the current order, dropping the other order's table. A stored commit whose parents differ from History's (the shallow boundary moved) also makes it start from scratch.
-- A small state file per order holds the starting points, HEAD, the shallow boundary, the number of rows and the id of the last row (19 KB for linux's 952 refs). It is replaced atomically and is what makes a write count. The tables may be longer than `table` or the state says (a crash between appending and writing them); the extra is cut on the next write. If a table is shorter, a row number is out of range, or the last id does not match, that order is not used and History is read from scratch. Before cutting an order's rows, its state with the smaller count is written first.
-- Writes are gathered: the cache is written after 2 seconds without another change, and when the repository is closed. A rebase, or a fetch that moves many refs, becomes one write.
-- The daemon, the app and the CLI may read and write the same cache. A `lock` file is held exclusively while writing and shared while reading, and reading copies the tables out of the mapped files before letting go (a mapping left in place would fault once another process cut the file).
-- The layout is not stored. A full layout of linux takes 209–230 ms. Storing it, or only its checkpoints, would break the first rule: when a long branch appears or disappears, the lanes of nearly every checkpoint below it move (355–360 of 364 on linux, 1.8 MB), whatever the size of the branch.
+- **The commit table** (ids, commit times, parents) holds each commit once, whatever the order.
+  - Rows are only appended and never move, so stored rows are never rewritten. Parents are stored as row numbers.
+  - A small `table` file holds its length, and is replaced atomically.
+- **Each order** (date and topological) has its own table: the commit table's row numbers in that order, oldest first, 4 bytes a row.
+  - When commits disappear or move, it is cut from the oldest row that differs, and the rest is appended again. The commit table gets only commits it doesn't have yet.
+  - A change moves only the top few rows in either order: 0–9 in every case measured.
+- **A state file per order** holds the starting points, HEAD, the shallow boundary, the number of rows and the last row's id (19 KB for linux's 952 refs). It is replaced atomically, and is what makes a write count.
+- **The layout is not stored.** A full layout of linux takes 209–230 ms. When a long branch appears or disappears, the lanes of nearly every checkpoint below it move (355–360 of 364 on linux, 1.8 MB), whatever its size. So storing even the checkpoints would break the first rule.
 
-Measured writes on linux (`crates/core/examples/cache_writes.rs`): a commit, an amend, a rebase of 5 commits, a reset, a fetch, a new or deleted branch, a tag or a checkout writes 19–38 KB (the state file once or twice, and 0–6 rows of 36 bytes and their parents), against 117 MB before. A write takes 7–17 ms in the background, most of it comparing the ids on disk. Switching the order the first time writes 6.0 MB in 0.18 seconds in the background (finding the stored row of each commit), and switching back writes 19 KB. A branch of 200 commits from 50,000 commits back, rebuilt after 2,000 newer commits arrived, cuts and appends 2,200 rows (0.08 MB). A tombstone bitmap would be no smaller until the removal is deeper than about 5,000 rows, so cutting is used.
+When it is written:
 
-In memory, History stays newest first: the core and the FEs number rows from the top, and FEs receive the arrays as pointers. Reading gathers the commit table's rows in the order's table, newest first, copying the columns on separate threads: 8.4 ms for linux in date order, 10.4 ms in topological order (median of 30). Laying out the first rows and marking the rest pending takes 1.2 ms more, so opening linux from the cache takes 9.8–11.6 ms, about what the first version took to read (8.1 ms for 1M commits).
+- **Writes are gathered**: after 2 seconds without another change, and when the repository is closed. A rebase, or a fetch that moves many refs, becomes one write.
+- **Switching the order** writes only that order's table: 6 MB on linux the first time, afterwards only what changed. In memory, only the order shown is held.
+- **Rows no order points at**, from amended or rebased-away commits, are left in the commit table. When they pass a fifth of it, the cache is written again from scratch in the current order, dropping the other order's table.
+- **A stored commit whose parents differ** from History's, as the shallow boundary moved, also makes it start from scratch.
+
+What keeps it consistent:
+
+- **After a crash**, the tables may be longer than `table` or the state says. The extra is cut on the next write. Before cutting an order's rows, its state with the smaller count is written first.
+- **An order is not used**, and History is read from scratch, if a table is shorter, a row number is out of range, or the last id does not match.
+- **Several processes** (the daemon, the app, the CLI) may use the same cache. A `lock` file is held exclusively while writing and shared while reading. Reading copies the tables out of the mapped files before letting go, as a mapping would fault once another process cut the file.
+
+Measured writes on linux (`crates/core/examples/cache_writes.rs`), against 117 MB before:
+
+| Change | Written |
+| --- | --- |
+| A commit, an amend, a rebase of 5 commits, a reset, a fetch, a new or deleted branch, a tag, a checkout | 19–38 KB: the state file once or twice, and 0–6 rows of 36 bytes and their parents |
+| Switching the order the first time | 6.0 MB, in 0.18 seconds |
+| Switching it back | 19 KB |
+| A branch of 200 commits from 50,000 commits back, rebuilt after 2,000 newer commits | 0.08 MB: 2,200 rows cut and appended |
+
+- A write takes 7–17 ms in the background, most of it comparing the ids on disk.
+- A tombstone bitmap would be no smaller until the removal is deeper than about 5,000 rows, so rows are cut instead.
+
+**In memory**, History stays newest first: the core and the FEs number rows from the top, and FEs receive the arrays as pointers.
+
+- Reading gathers the commit table's rows in the order's table, copying the columns on separate threads: 8.4 ms for linux in date order, 10.4 ms in topological order (median of 30).
+- Laying out the first rows and marking the rest pending takes 1.2 ms more. So opening linux from the cache takes 9.8–11.6 ms, about what the first version took to read (8.1 ms for 1M commits).
 
 Layout after opening:
 
@@ -265,19 +349,35 @@ In the same process, the number of writes is 0 for numeric columns, the graph an
 
 ### Change notifications
 
-- The core's worker threads push events onto an SPSC ring buffer (`rtrb`) and wake the FE's main thread with the waker received from `Platform`. On macOS / iOS this is `DispatchSource` (`.data_add`), which coalesces signals automatically, so the UI updates only once per frame. Other OSes use `PostMessage` (Windows), the GLib main loop (Linux), and Looper / Handler (Android). (Not built: neither the ring nor the waker.)
-- As built: the watcher (`amonhen-watch`, notify) gathers changes over a short time and calls the FE's callback on its own thread with the kinds that changed (refs, index, working tree, config). Through a daemon the daemon's notices take its place (`subscribe_changes`; in the front API a notification frame `{"changes": <bits>}`).
-  - macOS: `amonhen_repo_watch` in the C ABI, wrapped by `RepositoryWatch` (AmonhenKit), whose callback hops to the main actor (`Task { @MainActor }`) to reload.
-  - GTK4: the callback sends the bits on a channel to the repository's loader thread, which merges what has piled up, rereads, and passes the result to the main loop.
+The watcher (`amonhen-watch`, notify) gathers changes over a short time, and calls the FE's callback on its own thread with the kinds that changed: refs, index, working tree, config.
+
+- **Through a daemon**, the daemon's notices take its place (`subscribe_changes`). In the front API it is a notification frame, `{"changes": <bits>}`.
+- **macOS**: `amonhen_repo_watch` in the C ABI, wrapped by `RepositoryWatch` (AmonhenKit). Its callback hops to the main actor (`Task { @MainActor }`) to reload.
+- **GTK4**: the callback sends the bits on a channel to the repository's loader thread. That merges what has piled up, rereads, and passes the result to the main loop.
+- **Planned but not built**: events on an SPSC ring buffer (`rtrb`), with a waker from `Platform` for each OS's main loop.
 
 ### When moving to another process or remote
 
-- ② Local shared daemon (`amonhen --serve`): one per user, listening on a Unix domain socket. The daemon writes History's commit table to the persistent cache and passes the layout in shared memory, and the connecting side maps both ("History persistent cache"). Diff file contents are passed in POSIX shared memory. Commands, and Working Copy operations that write Undo records, run in the daemon's core.
-  - SSH hosts can be opened too (`daemon:ssh://host/path`; the CLI's `-C ssh://…` always uses this). The local daemon prepares and connects to the engine (`amonhen --stdio`) on the SSH host, and shares that connection and the core (History, search index, diffs) among the clients that opened the same SSH host. Only work that touches git is requested from the SSH host (the same split as `ssh://…`, where the app opens the SSH host directly). If the connection has dropped, it reconnects the next time it is opened. In the CLI, the first connection takes 1.6 seconds, and 0.01 seconds from the second time (measured with a fake ssh treating the local machine as the SSH host).
-  - Unix domain sockets rather than XPC: the same thing runs on Linux (also used by the VSCode extension and the CLI), and the round-trip delay is small enough, p50 0.08 ms for small requests (0.04 ms in the same process). Large data is not put on the socket but passed via file mmap and shared memory, so XPC's region handoff offers no advantage either.
-  - The original plan (send requests and notifications over shared-memory rings too, waking with `os_sync_wake_by_address_any` only when asleep) was not built, because the measured socket delay turned out not to be a problem.
-- ③ SSH: the daemon (`amonhen --stdio <repo>`, `crates/daemon`; with no path it opens an empty repository under the host's data directory and serves only that machine's settings, for Settings > SSH Hosts) only executes `GitBackend`, `Operations` and `RepoFiles` on request on the SSH host, while layout, persistent cache, diffs and highlighting are done in the local core (`RemoteBackend` in `crates/remote`). The C ABI and FE can be used as is. The UI reads only local memory, and only the parts that touch git go over the wire. History keeps its persistent cache locally, and after reconnecting it receives only the new commits since the previous starting points (the daemon finds them with `git rev-list`). Requests are numbered and sent concurrently, and path and content searches can be cancelled.
-- In every mode, the UI reads only local memory. Communication is used only for background synchronization.
+In every mode, the UI reads only local memory. Communication is used only for background synchronization.
+
+**② The local shared daemon** (`amonhen --serve`): one per user, listening on a Unix domain socket.
+
+- **History**: the daemon writes the commit table to the persistent cache and passes the layout in shared memory. The connecting side maps both ("History persistent cache").
+- **Diff file contents** are passed in POSIX shared memory.
+- **Commands**, and Working Copy operations that write Undo records, run in the daemon's core.
+- **SSH hosts can be opened too** (`daemon:ssh://host/path`; the CLI's `-C ssh://…` always uses this).
+  - The local daemon prepares the engine on the host and connects to it. Clients that opened the same host share that connection and the core: History, the search index, diffs. A dropped connection is made again the next time it is opened.
+  - Only work that touches git is requested from the host, as with `ssh://…`, where the app opens it directly.
+  - In the CLI, the first connection takes 1.6 seconds, and later ones 0.01 seconds (measured with a fake ssh to the local machine).
+- **Why Unix domain sockets, not XPC**: the same thing runs on Linux, for the VSCode extension and the CLI too. The round trip is small enough, p50 0.08 ms for small requests (0.04 ms in the same process). Large data goes by mmap and shared memory, so XPC's region handoff offers nothing more.
+- **Not built**: sending requests and notifications over shared-memory rings, waking with `os_sync_wake_by_address_any` only when asleep. The socket's measured delay turned out not to be a problem.
+
+**③ SSH**: the engine (`amonhen --stdio <repo>`, `crates/daemon`) runs on the host, and only executes `GitBackend`, `Operations` and `RepoFiles` on request.
+
+- **The rest is done in the local core** (`RemoteBackend` in `crates/remote`): layout, the persistent cache, diffs and highlighting. The C ABI and FEs are used as they are, and only the parts that touch git go over the wire.
+- **History** keeps its persistent cache locally. After reconnecting, it receives only the new commits since the previous starting points, which the engine finds with `git rev-list`.
+- **Requests** are numbered and sent concurrently. Path and content searches can be cancelled.
+- **With no path**, it opens an empty repository under the host's data directory and serves only that machine's settings, for Settings > SSH Hosts.
 
 ### Where the engine is, and which one an SSH host runs
 
@@ -337,7 +437,9 @@ On Windows, a named pipe can't be made again while the retired daemon still has 
 
 ### SSH hosts running Windows
 
-Windows' OpenSSH server runs the command it is sent with the shell in `HKLM\SOFTWARE\OpenSSH\DefaultShell`. That is cmd.exe when unset, and often PowerShell. So nothing `crates/remote/src/ssh.rs` sends today (`exec /bin/sh -c '…'`) runs there. The engine itself already runs on Windows (the VSCode extension uses it), so only the way it is reached changes. The VSCode extension's Remote-SSH is not affected.
+Windows' OpenSSH server runs the command it is sent with the shell in `HKLM\SOFTWARE\OpenSSH\DefaultShell`: cmd.exe when unset, and often PowerShell. So the sh commands for other hosts (`exec /bin/sh -c '…'`, `crates/remote/src/ssh.rs`) don't run there.
+
+The engine itself is the same, and only the way it is reached differs. The VSCode extension's Remote-SSH is not affected.
 
 - **Telling a Windows host apart.** The sh probe goes first, as now. When it fails, a second probe goes as `powershell -NoProfile -NonInteractive -EncodedCommand <base64>`. That command line means the same to cmd.exe, Windows PowerShell and pwsh, and `powershell.exe` is on every Windows 10 and 11.
   - The second probe prints the same lines as the sh probe:
@@ -372,51 +474,88 @@ Windows' OpenSSH server runs the command it is sent with the shell in `HKLM\SOFT
   - The PowerShell probe takes 1.3–1.9 s on a new connection; the failed sh probe before it, about as long on a new connection and little on a shared one.
   - A shared connection (ControlMaster) left behind by a hung session stops working; later sessions over it hang.
   - The app and the CLI open a repository there (`ssh://host/C:/src/repo`): the engine is sent, started by pwsh, and reached again through the remembered PowerShell probe in about 1.4 s.
-  - cmd.exe as the default shell, imitated without changing the host's setting. An `AMONHEN_SSH` wrapper hands every command to cmd.exe verbatim (`cmd --% /c <command>`) and makes the probe report cmd.exe. Through it the engine was sent, checked and started, and `status` and `log` worked. This found that Windows PowerShell started under cmd.exe from pwsh inherits pwsh's `PSModulePath` (see Sending the engine).
+  - cmd.exe as the default shell was imitated, without changing the host's setting: an `AMONHEN_SSH` wrapper hands every command to cmd.exe verbatim (`cmd --% /c <command>`) and makes the probe report cmd.exe.
+    - The engine was sent, checked and started through it, and `status` and `log` worked.
+    - This found that Windows PowerShell started under cmd.exe from pwsh inherits pwsh's `PSModulePath` (see Sending the engine).
   - Not tried: Windows on ARM (`PROCESSOR_ARCHITECTURE` is `ARM64`).
 
 ### Commit signature verification
 
-- Whether there is a signature and which kind (GPG, SSH, X.509) can be told from `gpgsig` in the commit header, so it is taken together when reading History rows (`CommitText::signature`, the chunk's `signatures` column). gpg is not used.
-- The verification result (the single character of `git log --format=%G?`) is left to git. It launches gpg once per commit, so each takes about 15 ms.
-  - SSH signatures need git 2.34 or later. Older git stops with `BUG:` when asked for `%G?` on an SSH-signed commit (and the other commits asked with it get no result), so with git older than 2.34 the commits are read first (`git cat-file --batch`), SSH-signed ones are not passed to git, and their result is V (Amon Hen's own character, not one of git's).
-- Verification does not let gpg go fetch keys. With gpg's `auto-key-retrieve` enabled, every time a signature from an unknown key is verified it queries key servers and WKD and adds the key to the keyring (verifying hundreds in the background, going out to the network and growing the user's keyring without asking). git has no setting to add arguments to gpg, so a script that calls the configured gpg with `--no-auto-key-retrieve` is placed in a temporary folder, and only for verification `-c gpg.program=` points to it. Signatures from unknown keys become "No key".
-  - History: only visible signed rows are verified, 0.15 seconds after scrolling stops, 8 at a time in a single git call (`git log --no-walk=unsorted --format=%H%x00%G?%x00%GS%x00%GK%x00%GF%x00%GT --stdin`; valid signatures are returned with the committer's email attached). Icons are replaced as results come in. Drawing only reads remembered results and never waits for gpg. Icons are drawn by putting SF Symbols into Metal's text atlas.
-  - Details pane: the signer, key and trust level are read in the background after the header is shown (`commitExtras`).
-- Where to verify:
-  - Local repositories: the local git and keys (`~/.gnupg`, `gpg.ssh.allowedSignersFile`, `gpg.minTrustLevel`, etc.).
-  - Repositories on an SSH host: chosen in settings (local by default).
-    - Local (default): receive the commit object (a few KB), write it to a local scratch bare repository (`$TMPDIR/amonhen-verify.git`), and have the local git verify it with `%G?`. Trees and other objects are not needed. The rules, keys and trust levels are the same as for local repositories. If the written object's ID differs from the original ID, it is rejected.
-    - SSH host: send a request to the daemon and verify with the SSH host's git and keys. If the SSH host has no public key, the result is "cannot verify".
-  - The trust level is "how much I trust that key", so judging by the local keyring is the default.
-- Results are remembered (by the core and by each frontend). Writing a verification setting (`gpg.*`, such as `gpg.ssh.allowedSignersFile` or `gpg.minTrustLevel`) from the settings forgets them in every open repository (the settings may be another repository's, or all repositories' in Settings > Git or SSH Hosts, so each window also asks its core to forget, `forgetSignatures`), and the visible rows, tags and details are verified again.
-- The presentation (`SignatureStatus`) is decided from `%G?` plus the trust level (`%GT`) and "whether the signer's email address matches the committer". `%GT` is from git 2.26; with older git the trust level is the signing key's validity, read with gpg along with its email addresses. Wording is English, matching GitHub.
+**Whether there is a signature**, and its kind (GPG, SSH, X.509), is told from `gpgsig` in the commit header, without gpg. It is taken together when reading History rows (`CommitText::signature`, the chunk's `signatures` column).
 
-  | State | Icon (SF Symbols) | Color | Wording | Trust scale |
-  | --- | --- | --- | --- | --- |
-  | G, trust ultimate / full (for SSH, if in allowed signers) | checkmark.seal.fill | Green | Verified | 3 |
-  | G, trust marginal | checkmark.seal | Green | Verified | 2 |
-  | U, or trust undefined / never | checkmark.shield | Yellow | Untrusted key | 1 |
-  | G, but none of the key's email addresses match the committer | person.crop.circle.badge.questionmark | Yellow | Unverified signer | — |
-  | X, Y | clock.badge.exclamationmark | Orange | Expired | — |
-  | R | exclamationmark.shield.fill | Red | Revoked key | — |
-  | B | xmark.seal.fill | Red | Bad signature | — |
-  | E | questionmark.circle | Gray | No key | — |
-  | V (git older than 2.34, SSH signature) | exclamationmark.circle | Gray | Can’t verify | — |
-  | Verifying | seal | Light gray | Checking… | — |
+**The result** (the single character of `git log --format=%G?`) is left to git. It launches gpg once per commit, so each takes about 15 ms.
 
-  Whether the signer matches the committer is decided by all the email addresses registered on the signing key, not by git's `%GS` (only the key's primary user ID). For GPG, `gpg --list-keys --with-colons` is looked up by the primary key's fingerprint (`%GP`) (gpg runs once no matter how many keys), and the validity of each user ID is read too. For SSH, the principal git found in allowed signers (`%GS`) is used. The popover's "Committer email" line shows whether the committer's email address is registered on the key: if it is on a valid user ID (u, f, m), "registered on the key"; if only on user IDs of unknown validity, "registered on the key, but that user ID is not verified" (since anyone can write someone else's address into a user ID); if only on revoked or expired ones, or nowhere, "not registered on the key"; if the key's email addresses cannot be read, "cannot be checked".
+- **SSH signatures need git 2.34.** Older git stops with `BUG:` when asked for one, and the other commits asked with it get no result. So commits are read first (`git cat-file --batch`), and SSH-signed ones aren't passed to git. Their result is V, Amon Hen's own character.
+- **gpg must not fetch keys.** With its `auto-key-retrieve` on, verifying hundreds in the background would go out to key servers and WKD, and grow the user's keyring without asking.
+  - git has no setting to add arguments to gpg. So a script in a temporary folder calls the configured gpg with `--no-auto-key-retrieve`, and `-c gpg.program=` points to it, only for verification.
+  - Signatures from unknown keys become "No key".
 
-  The Signature line in the details pane shows the icon, wording, scale, method and signer. Hovering shows a short explanation; clicking shows a popover (explanation, signer, match with the committer, method, key ID, fingerprint split into groups of 4 characters, trust level, where it was verified). History rows show only the icon (the trust level can be told from the icon's shape).
-- Results are remembered per commit by the core (the local `Repository`) (since commits do not change). They are discarded when the app quits.
-- When the verifying side is changed, all remembered results are discarded. Keys and trust levels differ, so results are not carried over. The core advances a counter and does not remember results of verifications started before the change, even if they arrive later. The History dots and the details pane also discard results and verify again.
+**When it is verified:**
+
+- **History**: only visible signed rows, 0.15 seconds after scrolling stops, 8 at a time in one git call (`git log --no-walk=unsorted --format=%H%x00%G?%x00%GS%x00%GK%x00%GF%x00%GT --stdin`). Valid ones are returned with the committer's email.
+- **Drawing** only reads remembered results and never waits for gpg. Icons are SF Symbols in Metal's text atlas, replaced as results come in.
+- **The details pane**: the signer, key and trust level are read in the background, after the header is shown (`commitExtras`).
+
+**Where it is verified:**
+
+- **Local repositories**: the local git and keys (`~/.gnupg`, `gpg.ssh.allowedSignersFile`, `gpg.minTrustLevel`, etc.).
+- **Repositories on an SSH host**: chosen in settings. A trust level is how much I trust that key, so the local keyring is the default.
+  - Local: the commit object (a few KB) is received and written to a scratch bare repository (`$TMPDIR/amonhen-verify.git`), where the local git verifies it. Other objects are not needed. If its ID differs from the original, it is rejected.
+  - SSH host: the daemon is asked to verify with the host's git and keys. If the host has no public key, the result is "cannot verify".
+
+**Results are remembered** per commit by the core and each FE, as commits don't change, until the app quits. They are all discarded, and the visible rows, tags and details verified again, when:
+
+- **A verification setting is written** (`gpg.*`). It may be another repository's or every repository's, so each window also asks its core to forget (`forgetSignatures`).
+- **The verifying side is changed**, as keys and trust levels differ. The core advances a counter, so results of verifications started before the change aren't remembered even if they arrive later.
+
+**How it is shown** (`SignatureStatus`) is decided from `%G?`, the trust level (`%GT`), and whether the signer's email address matches the committer. The wording is English, matching GitHub. `%GT` is from git 2.26. With older git, the trust level is the signing key's validity, read with gpg along with its email addresses.
+
+| State | Icon (SF Symbols) | Color | Wording | Trust scale |
+| --- | --- | --- | --- | --- |
+| G, trust ultimate / full (for SSH, if in allowed signers) | checkmark.seal.fill | Green | Verified | 3 |
+| G, trust marginal | checkmark.seal | Green | Verified | 2 |
+| U, or trust undefined / never | checkmark.shield | Yellow | Untrusted key | 1 |
+| G, but none of the key's email addresses match the committer | person.crop.circle.badge.questionmark | Yellow | Unverified signer | — |
+| X, Y | clock.badge.exclamationmark | Orange | Expired | — |
+| R | exclamationmark.shield.fill | Red | Revoked key | — |
+| B | xmark.seal.fill | Red | Bad signature | — |
+| E | questionmark.circle | Gray | No key | — |
+| V (git older than 2.34, SSH signature) | exclamationmark.circle | Gray | Can’t verify | — |
+| Verifying | seal | Light gray | Checking… | — |
+
+- **History rows** show only the icon, whose shape tells the trust level.
+- **The details pane's Signature line** shows the icon, wording, scale, method and signer. Hovering shows a short explanation.
+- **Clicking it** shows a popover: the explanation, signer, match with the committer, method, key ID, fingerprint in groups of 4 characters, trust level, and where it was verified.
+
+**Whether the signer matches the committer** is decided by all the email addresses on the signing key, not by git's `%GS`, which is only the key's primary user ID.
+
+- **GPG**: `gpg --list-keys --with-colons` is looked up by the primary key's fingerprint (`%GP`), once for any number of keys. The validity of each user ID is read too.
+- **SSH**: the principal git found in allowed signers (`%GS`).
+
+The popover's "Committer email" line says whether the committer's address is on the key:
+
+| Where it is found | What it says |
+| --- | --- |
+| On a valid user ID (u, f, m) | registered on the key |
+| Only on user IDs of unknown validity, as anyone can write someone else's address there | registered on the key, but that user ID is not verified |
+| Only on revoked or expired ones, or nowhere | not registered on the key |
+| The key's addresses can't be read | cannot be checked |
 
 ### Tag signature verification
 
-- Annotated tags can be signed too (`git tag -s`, OpenPGP, SSH or X.509), and a merge of a signed tag carries the tag in its `mergetag` header (linux merges maintainers' signed tags, so about half of its merges have one). Whether a tag is signed and which kind is told from the tag object (the `-----BEGIN … SIGNATURE-----` line after the message), without gpg.
-- git has no `%G?` for tags (`for-each-ref`'s `%(signature:grade)` is for commits only), and `git verify-tag --format` drops the status lines and prints only the tags that pass. So each signed tag is checked with `git verify-tag --raw`, and its output is read the way git reads it for commits: the `[GNUPG:]` status lines for OpenPGP and X.509 (gpgsm), ssh-keygen's sentences for SSH (neither is translated). The result has the same shape as a commit's (`%G?`'s character, signer, key, fingerprint, trust, the key's email addresses), with the same icons and wording, and the signer is compared with the tagger instead of the committer. git prints the tags passed to one `verify-tag` one after another with nothing between them, so git is run once per tag, up to 8 at a time. With git older than 2.34, SSH-signed tags are V (Can't verify) without asking git.
-- A `mergetag` is the tag object itself (its ID is the original tag's), but the object is often not in the repository. Tags are written to a temporary object directory (`GIT_OBJECT_DIRECTORY`, `hash-object -t tag -w --literally`) and `verify-tag` runs in the repository with that directory added (`GIT_ALTERNATE_OBJECT_DIRECTORIES`), so the repository's settings apply and its objects don't grow (this works with git 2.23). An object whose content doesn't match its ID is No key.
-- Results are remembered with the commits' results, by the tag object's ID (a tag and a merge of it share one), and are discarded at the same times. Through a daemon the tag objects are read from it (`TagObjects`) and checked where the commits' signatures are checked (this Mac's keys with the local scratch repository's git, or the SSH host's git and keys through `VerifyTags`).
+Annotated tags can be signed too (`git tag -s`), with OpenPGP, SSH or X.509. A merge of a signed tag carries the tag in its `mergetag` header. linux merges maintainers' signed tags, so about half of its merges have one.
+
+- **Whether a tag is signed**, and its kind, is told from the tag object: the `-----BEGIN … SIGNATURE-----` line after the message, without gpg.
+- **git has no `%G?` for tags.** `for-each-ref`'s `%(signature:grade)` is for commits only, and `git verify-tag --format` prints only the tags that pass. So each signed tag is checked with `git verify-tag --raw`.
+  - Its output is read as git reads it for commits: the `[GNUPG:]` status lines for OpenPGP and X.509 (gpgsm), and ssh-keygen's sentences for SSH. Neither is translated.
+  - git prints several tags with nothing between them, so it is run once per tag, up to 8 at a time.
+  - With git older than 2.34, SSH-signed tags are V without asking git.
+- **The result has the same shape as a commit's**, with the same icons and wording. The signer is compared with the tagger.
+- **A `mergetag` is the tag object itself**, with the original tag's ID, but is often not in the repository.
+  - It is written to a temporary object directory (`GIT_OBJECT_DIRECTORY`, `hash-object -t tag -w --literally`), and `verify-tag` runs in the repository with that directory added (`GIT_ALTERNATE_OBJECT_DIRECTORIES`). So the repository's settings apply, and its objects don't grow. This works with git 2.23.
+  - An object whose content doesn't match its ID is No key.
+- **Results are remembered** with the commits', by the tag object's ID, so a tag and a merge of it share one. They are discarded at the same times.
+- **Through a daemon**, the tag objects are read from it (`TagObjects`), and checked where commits' signatures are: with this Mac's keys in the scratch repository, or by the SSH host's git and keys (`VerifyTags`).
 - Where they are shown:
   - Details pane: a Tag line for each tag pointing at the commit (an annotated tag's name, tagger, date and subject with the signature; a lightweight tag is named as one) and the signature on each Merged Tag line, both read in the background with the rest of `commitExtras`. Clicking the signature shows the same popover as a commit's, with the tag's name, "Tagger email" and the tag's message.
   - Sidebar: a mark at the right of a signed tag (before the mark for remotes). Only visible tags are checked, 0.15 seconds after scrolling stops, 8 at a time (`tagSignatures`), and they are checked again when refs change (a tag may have been made again; the core's remembered results make this quick). The tooltip gives the wording and explanation.
@@ -425,12 +564,33 @@ Windows' OpenSSH server runs the command it is sent with the shell in `HKLM\SOFT
 
 ### Mailmap
 
-- People are shown by the names and emails in the mailmap (`.mailmap` in the working tree, `HEAD:.mailmap` in a bare repository, `mailmap.blob`, `mailmap.file`, read in git's order with gix), as `git log` does. git's `log.mailmap` turns it off (on by default); Amon Hen has no setting of its own, and the Author and Signing page has a switch for it and a row for `mailmap.file` at both levels. Blame always maps, as git does (it reads `git blame --porcelain`).
-- Commits keep the recorded names (`CommitText` points into the commit, now with the author's email too); the core maps them when it shows them (`Repository::mailmap`, `amonhen_model::Mailmap`). So changing the mailmap rereads only the rows, and the History cache is not rebuilt.
-- It is read where the repository is (`GitBackend::mailmap`): locally by gix, which keeps it and checks with a few `stat`s whether its sources (the files and the config files, and the blob's object) changed; through the daemon or on an SSH host, from that side (`Request::Mailmap`, asked again after a change notice or 5 seconds, with the fingerprint so an unchanged mailmap comes back empty). The FE compares `mailmap_fingerprint` when the repository changes, and reloads the rows and details if it changed.
-- History rows: the author column points into the commit unless the mailmap changes the name, and then into one buffer of mapped names per chunk. Details (`commitInfo`): the mapped author and committer, plus `recordedAuthor` / `recordedCommitter` when they differ; the details pane shows the recorded one under the name ("Recorded: …"), and signatures are checked against the recorded committer email. File History maps in the core too (`%an`/`%ae` from git, since `%aN` ignores `log.mailmap`).
-- Search: `author:` (and words without a field) match the mapped name or the recorded one, wider than git's `--author`, which matches only the mapped name. The search index keeps each recorded person (name and email) once, rows point to them, and a term is matched per person, so the mailmap costs one lookup per person, not per row.
-- Measured on linux (1.48M commits, a mailmap of 1008 lines; `crates/core/benches/authors.rs`), before → after: 60 History rows 365 → 382 µs, `author:torvalds` 6.6 → 6.7 ms, `author:"tejun heo"` 5.6 → 6.4 ms, `fix memory leak` 63 → 64 ms, commit details 17 → 24 µs, building the search index 1.37–1.49 → 1.46–1.50 s.
+People are shown by the names and emails in the mailmap, as `git log` does.
+
+- **Where it comes from**: `.mailmap` in the working tree (`HEAD:.mailmap` in a bare repository), `mailmap.blob` and `mailmap.file`, read in git's order with gix.
+- **The setting is git's own `log.mailmap`**, on by default. The Author and Signing page has a switch for it and a row for `mailmap.file`, at both levels. Blame always maps, as git does.
+- **Commits keep the recorded names** (`CommitText`), and the core maps them when it shows them (`Repository::mailmap`, `amonhen_model::Mailmap`). So a changed mailmap rereads only the rows, and the History cache is not rebuilt.
+- **It is read where the repository is** (`GitBackend::mailmap`).
+  - Locally, gix keeps it, and checks with a few `stat`s whether its sources changed: the files, the config files, and the blob's object.
+  - From a daemon or an SSH host, it is asked again after a change notice or 5 seconds (`Request::Mailmap`), with the fingerprint, so an unchanged one comes back empty.
+  - The FE compares `mailmap_fingerprint` when the repository changes, and reloads the rows and details if it changed.
+
+Where the names are shown:
+
+- **History rows**: the author column points into the commit, unless the mailmap changes the name. Then it points into one buffer of mapped names per chunk.
+- **Details** (`commitInfo`): the mapped author and committer, plus `recordedAuthor` and `recordedCommitter` when they differ. The pane shows the recorded one under the name ("Recorded: …"), and signatures are checked against the recorded committer email.
+- **File History** maps in the core too. It takes `%an` and `%ae` from git, since `%aN` ignores `log.mailmap`.
+- **Search**: `author:`, and words without a field, match the mapped name or the recorded one. git's `--author` matches only the mapped name. The index keeps each recorded person once, so the mailmap costs one lookup per person, not per row.
+
+Measured on linux (1.48M commits, a mailmap of 1008 lines; `crates/core/benches/authors.rs`):
+
+| Item | Before | After |
+| --- | --- | --- |
+| 60 History rows | 365 µs | 382 µs |
+| `author:torvalds` | 6.6 ms | 6.7 ms |
+| `author:"tejun heo"` | 5.6 ms | 6.4 ms |
+| `fix memory leak` | 63 ms | 64 ms |
+| Commit details | 17 µs | 24 µs |
+| Building the search index | 1.37–1.49 s | 1.46–1.50 s |
 
 ## Multi-platform
 
