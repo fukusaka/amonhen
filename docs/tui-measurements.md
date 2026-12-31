@@ -36,7 +36,9 @@ Where the time goes (the same Mac, this repository, 200 × 60 with the sidebar, 
 
 - Building the cells takes a median of 1.1 to 1.2 ms and diffing and writing the frame 0.5 ms; handling the wheel event is a few µs. Of the build, History's 58 rows take about 0.6 ms (10 µs a row), the details 0.4 ms and the sidebar 0.16 ms, though only History changes on a scroll step. Packing the graph into columns is 6 to 8 µs of it.
 - Keeping the sidebar's and the details' cells from the last frame and copying them when nothing in them changed was tried: the build fell to about 0.8 ms and the whole frame from 1.6 to 1.5 ms. That is too little for a second copy of the state to keep in step, so it was not kept.
-- Within a History row, writing the labels, subject, author and date is nearly all of the time (about 0.45 ms a frame); building the graph line and its cells is under 0.05 ms. Writing ASCII strings straight into the cells instead of through `set_stringn` was tried and changed nothing measurable (1.5 to 1.8 ms a frame, the same spread as before), so it was not kept either. The measurement sleeps 8 ms between frames, so each frame starts with cold caches, as real scrolling does.
+- Within a History row, writing the labels, subject, author and date is nearly all of the time (about 0.45 ms a frame). Building the graph line and its cells is under 0.05 ms.
+  - Writing ASCII strings straight into the cells instead of through `set_stringn` changed nothing measurable (1.5 to 1.8 ms a frame, the same spread as before), so it was not kept either.
+  - The measurement sleeps 8 ms between frames, so each frame starts with cold caches, as real scrolling does.
 - The slowest frames (8 to 24 ms) are not one part: in some runs the time is in the build, in others in the diff and write, with no worker reply handled in that frame. That looks like the thread being descheduled, but it is not confirmed.
 - So the 1 ms target still needs T1b: not rebuilding and not diffing what did not move.
 
@@ -54,7 +56,9 @@ T1b, the same Mac, this repository (3,541 commits), `--measure-scroll` with the 
 - Where History has the whole width nothing was skipped before either, and the time is the same. What is left is History itself: 58 rows rebuilt and compared on every step, since every row moves.
 - The bytes per step are the same (about 5,000 at 200 × 60), since they were already only the cells that changed.
 - The slowest frames are the thread being descheduled: a frame that took 6 to 33 ms used 1.0 to 1.2 ms of CPU time (`CLOCK_THREAD_CPUTIME_ID`), in three runs out of three. Nothing in the TUI is slow in those frames.
-- Terminal scroll regions were not built at this point (they are now, for a pane that has the full width: see the last table of this log). A region scrolls whole lines (`DECSTBM`), so it fits only when History has the full width; beside the sidebar or the details it needs left and right margins (`DECSLRM`), which many terminals lack. It would cut the bytes of a step (what an SSH session carries), not the time: the graph's columns are packed from the visible rows, so the rows that stay can change and are rebuilt and compared anyway.
+- Terminal scroll regions were not built at this point. They are now, for a pane that has the full width: see the last table of this log.
+  - A region scrolls whole lines (`DECSTBM`), so it fits only when History has the full width. Beside the sidebar or the details it needs left and right margins (`DECSLRM`), which many terminals lack.
+  - It would cut the bytes of a step (what an SSH session carries), not the time. The graph's columns are packed from the visible rows, so the rows that stay can change, and are rebuilt and compared anyway.
 - Checked in a real terminal emulator: the TUI run in tmux at 200 × 60, with keys that move the History selection and scroll the details, ends on the same screen as `--snapshot` with the same keys.
 
 ## Keeping History's rows
@@ -67,7 +71,9 @@ History's rows kept from the last frame, the same Mac and repository, the build 
 | 80 × 60 (History alone) | 0.32 to 0.36 ms | 0.16 to 0.35 ms | 0.32 to 0.45 ms | 0.16 to 0.25 ms |
 | 120 × 40 (sidebar, History) | 0.29 to 0.84 ms | 0.24 to 0.60 ms | 0.52 to 0.67 ms | 0.34 to 0.61 ms |
 
-- A scroll step rebuilt every visible row, though all but the rows coming into view only moved. History keeps the cells to the right of the graph (labels, subject, author, date) of the rows it built, for twice the visible rows, and copies them while the width, the graph's width and the content stay the same. The graph, the selection and the ancestor dimming are drawn every frame, as they change from frame to frame. The check against a full redraw (`--snapshot`, the measurements) rebuilds every row, so a stale row fails it.
+- A scroll step rebuilt every visible row, though all but the rows coming into view only moved. History now keeps the cells to the right of the graph (labels, subject, author, date) of the rows it built, for twice the visible rows.
+  - It copies them while the width, the graph's width and the content stay the same. The graph, the selection and the ancestor dimming are drawn every frame, as they change from frame to frame.
+  - The check against a full redraw (`--snapshot`, the measurements) rebuilds every row, so a stale row fails it.
 - Building a frame fell in every pair (at 200 × 60 from 0.44 to 0.62 ms to 0.11 to 0.19 ms a scroll step). Diffing and writing did not, and at 120 × 40 it rose (0.10 to 0.31 ms to 0.14 to 0.40 ms), so part of what the build no longer pays shows up there; the whole frame was still faster in 29 of the 30 pairs and 3% slower in the other (at 120 × 40, scrolling).
 - What is left of a scroll step is mostly comparing the cells and writing them (0.2 to 0.3 ms at 200 × 60), and the bytes are the same.
 - Moving the selection with `j` costs about what a scroll step does. Redrawing only the two rows the selection touches was not built: the ancestor dimming arrives a moment later and changes rows all over the pane.
@@ -126,7 +132,10 @@ Panning a diff sideways, 8 cells a step (`--measure-diff-pan` and `--measure-cha
 
 - A pan rebuilds every line, since the kept lines are for one sideways position. Building is about three fifths of the frame (0.20 to 0.31 ms of 0.33 to 0.53 ms at 200 × 60).
 - The machine's load moves these numbers by a factor of three: the same build, minutes apart, took 0.97 to 1.17 ms and then 0.33 to 0.53 ms a step at 200 × 60. So the first column is at the 1 ms target and the second well under it, and neither is the number; only runs taken in turn compare.
-- In the Working Copy diff a pan redrew the whole screen. `l` and `h` now mark only the diff pane. The build before and the build after run in turn, five times each: at 200 × 60 0.45 to 1.04 ms before and 0.33 to 0.72 ms after, faster in all 5 pairs; at 120 × 40 0.24 to 0.30 ms and 0.20 to 0.27 ms, faster in 4 of 5. Before that change, with the machine busy, it was 1.17 to 1.49 ms at 200 × 60, 0.69 to 0.93 ms at 80 × 60 and 0.52 to 0.65 ms at 120 × 40.
+- In the Working Copy diff a pan redrew the whole screen. `l` and `h` now mark only the diff pane. The build before and the build after ran in turn, five times each:
+  - 200 × 60: 0.45 to 1.04 ms before and 0.33 to 0.72 ms after, faster in all 5 pairs
+  - 120 × 40: 0.24 to 0.30 ms before and 0.20 to 0.27 ms after, faster in 4 of 5
+  - Before that change, with the machine busy: 1.17 to 1.49 ms at 200 × 60, 0.69 to 0.93 ms at 80 × 60 and 0.52 to 0.65 ms at 120 × 40
 
 ## Terminal scroll regions
 
@@ -142,7 +151,10 @@ Terminal scroll regions, the same Mac, repository and diffs, the build before an
 | 80 × 24, a commit's diff | 3,342 | 247 | 0.06 to 0.09 ms | 0.05 to 0.07 ms |
 | 80 × 24, the Working Copy diff | 3,678 | 254 | 0.07 ms | 0.05 to 0.06 ms |
 
-- When a pane that has the full width of the terminal scrolled, the frame output sets the scrolling region to its lines (`DECSTBM`), scrolls it (`SU`, `SD`) and resets the region, does the same to its own copy of the screen, and then writes the cells that still differ: the lines that came into view, and whatever else changed. A pane says how far it moved since it was last drawn; if that is wrong, the cells differ and are written, so the screen is right either way.
+- When a pane that has the full width of the terminal scrolled, the frame output does this:
+  - It sets the scrolling region to the pane's lines (`DECSTBM`), scrolls it (`SU`, `SD`) and resets the region, and does the same to its own copy of the screen.
+  - It then writes the cells that still differ: the lines that came into view, and whatever else changed.
+  - A pane says how far it moved since it was last drawn. If that is wrong, the cells differ and are written, so the screen is right either way.
 - A step of a diff falls to about 250 bytes, whatever the height: one new line and the position at the bottom. History falls less (to about 1,100 to 1,300 bytes), because the graph's columns are packed from the visible rows and the selection and the ancestor dimming move, so rows that stay still change.
 - The time is a little lower where the bytes fell (the History wheel step in all 5 pairs at 80 × 60, the diffs at 80 × 24 in all 5); it was never what a region was for.
 - Only a pane with the full width qualifies: under 100 columns, where there is no sidebar. At 200 × 60 the bytes and the time are the same as before (0.31 to 0.37 ms against 0.32 to 0.39 ms for `j` in History, six pairs). Scrolling a pane that has other panes beside it needs left and right margins (`DECSLRM`), which many terminals lack; see below.
@@ -154,7 +166,10 @@ Left and right margins, for a pane with others beside it:
 
 - When it takes the terminal, the TUI asks whether the terminal knows mode 69 (`DECLRMM`, by `DECRQM`) and then sends the question every terminal answers (`DA1`); the mode's answer has to come before that one. It waits 300 ms at most, on Unix only (elsewhere it does not ask, and only full-width panes scroll in the terminal).
 - If the terminal knows the mode, a pane that scrolled is scrolled there too: the mode on, the region's lines (`DECSTBM`) and its left and right margins (`DECSLRM`), the scroll, and everything reset, with the mode on only for that long because it changes what `CSI s` means.
-- Checked against the terminal model in the tests (the pane's cells move, the cells beside it do not, the margins and the mode end reset), and in tmux, which answers that it does not know the mode: the question at startup leaves nothing on the screen or in the input, and nothing is scrolled with margins. **Not checked in any terminal that has margins**, and not measured. GNOME Terminal on Ubuntu 24.04 (VTE 0.76), iTerm2 3.7.9 and WezTerm 20240203 have them (each answers that it knows the mode, and text wraps at the margins), so it can be checked there; Terminal.app has none. `Ctrl-l` redraws if a terminal gets it wrong.
+- **Not checked in any terminal that has margins**, and not measured. `Ctrl-l` redraws if a terminal gets it wrong.
+  - Where it can be checked: GNOME Terminal on Ubuntu 24.04 (VTE 0.76), iTerm2 3.7.9 and WezTerm 20240203 have them. Each answers that it knows the mode, and text wraps at the margins. Terminal.app has none.
+  - Checked against the terminal model in the tests: the pane's cells move, the cells beside it do not, and the margins and the mode end reset.
+  - Checked in tmux, which answers that it does not know the mode: the question at startup leaves nothing on the screen or in the input, and nothing is scrolled with margins.
 
 ## Lighting the graph along the ancestry
 
