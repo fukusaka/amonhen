@@ -1246,6 +1246,8 @@ private struct ChoiceRow: View {
     var disabledReason: String?
     /// 選べない値と、その理由（項目はグレーアウトし、理由は行の説明に添える）。
     var unavailable: [(value: String, reason: String)] = []
+    /// 値ごとの説明（選んでいる値のものを行の説明に添える）。
+    var valueHelp: [String: String] = [:]
 
     private func label(_ value: String) -> String {
         let v = isBool ? (normalizedBool(value) ?? value) : value.lowercased()
@@ -1259,7 +1261,7 @@ private struct ChoiceRow: View {
 
     var body: some View {
         let reasons = unavailable.map(\.reason)
-        SettingRow(model: model, question: question, help: ([help] + reasons).filter { !$0.isEmpty }.joined(separator: " "),
+        SettingRow(model: model, question: question, help: ([help, valueHelp[current] ?? ""] + reasons).filter { !$0.isEmpty }.joined(separator: " "),
                    keys: [key], describe: label, disabledReason: disabledReason) {
             Picker("", selection: Binding(get: { current }, set: { model.set(key, $0) })) {
                 ForEach(options, id: \.value) { option in
@@ -1963,12 +1965,13 @@ private struct OperationsPage: View {
         let gitVersion = "\(model.gitVersion ?? "?")\(model.host.map { " (\($0))" } ?? "")"
         Form {
             Section("Branch") {
-                ChoiceRow(model: model, question: L("Upstream of a branch made from another branch"),
-                          help: L("Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."),
+                ChoiceRow(model: model, question: L("Upstream of a new branch"),
+                          help: L("Whether and which upstream git sets when you create a branch (branch.autoSetupMerge)."),
                           key: "branch.autoSetupMerge",
                           options: ["true", "simple", "false", "inherit", "always"].map { ($0, $0) }, defaultValue: "true",
                           unavailable: (model.autoSetupMergeInherit ? [] : [("inherit", L("inherit needs git 2.35 or later; this git is %@.", gitVersion))])
-                              + (model.autoSetupMergeSimple ? [] : [("simple", L("simple needs git 2.37 or later; this git is %@.", gitVersion))]))
+                              + (model.autoSetupMergeSimple ? [] : [("simple", L("simple needs git 2.37 or later; this git is %@.", gitVersion))]),
+                          valueHelp: autoSetupMergeHelp())
             }
             Section("Pull") {
                 PullMethodRow(model: model)
@@ -2415,4 +2418,15 @@ final class RepositorySettingsPage: NSHostingController<AnyView> {
         super.viewWillAppear()
         model.load()
     }
+}
+
+/// `branch.autoSetupMerge` の値ごとに、ブランチを作ったとき上流がどうなるか。
+private func autoSetupMergeHelp() -> [String: String] {
+    [
+        "true": L("A branch made from a remote branch gets it as the upstream, even under another name; one made from a local branch gets none."),
+        "simple": L("Only a branch made from a remote branch under the same name gets it as the upstream."),
+        "false": L("No upstream is set."),
+        "inherit": L("The new branch takes the upstream of the branch it is made from; one made from a remote branch gets none."),
+        "always": L("The branch it is made from, local or remote, becomes the upstream."),
+    ]
 }

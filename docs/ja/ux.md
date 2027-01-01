@@ -522,7 +522,14 @@ SSH 先のリポジトリでは、「すべてのリポジトリ」は SSH 先�
 
 #### 操作
 
-- **別のブランチから作ったブランチの上流**（`branch.autoSetupMerge`）: git の値のまま、true（git の既定）・simple・false・inherit・always。simple なら、`origin/xxx` から作ったブランチは、名前も `xxx` のときだけ `origin/xxx` を上流にする。git が古くて書けない値は、理由を添えて灰色にする（simple は git 2.37、inherit は 2.35 から）。これから作るブランチに効き、Amon Hen でも端末でも同じ。
+- **新しいブランチの上流**（`branch.autoSetupMerge`）: git の値のまま、true（git の既定）・simple・false・inherit・always。行の下に、選んだ値でブランチを作ったとき上流がどうなるかを一文で出す。
+  - true: リモートのブランチから作ると、名前が違ってもそれが上流。手元のブランチからなら付けない。
+  - simple: リモートのブランチから同じ名前で作ったときだけ。
+  - false: 付けない。
+  - inherit: 作る元のブランチの上流を受け継ぐ。リモートのブランチからなら付けない。
+  - always: 作る元のブランチが、手元でもリモートでも上流になる。
+
+  git が古くて書けない値は、理由を添えて灰色にする（simple は git 2.37、inherit は 2.35 から）。これから作るブランチに効き、Amon Hen でも端末でも同じ。
 - **pull のとき、どう取り込むか**: マージする、rebase する、fast-forward。`pull.rebase` に書く。fast-forward では、`pull.ff=only` と `pull.rebase=false` を書く。
 - **リモートで消えたブランチを片づける**（`fetch.prune`）: 入れたときだけ、git と同じく Fetch に `--prune` を付ける。
 - **rebase の前に変更を退避する**（`rebase.autoStash`）: History の編集は、いつも退避する。

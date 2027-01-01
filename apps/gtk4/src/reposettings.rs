@@ -1559,11 +1559,12 @@ impl RepoSettings {
         disabled: Option<Disabled>,
     ) -> gtk::Widget {
         self.choice_row_limited(
-            question, help, key, options, default, is_bool, disabled, None,
+            question, help, key, options, default, is_bool, disabled, None, None,
         )
     }
 
     /// `choice_row` と同じで、`unavailable` が返す値（と理由）は灰色にして選べなくする。理由は説明の下に出す。
+    /// `value_help` があれば、選んでいる値の説明も理由の前に出す。
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn choice_row_limited(
         self: &Rc<Self>,
@@ -1575,6 +1576,7 @@ impl RepoSettings {
         is_bool: bool,
         disabled: Option<Disabled>,
         unavailable: Option<Unavailable>,
+        value_help: Option<fn(&str) -> Option<String>>,
     ) -> gtk::Widget {
         let options = Rc::new(options);
         let normalize = move |value: &str| -> String {
@@ -1622,9 +1624,10 @@ impl RepoSettings {
             let off = unavailable.as_ref().map(|u| u(s)).unwrap_or_default();
             let values: Vec<String> = off.iter().map(|(v, _)| (*v).to_owned()).collect();
             picker.set_limited(&vec![(None, items)], &[], &current, &values);
-            let text = off
-                .iter()
-                .map(|(_, r)| r.as_str())
+            let text = value_help
+                .and_then(|h| h(&current))
+                .into_iter()
+                .chain(off.iter().map(|(_, r)| r.clone()))
                 .collect::<Vec<_>>()
                 .join(" ");
             reasons.set_text(&text);
@@ -1761,8 +1764,8 @@ impl RepoSettings {
             section(
                 Some("Branch"),
                 &[self.choice_row_limited(
-                    &tr!("Upstream of a branch made from another branch"),
-                    &tr!("Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."),
+                    &tr!("Upstream of a new branch"),
+                    &tr!("Whether and which upstream git sets when you create a branch (branch.autoSetupMerge)."),
                     "branch.autoSetupMerge",
                     ["true", "simple", "false", "inherit", "always"]
                         .into_iter()
@@ -1772,6 +1775,7 @@ impl RepoSettings {
                     false,
                     None,
                     Some(old_git),
+                    Some(auto_setup_merge_help),
                 )],
             ),
             section(Some("Pull"), &[self.pull_row()]),
@@ -2879,6 +2883,24 @@ pub fn show(
     }
     slot.append(&settings.widget);
     open.1.replace(Some(settings));
+}
+
+/// `branch.autoSetupMerge` の値ごとに、ブランチを作ったとき上流がどうなるか。
+fn auto_setup_merge_help(value: &str) -> Option<String> {
+    Some(match value {
+        "true" => tr!(
+            "A branch made from a remote branch gets it as the upstream, even under another name; one made from a local branch gets none."
+        ),
+        "simple" => tr!(
+            "Only a branch made from a remote branch under the same name gets it as the upstream."
+        ),
+        "false" => tr!("No upstream is set."),
+        "inherit" => tr!(
+            "The new branch takes the upstream of the branch it is made from; one made from a remote branch gets none."
+        ),
+        "always" => tr!("The branch it is made from, local or remote, becomes the upstream."),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
