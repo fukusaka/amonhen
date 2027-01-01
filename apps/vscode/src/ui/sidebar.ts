@@ -890,19 +890,16 @@ function branchItem(node: Extract<Node, { kind: 'branch' }>, other?: Worktree, f
   // 今のブランチは取り込み済みと言わない（アプリと同じ）
   const merged = !!flags?.merged && !ref.isHead;
   const parts: string[] = [];
-  if (other) {
-    // ほかの worktree が checkout している（git はここでは checkout させない）。アプリと同じく、行には印だけを出し
-    // （⌂ はメインの作業ツリー、⑂ は追加した worktree）、worktree の名前はツールチップに（ブランチ名を隠さない）
-    parts.push(other.main ? '⌂' : '⑂');
-  } else {
-    if (editing) parts.push('✎');
-    if (ref.ahead) parts.push(`↑${ref.ahead}`);
-    if (ref.behind) parts.push(`↓${ref.behind}`);
-    if (ref.gone) parts.push('gone');
-    if (merged) parts.push('merged');
-    // お気に入りは積んだブランチでも平らに出すので、土台を書く
-    if (node.pinned && node.stackedOn) parts.push(`↳ ${node.stackedOn}`);
-  }
+  if (editing && !other) parts.push('✎');
+  if (ref.ahead) parts.push(`↑${ref.ahead}`);
+  if (ref.behind) parts.push(`↓${ref.behind}`);
+  if (ref.gone) parts.push('gone');
+  if (merged) parts.push('merged');
+  // お気に入りは積んだブランチでも平らに出すので、土台を書く
+  if (node.pinned && node.stackedOn) parts.push(`↳ ${node.stackedOn}`);
+  // ほかの worktree が checkout している（git はここでは checkout させない）。アプリと同じく、ほかの印の後ろに
+  // ⌂（メインの作業ツリー）か ⑂（追加した worktree）を添え、worktree の名前はツールチップに（ブランチ名を隠さない）
+  if (other) parts.push(other.main ? '⌂' : '⑂');
   item.description = parts.join(' ') || undefined;
   // どの FE でも同じ形のアイコン（今のブランチ・お気に入り・ブランチ。ほかの worktree が checkout していれば緑）。
   const elsewhere = !!other && !other.main;

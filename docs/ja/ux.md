@@ -1569,7 +1569,8 @@ Claude Code などは、worktree をしきりに作る（`.claude/worktrees/` �
 
 - **✎** は書き込む先、**⌂** はメインの作業ツリー、**⑂** は追加した worktree。どこでも同じ。
 - **「今のブランチ」**は、書き込む先のブランチ。Branches では太字と色付きのアイコン、History では塗った札、ツールバーでは Branch に出す。
-- **Branches** では、追加した worktree が checkout しているブランチに、⑂ と緑のアイコンを付ける。worktree はツールチップに出す。メインの作業ツリーのブランチには ⌂、worktree が 2 つ以上なら今のブランチに ✎ を付ける。ブランチの切り替えには「worktree … で使用中」と出す。
+- **Branches** では、追加した worktree が checkout しているブランチに、⑂ と緑のアイコンを付ける。worktree はツールチップに出す。メインの作業ツリーのブランチには ⌂、worktree が 2 つ以上なら今のブランチに ✎ を付ける。
+- **worktree の印は最後に**: そうしたブランチにも上流との差・取り込み済み・gone の印を出し、その後ろに ⌂ か ⑂ を添える（`↑28 ⑂`）。ブランチの様子にも worktree の名前を出す。ブランチの切り替えには「worktree … で使用中」と出す。
 - **History** では、各 worktree の HEAD に、印と変更のあるファイルの数の札を、ブランチの札の前に付ける。追加した worktree のブランチの札は緑。
 - **detached HEAD** ならブランチがないので、worktree の一覧と History にだけ出る。
 

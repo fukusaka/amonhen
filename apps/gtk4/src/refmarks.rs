@@ -424,6 +424,10 @@ pub fn branch(
         let css = item.gone.then_some("warning");
         p.row(&tr!("Upstream"), &state, false, css);
     }
+    // 見出しが取り込み済み・gone・上流との差でも、ほかの worktree にあることは残す（macOS 版と同じ）。
+    if let Some((name, _)) = &other {
+        p.row(&tr!("Worktree"), name, false, None);
+    }
     if let Some(parent) = fact.and_then(|f| f.parent.as_deref())
         && merged_into.as_deref() != Some(parent)
     {

@@ -101,6 +101,8 @@ struct BranchStatusView: View {
             rows.append((L("Upstream"), state.isEmpty ? upstream : item.gone ? state : "\(upstream) (\(state))",
                          item.gone ? .orange : .primary))
         }
+        // 見出しが取り込み済み・gone・上流との差でも、ほかの worktree にあることは残す（macOS と同じ）。
+        if let other = facts.otherWorktree { rows.append((L("Worktree"), other.name, .primary)) }
         if let parent = facts.branch?.parent, parent != mergedInto { rows.append((L("Built on"), parent, .primary)) }
         if merged || mergedInto != nil { rows.append((L("Merged into"), mergedInto ?? base, .green)) }
         if let pr = facts.pullRequest {

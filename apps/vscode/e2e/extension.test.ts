@@ -923,12 +923,12 @@ async function worktreeFlow(): Promise<void> {
     });
     assert.match(String(editing.item.description), /^e2e-wt · no changes/);
     assert.equal(icon(row(root)!.item), 'main-worktree');
-    // メインの作業ツリーが checkout しているブランチは ⌂ だけ（worktree の名前はツールチップ）。Checkout の代わりに
-    // Open Worktree。今のブランチには ✎
+    // メインの作業ツリーが checkout しているブランチは、上流との差などの後ろに ⌂（worktree の名前はツールチップ）。
+    // Checkout の代わりに Open Worktree。今のブランチには ✎
     const branches = sidebar.getChildren(sidebar.getChildren().find((n) => n.kind === 'section' && n.section === 'branches')!);
     const mainBranch = branches.find((n) => n.kind === 'branch' && n.ref.name === `refs/heads/${branch}`)!;
     const mainItem = sidebar.getTreeItem(mainBranch);
-    assert.equal(mainItem.description, '⌂');
+    assert.match(String(mainItem.description), /^(↑\d+ )?(↓\d+ )?⌂$/);
     assert.match(String(mainItem.tooltip), new RegExp(`Checked out in the worktree “${basename(root)}”`));
     assert.match(String(mainItem.contextValue), /;elsewhere/);
     const current = branches.find((n) => n.kind === 'branch' && n.ref.name === 'refs/heads/e2e-wt')!;

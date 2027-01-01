@@ -125,7 +125,7 @@ With two or more, they are listed under Working Copy with their change counts. T
   - Move… (`git worktree move`), except for the one being edited
   - Locate Moved Folder… (`git worktree repair`, git 2.29 and later), when its folder is gone
 - **New Worktree…** creates a branch and a folder next to the main one, and edits it. It is on Working Copy, a branch or tag, and a commit in History. From a local branch that isn't checked out anywhere, it checks out that branch.
-- **A branch checked out in another worktree** is marked ⌂ or ⑂, with the worktree's name in the tooltip. It has Open Worktree instead of Checkout, and dropping a branch on it offers to open that worktree.
+- **A branch checked out in another worktree** is marked ⌂ or ⑂ after its upstream counts and other marks, with the worktree's name in the tooltip. It has Open Worktree instead of Checkout, and dropping a branch on it offers to open that worktree.
 - **Working Copy's right-click** has Copy Path, Reveal in File Manager, Open in Terminal, Stash Changes…, New Worktree… and, when a worktree's folder is gone, Prune Worktrees.
 
 #### Stashes

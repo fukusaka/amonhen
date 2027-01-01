@@ -125,7 +125,7 @@ Remotes には、ブランチのあるリモートが並ぶ。すべてのリモ
   - Move…（`git worktree move`）。書き込む先のものは除く
   - Locate Moved Folder…（`git worktree repair`、git 2.29 から）。フォルダがなくなったとき
 - **New Worktree…** は、ブランチと、メインの隣のフォルダを作り、書き込む先にする。Working Copy・ブランチ・タグ・History のコミットにある。どこにも checkout していないローカルブランチからなら、そのブランチを checkout する。
-- **ほかの worktree が checkout しているブランチ**には ⌂ か ⑂ が付く。worktree の名前はツールチップに出る。Checkout の代わりに Open Worktree があり、ブランチを落とすと、その worktree を開くかを聞く。
+- **ほかの worktree が checkout しているブランチ**には、上流との差やほかの印の後ろに ⌂ か ⑂ が付く。worktree の名前はツールチップに出る。Checkout の代わりに Open Worktree があり、ブランチを落とすと、その worktree を開くかを聞く。
 - **Working Copy の右クリック**: Copy Path・Reveal in File Manager・Open in Terminal・Stash Changes…・New Worktree…。フォルダの消えた worktree があれば Prune Worktrees。
 
 #### Stash

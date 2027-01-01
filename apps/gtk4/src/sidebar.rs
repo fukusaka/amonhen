@@ -86,8 +86,10 @@ pub struct Data {
     pub marks: Vec<Mark>,
     /// 右端の印・数を押すと吹き出しを出す。
     pub mark_click: bool,
-    /// アイコンと右端の文字を緑にする（追加した worktree が checkout しているブランチ）。
+    /// アイコンと worktree の印を緑にする（追加した worktree が checkout しているブランチ）。
     pub green: bool,
+    /// ほかの worktree が checkout しているブランチの、右端の最後の印（⌂ メイン・⑂ 追加したもの）。
+    pub worktree_mark: Option<&'static str>,
     /// worktree が 2 つ以上あり、書き込む先の worktree が checkout している今のブランチ（✎ の印）。
     pub editing: bool,
     /// 右端の文字の色の CSS のクラス（プルリクエストの CI の `success`・`error`）。
@@ -1398,9 +1400,13 @@ fn setup_row(item: &gtk::ListItem, inner: &Owner, drop_cb: &Rc<RefCell<Option<Dr
     let badge = gtk::Label::new(None);
     badge.add_css_class("dim-label");
     badge.add_css_class("caption");
+    // ほかの worktree の印（⌂・⑂）。↑↓ の後ろに、それだけ緑で出す。
+    let worktree = gtk::Label::new(None);
+    worktree.add_css_class("caption");
     let trail = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     trail.append(&marks);
     trail.append(&badge);
+    trail.append(&worktree);
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     line.append(&icon);
     line.append(&title);
@@ -1613,6 +1619,10 @@ fn bind_row(item: &gtk::ListItem) {
         .next_sibling()
         .and_downcast::<gtk::Label>()
         .expect("badge");
+    let worktree = badge
+        .next_sibling()
+        .and_downcast::<gtk::Label>()
+        .expect("worktree");
     let data = node.data();
     let group = matches!(data.item, Item::Group);
     // 見出しと名前のフォルダ（No changes も）と subtree は選べない。選ぶと、出している画面の行の選択が外れる。
@@ -1639,19 +1649,21 @@ fn bind_row(item: &gtk::ListItem) {
     } else {
         title.reset_property(gtk::AccessibleProperty::Description);
     }
-    for w in [icon.upcast_ref::<gtk::Widget>(), badge.upcast_ref()] {
+    for w in [icon.upcast_ref::<gtk::Widget>(), worktree.upcast_ref()] {
         if data.green {
             w.add_css_class("success");
         } else {
             w.remove_css_class("success");
         }
     }
-    // 緑の印は薄くしない。
+    // 緑の印は薄くしない（メインの作業ツリーの ⌂ は、ほかの数と同じく薄く）。
     if data.green {
-        badge.remove_css_class("dim-label");
+        worktree.remove_css_class("dim-label");
     } else {
-        badge.add_css_class("dim-label");
+        worktree.add_css_class("dim-label");
     }
+    worktree.set_text(data.worktree_mark.unwrap_or(""));
+    worktree.set_visible(data.worktree_mark.is_some());
     // 見出しは太く薄く、変更のない worktree をまとめる行は薄く（macOS 版と同じ）。
     let dim = group || data.key == CLEAN_WORKTREES_KEY;
     for (css, on) in [("heading", group), ("dim-label", dim)] {
@@ -1727,7 +1739,7 @@ fn bind_row(item: &gtk::ListItem) {
         }
         None => badge.add_css_class("dim-label"),
     }
-    trail.set_visible(has_marks || !badge_text.is_empty());
+    trail.set_visible(has_marks || !badge_text.is_empty() || data.worktree_mark.is_some());
     // 署名の印の意味は、ツールチップの先頭に。
     let tooltip = match (&data.signature, &data.tooltip) {
         (Some(s), Some(t)) => Some(format!("{}\n{t}", s.tooltip)),
@@ -2809,7 +2821,7 @@ fn with_pencil(badge: &str) -> String {
 }
 
 /// ブランチの行の worktree の印: ほかの worktree が checkout しているもの（git はここでは checkout させない）は、
-/// 右端に ⌂（メインの作業ツリー）か ⑂（追加した worktree。アイコンと一緒に緑）を出し、worktree の名前は
+/// 右端の最後に ⌂（メインの作業ツリー）か ⑂（追加した worktree。アイコンと一緒に緑）を添え、worktree の名前は
 /// ツールチップに（ブランチ名を隠さない）。今のブランチ（書き込む先のもの）には ✎ を添える。
 fn mark_worktree_branches(store: &gio::ListStore, view: &crate::worktrees::View) {
     for i in 0..store.n_items() {
@@ -2831,13 +2843,17 @@ fn mark_worktree_branches(store: &gio::ListStore, view: &crate::worktrees::View)
             .iter()
             .find(|w| w.key != view.editing && w.branch.as_deref() == Some(entry.name.as_str()));
         if let Some(w) = other {
-            data.tooltip = Some(tr!(
+            let here = tr!(
                 "Checked out in the worktree “{name}” ({path})",
                 name = &w.name,
                 path = &w.path
-            ));
-            data.badge = w.mark(false).to_owned();
-            data.marks.clear();
+            );
+            data.tooltip = Some(match data.tooltip.take() {
+                Some(t) => format!("{here}\n{t}"),
+                None => here,
+            });
+            // ↑↓・取り込み済み・gone はほかのブランチと同じに出し、その後ろに印を添える（macOS 版と同じ）。
+            data.worktree_mark = Some(w.mark(false));
             // 押すと、そのことと Open Worktree の吹き出し（macOS 版と同じ）。
             data.mark_click = true;
             data.green = !w.main;

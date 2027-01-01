@@ -1215,20 +1215,12 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         var badge = node.badge ?? ""
         /// 右端のアイコン（SF Symbols の名前, ツールチップ）。
         var marks: [(String, String, NSColor)] = []
-        if let item = node.item, item.kind == .local, let other = otherWorktree(using: item.name) {
-            // ほかの worktree が checkout している（git はここでは checkout させない）。名前は長いことが多いので、
-            // 行には印だけを出し、worktree の名前はツールチップに（ブランチ名を隠さない）。メインの作業ツリーは ⌂、
-            // 追加した worktree は ⑂（緑）。
-            cell.toolTip = L("Checked out in the worktree “%@” (%@)", other.name, other.path)
-            cell.setBadge(full: nil, compact: nil, plain: other.main ? "⌂" : "⑂")
-            cell.badge.textColor = other.main ? .secondaryLabelColor : .systemGreen
-            if !other.main { cell.imageView?.contentTintColor = .systemGreen }
-            cell.onBadgeClick = { [weak self, weak cell] in
-                guard let self, let cell else { return }
-                showBranchStatus(item, isHead: node.isHead, otherWorktree: other, from: cell.badge)
-            }
-            return cell
-        } else if let item = node.item, item.kind == .local {
+        // ほかの worktree が checkout している（git はここでは checkout させない）。ほかのブランチと同じ印（↑↓・
+        // 取り込み済み・gone）の後ろに、メインの作業ツリーは ⌂、追加した worktree は ⑂（緑）を添える。worktree の名前は
+        // 長いことが多いので、ツールチップに（ブランチ名を隠さない）。
+        let other = node.item.flatMap { $0.kind == .local ? otherWorktree(using: $0.name) : nil }
+        if let other, !other.main { cell.imageView?.contentTintColor = .systemGreen }
+        if let item = node.item, item.kind == .local {
             if !item.gone {
                 badge = [item.ahead > 0 ? "↑\(item.ahead)" : nil, item.behind > 0 ? "↓\(item.behind)" : nil]
                     .compactMap { $0 }.joined(separator: " ")
@@ -1276,9 +1268,26 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                 : (worktreeChanges[WorktreeInfo.canonical(w.path)]).flatMap { $0 > 0 ? "\($0)" : nil } ?? ""
         }
         cell.badge.textColor = .secondaryLabelColor
-        cell.setBadge(full: marks.isEmpty ? nil : badgeText(marks, badge, font: cell.badge.font),
-                      compact: optionalMarks.isEmpty ? nil : badgeText(requiredMarks, badge, font: cell.badge.font),
-                      plain: badge)
+        if let other {
+            // worktree の印だけ色を変えるので、いつも飾った文字で出す。
+            let mark = NSAttributedString(string: other.main ? "⌂" : "⑂", attributes: [
+                .font: cell.badge.font ?? .systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: other.main ? NSColor.secondaryLabelColor : NSColor.systemGreen,
+            ])
+            func withMark(_ text: NSAttributedString) -> NSAttributedString {
+                let result = NSMutableAttributedString(attributedString: text)
+                if result.length > 0 { result.append(NSAttributedString(string: " ")) }
+                result.append(mark)
+                return result
+            }
+            cell.setBadge(full: withMark(badgeText(marks, badge, font: cell.badge.font)),
+                          compact: optionalMarks.isEmpty ? nil : withMark(badgeText(requiredMarks, badge, font: cell.badge.font)),
+                          plain: "")
+        } else {
+            cell.setBadge(full: marks.isEmpty ? nil : badgeText(marks, badge, font: cell.badge.font),
+                          compact: optionalMarks.isEmpty ? nil : badgeText(requiredMarks, badge, font: cell.badge.font),
+                          plain: badge)
+        }
         cell.toolTip = node === cleanWorktreesNode ? L("Worktrees with no changes (click to show)")
             : node.branchGroup.flatMap(Self.branchGroupHelp)
             ?? node.stackedOn.map { parent in
@@ -1297,14 +1306,18 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
         // 右端のアイコンの意味は、ツールチップの先頭に（上流の名前はその後ろに残す）。右端に何か出ているローカル
         // ブランチは、押すと詳細の吹き出し。
         cell.onBadgeClick = nil
+        if let other {
+            cell.toolTip = ([L("Checked out in the worktree “%@” (%@)", other.name, other.path)] + [cell.toolTip].compactMap { $0 })
+                .joined(separator: "\n")
+        }
         if !marks.isEmpty {
             cell.toolTip = (marks.map(\.1) + [cell.toolTip].compactMap { $0 }).joined(separator: "\n")
         }
-        if let item = node.item, item.kind == .local, !marks.isEmpty || !badge.isEmpty {
+        if let item = node.item, item.kind == .local, !marks.isEmpty || !badge.isEmpty || other != nil {
             let editing = node.isHead && editingInfo != nil
             cell.onBadgeClick = { [weak self, weak cell] in
                 guard let self, let cell else { return }
-                showBranchStatus(item, isHead: node.isHead, editing: editing, from: cell.badge)
+                showBranchStatus(item, isHead: node.isHead, otherWorktree: other, editing: editing, from: cell.badge)
             }
         }
         // タグは、どのリモートにあるかをツールチップに（手元の ref からは分からないので、fetch のときに読んだもの）。

@@ -1569,7 +1569,8 @@ Tools such as Claude Code create worktrees all the time, for example under `.cla
 
 - **✎** is the edited worktree, **⌂** the main one, and **⑂** a linked one. They are the same everywhere.
 - **"The current branch"** is the edited worktree's: bold with an accent icon in Branches, the filled label in History, and Branch in the toolbar.
-- **In Branches**, a branch checked out in a linked worktree has ⑂ with a green icon, and the worktree in its tooltip. The main working tree's branch has ⌂, and the current branch has ✎ when there are two or more worktrees. The branch switcher says "in the worktree …".
+- **In Branches**, a branch checked out in a linked worktree has ⑂ with a green icon, and the worktree in its tooltip. The main working tree's branch has ⌂, and the current branch has ✎ when there are two or more worktrees.
+- **The worktree mark comes last**: such a branch still shows its upstream counts and its merged and gone marks, and ⌂ or ⑂ follows them (`↑28 ⑂`). Its status names the worktree too. The branch switcher says "in the worktree …".
 - **In History**, each worktree's HEAD has a label with its mark and the number of changed files, before the branch labels. A linked worktree's branch label is green.
 - **On a detached HEAD** there is no branch, so the worktree shows only in the list of worktrees and in History.
 
