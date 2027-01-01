@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+### [0.5.4] - 2027-01-01
+
+On macOS, a worktree under Working Copy shows its branch, upstream, changes and folder from an ⓘ, and its branch can be
+found in the sidebar from there. The upstream setting for a new branch now explains the chosen value.
+
 #### Added
 
 - Sidebar (macOS): An ⓘ at the end of a worktree's row under Working Copy shows its branch, upstream, changes and folder.
@@ -1936,6 +1941,10 @@ First release.
 ## VSCode extension
 
 ### Unreleased
+
+### [0.3.5] - 2027-01-01
+
+The upstream setting for a new branch in Repository Settings now explains what the chosen value does.
 
 #### Changed
 
