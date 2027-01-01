@@ -2659,3 +2659,13 @@
 "inherit needs git 2.35 or later; this git is %@." = "inherit には git 2.35 以降が必要です（この git は %@）。";
 "simple needs git 2.37 or later; this git is %@." = "simple には git 2.37 以降が必要です（この git は %@）。";
 "Worktree" = "worktree";
+"Editing" = "編集中";
+"Main worktree" = "メインの作業ツリー";
+"Folder is gone" = "フォルダなし";
+"Detached HEAD at %@" = "%@ で detached HEAD";
+"None (bare repository)" = "なし（bare リポジトリ）";
+"Yes (no reason given)" = "あり（理由なし）";
+"Working Copy shows and commits to this worktree." = "Working Copy はこの worktree を表示し、ここにコミットします。";
+"Click the row to edit this worktree in Working Copy." = "行をクリックすると、この worktree を Working Copy で編集します。";
+"Git still lists this worktree, but its folder is gone. If you moved the folder, locate it; otherwise Prune removes the entry." = "git にはこの worktree の記録がありますが、フォルダがありません。フォルダを移したなら探し、そうでなければ Prune で記録を削除します。";
+"Show in the sidebar" = "サイドバーで表示";

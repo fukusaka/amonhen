@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Added
+
+- Sidebar (macOS): An ⓘ at the end of a worktree's row under Working Copy shows its branch, upstream, changes and folder.
+  Clicking the branch scrolls the sidebar to it and highlights it without selecting it.
+
 ### [0.5.3] - 2027-01-01
 
 Set Upstream can now remove a branch's upstream, and opens with the current one selected. Settings choose the upstream

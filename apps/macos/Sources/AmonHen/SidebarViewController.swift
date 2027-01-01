@@ -977,6 +977,85 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private var statusShown: String?
 
+    /// Branches のローカルブランチ `name` の行まで開いてスクロールし、しばらく光らせる（選びはしない。History の
+    /// 絞り込みを変えずに、どこにあるかだけ見せる）。
+    func revealBranch(_ name: String) {
+        func path(in node: Node) -> [Node]? {
+            if let item = node.item, item.kind == .local, item.name == name { return [node] }
+            for child in node.children {
+                if let found = path(in: child) { return [node] + found }
+            }
+            return nil
+        }
+        // お気に入りにも同じブランチが出るので、Branches の下を先に探す。
+        let ordered = groups.filter { $0.title == "Branches" } + groups.filter { $0.title != "Branches" && $0 !== workspace }
+        guard let found = ordered.lazy.compactMap(path(in:)).first, let target = found.last else { return }
+        for ancestor in found.dropLast() { outline.expandItem(ancestor) }
+        let row = outline.row(forItem: target)
+        guard row >= 0 else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.allowsImplicitAnimation = true
+            outline.scrollRowToVisible(row)
+        }
+        guard let rowView = outline.rowView(atRow: row, makeIfNecessary: true) else { return }
+        rowView.wantsLayer = true
+        let glow = CALayer()
+        glow.frame = rowView.bounds.insetBy(dx: 4, dy: 1)
+        glow.cornerRadius = 5
+        glow.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.3).cgColor
+        glow.opacity = 0
+        rowView.layer?.addSublayer(glow)
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1, 0.35, 1, 0]
+        fade.keyTimes = [0, 0.1, 0.35, 0.5, 0.65, 1]
+        fade.duration = 1.6
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { glow.removeFromSuperlayer() }
+        glow.add(fade, forKey: "reveal")
+        CATransaction.commit()
+        view.window?.makeFirstResponder(outline)
+    }
+
+    /// worktree の詳細の吹き出し（行の右端の ⓘ）。
+    private func showWorktreeDetails(_ w: WorktreeInfo, editing: Bool, from view: NSView) {
+        let key = "worktree:" + w.path
+        if let shown = statusPopover, shown.isShown, statusShown == key {
+            shown.close()
+            return
+        }
+        if let closed = statusClosed, closed.name == key, CACurrentMediaTime() - closed.at < 0.3 {
+            statusClosed = nil
+            return
+        }
+        var facts = WorktreePopover.Facts(worktree: w, editing: editing)
+        facts.branch = w.branch.flatMap { name in refs?.items.first { $0.kind == .local && $0.name == name } }
+        facts.changes = worktreeChanges[WorktreeInfo.canonical(w.path)]
+        facts.isLocal = worktreesAreLocal
+        let path = w.path
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = WorktreePopover(
+            facts: facts,
+            // 吹き出しの `dismiss` では閉じないので（表示したのは `show`）、押したらここで閉じてから動く。
+            onSwitch: { [weak self] in
+                self?.statusPopover?.close()
+                self?.onSelectWorktree?(path)
+                self?.onSelectPage?(.workingCopy)
+            },
+            onAction: { [weak self] action in
+                self?.statusPopover?.close()
+                self?.onWorktreeAction?(path, action)
+            },
+            onRevealBranch: { [weak self] name in
+                self?.statusPopover?.close()
+                self?.revealBranch(name)
+            })
+        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        statusPopover = popover
+        statusShown = key
+    }
+
     /// `branch` から開いているプルリクエスト。
     private func openPullRequest(for branch: String) -> PullRequest? {
         pullRequests.first { $0.headRefName == branch }
@@ -1288,6 +1367,13 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                           compact: optionalMarks.isEmpty ? nil : badgeText(requiredMarks, badge, font: cell.badge.font),
                           plain: badge)
         }
+        // worktree の行はフォルダの名前だけなので、右端に ⓘ を添え、押すと詳細（ブランチ・パスなど）の吹き出し。
+        if node.worktree != nil {
+            let text = NSMutableAttributedString(attributedString: badgeText([], badge, font: cell.badge.font))
+            if text.length > 0 { text.append(NSAttributedString(string: " ")) }
+            text.append(badgeText([("info.circle", "", .tertiaryLabelColor)], "", font: cell.badge.font))
+            cell.setBadge(full: text, compact: nil, plain: badge)
+        }
         cell.toolTip = node === cleanWorktreesNode ? L("Worktrees with no changes (click to show)")
             : node.branchGroup.flatMap(Self.branchGroupHelp)
             ?? node.stackedOn.map { parent in
@@ -1348,6 +1434,11 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
                             w.locked.map { $0.isEmpty ? L("Locked") : L("Locked: %@", $0) },
                             w.prunable.map { L("Its folder is gone (Prune removes it): %@", $0) }]
                 .compactMap { $0 }.joined(separator: "\n")
+            let editing = node.isHead
+            cell.onBadgeClick = { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                showWorktreeDetails(w, editing: editing, from: cell.badge)
+            }
         }
         if let pr = node.pullRequest {
             let ci = switch pr.ci {
