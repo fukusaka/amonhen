@@ -2408,10 +2408,23 @@ pub fn set_property(
             PropertyId::ComboBoxItemsSource,
             PropertyValue::StrList(value),
         ) => {
+            // A disabled item (`items_source_with_disabled`) is its own container: a ComboBoxItem that
+            // can't be chosen.
             let values: Vec<Option<windows_core::IInspectable>> = value
                 .iter()
-                .map(|value| Some(windows_reference::IReference::from(value.as_str()).into()))
-                .collect();
+                .map(|value| match value.strip_prefix(crate::COMBO_BOX_DISABLED_ITEM) {
+                    None => Ok(Some(windows_reference::IReference::from(value.as_str()).into())),
+                    Some(text) => {
+                        let item = bindings::ComboBoxItem::new()?;
+                        let content: windows_core::IInspectable =
+                            windows_reference::IReference::from(text).into();
+                        item.cast::<IContentControl>()?.SetContent(&content)?;
+                        item.cast::<IControl>()?.SetIsEnabled(false)?;
+                        Ok(Some(item.cast::<windows_core::IInspectable>()?))
+                    }
+                })
+                .collect::<windows_core::Result<_>>()
+                .map_err(native_error)?;
             let values: windows_collections::IVector<windows_core::IInspectable> = values.into();
             control
                 .cast::<IItemsControl>()

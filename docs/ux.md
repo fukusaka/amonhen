@@ -522,6 +522,7 @@ The commit box takes the template as written. There are no placeholders ([why](j
 
 #### Operations
 
+- **Upstream of a branch made from another branch** (`branch.autoSetupMerge`): git's own values, true (git's default), simple, false, inherit and always. With simple, a branch made from `origin/xxx` gets `origin/xxx` as its upstream only when it is also named `xxx`. A value the git is too old for is greyed out, with the reason (simple needs git 2.37, inherit 2.35). It applies to branches made from now on, by Amon Hen and in a terminal alike.
 - **When pulling, how are the changes brought in?** Merge, Rebase or Fast-forward. It writes `pull.rebase`, and for Fast-forward `pull.ff=only` with `pull.rebase=false`.
 - **Remove remote-tracking branches deleted on the remote** (`fetch.prune`). Fetch passes `--prune` only when it is on, as git does.
 - **Stash changes before rebasing** (`rebase.autoStash`). History edits always stash.

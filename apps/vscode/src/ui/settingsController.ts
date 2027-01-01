@@ -393,6 +393,8 @@ export class SettingsController implements vscode.Disposable {
         facts: {
           ...(typeof version?.['version'] === 'string' ? { gitVersion: version['version'] } : {}),
           updateRefs: version?.['updateRefs'] !== false,
+          autoSetupMergeInherit: version?.['autoSetupMergeInherit'] !== false,
+          autoSetupMergeSimple: version?.['autoSetupMergeSimple'] !== false,
           rerereCache: version?.['rerereCache'] === true,
           form: formItems(form as Form | undefined),
           branches: ((groups?.['branches'] as { name: string }[] | undefined) ?? []).map((b) => b.name).sort(),

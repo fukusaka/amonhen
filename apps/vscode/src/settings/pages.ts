@@ -15,6 +15,8 @@ export type SettingRow =
       defaultValue: string;
       bool?: boolean;
       needs?: Needs;
+      /** 古い git では選べない値がある（その値を灰色にし、理由を出す） */
+      limitedBy?: 'autoSetupMerge';
     }
   | { kind: 'pull'; question: string }
   /** rerere が覚えた解決（すべて忘れる） */
@@ -95,6 +97,20 @@ export const PAGES: SettingPage[] = [
     id: 'operations',
     title: 'Operations',
     sections: [
+      {
+        title: 'Branch',
+        rows: [
+          {
+            kind: 'choice',
+            question: 'Upstream of a branch made from another branch',
+            help: 'Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match.',
+            key: 'branch.autoSetupMerge',
+            options: ['true', 'simple', 'false', 'inherit', 'always'].map((v) => ({ value: v, label: v })),
+            defaultValue: 'true',
+            limitedBy: 'autoSetupMerge',
+          },
+        ],
+      },
       { title: 'Pull', rows: [{ kind: 'pull', question: 'When pulling, how are the changes brought in?' }] },
       {
         title: 'Fetch',

@@ -6,6 +6,9 @@ export interface SettingsFacts {
   gitVersion?: string;
   /** rebase.updateRefs が使える（git 2.38 から） */
   updateRefs: boolean;
+  /** branch.autoSetupMerge に inherit（git 2.35 から）・simple（git 2.37 から）を書ける。なければ書けるとみなす */
+  autoSetupMergeInherit?: boolean;
+  autoSetupMergeSimple?: boolean;
   /** rr-cache がある（rerere.enabled が書かれていなければ、git は rerere を使う） */
   rerereCache: boolean;
   /** リポジトリの形の一言（shallow clone・partial clone・sparse checkout・maintenance） */

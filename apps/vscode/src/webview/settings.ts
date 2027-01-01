@@ -129,11 +129,18 @@ export function createSettingsView(): View {
     return div;
   }
 
-  function select(options: { value: string; label: string }[], current: string, onChange: (value: string) => void): HTMLSelectElement {
+  function select(
+    options: { value: string; label: string }[],
+    current: string,
+    onChange: (value: string) => void,
+    unavailable: string[] = [],
+  ): HTMLSelectElement {
     const s = el('select');
     for (const o of options) {
       const option = el('option', '', o.label);
       option.value = o.value;
+      // 選べない値は灰色にする（今の値なら、出したままにする）
+      option.disabled = unavailable.includes(o.value);
       s.append(option);
     }
     // 選択肢にない値（手で書いたもの）は、そのまま出す
@@ -730,6 +737,15 @@ export function createSettingsView(): View {
     return row('Mailmap file', 'Read after the repository’s .mailmap.', [key], control, (v) => (v ? `File: ${v}` : 'None'));
   }
 
+  /** branch.autoSetupMerge のうち、この git では書けない値と、その理由 */
+  function autoSetupMergeUnavailable(): { value: string; reason: string }[] {
+    const version = facts.gitVersion ?? '?';
+    return [
+      ...(facts.autoSetupMergeSimple === false ? [{ value: 'simple', reason: `simple needs git 2.37 or later; this git is ${version}.` }] : []),
+      ...(facts.autoSetupMergeInherit === false ? [{ value: 'inherit', reason: `inherit needs git 2.35 or later; this git is ${version}.` }] : []),
+    ];
+  }
+
   function renderRow(r: SettingRow): HTMLElement {
     const disabled =
       'needs' in r && r.needs === 'updateRefs' && !facts.updateRefs
@@ -790,7 +806,10 @@ export function createSettingsView(): View {
         const raw = config.effective(r.key)?.value;
         const current = raw === undefined ? r.defaultValue : r.bool ? (normalizedBool(raw) ?? raw) : raw.toLowerCase();
         const label = (v: string) => r.options.find((o) => o.value === (r.bool ? (normalizedBool(v) ?? v) : v.toLowerCase()))?.label ?? v;
-        return row(r.question, r.help, [r.key], select(r.options, current, (v) => set([[r.key, v]])), label, disabled);
+        const off = r.limitedBy === 'autoSetupMerge' ? autoSetupMergeUnavailable() : [];
+        const help = [r.help, ...off.map((o) => o.reason)].filter(Boolean).join(' ');
+        const control = select(r.options, current, (v) => set([[r.key, v]]), off.map((o) => o.value));
+        return row(r.question, help || undefined, [r.key], control, label, disabled);
       }
     }
   }

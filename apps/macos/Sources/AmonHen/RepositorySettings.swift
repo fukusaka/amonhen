@@ -73,6 +73,9 @@ final class RepositorySettingsModel {
     private(set) var readOnce = false
     /// rebase で積み重ねたブランチを一緒に動かせるか（git 2.38 から）。
     private(set) var updateRefsSupported = true
+    /// `branch.autoSetupMerge` に `inherit`（git 2.35 から）・`simple`（git 2.37 から）を書けるか。
+    private(set) var autoSetupMergeInherit = true
+    private(set) var autoSetupMergeSimple = true
     /// `rr-cache` があるか（`rerere.enabled` が書かれていなければ、git はこれがあるとき rerere を使う）。
     private(set) var rerereCache = false
     /// ローカルブランチの名前と、判定した既定のブランチ（`branchGroups` の `base`。`amonhen.defaultBranch` も効いた後）。
@@ -195,7 +198,10 @@ final class RepositorySettingsModel {
             struct Ignore: Decodable { let gitignore: String; let exclude: String }
             struct Excludes: Decodable { let path: String; let text: String? }
             struct Hooks: Decodable { let hooksPath: String?; let hooks: [HookEntry]; let lfs: Bool; let lfsPatterns: [String]; let lfsFiles: Int? }
-            struct Version: Decodable { let version: String?; let updateRefs: Bool; let rerereCache: Bool? }
+            struct Version: Decodable {
+                let version: String?; let updateRefs: Bool; let rerereCache: Bool?
+                let autoSetupMergeInherit: Bool?; let autoSetupMergeSimple: Bool?
+            }
             struct Template: Decodable { let text: String?; let path: String }
             struct Groups: Decodable { struct Branch: Decodable { let name: String }; let base: String?; let branches: [Branch] }
             do {
@@ -221,6 +227,8 @@ final class RepositorySettingsModel {
                 commitTemplate = t.map { ($0.text, $0.path) }
                 gitVersion = v.version
                 updateRefsSupported = v.updateRefs
+                autoSetupMergeInherit = v.autoSetupMergeInherit ?? true
+                autoSetupMergeSimple = v.autoSetupMergeSimple ?? true
                 rerereCache = level == .repository && v.rerereCache == true
                 localBranches = g?.branches.map(\.name).sorted() ?? []
                 detectedBase = g?.base
@@ -710,7 +718,7 @@ private struct AllSettingsTab: View {
     private static let basicKeys = [
         "user.name", "user.email", "commit.gpgsign", "gpg.format", "user.signingkey", "gpg.ssh.allowedsignersfile",
         "commit.template",
-        "amonhen.defaultbranch", "pull.rebase", "pull.ff", "fetch.prune", "rebase.autostash", "rebase.updaterefs",
+        "amonhen.defaultbranch", "branch.autosetupmerge", "pull.rebase", "pull.ff", "fetch.prune", "rebase.autostash", "rebase.updaterefs",
         "merge.conflictstyle", "rerere.enabled", "rerere.autoupdate", "core.autocrlf", "core.filemode",
     ]
 
@@ -1236,6 +1244,8 @@ private struct ChoiceRow: View {
     let defaultValue: String
     var isBool = false
     var disabledReason: String?
+    /// 選べない値と、その理由（項目はグレーアウトし、理由は行の説明に添える）。
+    var unavailable: [(value: String, reason: String)] = []
 
     private func label(_ value: String) -> String {
         let v = isBool ? (normalizedBool(value) ?? value) : value.lowercased()
@@ -1248,9 +1258,14 @@ private struct ChoiceRow: View {
     }
 
     var body: some View {
-        SettingRow(model: model, question: question, help: help, keys: [key], describe: label, disabledReason: disabledReason) {
+        let reasons = unavailable.map(\.reason)
+        SettingRow(model: model, question: question, help: ([help] + reasons).filter { !$0.isEmpty }.joined(separator: " "),
+                   keys: [key], describe: label, disabledReason: disabledReason) {
             Picker("", selection: Binding(get: { current }, set: { model.set(key, $0) })) {
-                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                ForEach(options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                        .selectionDisabled(unavailable.contains { $0.value == option.value })
+                }
                 if !options.contains(where: { $0.value == current }) {
                     Text(current).tag(current)
                 }
@@ -1945,7 +1960,16 @@ private struct OperationsPage: View {
     let model: RepositorySettingsModel
     var body: some View {
         let tooOld = model.updateRefsSupported ? nil : L("Needs git 2.38 or later. This repository’s git is %@%@.", model.gitVersion ?? "?", model.host.map { " (\($0))" } ?? "")
+        let gitVersion = "\(model.gitVersion ?? "?")\(model.host.map { " (\($0))" } ?? "")"
         Form {
+            Section("Branch") {
+                ChoiceRow(model: model, question: L("Upstream of a branch made from another branch"),
+                          help: L("Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."),
+                          key: "branch.autoSetupMerge",
+                          options: ["true", "simple", "false", "inherit", "always"].map { ($0, $0) }, defaultValue: "true",
+                          unavailable: (model.autoSetupMergeInherit ? [] : [("inherit", L("inherit needs git 2.35 or later; this git is %@.", gitVersion))])
+                              + (model.autoSetupMergeSimple ? [] : [("simple", L("simple needs git 2.37 or later; this git is %@.", gitVersion))]))
+            }
             Section("Pull") {
                 PullMethodRow(model: model)
             }

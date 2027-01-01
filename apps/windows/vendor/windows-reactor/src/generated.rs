@@ -3609,6 +3609,8 @@ pub mod public {
     impl SlotsControl for Expander {
         type Slot = ExpanderSlot;
     }
+    /// Marks an item of a ComboBox's `items_source` as disabled (`items_source_with_disabled`).
+    pub const COMBO_BOX_DISABLED_ITEM: char = '\u{1}';
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct ComboBox {
         items_source: Property<std::rc::Rc<Vec<String>>>,
@@ -3623,6 +3625,29 @@ pub mod public {
     impl ComboBox {
         pub fn new() -> Self {
             Self::default()
+        }
+        #[doc = r" Like `items_source`, but the items whose index is in `disabled` are greyed out and"]
+        #[doc = r" can't be chosen (each becomes a disabled ComboBoxItem)."]
+        pub fn items_source_with_disabled<I, S>(mut self, value: I, disabled: &[usize]) -> Self
+        where
+            I: IntoIterator<Item = S>,
+            S: Into<String>,
+        {
+            self.items_source = Property::Set(std::rc::Rc::new(
+                value
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, value)| {
+                        let value: String = value.into();
+                        if disabled.contains(&i) {
+                            format!("{COMBO_BOX_DISABLED_ITEM}{value}")
+                        } else {
+                            value
+                        }
+                    })
+                    .collect(),
+            ));
+            self
         }
         pub fn element_ref(mut self, reference: &ElementRef<Self>) -> Self {
             self.reference = Some(reference.binding());

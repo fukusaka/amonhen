@@ -82,6 +82,9 @@ pub(crate) struct State {
     pub git_version: Option<String>,
     /// rebase で積み重ねたブランチを一緒に動かせるか（git 2.38 から）。
     pub update_refs: bool,
+    /// `branch.autoSetupMerge` に `inherit`（git 2.35 から）・`simple`（git 2.37 から）を書けるか。
+    pub auto_setup_merge_inherit: bool,
+    pub auto_setup_merge_simple: bool,
     /// `rr-cache` があるか（`rerere.enabled` が書かれていなければ、git はこれがあるとき rerere を使う）。
     pub rerere_cache: bool,
     pub local_branches: Vec<String>,
@@ -590,9 +593,13 @@ impl Picker {
                 on_pick(v);
             }
         });
+        // 選べない値の項目が指す、使えない action（メニューは項目を灰色にする）。
+        let off = gio::SimpleAction::new("off", Some(glib::VariantTy::STRING));
+        off.set_enabled(false);
         let group = gio::SimpleActionGroup::new();
         group.add_action(&action);
         group.add_action(&special);
+        group.add_action(&off);
         let label = gtk::Label::new(None);
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         label.set_max_width_chars(28);
@@ -621,13 +628,29 @@ impl Picker {
 
     /// 項目と今の値を入れる。`special` は値でない項目（最後に区切って出す）。
     pub fn set(&self, options: &Options, special: &[(String, String)], current: &str) {
+        self.set_limited(options, special, current, &[]);
+    }
+
+    /// `set` と同じで、`disabled` の値の項目は灰色にして選べなくする。
+    pub fn set_limited(
+        &self,
+        options: &Options,
+        special: &[(String, String)],
+        current: &str,
+        disabled: &[String],
+    ) {
         let menu = gio::Menu::new();
         let mut shown = None;
         for (title, items) in options {
             let section = gio::Menu::new();
             for (value, text) in items {
                 let item = gio::MenuItem::new(Some(text), None);
-                item.set_action_and_target_value(Some("picker.pick"), Some(&value.to_variant()));
+                let action = if disabled.contains(value) {
+                    "picker.off"
+                } else {
+                    "picker.pick"
+                };
+                item.set_action_and_target_value(Some(action), Some(&value.to_variant()));
                 section.append_item(&item);
                 if value == current && shown.is_none() {
                     shown = Some(text.clone());
@@ -670,6 +693,8 @@ pub(crate) type Keys = Rc<dyn Fn(&RepoSettings) -> Vec<String>>;
 pub(crate) type Describe = Rc<dyn Fn(&RepoSettings, &str) -> String>;
 /// 使えないときの理由（古い git など）。
 pub(crate) type Disabled = Rc<dyn Fn(&RepoSettings) -> Option<String>>;
+/// 選べない値と、その理由（古い git など）。
+pub(crate) type Unavailable = Rc<dyn Fn(&RepoSettings) -> Vec<(&'static str, String)>>;
 
 pub(crate) fn fixed_keys(keys: &[&str]) -> Keys {
     let keys: Vec<String> = keys.iter().map(|k| (*k).to_owned()).collect();
@@ -988,6 +1013,10 @@ impl RepoSettings {
             st.lfs_files = l.hooks["lfsFiles"].as_u64();
             st.git_version = l.version["version"].as_str().map(str::to_owned);
             st.update_refs = l.version["updateRefs"].as_bool().unwrap_or(true);
+            st.auto_setup_merge_inherit =
+                l.version["autoSetupMergeInherit"].as_bool().unwrap_or(true);
+            st.auto_setup_merge_simple =
+                l.version["autoSetupMergeSimple"].as_bool().unwrap_or(true);
             st.rerere_cache =
                 self.level == Level::Repository && l.version["rerereCache"].as_bool() == Some(true);
             let mut branches: Vec<String> = l
@@ -1529,6 +1558,24 @@ impl RepoSettings {
         is_bool: bool,
         disabled: Option<Disabled>,
     ) -> gtk::Widget {
+        self.choice_row_limited(
+            question, help, key, options, default, is_bool, disabled, None,
+        )
+    }
+
+    /// `choice_row` と同じで、`unavailable` が返す値（と理由）は灰色にして選べなくする。理由は説明の下に出す。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn choice_row_limited(
+        self: &Rc<Self>,
+        question: &str,
+        help: &str,
+        key: &'static str,
+        options: Vec<(&'static str, String)>,
+        default: &'static str,
+        is_bool: bool,
+        disabled: Option<Disabled>,
+        unavailable: Option<Unavailable>,
+    ) -> gtk::Widget {
         let options = Rc::new(options);
         let normalize = move |value: &str| -> String {
             if is_bool {
@@ -1559,6 +1606,8 @@ impl RepoSettings {
             }
         });
         row.control.append(&picker.button);
+        let reasons = help_label("");
+        row.below.append(&reasons);
         self.on_refresh(move |s| {
             let current = s
                 .effective(key)
@@ -1570,7 +1619,16 @@ impl RepoSettings {
             if !items.iter().any(|(v, _)| *v == current) {
                 items.push((current.clone(), current.clone()));
             }
-            picker.set(&vec![(None, items)], &[], &current);
+            let off = unavailable.as_ref().map(|u| u(s)).unwrap_or_default();
+            let values: Vec<String> = off.iter().map(|(v, _)| (*v).to_owned()).collect();
+            picker.set_limited(&vec![(None, items)], &[], &current, &values);
+            let text = off
+                .iter()
+                .map(|(_, r)| r.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            reasons.set_text(&text);
+            reasons.set_visible(!text.is_empty());
         });
         row.widget.upcast()
     }
@@ -1668,7 +1726,54 @@ impl RepoSettings {
                 )
             })
         });
+        let old_git: Unavailable = Rc::new(|s| {
+            let st = s.state.borrow();
+            let version = format!(
+                "{}{}",
+                st.git_version.as_deref().unwrap_or("?"),
+                s.host
+                    .as_ref()
+                    .map(|h| format!(" ({h})"))
+                    .unwrap_or_default()
+            );
+            let mut off = Vec::new();
+            if !st.auto_setup_merge_inherit {
+                off.push((
+                    "inherit",
+                    tr!(
+                        "inherit needs git 2.35 or later; this git is {version}.",
+                        version = version.as_str()
+                    ),
+                ));
+            }
+            if !st.auto_setup_merge_simple {
+                off.push((
+                    "simple",
+                    tr!(
+                        "simple needs git 2.37 or later; this git is {version}.",
+                        version = version.as_str()
+                    ),
+                ));
+            }
+            off
+        });
         page(&[
+            section(
+                Some("Branch"),
+                &[self.choice_row_limited(
+                    &tr!("Upstream of a branch made from another branch"),
+                    &tr!("Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."),
+                    "branch.autoSetupMerge",
+                    ["true", "simple", "false", "inherit", "always"]
+                        .into_iter()
+                        .map(|v| (v, v.to_owned()))
+                        .collect(),
+                    "true",
+                    false,
+                    None,
+                    Some(old_git),
+                )],
+            ),
             section(Some("Pull"), &[self.pull_row()]),
             section(
                 Some("Fetch"),
