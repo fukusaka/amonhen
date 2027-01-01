@@ -2353,9 +2353,19 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
     func setUpstream(of branch: String) {
         let remotes = (latestRefs?.items ?? []).filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }.map(\.name)
         guard !remotes.isEmpty else { return NSSound.beep() }
+        // 今の上流。あれば一覧の先頭に「なし（上流を外す）」を置き、今の上流を選んでおく。
+        let current = latestRefs?.items.first { $0.kind == .local && $0.name == branch }?.detail
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)
+        if current != nil {
+            popup.addItem(withTitle: L("None (Remove the Upstream)"))
+            popup.menu?.addItem(.separator())
+        }
         popup.addItems(withTitles: remotes)
-        if let same = remotes.first(where: { $0.hasSuffix("/" + branch) }) { popup.selectItem(withTitle: same) }
+        if let current, remotes.contains(current) {
+            popup.selectItem(withTitle: current)
+        } else if let same = remotes.first(where: { $0.hasSuffix("/" + branch) }) {
+            popup.selectItem(withTitle: same)
+        }
         let alert = NSAlert()
         alert.messageText = L("Upstream of %@", branch)
         alert.informativeText = L("The remote branch that Pull brings in from and Push sends to.")
@@ -2363,8 +2373,14 @@ final class RepositoryWindow: NSObject, NSWindowDelegate, NSMenuItemValidation, 
         alert.addButton(withTitle: L("Cancel"))
         alert.accessoryView = popup
         Task { @MainActor in
-            guard await actions.present(alert) == .alertFirstButtonReturn, let upstream = popup.titleOfSelectedItem,
-                  let slash = upstream.firstIndex(of: "/") else { return }
+            guard await actions.present(alert) == .alertFirstButtonReturn else { return }
+            if current != nil, popup.indexOfSelectedItem == 0 {
+                return actions.perform(sequence: [
+                    ["op": "configSet", "key": "branch.\(branch).remote", "value": NSNull()],
+                    ["op": "configSet", "key": "branch.\(branch).merge", "value": NSNull()],
+                ])
+            }
+            guard let upstream = popup.titleOfSelectedItem, let slash = upstream.firstIndex(of: "/") else { return }
             let remote = String(upstream[..<slash]), remoteBranch = String(upstream[upstream.index(after: slash)...])
             actions.perform(sequence: [
                 ["op": "configSet", "key": "branch.\(branch).remote", "value": remote],
