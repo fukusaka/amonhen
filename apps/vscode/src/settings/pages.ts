@@ -17,6 +17,8 @@ export type SettingRow =
       needs?: Needs;
       /** 古い git では選べない値がある（その値を灰色にし、理由を出す） */
       limitedBy?: 'autoSetupMerge';
+      /** 値ごとの説明（選んでいる値のものを説明に添える） */
+      valueHelp?: Record<string, string>;
     }
   | { kind: 'pull'; question: string }
   /** rerere が覚えた解決（すべて忘れる） */
@@ -102,12 +104,19 @@ export const PAGES: SettingPage[] = [
         rows: [
           {
             kind: 'choice',
-            question: 'Upstream of a branch made from another branch',
-            help: 'Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match.',
+            question: 'Upstream of a new branch',
+            help: 'Whether and which upstream git sets when you create a branch (branch.autoSetupMerge).',
             key: 'branch.autoSetupMerge',
             options: ['true', 'simple', 'false', 'inherit', 'always'].map((v) => ({ value: v, label: v })),
             defaultValue: 'true',
             limitedBy: 'autoSetupMerge',
+            valueHelp: {
+              true: 'A branch made from a remote branch gets it as the upstream, even under another name; one made from a local branch gets none.',
+              simple: 'Only a branch made from a remote branch under the same name gets it as the upstream.',
+              false: 'No upstream is set.',
+              inherit: 'The new branch takes the upstream of the branch it is made from; one made from a remote branch gets none.',
+              always: 'The branch it is made from, local or remote, becomes the upstream.',
+            },
           },
         ],
       },

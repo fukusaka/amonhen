@@ -807,7 +807,7 @@ export function createSettingsView(): View {
         const current = raw === undefined ? r.defaultValue : r.bool ? (normalizedBool(raw) ?? raw) : raw.toLowerCase();
         const label = (v: string) => r.options.find((o) => o.value === (r.bool ? (normalizedBool(v) ?? v) : v.toLowerCase()))?.label ?? v;
         const off = r.limitedBy === 'autoSetupMerge' ? autoSetupMergeUnavailable() : [];
-        const help = [r.help, ...off.map((o) => o.reason)].filter(Boolean).join(' ');
+        const help = [r.help, r.valueHelp?.[current], ...off.map((o) => o.reason)].filter(Boolean).join(' ');
         const control = select(r.options, current, (v) => set([[r.key, v]]), off.map((o) => o.value));
         return row(r.question, help || undefined, [r.key], control, label, disabled);
       }

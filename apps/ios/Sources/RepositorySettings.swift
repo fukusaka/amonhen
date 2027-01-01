@@ -599,12 +599,14 @@ struct ChoiceRow: View {
     var disabledReason: String?
     /// 選べない値と、その理由（項目は灰色にし、理由は説明に添える）。
     var unavailable: [(value: String, reason: String)] = []
+    /// 値ごとの説明（選んでいる値のものを行の説明に添える）。
+    var valueHelp: [String: String] = [:]
 
     var body: some View {
         let raw = model.effective(key)?.value ?? defaultValue
         let value = bool ? (normalizedBool(raw) ?? raw) : raw.lowercased()
         let known = options.contains { $0.value == value }
-        SettingRow(model: model, help: ([help] + unavailable.map(\.reason)).filter { !$0.isEmpty }.joined(separator: " "), keys: [key],
+        SettingRow(model: model, help: ([help, valueHelp[value] ?? ""] + unavailable.map(\.reason)).filter { !$0.isEmpty }.joined(separator: " "), keys: [key],
                    describe: { v in options.first { $0.value == (bool ? normalizedBool(v) ?? v : v.lowercased()) }?.label ?? v },
                    disabledReason: disabledReason) {
             Picker(question, selection: Binding(get: { value }, set: { model.set(key, $0) })) {
@@ -714,12 +716,13 @@ private struct OperationsPage: View {
         let version = "\(model.gitVersion ?? "?")\(model.host.map { " (\($0))" } ?? "")"
         Form {
             Section("Branch") {
-                ChoiceRow(model: model, question: L("Upstream of a branch made from another branch"),
-                          help: L("Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."),
+                ChoiceRow(model: model, question: L("Upstream of a new branch"),
+                          help: L("Whether and which upstream git sets when you create a branch (branch.autoSetupMerge)."),
                           key: "branch.autoSetupMerge",
                           options: ["true", "simple", "false", "inherit", "always"].map { ($0, $0) }, defaultValue: "true",
                           unavailable: (model.autoSetupMergeSimple ? [] : [("simple", L("simple needs git 2.37 or later; this git is %@.", version))])
-                              + (model.autoSetupMergeInherit ? [] : [("inherit", L("inherit needs git 2.35 or later; this git is %@.", version))]))
+                              + (model.autoSetupMergeInherit ? [] : [("inherit", L("inherit needs git 2.35 or later; this git is %@.", version))]),
+                          valueHelp: autoSetupMergeHelp())
             }
             Section("Pull") {
                 SettingRow(model: model, help: "", keys: [deciding, deciding == "pull.ff" ? "pull.rebase" : "pull.ff"]) {
@@ -1119,4 +1122,15 @@ final class UndoPageController<Content: View>: UIHostingController<Content> {
         button.isEnabled = undo.canUndo || undo.canRedo
         navigationItem.rightBarButtonItems = [button]
     }
+}
+
+/// `branch.autoSetupMerge` の値ごとに、ブランチを作ったとき上流がどうなるか。
+private func autoSetupMergeHelp() -> [String: String] {
+    [
+        "true": L("A branch made from a remote branch gets it as the upstream, even under another name; one made from a local branch gets none."),
+        "simple": L("Only a branch made from a remote branch under the same name gets it as the upstream."),
+        "false": L("No upstream is set."),
+        "inherit": L("The new branch takes the upstream of the branch it is made from; one made from a remote branch gets none."),
+        "always": L("The branch it is made from, local or remote, becomes the upstream."),
+    ]
 }

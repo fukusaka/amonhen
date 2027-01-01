@@ -7,6 +7,13 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
+### Unreleased
+
+#### Changed
+
+- Settings: The upstream setting for a new branch (`branch.autoSetupMerge`) now says, below the row, what the chosen
+  value does when a branch is made.
+
 ### [0.5.3] - 2027-01-01
 
 Set Upstream can now remove a branch's upstream, and opens with the current one selected. Settings choose the upstream
@@ -1922,6 +1929,13 @@ First release.
 - Repositories on SSH hosts through a daemon on the host.
 
 ## VSCode extension
+
+### Unreleased
+
+#### Changed
+
+- Settings: The upstream setting for a new branch (`branch.autoSetupMerge`) now says, below the row, what the chosen
+  value does when a branch is made.
 
 ### [0.3.4] - 2027-01-01
 
