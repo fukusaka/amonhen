@@ -101,6 +101,7 @@ Written from the tables below. △ is partly there.
 - [10. Activity](#10-activity): △ Operations / △ History / History cache writes
 - [12. GitHub](#12-github): everything
 - [13. Language](#13-language): English UI with a Japanese translation
+- [14. Worktrees](#14-worktrees): △ A worktree's details
 
 **CLI** (besides the above)
 
@@ -151,6 +152,7 @@ Written from the tables below. △ is partly there.
 - [8. Merge editor](#8-merge-editor): △ Magic Merge
 - [9. AI](#9-ai): everything
 - [12. GitHub](#12-github): everything
+- [14. Worktrees](#14-worktrees): △ A worktree's details
 - [SSH hosts, shared daemon, askpass](#ssh-hosts-shared-daemon-askpass): △ askpass dialog for passwords and passphrases
 
 **iOS** (besides the above)
@@ -1235,6 +1237,7 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 | Feature | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | Worktrees with change counts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| A worktree's details (branch, folder) in a popover, with the branch shown in the sidebar | ✓ | ✗ | ✗ | △ | n/a | △ | ✗ |
 | The edited worktree (✎) and switching it | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ |
 | New Worktree… (from a branch or commit) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Remove Worktree (asks, `--force` with changes) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -1248,6 +1251,11 @@ The iOS app aims to do what the macOS app does, for repositories on SSH hosts on
 
 - CLI: Works on the worktree it runs in.
 - TUI, iOS: The other worktree opens in place of this one.
+
+**A worktree's details**
+
+- VSCode: △ The branch is shown after the worktree's name; there is no popover.
+- TUI: △ The Worktrees section lists each worktree's branch; there is no popover.
 
 **Lock and unlock, move, locate a moved folder**
 

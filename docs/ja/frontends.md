@@ -101,6 +101,7 @@ CLI の列の △ は、表の下に断りがなければ、`amonhen run '{"op":
 - [10. Activity](#10-activity): △ Operations / △ History / History のキャッシュの書き込み
 - [12. GitHub](#12-github): すべて
 - [13. 言語](#13-言語): 英語の UI と日本語の訳
+- [14. Worktree](#14-worktree): △ worktree の詳細
 
 **CLI**（上のほかに）
 
@@ -151,6 +152,7 @@ CLI の列の △ は、表の下に断りがなければ、`amonhen run '{"op":
 - [8. マージエディタ](#8-マージエディタ): △ Magic Merge
 - [9. AI](#9-ai): すべて
 - [12. GitHub](#12-github): すべて
+- [14. Worktree](#14-worktree): △ worktree の詳細
 - [SSH 先・共有の daemon・askpass](#ssh-先共有の-daemonaskpass): △ パスワード・パスフレーズを尋ねる askpass のダイアログ
 
 **iOS**（上のほかに）
@@ -1235,6 +1237,7 @@ iOS のアプリは、SSH 先（ペアリングした Mac も含む）のリポ�
 | 機能 | macOS | GTK4 | Windows | VSCode | CLI | TUI | iOS |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | worktree と変更の数 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| worktree の詳細（ブランチ・フォルダ）の吹き出しと、サイドバーでブランチを見せる | ✓ | ✗ | ✗ | △ | n/a | △ | ✗ |
 | 書き込む先の worktree（✎）と切り替え | ✓ | ✓ | ✓ | ✓ | n/a | ✓ | ✓ |
 | New Worktree…（ブランチ・コミットから） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Remove Worktree（尋ね、変更があれば `--force`） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -1248,6 +1251,11 @@ iOS のアプリは、SSH 先（ペアリングした Mac も含む）のリポ�
 
 - CLI: 動かした場所の worktree で働く。
 - TUI・iOS: ほかの worktree は、今のものと入れ替わりに開く。
+
+**worktree の詳細**
+
+- VSCode: △ worktree の名前の後ろにブランチを出す。吹き出しはない。
+- TUI: △ Worktrees の節に各 worktree のブランチを出す。吹き出しはない。
 
 **ロックと解除・移動・移したフォルダを探す**
 
