@@ -75,7 +75,7 @@ async function setUpstream(repo: Repository, branch?: string): Promise<void> {
   }
   const name = shortName(head);
   const current = (repo.current.branches ?? []).find((b) => b.name === head)?.upstream;
-  const items: RefItem[] = (repo.current.remoteBranches ?? [])
+  const remotes: RefItem[] = (repo.current.remoteBranches ?? [])
     .filter((r) => !r.symref)
     .map((r) => ({
       label: `$(cloud) ${shortName(r.name)}`,
@@ -83,17 +83,34 @@ async function setUpstream(repo: Repository, branch?: string): Promise<void> {
       detail: r.subject,
       ref: r.name,
     }));
-  if (items.length === 0) {
+  if (remotes.length === 0) {
     void vscode.window.showWarningMessage('There are no remote branches. Fetch first, or Publish the branch.');
     return;
   }
-  const picked = await vscode.window.showQuickPick(items, {
-    title: `Set Upstream of ${name}`,
-    placeHolder: 'Choose the remote branch that Pull and Push use',
-    matchOnDetail: true,
+  // 今の上流があれば、先頭に「なし（上流を外す）」を置き（ref は空）、今の上流を選んでおく
+  const items: RefItem[] = current
+    ? [{ label: '$(close) None (Remove the Upstream)', ref: '' }, { label: '', kind: vscode.QuickPickItemKind.Separator, ref: '' }, ...remotes]
+    : remotes;
+  const quickPick = vscode.window.createQuickPick<RefItem>();
+  quickPick.title = `Set Upstream of ${name}`;
+  quickPick.placeholder = 'Choose the remote branch that Pull and Push use';
+  quickPick.matchOnDetail = true;
+  quickPick.items = items;
+  const selected = items.find((i) => current !== undefined && i.ref === current);
+  if (selected) quickPick.activeItems = [selected];
+  const picked = await new Promise<RefItem | undefined>((resolve) => {
+    quickPick.onDidAccept(() => resolve(quickPick.selectedItems[0] ?? quickPick.activeItems[0]));
+    quickPick.onDidHide(() => resolve(undefined));
+    quickPick.show();
   });
+  quickPick.dispose();
   if (!picked || picked.ref === current) return;
   try {
+    if (picked.ref === '') {
+      await repo.backend.unsetUpstream(name);
+      vscode.window.setStatusBarMessage(`$(check) ${name} no longer has an upstream`, 5000);
+      return;
+    }
     await repo.backend.setUpstream(name, shortName(picked.ref));
     vscode.window.setStatusBarMessage(`$(check) ${name} tracks ${shortName(picked.ref)}`, 5000);
   } catch (err) {

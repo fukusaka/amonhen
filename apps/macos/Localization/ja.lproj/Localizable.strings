@@ -975,6 +975,7 @@
 "Choose the branch, tag or commit to rebase onto." = "上に載せる先のブランチ・タグ・コミットを選んでください。";
 "Upstream of %@" = "%@ の上流";
 "The remote branch that Pull brings in from and Push sends to." = "pull で取り込み、push で送るリモートのブランチ";
+"None (Remove the Upstream)" = "なし（上流を外す）";
 "Set" = "設定";
 "Can’t read pull requests: %@" = "プルリクエストを読めません: %@";
 "Can’t read the CI status: %@" = "CI の状態を読めません: %@";

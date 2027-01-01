@@ -1484,14 +1484,19 @@ pub fn set_upstream_of(actions: &Rc<crate::actions::Actions>, branch: &str) {
             .await
             .ok()
             .flatten();
-        let remotes: Vec<(String, String)> = refs
+        let (mut remotes, current): (Vec<(String, String)>, Option<String>) = refs
             .map(|r| {
-                r.refs
-                    .entries
+                let entries = &r.refs.entries;
+                let remotes = entries
                     .iter()
                     .filter(|e| e.kind == RefKind::Remote && !e.name.ends_with("/HEAD"))
                     .map(|e| (e.name.clone(), e.name.clone()))
-                    .collect()
+                    .collect();
+                let current = entries
+                    .iter()
+                    .find(|e| e.kind == RefKind::Local && e.name == branch)
+                    .and_then(|e| e.detail.clone());
+                (remotes, current)
             })
             .unwrap_or_default();
         if remotes.is_empty() {
@@ -1500,9 +1505,18 @@ pub fn set_upstream_of(actions: &Rc<crate::actions::Actions>, branch: &str) {
             }
             return;
         }
-        let same = remotes
-            .iter()
-            .position(|(n, _)| n.ends_with(&format!("/{branch}")))
+        // 今の上流があれば、先頭に「なし（上流を外す）」を置き（値は空）、今の上流を選んでおく。
+        if current.is_some() {
+            remotes.insert(0, (tr!("None (Remove the Upstream)"), String::new()));
+        }
+        let same = current
+            .as_ref()
+            .and_then(|c| remotes.iter().position(|(_, v)| v == c))
+            .or_else(|| {
+                remotes
+                    .iter()
+                    .position(|(_, v)| v.ends_with(&format!("/{branch}")))
+            })
             .unwrap_or(0);
         let title = tr!("Upstream of {branch}", branch = branch);
         let Some(upstream) = actions
@@ -1517,6 +1531,13 @@ pub fn set_upstream_of(actions: &Rc<crate::actions::Actions>, branch: &str) {
         else {
             return;
         };
+        if upstream.is_empty() {
+            actions.perform_sequence(vec![
+                json!({ "op": "configSet", "key": format!("branch.{branch}.remote"), "value": null }),
+                json!({ "op": "configSet", "key": format!("branch.{branch}.merge"), "value": null }),
+            ]);
+            return;
+        }
         let Some((remote, remote_branch)) = upstream.split_once('/') else {
             return;
         };

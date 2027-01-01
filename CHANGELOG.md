@@ -13,6 +13,8 @@ becomes the GitHub Release notes.
 
 - Settings: Choose the upstream git gives a branch made from another branch (`branch.autoSetupMerge`), in Settings > Git
   and Repository Settings. Values the git is too old for are greyed out.
+- Set Upstream: The list starts with None (Remove the Upstream) when the branch has one, and opens with the current
+  upstream selected. In the TUI, `U` on a local branch removes its upstream.
 
 #### Changed
 
@@ -1923,6 +1925,8 @@ First release.
 #### Added
 
 - Repository Settings: Choose the upstream git gives a branch made from another branch (`branch.autoSetupMerge`).
+- Set Upstream: The list starts with None (Remove the Upstream) when the branch has one, and opens with the current
+  upstream.
 
 #### Changed
 

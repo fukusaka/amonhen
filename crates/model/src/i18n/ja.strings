@@ -491,6 +491,7 @@
 "Reload History, branches and Working Copy (Ctrl+R)" = "History・ブランチ・Working Copy を読み直す（Ctrl+R）";
 "Change" = "変更";
 "Upstream of {branch}" = "{branch} の上流";
+"None (Remove the Upstream)" = "なし（上流を外す）";
 "The remote branch that Pull brings in from and Push sends to." = "pull で取り込み、push で送るリモートのブランチ";
 "Set" = "設定";
 "Selected Commit {id}" = "選んでいるコミット {id}";

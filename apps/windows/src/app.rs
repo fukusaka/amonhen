@@ -1265,6 +1265,8 @@ enum Dialog {
         branch: String,
         choices: Vec<String>,
         chosen: usize,
+        /// 今の上流があり、`choices` の先頭が「なし（上流を外す）」。
+        unset: bool,
     },
     /// worktree をロックする（理由は任意）。
     LockWorktree {
@@ -5691,9 +5693,22 @@ impl Root {
                         branch,
                         choices,
                         chosen,
+                        unset,
                     }),
                     ContentDialogResult::Primary,
                 ) => {
+                    if unset && chosen == 0 {
+                        perform_all(
+                            context,
+                            repo,
+                            vec![
+                                json!({ "op": "configSet", "key": format!("branch.{branch}.remote"), "value": null }),
+                                json!({ "op": "configSet", "key": format!("branch.{branch}.merge"), "value": null }),
+                            ],
+                            tr!("Set Upstream"),
+                        );
+                        return;
+                    }
                     let Some((remote, name)) = choices
                         .get(chosen)
                         .and_then(|c| self.split_remote_branch(c))
@@ -14480,33 +14495,49 @@ impl Root {
         let Some(repo) = self.repo.clone() else {
             return beep();
         };
-        let choices: Vec<String> = self
+        let (mut choices, current): (Vec<String>, Option<String>) = self
             .refs
             .as_ref()
             .map(|r| {
-                r.refs
-                    .entries
+                let entries = &r.refs.entries;
+                let choices = entries
                     .iter()
                     .filter(|e| {
                         e.kind == amonhen_model::RefKind::Remote && !e.name.ends_with("/HEAD")
                     })
                     .map(|e| e.name.clone())
-                    .collect()
+                    .collect();
+                let current = entries
+                    .iter()
+                    .find(|e| e.kind == amonhen_model::RefKind::Local && e.name == branch)
+                    .and_then(|e| e.detail.clone());
+                (choices, current)
             })
             .unwrap_or_default();
         if choices.is_empty() {
             return beep();
         }
-        // 既定は、同じ名前のリモートのブランチ。
-        let chosen = choices
-            .iter()
-            .position(|c| c.ends_with(&format!("/{branch}")))
+        // 今の上流があれば、先頭に「なし（上流を外す）」を置き、今の上流を選んでおく。なければ同じ名前の
+        // リモートのブランチ。
+        let unset = current.is_some();
+        if unset {
+            choices.insert(0, tr!("None (Remove the Upstream)"));
+        }
+        let chosen = current
+            .as_ref()
+            .and_then(|c| choices.iter().skip(1).position(|x| x == c).map(|i| i + 1))
+            .or_else(|| {
+                choices
+                    .iter()
+                    .position(|c| c.ends_with(&format!("/{branch}")))
+            })
             .unwrap_or(0);
         self.dialog = Some(Dialog::SetUpstream {
             repo,
             branch,
             choices,
             chosen,
+            unset,
         });
     }
 

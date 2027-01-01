@@ -2944,11 +2944,15 @@ async function menuCommandsFlow(): Promise<void> {
 
     git('update-ref', 'refs/remotes/origin/menu-up-e2e', 'HEAD');
     await repo.refresh();
-    await withWindow(
-      { showQuickPick: async (items: readonly vscode.QuickPickItem[]) => items.find((i) => i.label.endsWith('origin/menu-up-e2e')) },
-      async () => vscode.commands.executeCommand('amonhen.setUpstream'),
+    await withWindow(fakeQuickPick((items) => items.find((i) => i.label.endsWith('origin/menu-up-e2e'))), async () =>
+      vscode.commands.executeCommand('amonhen.setUpstream'),
     );
     assert.equal(git('rev-parse', '--abbrev-ref', `${branch}@{u}`).trim(), 'origin/menu-up-e2e', lastErrors());
+    // 上流があれば、先頭の None で外せる
+    await repo.refresh();
+    await withWindow(fakeQuickPick((items) => items[0]), async () => vscode.commands.executeCommand('amonhen.setUpstream'));
+    assert.match(String(pickSeen[0]?.label), /None \(Remove the Upstream\)/);
+    assert.throws(() => git('rev-parse', '--abbrev-ref', `${branch}@{u}`), lastErrors());
 
     const at = posted.length;
     await vscode.commands.executeCommand('amonhen.history.find');

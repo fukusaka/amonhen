@@ -1251,18 +1251,30 @@ final class RepositoryActions {
     /// リモートのブランチから選んで設定する。同じ名前のリモートのブランチがあれば、それを選んでおく。
     func setUpstream(of branch: String) {
         read(L("Couldn’t Set the Upstream"), { [repository] in
-            try repository.loadRefs().items.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }.map(\.name)
-        }) { [self] remotes in
+            let items = try repository.loadRefs().items
+            return (items.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }.map(\.name),
+                    items.first { $0.kind == .local && $0.name == branch }?.detail)
+        }) { [self] (remotes: [String], current: String?) in
             guard !remotes.isEmpty else {
                 return inform(L("Can’t Set the Upstream"), "This repository has no remote branches. Fetch, or Publish \(branch).")
             }
+            // 今の上流があれば、先頭に「なし（上流を外す）」を置き、今の上流を選んでおく。
+            let none = current == nil ? [] : [L("None (Remove the Upstream)")]
+            let options = none + remotes
+            let selected = current.flatMap { options.firstIndex(of: $0) }
+                ?? options.firstIndex { $0.hasSuffix("/" + branch) } ?? 0
             let sheet = SyncSheet(title: L("Upstream of %@", branch), ok: L("Set"))
-            sheet.pickers = [.init(title: L("Upstream"), options: remotes,
-                                   selected: remotes.firstIndex { $0.hasSuffix("/" + branch) } ?? 0)]
+            sheet.pickers = [.init(title: L("Upstream"), options: options, selected: selected)]
             sheet.note = L("The remote branch that Pull brings in from and Push sends to.")
             sheet.completion = { [self] choice, sheet in
                 guard choice == .ok else { return }
-                let upstream = remotes[sheet.pickers[0].selected]
+                if !none.isEmpty, sheet.pickers[0].selected == 0 {
+                    return perform([
+                        ["op": "configSet", "key": "branch.\(branch).remote", "value": NSNull()],
+                        ["op": "configSet", "key": "branch.\(branch).merge", "value": NSNull()],
+                    ], failure: L("Couldn’t Set the Upstream"))
+                }
+                let upstream = options[sheet.pickers[0].selected]
                 guard let slash = upstream.firstIndex(of: "/") else { return }
                 let remote = String(upstream[..<slash]), remoteBranch = String(upstream[upstream.index(after: slash)...])
                 perform([

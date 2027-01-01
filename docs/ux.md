@@ -75,7 +75,7 @@ Branches, remote branches and tags have menus of the same shape: copy, move, rew
 - **Checkout.** A remote branch whose local branch exists checks out that one. A tag checks out detached. A branch checked out in another worktree opens that worktree.
 - **Current Branch (<name>)**: Merge <ref> into <current>…, Rebase <current> onto <ref>… and Reset <current> to <ref>….
 - **Rewrite <branch>** (local branches): the other direction, as dragging does. Merge <current> into <branch>… and Rebase <branch> onto <current>….
-- **Upstream** (local branches): Pull when it is behind, Push when it is ahead (Publish without an upstream), Set Upstream of <branch>…, and the pull request.
+- **Upstream** (local branches): Pull when it is behind, Push when it is ahead (Publish without an upstream), Set Upstream of <branch>… (its list starts with None to remove the upstream, and opens on the current one), and the pull request.
 - **New** (branch, tag, worktree) and **Export** (archive, bundle).
 - **Manage**: Compare with Previous Version, Favorites, Archive and Rename….
 - **Delete**, always last. On a remote branch it is Delete <branch> from <remote>…. It asks first and can't be undone, and deletes only while the remote branch is where it was shown (`--force-with-lease`).

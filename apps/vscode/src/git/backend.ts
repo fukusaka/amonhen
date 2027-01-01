@@ -297,6 +297,8 @@ export interface RepositoryBackend {
   pullLeftUndecided(branch: string): Promise<boolean>;
   /** ローカルブランチ branch（短い名前）の upstream を upstream（`refs/remotes/...`）にする */
   setUpstream(branch: string, upstream: string): Promise<void>;
+  /** ローカルブランチ branch（短い名前）の upstream を外す（`git branch --unset-upstream`） */
+  unsetUpstream(branch: string): Promise<void>;
   /** すべてのリモート（`--all`）か、remote から取る */
   fetch(remote?: string): Promise<void>;
   /** revs から辿れるコミットを、トポロジカル順で skip 件飛ばして max 件 */
@@ -1099,6 +1101,10 @@ export class CliBackend implements RepositoryBackend {
 
   async setUpstream(branch: string, upstream: string): Promise<void> {
     await this.git.exec(['branch', `--set-upstream-to=${upstream}`, branch], { cwd: this.root });
+  }
+
+  async unsetUpstream(branch: string): Promise<void> {
+    await this.git.exec(['branch', '--unset-upstream', branch], { cwd: this.root });
   }
 
   async fetch(remote?: string): Promise<void> {

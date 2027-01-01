@@ -61,7 +61,7 @@ git や ssh がユーザー名・パスワード・パスフレーズを尋ね�
 - **Rebase Current Branch onto This…** と **Reset Current Branch to This…**（E。soft・mixed・hard）。
 - **Rewrite This Branch**（checkout していないローカルブランチ）: Merge Current Branch into This… と Rebase This onto Current Branch…。ドラッグと同じ。
 - **Pull…**（upstream より後ろにあるとき）。checkout していないブランチは、fetch して、checkout せずに進める。両方に新しいコミットがあれば、checkout して Pull するかを聞く。
-- **Push…**（先にあるとき）、**Publish…**（upstream がなく、リモートがあるとき）、**Set Upstream…**。
+- **Push…**（先にあるとき）、**Publish…**（upstream がなく、リモートがあるとき）、**Set Upstream…**（先頭の None で upstream を外す）。
 - **New**: New Branch…・New Tag…（タグにはない）・New Worktree… (E)。**Export** (E): Export Archive…・Save as Bundle…。
 - **Compare with Previous Version**・お気に入り (E)・**Archive** (E)・**Rename…**（ローカルブランチ）。
 - **Delete…**。リモートブランチは、代わりに **Delete from Remote…**。そのリモートから fetch する人みんなから消え、戻せない。見せたときのコミットのままのときだけ消す。

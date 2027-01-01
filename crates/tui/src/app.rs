@@ -5427,6 +5427,7 @@ impl App {
             "restoreFile" => self.notice = Some(tr!("Restored the version")),
             "addWorktree" => self.notice = Some(tr!("Added the worktree")),
             "setUpstream" => self.notice = Some(tr!("Set the upstream")),
+            "unsetUpstream" => self.notice = Some(tr!("Removed the upstream")),
             "pruneWorktrees" => self.notice = Some(tr!("Pruned the worktrees")),
             "orphan" => self.notice = Some(tr!("Created the branch")),
             // 片付けてよいブランチが分かった: 選んでおくもの（取り込み済み）を消すか、上流の消えたものも含めるか。
@@ -6519,8 +6520,38 @@ impl App {
         self.confirm = Some((ask, tr!("push"), push(remote, remote_branch, false, false)));
     }
 
-    /// サイドバーで選んでいるリモートのブランチを、今のブランチの上流にする（確かめてから）。
+    /// サイドバーで選んでいるリモートのブランチを、今のブランチの上流にする（確かめてから）。ローカルブランチを
+    /// 選んでいて上流があれば、その上流を外す（アプリの Set Upstream の「なし（上流を外す）」）。
     fn ask_set_upstream(&mut self) {
+        let local = (self.sidebar.picked_ref())
+            .filter(|r| r.0 == "branch")
+            .map(|r| r.1.to_owned());
+        if let Some(branch) = local {
+            let Some(upstream) = self.sidebar.configured_upstream_of(&branch) else {
+                self.error = Some(tr!(
+                    "{branch} has no upstream. Select a remote branch to be the upstream",
+                    branch = branch
+                ));
+                return;
+            };
+            let unset = |key: String| json!({"op": "configSet", "key": key, "value": null});
+            self.confirm = Some((
+                tr!(
+                    "Remove the upstream {upstream} of {branch}?",
+                    upstream = upstream,
+                    branch = branch
+                ),
+                tr!("remove"),
+                Request::Run {
+                    name: "unsetUpstream",
+                    command: json!([
+                        unset(format!("branch.{branch}.remote")),
+                        unset(format!("branch.{branch}.merge")),
+                    ]),
+                },
+            ));
+            return;
+        }
         let Some(branch) = self.branch.clone() else {
             self.error = Some(tr!("No branch is checked out"));
             return;
@@ -8645,7 +8676,9 @@ impl App {
                 ),
                 (
                     "U",
-                    tr!("On a remote branch: make it the upstream of the current branch"),
+                    tr!(
+                        "On a remote branch: make it the upstream of the current branch; on a local branch: remove its upstream"
+                    ),
                 ),
                 ("n D", tr!("Rename a branch; delete a branch or a tag")),
                 (
