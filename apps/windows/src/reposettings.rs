@@ -122,6 +122,24 @@ pub fn signing_keys_of(info: &Value) -> Vec<SigningKey> {
 /// `branch.autoSetupMerge` の値（選ぶ欄の順。言葉にせず git の値のまま出す）。
 pub const AUTO_SETUP_MERGE: [&str; 5] = ["true", "simple", "false", "inherit", "always"];
 
+/// `branch.autoSetupMerge` の値ごとに、ブランチを作ったとき上流がどうなるか。
+fn auto_setup_merge_help(value: &str) -> Option<String> {
+    Some(match value {
+        "true" => tr!(
+            "A branch made from a remote branch gets it as the upstream, even under another name; one made from a local branch gets none."
+        ),
+        "simple" => tr!(
+            "Only a branch made from a remote branch under the same name gets it as the upstream."
+        ),
+        "false" => tr!("No upstream is set."),
+        "inherit" => tr!(
+            "The new branch takes the upstream of the branch it is made from; one made from a remote branch gets none."
+        ),
+        "always" => tr!("The branch it is made from, local or remote, becomes the upstream."),
+        _ => return None,
+    })
+}
+
 /// 鍵の選ぶ欄で「その他…」を表す値。
 const OTHER_KEY: &str = "\u{0}other";
 
@@ -1121,17 +1139,18 @@ pub fn choice_views(
         .map_or_else(|| "true".to_owned(), |(v, _)| v.to_lowercase());
     let mut operations = vec![
         (
-            // 選べない値が変わったら作り直す（ComboBox の項目は後から差し替えない）。
+            // 選べない値か今の値が変わったら作り直す（ComboBox の項目と説明は後から差し替えない）。
             format!(
-                "branch.autoSetupMerge:{:?}",
+                "branch.autoSetupMerge:{current}:{:?}",
                 off.iter().map(|(i, _)| *i).collect::<Vec<_>>()
             ),
             choice_row(
                 "branch.autoSetupMerge",
-                tr!("Upstream of a branch made from another branch"),
+                tr!("Upstream of a new branch"),
                 std::iter::once(tr!(
-                    "Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match."
+                    "Whether and which upstream git sets when you create a branch (branch.autoSetupMerge)."
                 ))
+                .chain(auto_setup_merge_help(&current))
                 .chain(off.iter().map(|(_, r)| r.clone()))
                 .collect::<Vec<_>>()
                 .join(" "),

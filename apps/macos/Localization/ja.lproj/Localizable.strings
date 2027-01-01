@@ -2654,8 +2654,13 @@
 "%@ %@" = "%@%@";
 "When reading or writing files" = "ファイルを読み書きするとき";
 "All of this branch’s commits are reachable from %1$@ (found in the local history), but not yet from %2$@. It is listed under %1$@." = "このブランチのコミットはすべて %1$@ から辿れます（手元の履歴で分かったもの）。%2$@ からはまだ辿れません。%1$@ の下に出しています。";
-"Upstream of a branch made from another branch" = "別のブランチから作ったブランチの上流";
-"Which branch git sets as the upstream (branch.autoSetupMerge). simple sets the remote branch only when the names match." = "git が上流にするブランチ（branch.autoSetupMerge）。simple は、名前が同じときだけリモートのブランチを上流にします。";
+"Upstream of a new branch" = "新しいブランチの上流";
+"Whether and which upstream git sets when you create a branch (branch.autoSetupMerge)." = "ブランチを作ったとき、git が上流を付けるか、どれを付けるか（branch.autoSetupMerge）。";
+"A branch made from a remote branch gets it as the upstream, even under another name; one made from a local branch gets none." = "リモートのブランチから作ると、名前が違ってもそれを上流にします。手元のブランチから作ったときは付けません。";
+"Only a branch made from a remote branch under the same name gets it as the upstream." = "リモートのブランチから同じ名前で作ったときだけ、それを上流にします。";
+"No upstream is set." = "上流を付けません。";
+"The new branch takes the upstream of the branch it is made from; one made from a remote branch gets none." = "作る元のブランチの上流をそのまま受け継ぎます。リモートのブランチから作ったときは付けません。";
+"The branch it is made from, local or remote, becomes the upstream." = "作る元のブランチを、手元でもリモートでも上流にします。";
 "inherit needs git 2.35 or later; this git is %@." = "inherit には git 2.35 以降が必要です（この git は %@）。";
 "simple needs git 2.37 or later; this git is %@." = "simple には git 2.37 以降が必要です（この git は %@）。";
 "Worktree" = "worktree";
