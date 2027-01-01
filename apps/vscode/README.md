@@ -61,7 +61,7 @@ Selecting one shows its history in the main view. Its right-click has the app's 
 - **Rebase Current Branch onto This…**, and **Reset Current Branch to This…** (E; soft, mixed or hard).
 - **Rewrite This Branch**, for a local branch that isn't checked out: Merge Current Branch into This… and Rebase This onto Current Branch…, as dragging does.
 - **Pull…**, when it is behind its upstream. A branch that isn't checked out is fetched and moved forward without a checkout. When both sides have new commits, it offers to check it out and pull.
-- **Push…**, when it is ahead. **Publish…**, when it has no upstream and there is a remote. **Set Upstream…**.
+- **Push…**, when it is ahead. **Publish…**, when it has no upstream and there is a remote. **Set Upstream…** (None at the top removes the upstream).
 - **New**: New Branch…, New Tag… (not on tags), New Worktree… (E). **Export** (E): Export Archive…, Save as Bundle….
 - **Compare with Previous Version**, favorites (E), **Archive** (E) and **Rename…**, on local branches.
 - **Delete…**. A remote branch has **Delete from Remote…** instead. Everyone who fetches from the remote loses the branch, and it can't be undone. It deletes only while the remote branch is still where it was shown.
