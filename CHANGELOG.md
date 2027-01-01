@@ -9,6 +9,11 @@ becomes the GitHub Release notes.
 
 ### Unreleased
 
+#### Added
+
+- Sidebar (macOS): An ⓘ at the end of a worktree's row under Working Copy shows its branch, upstream, changes and folder.
+  Clicking the branch scrolls the sidebar to it and highlights it without selecting it.
+
 #### Changed
 
 - Settings: The upstream setting for a new branch (`branch.autoSetupMerge`) now says, below the row, what the chosen
