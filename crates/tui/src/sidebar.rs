@@ -872,6 +872,16 @@ impl Sidebar {
             .flatten()
     }
 
+    /// ブランチ `name` に設定してある上流（リモートのブランチがもうなくても）。
+    pub fn configured_upstream_of(&self, name: &str) -> Option<String> {
+        self.refs["entries"]
+            .as_array()?
+            .iter()
+            .find(|e| e["kind"] == "branch" && e["name"] == name)?["detail"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
     pub fn picked_ref(&self) -> Option<(&'static str, &str, &str)> {
         match self.rows.get(self.selected)? {
             Row::Ref {

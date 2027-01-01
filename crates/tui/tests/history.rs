@@ -1502,9 +1502,19 @@ fn set_upstream_from_a_remote_branch() {
     let set = amonhen_tui::snapshot(open(&work), 120, 16, clock(), "0GUy").unwrap();
     assert!(set.contains("Set the upstream"));
     assert_eq!(upstream(), "origin/review\n");
-    // リモートのブランチでない行では、理由を出す。
-    let wrong = amonhen_tui::snapshot(open(&work), 120, 16, clock(), "0U").unwrap();
-    assert!(wrong.contains("Select a remote branch to be the upstream"));
+    // ローカルブランチの行では、その上流を外す（アプリの「なし（上流を外す）」）。
+    let asked = amonhen_tui::snapshot(open(&work), 120, 16, clock(), "0GkkU").unwrap();
+    println!("{asked}");
+    assert!(asked.contains("Remove the upstream origin/review of main?   y remove   n cancel"));
+    let removed = amonhen_tui::snapshot(open(&work), 120, 16, clock(), "0GkkUy").unwrap();
+    assert!(removed.contains("Removed the upstream"));
+    assert_eq!(
+        git_out(&work, &["config", "--get-regexp", "^branch\\.main\\."]),
+        ""
+    );
+    // 上流のないブランチでは、理由を出す。
+    let wrong = amonhen_tui::snapshot(open(&work), 120, 16, clock(), "0GkkU").unwrap();
+    assert!(wrong.contains("main has no upstream. Select a remote branch to be the upstream"));
 }
 
 /// push を確かめているときの `t`: 送り先を打って、ほかのブランチへ送る（上流は変えない）。
