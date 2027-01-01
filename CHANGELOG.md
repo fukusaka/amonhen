@@ -7,7 +7,10 @@ becomes the GitHub Release notes.
 
 ## App and engine
 
-### Unreleased
+### [0.5.3] - 2027-01-01
+
+Set Upstream can now remove a branch's upstream, and opens with the current one selected. Settings choose the upstream
+git gives a new branch, and a branch checked out in another worktree shows its upstream counts and marks in the sidebar.
 
 #### Added
 
@@ -1920,7 +1923,10 @@ First release.
 
 ## VSCode extension
 
-### Unreleased
+### [0.3.4] - 2027-01-01
+
+Set Upstream can now remove a branch's upstream, and Repository Settings choose the upstream git gives a new branch. A
+branch checked out in another worktree shows its upstream counts and marks in the sidebar.
 
 #### Added
 
