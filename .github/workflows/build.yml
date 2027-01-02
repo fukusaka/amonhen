@@ -179,7 +179,7 @@ jobs:
       # runner の rustup で、その時点の stable を入れる。
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       # 依存のライセンスの一覧（アプリ・エンジンの tar.gz・zip・.vsix に同梱する）。
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-about
       - run: scripts/third-party-notices.sh
