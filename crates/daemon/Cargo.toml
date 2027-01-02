@@ -28,7 +28,7 @@ libc = "0.2"
 
 [dev-dependencies]
 amonhen-ssh.workspace = true
-russh = { version = "0.66.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
+russh = { version = "0.67.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 tokio-util = { version = "0.7", features = ["io-util"] }
 amonhen-layout.workspace = true
